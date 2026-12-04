@@ -143,8 +143,9 @@ impl Executors {
                 },
             ),
             sql: SqlExecutor::new(secrets.clone())
-                .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb]),
-            nosql: NosqlExecutor::new(secrets),
+                .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb])
+                .with_host_check(public_hosts_only()),
+            nosql: NosqlExecutor::new(secrets).with_host_check(public_hosts_only()),
             approvals: approvals::Approvals::default(),
             gate: None,
         }
@@ -915,6 +916,44 @@ async fn execute(
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
+}
+
+/// Refuses database hosts that are, or resolve to, private or internal
+/// addresses (and local sockets). Checked before each use; the driver
+/// resolves again when it connects.
+fn public_hosts_only() -> forge_core::HostCheck {
+    Arc::new(|hosts: Vec<String>| {
+        Box::pin(async move {
+            use forge_exec_http::egress::is_forbidden;
+            for host in hosts {
+                if host.is_empty() || host.starts_with('/') || host.starts_with('@') {
+                    return Err(
+                        "destination not allowed: local sockets can't be reached from here".into(),
+                    );
+                }
+                let refused = |ip: std::net::IpAddr| {
+                    format!(
+                        "destination not allowed: {host} is a private or internal address ({ip});                          this server blocks private-network egress"
+                    )
+                };
+                if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+                    if is_forbidden(ip) {
+                        return Err(refused(ip));
+                    }
+                    continue;
+                }
+                // A name that doesn't resolve fails in the driver.
+                if let Ok(addrs) = tokio::net::lookup_host((host.as_str(), 0)).await {
+                    for a in addrs {
+                        if is_forbidden(a.ip()) {
+                            return Err(refused(a.ip()));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+    })
 }
 
 /// The connection with its timeout lowered to the call's limit, if any.

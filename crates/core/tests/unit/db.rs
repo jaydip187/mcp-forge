@@ -128,3 +128,31 @@ fn write_modes_and_ddl() {
                 .unwrap();
     }
 }
+
+#[test]
+fn dsn_url_hosts_finds_every_host() {
+    let h = |d: &str| dsn_url_hosts(d).unwrap();
+    assert_eq!(
+        h("postgres://u:p%40x@DB.Example.com.:5432/app"),
+        ["db.example.com"]
+    );
+    assert_eq!(
+        h("mongodb://u:p@a:1,[::1]:2,b/db?replicaSet=x"),
+        ["a", "::1", "b"]
+    );
+    assert_eq!(
+        h("postgres://u@public.io/db?host=127.0.0.1"),
+        ["public.io", "127.0.0.1"]
+    );
+    assert_eq!(
+        h("postgres://u@public.io/db?hostaddr=10.0.0.1&sslmode=require"),
+        ["public.io", "10.0.0.1"]
+    );
+    assert_eq!(h("postgres:///app"), [""]);
+    assert_eq!(
+        h("postgres://u@public.io/db?host=%2Fvar%2Frun"),
+        ["public.io", "/var/run"]
+    );
+    assert_eq!(h("redis://:pw@cache:6379/0"), ["cache"]);
+    assert!(dsn_url_hosts("Server=tcp:x,1433;User Id=a").is_none());
+}

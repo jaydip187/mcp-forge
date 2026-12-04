@@ -32,10 +32,37 @@ const MAX_REDIRECTS: usize = 5;
 
 /// Lower ceilings for the calls made inside [`with_call_limits`] (hosted
 /// mode sets them per tenant).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallLimits {
     pub max_timeout_ms: u32,
     pub max_response_bytes: usize,
+    /// Hosts calls may reach, when the tenant has an allowlist.
+    pub allowed_hosts: Option<forge_core::EgressRule>,
+}
+
+/// Refuses `url` when the running call has an egress allowlist without
+/// its host.
+pub fn check_allowlist(url: &Url) -> Result<(), String> {
+    let Some(rule) = call_limits().and_then(|l| l.allowed_hosts) else {
+        return Ok(());
+    };
+    if rule.mode != forge_core::EgressMode::Allowlist {
+        return Ok(());
+    }
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if rule.allows(&host) {
+        Ok(())
+    } else {
+        Err(format!(
+            "destination not allowed: {host} isn't on this workspace's egress allowlist"
+        ))
+    }
 }
 
 tokio::task_local! {
@@ -49,7 +76,7 @@ pub async fn with_call_limits<F: std::future::Future>(limits: CallLimits, fut: F
 
 /// The limits of the call running on this task, if any.
 pub fn call_limits() -> Option<CallLimits> {
-    CALL_LIMITS.try_with(|l| *l).ok()
+    CALL_LIMITS.try_with(|l| l.clone()).ok()
 }
 const REDACTED: &str = "[REDACTED]";
 
@@ -112,6 +139,7 @@ fn redirect_allowed(
     policy: egress::EgressPolicy,
 ) -> Result<bool, String> {
     egress::check_url(next, policy)?;
+    check_allowlist(next)?;
     Ok(first_host == next.host_str())
 }
 
@@ -324,7 +352,9 @@ impl HttpExecutor {
         let redact = |s: &str| redact_all(s, &secrets_used);
 
         let limits = call_limits();
-        let timeout_ms = limits.map_or(spec.timeout_ms, |l| spec.timeout_ms.min(l.max_timeout_ms));
+        let timeout_ms = limits
+            .as_ref()
+            .map_or(spec.timeout_ms, |l| spec.timeout_ms.min(l.max_timeout_ms));
         let max_bytes = limits.map_or(MAX_RESPONSE_BYTES, |l| {
             l.max_response_bytes.min(MAX_RESPONSE_BYTES)
         });
@@ -339,6 +369,7 @@ impl HttpExecutor {
         }
 
         egress::check_url(&url, self.egress).map_err(ExecError::Request)?;
+        check_allowlist(&url).map_err(ExecError::Request)?;
         tracing::debug!(method = %method, url = %redact(url.as_str()), "upstream request");
         let mut resp = req.send().await.map_err(|e| {
             let msg = if e.is_timeout() {

@@ -23,3 +23,12 @@ fn tool_auth_by_name() {
         .unwrap_err();
     assert!(e.has("tools[0].kind.auth_ref"));
 }
+
+#[test]
+fn nosql_tool_connection_by_name() {
+    let b = parse_bundle(
+        "version: 1\ntools:\n- name: t\n  description: Find\n  connection: docs\n  kind: {type: nosql, operation: find, target: products}\n",
+    )
+    .unwrap();
+    assert_eq!(b.tools[0].connection.as_deref(), Some("docs"));
+}

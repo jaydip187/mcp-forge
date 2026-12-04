@@ -480,3 +480,68 @@ async fn timeout_is_clamped() {
     assert!(out[0].0, "{out:?}");
     assert!(out[0].1.contains("timed out after 200 ms"), "{out:?}");
 }
+
+#[tokio::test]
+async fn bad_keys_dont_use_the_tenants_rate() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    h.set_limits(a.id, |l| {
+        l.requests_per_sec = 1;
+        l.burst = 1;
+    })
+    .await;
+    let host = format!("{}.{BASE}", a.slug);
+    // Anyone who knows the slug can send these; they must not lock the tenant out.
+    for _ in 0..5 {
+        assert_eq!(
+            h.status_and_retry(&host, "mcpf_not_a_real_key").await.0,
+            401
+        );
+    }
+    assert_eq!(h.status_and_retry(&host, &a.key).await.0, 200);
+}
+
+#[tokio::test]
+async fn allowlist_applies_to_existing_tools() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(h) = Harness::start_with(true).await else {
+        return;
+    };
+    let upstream = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+    let a = h.tenant("ping_a").await;
+    let ts = h.state.store.tenant(a.id);
+    let crm = ts.get_project_by_slug("crm").await.unwrap();
+    let input: ToolInput = serde_json::from_value(json!({
+        "name": "fetch", "description": "Fetch",
+        "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": "/" }
+    }))
+    .unwrap();
+    ts.create_tool(crm.id, &input).await.unwrap();
+    // Allowed while egress is public.
+    assert!(!h.call(&a.slug, &a.key, "fetch").await[0].0);
+    // The operator narrows egress afterwards: the same tool is refused.
+    let op = h.state.store.operator();
+    let mut policy = op.get_tenant(a.id).await.unwrap().policy;
+    policy.egress =
+        serde_json::from_value(json!({ "mode": "allowlist", "hosts": ["api.example.com"] }))
+            .unwrap();
+    op.update_tenant(
+        a.id,
+        &forge_store::TenantPatch {
+            policy: Some(policy),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let out = h.call(&a.slug, &a.key, "fetch").await;
+    assert!(out[0].0, "{out:?}");
+    assert!(out[0].1.contains("egress allowlist"), "{out:?}");
+}

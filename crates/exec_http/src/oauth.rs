@@ -197,6 +197,7 @@ impl HttpExecutor {
         };
         if let Ok(u) = Url::parse(token_url) {
             crate::egress::check_url(&u, self.egress()).map_err(ExecError::Request)?;
+            crate::check_allowlist(&u).map_err(ExecError::Request)?;
         }
         let secret = self.resolve_secret(cfg).await?;
         let mut secrets: Vec<String> = vec![secret.clone()];

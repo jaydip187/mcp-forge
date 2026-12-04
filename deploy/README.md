@@ -117,8 +117,12 @@ A key works only on its own tenant.
 Each tenant has a policy (`PATCH /operator/v1/tenants/{t}` with a JSON merge patch on `policy`):
 
 - **Egress:** `public` (any public host) or `allowlist` (listed hosts, `*.example.com` allowed).
+  The allowlist applies to every call, so narrowing it affects tools that already exist.
   Private, loopback and link-local addresses are always refused, including after redirects and
-  for OAuth token URLs.
+  for OAuth token URLs. Database connections are checked the same way before each use, but
+  the driver resolves the name again when it connects, so a name that changes its answer in
+  between isn't caught. When you enable `db_connections`, also block private ranges from the
+  server at the network level. `mongodb+srv://` isn't accepted; list the hosts instead.
 - **Capabilities:** `db_connections`, `curated_write`, `run_sql`; all off by default. SQLite and
   DuckDB connections and `full_access` are never allowed.
 - **Limits:** `requests_per_sec` and `burst` (MCP requests; over the limit gets HTTP 429 with

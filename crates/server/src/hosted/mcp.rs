@@ -165,23 +165,6 @@ async fn serve(state: HostedState, tenant_slug: &str, slug: &str, mut req: Reque
         Ok(t) => t,
         Err(r) => return r,
     };
-    if let Err(wait) = state.limits.check_request(
-        tenant.id,
-        tenant.updated_at,
-        &tenant.policy.limits,
-        std::time::Instant::now(),
-    ) {
-        let mut r = error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limited",
-            super::limits::rate_limited_text(wait),
-        );
-        r.headers_mut().insert(
-            axum::http::header::RETRY_AFTER,
-            HeaderValue::from(super::limits::retry_secs(wait)),
-        );
-        return r;
-    }
     let secret = req
         .headers()
         .get(AUTHORIZATION)
@@ -205,6 +188,25 @@ async fn serve(state: HostedState, tenant_slug: &str, slug: &str, mut req: Reque
         Ok(_) | Err(StoreError::NotFound(_)) => return deny(),
         Err(e) => return internal(&e, "resolving MCP project"),
     };
+    // After the key: requests that can't authenticate don't spend the
+    // tenant's budget.
+    if let Err(wait) = state.limits.check_request(
+        tenant.id,
+        tenant.updated_at,
+        &tenant.policy.limits,
+        std::time::Instant::now(),
+    ) {
+        let mut r = error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            super::limits::rate_limited_text(wait),
+        );
+        r.headers_mut().insert(
+            axum::http::header::RETRY_AFTER,
+            HeaderValue::from(super::limits::retry_secs(wait)),
+        );
+        return r;
+    }
     req.extensions_mut().insert(KeyScope {
         name: key.name,
         tools: key.tools,

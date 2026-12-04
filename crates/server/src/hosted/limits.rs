@@ -26,10 +26,11 @@ pub const TOO_MANY_RUNNING: &str =
     "Too many tool calls are running for this workspace; retry shortly";
 
 /// A project's tenant and that tenant's limits as last read.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Seen {
     tenant: TenantId,
     limits: Limits,
+    egress: forge_core::EgressRule,
 }
 
 /// Admits tool calls by their tenant's limits.
@@ -75,6 +76,7 @@ impl HostedGate {
             Seen {
                 tenant: t.id,
                 limits: l,
+                egress: t.policy.egress.clone(),
             },
         );
         self.limits
@@ -101,6 +103,7 @@ impl CallGate for HostedGate {
             .map(|s| CallLimits {
                 max_timeout_ms: s.limits.max_timeout_ms,
                 max_response_bytes: s.limits.max_response_bytes as usize,
+                allowed_hosts: Some(s.egress.clone()),
             })
     }
 }

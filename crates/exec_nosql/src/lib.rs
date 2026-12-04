@@ -236,6 +236,9 @@ pub const MAX_CLIENTS: usize = 64;
 pub struct NosqlExecutor {
     secrets: Arc<dyn SecretResolver>,
     clients: Arc<Mutex<ClientMap>>,
+    /// Checks the hosts a connection reaches before it is used (hosted
+    /// mode refuses private addresses).
+    host_check: Option<forge_core::HostCheck>,
 }
 
 impl NosqlExecutor {
@@ -243,17 +246,31 @@ impl NosqlExecutor {
         Self {
             secrets,
             clients: Arc::new(Mutex::new(Lru::new(MAX_CLIENTS))),
+            host_check: None,
         }
+    }
+
+    /// Checks every connection's hosts with `check` before using it.
+    pub fn with_host_check(mut self, check: forge_core::HostCheck) -> Self {
+        self.host_check = Some(check);
+        self
     }
 
     async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
         let ctx = forge_core::SecretCtx {
             project_id: conn.project_id,
         };
-        self.secrets
+        let dsn = self
+            .secrets
             .resolve(&ctx, &conn.dsn_ref)
             .await
-            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))
+            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
+        if let Some(check) = &self.host_check {
+            check(dsn_hosts(conn.driver, &dsn)?)
+                .await
+                .map_err(SqlError::Config)?;
+        }
+        Ok(dsn)
     }
 
     async fn client(&self, conn: &DbConnection, dsn: &str) -> Result<Client, SqlError> {
@@ -575,3 +592,37 @@ impl NosqlExecutor {
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
+
+/// The hosts `dsn` connects to. DynamoDB reaches AWS unless an `endpoint`
+/// is given; `mongodb+srv` names a DNS record whose targets can't be
+/// checked up front, so it is refused when hosts are checked.
+fn dsn_hosts(driver: Driver, dsn: &str) -> Result<Vec<String>, SqlError> {
+    let refuse = |why: &str| SqlError::Config(format!("destination not allowed: {why}"));
+    match driver {
+        Driver::Dynamodb => {
+            let endpoint = dsn
+                .split_once('?')
+                .map(|(_, q)| q)
+                .unwrap_or_default()
+                .split('&')
+                .find_map(|p| p.strip_prefix("endpoint="));
+            match endpoint {
+                None => Ok(Vec::new()),
+                Some(e) => {
+                    let e = e
+                        .replace("%3A", ":")
+                        .replace("%3a", ":")
+                        .replace("%2F", "/")
+                        .replace("%2f", "/");
+                    forge_core::dsn_url_hosts(&e)
+                        .ok_or_else(|| refuse("can't tell which host the endpoint reaches"))
+                }
+            }
+        }
+        Driver::Mongodb if dsn.to_ascii_lowercase().starts_with("mongodb+srv://") => Err(refuse(
+            "mongodb+srv:// isn't available here; list the hosts with mongodb://",
+        )),
+        _ => forge_core::dsn_url_hosts(dsn)
+            .ok_or_else(|| refuse("can't tell which host this connection string reaches")),
+    }
+}

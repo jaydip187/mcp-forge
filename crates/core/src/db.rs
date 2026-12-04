@@ -541,3 +541,74 @@ impl SqlSpec {
 #[cfg(test)]
 #[path = "../tests/unit/db.rs"]
 mod tests;
+
+/// Checks the hosts a database connection is about to reach; `Err` is the
+/// refusal shown to the agent. Hosted mode refuses private addresses.
+pub type HostCheck = std::sync::Arc<
+    dyn Fn(
+            Vec<String>,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// The hosts a URL-style connection string names: every host in the
+/// authority (`scheme://user:pw@h1:1,[::1]:2/db`) plus `host` and
+/// `hostaddr` query parameters. An empty authority (a local socket) is
+/// returned as `""`. `None` when the string isn't URL-shaped.
+pub fn dsn_url_hosts(dsn: &str) -> Option<Vec<String>> {
+    let (_, rest) = dsn.split_once("://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let hosts_part = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let mut out = Vec::new();
+    for h in hosts_part.split(',') {
+        out.push(host_of_hostport(h));
+    }
+    if let Some((_, query)) = rest.split_once('?') {
+        let query = query.split('#').next().unwrap_or_default();
+        for pair in query.split('&') {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            if k.eq_ignore_ascii_case("host") || k.eq_ignore_ascii_case("hostaddr") {
+                for h in v.split(',') {
+                    out.push(host_of_hostport(&percent_decode(h)));
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+fn host_of_hostport(h: &str) -> String {
+    let h = h.trim();
+    let host = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or_default()
+    } else {
+        match h.rsplit_once(':') {
+            Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
+            _ => h,
+        }
+    };
+    percent_decode(host)
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

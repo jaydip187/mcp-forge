@@ -37,6 +37,9 @@ pub struct SqlExecutor {
     pools: Arc<Mutex<PoolMap>>,
     /// Drivers this executor refuses (hosted mode: file databases).
     forbidden: Arc<[Driver]>,
+    /// Checks the hosts a connection reaches before it is used (hosted
+    /// mode refuses private addresses).
+    host_check: Option<forge_core::HostCheck>,
 }
 
 impl SqlExecutor {
@@ -50,6 +53,7 @@ impl SqlExecutor {
             secrets,
             pools: Arc::new(Mutex::new(Lru::new(cap))),
             forbidden: Arc::new([]),
+            host_check: None,
         }
     }
 
@@ -57,6 +61,12 @@ impl SqlExecutor {
     /// or opened.
     pub fn with_forbidden_drivers(mut self, drivers: &[Driver]) -> Self {
         self.forbidden = drivers.into();
+        self
+    }
+
+    /// Checks every connection's hosts with `check` before using it.
+    pub fn with_host_check(mut self, check: forge_core::HostCheck) -> Self {
+        self.host_check = Some(check);
         self
     }
 
@@ -74,10 +84,17 @@ impl SqlExecutor {
         let ctx = forge_core::SecretCtx {
             project_id: conn.project_id,
         };
-        self.secrets
+        let dsn = self
+            .secrets
             .resolve(&ctx, &conn.dsn_ref)
             .await
-            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))
+            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
+        if let Some(check) = &self.host_check {
+            check(dsn_hosts(conn.driver, &dsn)?)
+                .await
+                .map_err(SqlError::Config)?;
+        }
+        Ok(dsn)
     }
 
     async fn pool(
@@ -411,4 +428,25 @@ impl SqlExecutor {
         report.elapsed_ms = started.elapsed().as_millis() as u64;
         report
     }
+}
+
+/// The hosts `dsn` connects to.
+fn dsn_hosts(driver: Driver, dsn: &str) -> Result<Vec<String>, SqlError> {
+    let unknown = || {
+        SqlError::Config(
+            "destination not allowed: can't tell which host this connection string reaches".into(),
+        )
+    };
+    if driver == Driver::Mssql {
+        let addr = crate::mssql::parse_dsn(dsn)?.get_addr();
+        let host = match addr.rsplit_once(':') {
+            Some((h, p)) if p.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => addr.as_str(),
+        };
+        return Ok(vec![host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase()]);
+    }
+    forge_core::dsn_url_hosts(dsn).ok_or_else(unknown)
 }

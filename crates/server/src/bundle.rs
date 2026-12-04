@@ -220,7 +220,10 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
         }
         // Resolved from `connection` by the store.
         if let Some(kind) = raw.get_mut("kind").and_then(Value::as_object_mut) {
-            if kind.get("type").and_then(Value::as_str) == Some("sql") {
+            if matches!(
+                kind.get("type").and_then(Value::as_str),
+                Some("sql" | "nosql")
+            ) {
                 kind.insert(
                     "connection_id".into(),
                     Value::String(Uuid::nil().to_string()),
