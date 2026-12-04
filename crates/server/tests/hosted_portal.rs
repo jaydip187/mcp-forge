@@ -303,3 +303,251 @@ async fn path_session_cant_reach_other_tenant() {
     let theirs = format!("https://{BASE}/t/{other}/portal/api/session");
     assert_eq!(b.api(Method::GET, &theirs, None, None).await.0, 401);
 }
+
+const SECRET_VALUE: &str = "s3cret-value-9f8e7d";
+
+#[tokio::test]
+async fn admin_sets_secret_and_enables_tool() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let (s, v) = b
+        .api(
+            Method::PUT,
+            &w.api("/secrets/key"),
+            Some(json!({ "value": SECRET_VALUE })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["name"], "key");
+    let (_, p) = b
+        .api(Method::GET, &w.api("/projects/crm"), None, None)
+        .await;
+    assert_eq!(p["secrets"][0]["set"], true, "{p}");
+    assert_eq!(p["tools"][0]["needs_setup"], false, "{p}");
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &w.api("/projects/crm/tools/list_items"),
+            Some(json!({ "enabled": true })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!((s, v["enabled"].clone()), (200, json!(true)), "{v}");
+}
+
+#[tokio::test]
+async fn secrets_are_write_only() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let (s, _) = b
+        .api(
+            Method::PUT,
+            &w.api("/secrets/key"),
+            Some(json!({ "value": SECRET_VALUE })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, list) = b.api(Method::GET, &w.api("/secrets"), None, None).await;
+    assert_eq!(s, 200, "{list}");
+    assert_eq!(list["secrets"][0]["name"], "key", "{list}");
+    assert_eq!(list["secrets"][0]["used_by"], json!(["crm"]), "{list}");
+    assert_eq!(list["missing"], json!([]), "{list}");
+    let (_, detail) = b
+        .api(Method::GET, &w.api("/projects/crm"), None, None)
+        .await;
+    let audit =
+        w.h.ok(Method::GET, &format!("/audit?tenant={}", w.t), Value::Null)
+            .await;
+    for v in [&list, &detail, &audit] {
+        assert!(!v.to_string().contains(SECRET_VALUE), "{v}");
+    }
+    // Removing it.
+    let (s, _) = b
+        .api(Method::DELETE, &w.api("/secrets/key"), None, Some(&csrf))
+        .await;
+    assert_eq!(s, 204);
+    let (_, list) = b.api(Method::GET, &w.api("/secrets"), None, None).await;
+    assert_eq!(list["secrets"], json!([]));
+    assert_eq!(
+        list["missing"],
+        json!([{ "name": "key", "projects": ["crm"] }])
+    );
+    let (s, _) = b
+        .api(Method::DELETE, &w.api("/secrets/key"), None, Some(&csrf))
+        .await;
+    assert_eq!(s, 404);
+    // Members can't see or set secrets.
+    let (m, mcsrf, _) = w.person("member").await;
+    assert_eq!(
+        m.api(Method::GET, &w.api("/secrets"), None, None).await.0,
+        403
+    );
+    let (s, _) = m
+        .api(
+            Method::PUT,
+            &w.api("/secrets/key"),
+            Some(json!({ "value": "x" })),
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(s, 403);
+}
+
+#[tokio::test]
+async fn keys_issue_and_revoke() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let (s, k) = b
+        .api(
+            Method::POST,
+            &w.api("/projects/crm/keys"),
+            Some(json!({ "name": "agent" })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 201, "{k}");
+    let secret = k["key"].as_str().unwrap();
+    assert!(secret.starts_with("mcpf_"));
+    let (_, list) = b
+        .api(Method::GET, &w.api("/projects/crm/keys"), None, None)
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert!(!list.to_string().contains(secret));
+    let id = k["id"].as_str().unwrap();
+    let (s, _) = b
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/keys/{id}")),
+            None,
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 204);
+    let (_, list) = b
+        .api(Method::GET, &w.api("/projects/crm/keys"), None, None)
+        .await;
+    assert_eq!(list, json!([]));
+    let (m, mcsrf, _) = w.person("member").await;
+    let (s, _) = m
+        .api(
+            Method::POST,
+            &w.api("/projects/crm/keys"),
+            Some(json!({ "name": "x" })),
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(s, 403);
+    assert_eq!(
+        m.api(Method::GET, &w.api("/projects/crm/keys"), None, None)
+            .await
+            .0,
+        403
+    );
+}
+
+#[tokio::test]
+async fn portal_writes_are_audited_as_person() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    b.api(
+        Method::PUT,
+        &w.api("/secrets/key"),
+        Some(json!({ "value": SECRET_VALUE })),
+        Some(&csrf),
+    )
+    .await;
+    let log =
+        w.h.ok(Method::GET, &format!("/audit?tenant={}", w.t), Value::Null)
+            .await;
+    let e = &log[0];
+    assert_eq!(
+        e["action"], "portal PUT /portal/api/secrets/{name}",
+        "{log}"
+    );
+    assert!(e["actor"].as_str().unwrap().starts_with("person:"), "{log}");
+    assert_eq!(e["target"], "/portal/api/secrets/key");
+    assert_eq!(e["details"], json!({}));
+    // Refused writes aren't recorded.
+    b.api(
+        Method::PUT,
+        &w.api("/secrets/key"),
+        Some(json!({ "value": "x" })),
+        None,
+    )
+    .await;
+    let again =
+        w.h.ok(Method::GET, &format!("/audit?tenant={}", w.t), Value::Null)
+            .await;
+    assert_eq!(
+        again.as_array().unwrap().len(),
+        log.as_array().unwrap().len()
+    );
+}
+
+#[tokio::test]
+async fn template_rules_apply_in_portal() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &w.api("/projects/crm/tools/list_items"),
+            Some(json!({ "tags": ["x"] })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("set by the template"), "{v}");
+}
+
+#[tokio::test]
+async fn operator_lists_projects_and_deletes_secrets() {
+    let Some(w) = world().await else { return };
+    let list =
+        w.h.ok(
+            Method::GET,
+            &format!("/tenants/{}/projects", w.t),
+            Value::Null,
+        )
+        .await;
+    let slugs: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(slugs, ["billing", "crm"], "{list}");
+    let crm = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["slug"] == "crm")
+        .unwrap();
+    assert_eq!(crm["template"]["version"], 1, "{list}");
+    w.h.ok(
+        Method::PUT,
+        &format!("/tenants/{}/secrets/key", w.t),
+        json!({ "value": SECRET_VALUE }),
+    )
+    .await;
+    let (s, _) =
+        w.h.api(
+            Method::DELETE,
+            &format!("/tenants/{}/secrets/key", w.t),
+            hosted_common::BOOT,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 204);
+    let (s, _) =
+        w.h.api(
+            Method::DELETE,
+            &format!("/tenants/{}/secrets/key", w.t),
+            hosted_common::BOOT,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 404);
+}

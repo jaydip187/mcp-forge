@@ -510,6 +510,55 @@
             "description": "[A-Za-z0-9_.-]{1,64}"
           }
         ]
+      },
+      "delete": {
+        "summary": "Remove a secret (every version)",
+        "x-scope": "secrets:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Secret name"
+          }
+        ]
       }
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/keys": {
@@ -894,6 +943,46 @@
             "description": "Invalid bundle (code validation) or not allowed by policy (code policy, fields: [{path, message}])"
           }
         }
+      },
+      "get": {
+        "summary": "List the tenant's projects (slug, name, template and version)",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projects"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          }
+        ]
       }
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}": {

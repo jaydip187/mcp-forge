@@ -13,7 +13,7 @@ use axum::http::Method;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch};
+use axum::routing::{delete, get, patch, put};
 use axum::{Json, Router};
 use forge_core::{Project, TenantId, ToolDef};
 use forge_store::{StoreError, TenantStore};
@@ -209,7 +209,17 @@ pub fn router() -> Router<HostedState> {
             .route(
                 &format!("{p}/projects/{{project}}/tools/{{tool}}"),
                 patch(patch_tool),
-            );
+            )
+            .route(&format!("{p}/secrets"), get(list_secrets))
+            .route(
+                &format!("{p}/secrets/{{name}}"),
+                put(put_secret).delete(delete_secret),
+            )
+            .route(
+                &format!("{p}/projects/{{project}}/keys"),
+                get(list_keys).post(create_key),
+            )
+            .route(&format!("{p}/keys/{{id}}"), delete(delete_key));
     }
     r
 }
@@ -394,4 +404,107 @@ async fn patch_tool(
     let ts = p.store(&s);
     let v = super::operator_api::patch_tool_core(&s, &ts, &pr, &tool, &b, &p.actor()).await?;
     Ok(Json(v))
+}
+
+// ---- secrets ---------------------------------------------------------------
+
+async fn list_secrets(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let ts = p.store(&s);
+    // Secret name → projects that use it, and whether it's set.
+    let mut uses: BTreeMap<String, (bool, Vec<String>)> = BTreeMap::new();
+    for pr in ts.list_projects().await? {
+        for (name, set) in summarize(&s, &ts, &pr).await?.secrets {
+            let e = uses.entry(name).or_insert((set, Vec::new()));
+            e.1.push(pr.slug.clone());
+        }
+    }
+    let secrets: Vec<Value> = ts
+        .list_secrets()
+        .await?
+        .into_iter()
+        .map(|x| {
+            json!({
+                "name": x.name,
+                "version": x.version,
+                "set_at": x.created_at,
+                "used_by": uses.get(&x.name).map(|u| u.1.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    let missing: Vec<Value> = uses
+        .iter()
+        .filter(|(_, (set, _))| !set)
+        .map(|(n, (_, projects))| json!({ "name": n, "projects": projects }))
+        .collect();
+    Ok(Json(json!({ "secrets": secrets, "missing": missing })))
+}
+
+async fn put_secret(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+    Json(b): Json<super::operator_api::SecretBody>,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let name = param(&params, "name");
+    super::operator_api::put_secret_core(&s, p.site.tenant.id, &name, &b.value, &p.actor()).await?;
+    Ok(Json(json!({ "name": name })))
+}
+
+async fn delete_secret(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    p.admin()?;
+    super::operator_api::delete_secret_core(
+        &s,
+        p.site.tenant.id,
+        &param(&params, "name"),
+        &p.actor(),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- API keys --------------------------------------------------------------
+
+async fn list_keys(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let pr = p.project(&s, &param(&params, "project")).await?;
+    Ok(Json(json!(p.store(&s).list_api_keys(pr.id).await?)))
+}
+
+async fn create_key(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+    Json(b): Json<forge_store::ApiKeyInput>,
+) -> PortalResult<(StatusCode, Json<Value>)> {
+    p.write()?;
+    p.admin()?;
+    let pr = p.project(&s, &param(&params, "project")).await?;
+    let v = super::operator_api::create_key_core(&p.store(&s), &pr, &b, &p.actor()).await?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn delete_key(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    p.admin()?;
+    let id: uuid::Uuid = param(&params, "id")
+        .parse()
+        .map_err(|_| PortalError::from(StoreError::NotFound("key")))?;
+    p.store(&s).delete_api_key_by_id(id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

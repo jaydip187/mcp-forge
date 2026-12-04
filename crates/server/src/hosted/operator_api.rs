@@ -37,8 +37,14 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/suspend", post(suspend))
         .route("/tenants/{tenant}/resume", post(resume))
         .route("/tenants/{tenant}/secrets", get(list_secrets))
-        .route("/tenants/{tenant}/secrets/{name}", put(put_secret))
-        .route("/tenants/{tenant}/projects", post(import_project))
+        .route(
+            "/tenants/{tenant}/secrets/{name}",
+            put(put_secret).delete(delete_secret),
+        )
+        .route(
+            "/tenants/{tenant}/projects",
+            post(import_project).get(list_projects),
+        )
         .route(
             "/tenants/{tenant}/projects/{project}/tools/{tool}",
             patch(patch_tool),
@@ -445,8 +451,8 @@ async fn delete_tenant(
 }
 
 #[derive(Deserialize)]
-struct SecretBody {
-    value: String,
+pub(crate) struct SecretBody {
+    pub(crate) value: String,
 }
 
 async fn put_secret(
@@ -457,28 +463,97 @@ async fn put_secret(
 ) -> OpResult<Json<Value>> {
     op.need("secrets:write")?;
     let t = tenant(&s, &t).await?;
+    let version = put_secret_core(&s, t.id, &name, &b.value, &op.creator()).await?;
+    Ok(Json(json!({ "name": name, "version": version })))
+}
+
+/// Sets a tenant secret (operator API and portal); the value is never
+/// returned or logged.
+pub(crate) async fn put_secret_core(
+    s: &HostedState,
+    tenant: TenantId,
+    name: &str,
+    value: &str,
+    by: &str,
+) -> OpResult<i32> {
     let mut errs = ValidationErrors::default();
-    if !is_valid_secret_name(&name) {
+    if !is_valid_secret_name(name) {
         errs.push(
             "name",
             "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
         );
     }
-    if b.value.is_empty() || b.value.len() > MAX_SECRET_BYTES {
+    if value.is_empty() || value.len() > MAX_SECRET_BYTES {
         errs.push("value", format!("must be 1 to {MAX_SECRET_BYTES} bytes"));
     }
     errs.into_result()?;
     let version = s
         .secrets
-        .put(t.id, &name, &b.value, Some(&op.creator()))
+        .put(tenant, name, value, Some(by))
         .await
         .map_err(OpError::Internal)?;
     // Tools using it must pick up the new value.
-    for p in s.store.tenant(t.id).list_projects().await? {
+    for p in s.store.tenant(tenant).list_projects().await? {
         s.changes.notify(p.id);
     }
-    tracing::info!(tenant = %t.slug, secret = %name, version, by = %op.name, "secret set");
-    Ok(Json(json!({ "name": name, "version": version })))
+    tracing::info!(secret = %name, version, by = %by, "secret set");
+    Ok(version)
+}
+
+async fn delete_secret(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, name)): Path<(String, String)>,
+) -> OpResult<StatusCode> {
+    op.need("secrets:write")?;
+    let t = tenant(&s, &t).await?;
+    delete_secret_core(&s, t.id, &name, &op.creator()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a tenant secret (operator API and portal).
+pub(crate) async fn delete_secret_core(
+    s: &HostedState,
+    tenant: TenantId,
+    name: &str,
+    by: &str,
+) -> OpResult<()> {
+    let ts = s.store.tenant(tenant);
+    if !ts.delete_secret(name).await? {
+        return Err(StoreError::NotFound("secret").into());
+    }
+    for p in ts.list_projects().await? {
+        s.changes.notify(p.id);
+    }
+    tracing::info!(secret = %name, by = %by, "secret removed");
+    Ok(())
+}
+
+async fn list_projects(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let mut out = Vec::new();
+    for p in ts.list_projects().await? {
+        let template = match ts.instance_for_project(p.id).await? {
+            Some(i) => {
+                let tpl = s
+                    .store
+                    .operator()
+                    .get_template(&i.template_id.to_string())
+                    .await?;
+                json!({ "slug": tpl.slug, "version": i.version })
+            }
+            None => Value::Null,
+        };
+        out.push(json!({ "slug": p.slug, "name": p.name, "id": p.id, "template": template }));
+    }
+    out.sort_by(|a, b| a["slug"].as_str().cmp(&b["slug"].as_str()));
+    Ok(Json(json!(out)))
 }
 
 async fn list_secrets(
@@ -501,10 +576,24 @@ async fn create_key(
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
-    let (key, secret) = ts.create_api_key(p.id, &b, Some(&op.creator())).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(create_key_core(&ts, &p, &b, &op.creator()).await?),
+    ))
+}
+
+/// Issues an MCP access key (operator API and portal); the key itself is
+/// in the answer, once.
+pub(crate) async fn create_key_core(
+    ts: &TenantStore,
+    p: &forge_core::Project,
+    b: &ApiKeyInput,
+    by: &str,
+) -> OpResult<Value> {
+    let (key, secret) = ts.create_api_key(p.id, b, Some(by)).await?;
     let mut v = json!(key);
     v["key"] = json!(secret);
-    Ok((StatusCode::CREATED, Json(v)))
+    Ok(v)
 }
 
 async fn delete_key(

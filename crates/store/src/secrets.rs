@@ -158,6 +158,38 @@ impl TenantStore {
         .transpose()
     }
 
+    /// Removes every version of secret `name`; `false` if it wasn't set.
+    /// Auth configs and connections that use it are touched, like
+    /// [`put_secret`](Self::put_secret).
+    pub async fn delete_secret(&self, name: &str) -> Result<bool, StoreError> {
+        let mut tx = self.secrets_tx().await?;
+        let gone = sqlx::query("DELETE FROM tenant_secrets WHERE name = $1")
+            .bind(name)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let ts = now();
+        let reference = format!("sealed:{name}");
+        sqlx::query(
+            "UPDATE auth_configs SET updated_at = $1 WHERE secret_ref = $2 OR strpos(kind, $3) > 0",
+        )
+        .bind(ts)
+        .bind(&reference)
+        .bind(quoted(name))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE db_connections SET updated_at = $1 WHERE dsn_ref = $2 OR strpos(settings, $3) > 0",
+        )
+        .bind(ts)
+        .bind(&reference)
+        .bind(quoted(name))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(gone > 0)
+    }
+
     /// Every set secret with what uses it, by name.
     pub async fn list_secrets(&self) -> Result<Vec<SecretInfo>, StoreError> {
         let mut tx = self.secrets_tx().await?;
