@@ -278,6 +278,7 @@ impl Fixture {
                     prompts: &[],
                     keep_removed,
                     dry_run,
+                    expect: None,
                 },
             )
             .await
@@ -325,6 +326,7 @@ async fn sync_first_creates_everything() {
                 prompts: std::slice::from_ref(&prompt),
                 keep_removed: false,
                 dry_run: false,
+                expect: None,
             },
         )
         .await
@@ -565,4 +567,112 @@ async fn sync_removing_a_chained_tool_is_reported() {
         .await;
     assert_eq!(r.tools_removed, ["b"]);
     assert_eq!(r.broken_chains, ["both"]);
+}
+
+#[tokio::test]
+async fn sync_refuses_a_stale_instance() {
+    let Some(f) = fixture().await else { return };
+    f.sync(
+        2,
+        &[],
+        &[st("a", http("a", "a"), None, DEFAULTS)],
+        false,
+        false,
+    )
+    .await;
+    // A sync decided on version 1 (read before the move to 2) is refused.
+    let vars = BTreeMap::new();
+    let r =
+        f.ts.sync_template(
+            f.project,
+            &TemplateSync {
+                template_id: f.template,
+                version: 1,
+                variables: &vars,
+                auths: &[],
+                conns: &[],
+                tools: &[],
+                resources: &[],
+                prompts: &[],
+                keep_removed: false,
+                dry_run: false,
+                expect: Some((1, &vars)),
+            },
+        )
+        .await;
+    assert!(
+        matches!(r, Err(forge_store::StoreError::Conflict(_))),
+        "{r:?}"
+    );
+    assert!(f.tool("a").await.is_some());
+    assert_eq!(
+        f.ts.instance_for_project(f.project)
+            .await
+            .unwrap()
+            .unwrap()
+            .version,
+        2
+    );
+}
+
+#[tokio::test]
+async fn sync_chain_calling_a_disabled_tool_is_reported() {
+    let Some(f) = fixture().await else { return };
+    let chain: ToolInput = serde_json::from_value(json!({
+        "name": "both", "description": "c",
+        "kind": { "type": "chain", "steps": [{ "tool": "a" }, { "tool": "b" }] }
+    }))
+    .unwrap();
+    f.sync(
+        1,
+        &[],
+        &[
+            st("a", http("a", "a"), None, DEFAULTS),
+            st("b", http("b", "b"), None, DEFAULTS),
+            st("both", chain.clone(), None, DEFAULTS),
+        ],
+        false,
+        false,
+    )
+    .await;
+    let r = f
+        .sync(
+            2,
+            &[],
+            &[
+                st("a", http("a", "a"), None, DEFAULTS),
+                st("both", chain, None, DEFAULTS),
+            ],
+            true,
+            false,
+        )
+        .await;
+    assert_eq!(r.tools_disabled, ["b"]);
+    assert_eq!(r.broken_chains, ["both"]);
+}
+
+#[tokio::test]
+async fn sync_needs_setup_clears_an_enabled_edit() {
+    let Some(f) = fixture().await else { return };
+    let mut t = st("list", http("list_items", "l"), None, DEFAULTS);
+    t.needs_setup = true;
+    f.sync(1, &[], &[t.clone()], false, false).await;
+    // The operator turns it on by hand (an `enabled` edit) after setup.
+    let def = f.tool("list_items").await.unwrap();
+    let mut on = def.input();
+    on.enabled = true;
+    f.ts.update_tool(f.project, def.id, &on).await.unwrap();
+    // A later version needs a new secret: off again until it's set.
+    f.sync(2, &[], &[t], false, false).await;
+    assert!(!f.tool("list_items").await.unwrap().enabled);
+    // Once it's set, the tool comes back on.
+    f.sync(
+        2,
+        &[],
+        &[st("list", http("list_items", "l"), None, DEFAULTS)],
+        false,
+        false,
+    )
+    .await;
+    assert!(f.tool("list_items").await.unwrap().enabled);
 }

@@ -247,8 +247,10 @@ pub(crate) async fn instantiate(
             project.id,
             &version,
             &b.variables,
+            &b.variables.keys().cloned().collect(),
             b.keep_removed,
             dry_run,
+            None,
         )
         .await?;
         if !dry_run {
@@ -306,8 +308,18 @@ async fn update(
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let t = tenant(&s, &t).await?;
     let p = s.store.tenant(t.id).get_project_by_slug(&project).await?;
-    let (from, to, applied) =
-        apply_update(&s, &t, p.id, b.to_version, None, &op.creator(), b.dry_run).await?;
+    let (from, to, applied) = apply_update(
+        &s,
+        &t,
+        p.id,
+        b.to_version,
+        None,
+        &op.creator(),
+        b.dry_run,
+        false,
+    )
+    .await?
+    .ok_or_else(|| OpError::Internal("update without a result".into()))?;
     Ok(Json(json!({
         "from": from,
         "to": to,
@@ -328,7 +340,8 @@ enum RolloutSetting {
 
 #[derive(Deserialize)]
 struct InstancePatch {
-    variables: Option<BTreeMap<String, String>>,
+    /// `null` unsets a variable.
+    variables: Option<BTreeMap<String, Option<String>>>,
     rollout: Option<RolloutSetting>,
     keep_removed: Option<bool>,
 }
@@ -360,8 +373,10 @@ async fn patch_instance(
                 Some(vars),
                 &op.creator(),
                 false,
+                false,
             )
-            .await?;
+            .await?
+            .ok_or_else(|| OpError::Internal("update without a result".into()))?;
             json!(applied.report)
         }
         None => Value::Null,

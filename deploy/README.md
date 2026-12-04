@@ -221,7 +221,8 @@ curl -s -X POST $API/tenants/acme/projects/crm/update -H "Authorization: Bearer 
 - `POST /tenants/{t}/projects/{p}/update` with `{"to_version": n, "dry_run": true}` (both
   optional) moves an instance to a version: the latest published one by default, or an older one
   to roll back. It checks the tenant's policy like a bundle import.
-- `PATCH /tenants/{t}/projects/{p}/instance` changes `variables` (applied at once), `rollout`
+- `PATCH /tenants/{t}/projects/{p}/instance` changes `variables` (applied at once; `null` unsets
+  one), `rollout`
   (`manual`, `auto`, or `template` to follow the template) and `keep_removed`.
 - `PATCH /tenants/{t}/projects/{p}/tools/{tool}` changes `enabled`, `description`, `tags`,
   `response_shape` and `require_approval`; on a template tool only the overridable ones (422
@@ -235,7 +236,8 @@ New tools are added (disabled while their secret isn't set). Tools the version r
 deleted, or disabled when the instance has `keep_removed`. Resources and prompts become the
 version's. Chain tools left calling a missing tool are listed under `broken_chains`. If the new
 version needs a variable the instance has no value for, or the tenant's policy refuses it, the
-update fails, is recorded with `ok: false`, and the instance stays on its version.
+update fails, is recorded with `ok: false`, and the instance stays on its version. A value for a
+variable the version doesn't declare is kept (for a rollback) but not used.
 
 ### Rollout
 

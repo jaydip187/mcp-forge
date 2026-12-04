@@ -1445,8 +1445,12 @@
                   "variables": {
                     "type": "object",
                     "additionalProperties": {
-                      "type": "string"
-                    }
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "description": "null unsets a variable"
                   },
                   "rollout": {
                     "type": "string",

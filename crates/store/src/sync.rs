@@ -48,7 +48,14 @@ pub struct TemplateSync<'a> {
     pub keep_removed: bool,
     /// Report without writing.
     pub dry_run: bool,
+    /// The instance's version and variables this sync was decided from:
+    /// when the locked row no longer matches, the sync is refused with
+    /// [`STALE_INSTANCE`] (another update got there first).
+    pub expect: Option<(i32, &'a BTreeMap<String, String>)>,
 }
+
+/// The conflict message when the instance changed under a sync.
+pub const STALE_INSTANCE: &str = "the instance changed while it was being updated; try again";
 
 /// Names per outcome.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -122,13 +129,21 @@ impl TenantStore {
 
         let pid = project_id.to_string();
         let mut tx = self.pg_tx().await?;
-        let locked: Option<(String,)> =
-            sqlx::query_as("SELECT id FROM template_instances WHERE project_id = $1 FOR UPDATE")
-                .bind(&pid)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if locked.is_none() {
+        let locked: Option<(i32, String)> = sqlx::query_as(
+            "SELECT version, variables FROM template_instances WHERE project_id = $1 FOR UPDATE",
+        )
+        .bind(&pid)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((locked_version, locked_vars)) = locked else {
             return Err(StoreError::NotFound("template instance"));
+        };
+        if let Some((version, vars)) = s.expect {
+            let current: BTreeMap<String, String> =
+                crate::from_json(&locked_vars, "instance variables")?;
+            if locked_version != version || &current != vars {
+                return Err(StoreError::Conflict(STALE_INSTANCE.into()));
+            }
         }
 
         let mut report = SyncReport::default();
@@ -325,12 +340,17 @@ impl TenantStore {
                 fresh.push((st, input));
                 continue;
             };
-            let kept: BTreeSet<String> = cur
+            let mut kept: BTreeSet<String> = cur
                 .overrides
                 .fields
                 .intersection(&st.overridable)
                 .cloned()
                 .collect();
+            if st.needs_setup {
+                // Off until its secret is set; then the template's value
+                // applies, not the value this forced.
+                kept.remove("enabled");
+            }
             let mut merged = merge_overrides(
                 &cur.input(),
                 &Overrides {
@@ -537,7 +557,12 @@ impl TenantStore {
         .into_iter()
         .map(ToolDef::try_from)
         .collect::<Result<_, _>>()?;
-        let names: BTreeSet<&str> = after.iter().map(|t| t.name.as_str()).collect();
+        // A chain can't call a disabled tool either.
+        let names: BTreeSet<&str> = after
+            .iter()
+            .filter(|t| t.enabled)
+            .map(|t| t.name.as_str())
+            .collect();
         for t in &after {
             if let ToolKind::Chain(c) = &t.kind {
                 if c.steps.iter().any(|st| !names.contains(st.tool.as_str())) {

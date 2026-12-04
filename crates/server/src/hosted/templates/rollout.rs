@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forge_core::{TemplateVersion, Tenant, VersionStatus};
+use forge_core::{TemplateVersion, Tenant, ValidationErrors, VersionStatus};
 use forge_hosted::policy::{check_bundle, PolicyReport};
-use forge_store::{StoreError, SyncReport, SyncTool, TemplateSync};
+use forge_store::{StoreError, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -19,23 +19,42 @@ pub struct Applied {
     pub policy: PolicyReport,
 }
 
-/// Renders `version` with `vars` for `tenant` and syncs the project's
-/// instance to it.
+/// Renders `version` for `tenant` and syncs the project's instance to it.
+/// `vars` are the variables the instance keeps (a rollback may need ones
+/// this version doesn't declare, so those are kept but not rendered);
+/// `given` are the names the caller just supplied, which must be declared.
+/// `expect` is the instance state the caller decided from.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn sync_instance(
     state: &HostedState,
     tenant: &Tenant,
     project_id: Uuid,
     version: &TemplateVersion,
     vars: &BTreeMap<String, String>,
+    given: &BTreeSet<String>,
     keep_removed: bool,
     dry_run: bool,
+    expect: Option<(i32, &BTreeMap<String, String>)>,
 ) -> OpResult<Applied> {
     let document = version
         .document
         .as_deref()
         .ok_or_else(|| OpError::Internal("template version loaded without its document".into()))?;
     let doc = parse_template(document)?;
-    let filled = check_vars(&doc, vars)?;
+    let mut errs = ValidationErrors::default();
+    for name in given.iter().filter(|n| !doc.variables.contains_key(*n)) {
+        errs.push(
+            format!("variables.{name}"),
+            "the template has no such variable",
+        );
+    }
+    errs.into_result()?;
+    let declared: BTreeMap<String, String> = vars
+        .iter()
+        .filter(|(k, _)| doc.variables.contains_key(*k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let filled = check_vars(&doc, &declared)?;
     let mut bundle = render(&doc, &filled)?;
     shape_check(&bundle)?;
     let ts = state.store.tenant(tenant.id);
@@ -83,6 +102,7 @@ pub(crate) async fn sync_instance(
                 prompts: &bundle.prompts,
                 keep_removed,
                 dry_run,
+                expect,
             },
         )
         .await?;
@@ -106,62 +126,95 @@ pub(crate) fn require_published(v: TemplateVersion) -> OpResult<TemplateVersion>
 
 /// Moves a project's instance to version `to` (the latest published one
 /// when `None`; an older one is a rollback), with `vars_patch` merged into
-/// its variables. Records the attempt, failed or not, unless `dry_run`.
-/// Returns the versions it moved from and to.
+/// its variables (`None` unsets one). With `forward_only` (rollouts), an
+/// instance already on that version or a newer one is left alone and
+/// `None` is returned. Records the attempt, failed or not, unless
+/// `dry_run`. Returns the versions it moved from and to.
+#[allow(clippy::too_many_arguments)]
 pub async fn apply_update(
     state: &HostedState,
     tenant: &Tenant,
     project_id: Uuid,
     to: Option<i32>,
-    vars_patch: Option<BTreeMap<String, String>>,
+    vars_patch: Option<BTreeMap<String, Option<String>>>,
     by: &str,
     dry_run: bool,
-) -> OpResult<(i32, i32, Applied)> {
+    forward_only: bool,
+) -> OpResult<Option<(i32, i32, Applied)>> {
     let ts = state.store.tenant(tenant.id);
-    let inst = ts
-        .instance_for_project(project_id)
-        .await?
-        .ok_or(StoreError::NotFound("template instance"))?;
     let op = state.store.operator();
-    let version = match to {
-        Some(n) => op.get_version(inst.template_id, n).await?,
-        None => op
-            .latest_published(inst.template_id)
+    let patch = vars_patch.unwrap_or_default();
+    let given: BTreeSet<String> = patch
+        .iter()
+        .filter(|(_, v)| v.is_some())
+        .map(|(k, _)| k.clone())
+        .collect();
+    // Decided from an unlocked read; the sync refuses if the instance
+    // changed since, and this tries once more from the new state.
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let inst = ts
+            .instance_for_project(project_id)
             .await?
-            .ok_or_else(|| StoreError::Conflict("the template has no published version".into()))?,
-    };
-    let version = require_published(version)?;
-    let mut vars = inst.variables.clone();
-    vars.extend(vars_patch.unwrap_or_default());
-    let result = sync_instance(
-        state,
-        tenant,
-        project_id,
-        &version,
-        &vars,
-        inst.keep_removed,
-        dry_run,
-    )
-    .await;
-    if !dry_run {
-        let (ok, report) = match &result {
-            Ok(a) => (true, json!(a.report)),
-            Err(e) => (false, e.describe()),
+            .ok_or(StoreError::NotFound("template instance"))?;
+        let version = match to {
+            Some(n) => op.get_version(inst.template_id, n).await?,
+            None => op
+                .latest_published(inst.template_id)
+                .await?
+                .ok_or_else(|| {
+                    StoreError::Conflict("the template has no published version".into())
+                })?,
         };
-        ts.record_update(
-            inst.id,
-            Some(inst.version),
-            version.version,
-            ok,
-            &report,
-            by,
+        let version = require_published(version)?;
+        if forward_only && inst.version >= version.version {
+            return Ok(None);
+        }
+        let mut vars = inst.variables.clone();
+        for (k, v) in &patch {
+            match v {
+                Some(v) => vars.insert(k.clone(), v.clone()),
+                None => vars.remove(k),
+            };
+        }
+        let result = sync_instance(
+            state,
+            tenant,
+            project_id,
+            &version,
+            &vars,
+            &given,
+            inst.keep_removed,
+            dry_run,
+            Some((inst.version, &inst.variables)),
         )
-        .await?;
+        .await;
+        if attempt < 2
+            && matches!(&result, Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE)
+        {
+            continue;
+        }
+        if !dry_run {
+            let (ok, report) = match &result {
+                Ok(a) => (true, json!(a.report)),
+                Err(e) => (false, e.describe()),
+            };
+            ts.record_update(
+                inst.id,
+                Some(inst.version),
+                version.version,
+                ok,
+                &report,
+                by,
+            )
+            .await?;
+        }
+        if let Err(e) = &result {
+            tracing::info!(tenant = %tenant.slug, project = %project_id, to = version.version, error = %e.describe(), "template update failed");
+        }
+        return Ok(Some((inst.version, version.version, result?)));
     }
-    if let Err(e) = &result {
-        tracing::info!(tenant = %tenant.slug, project = %project_id, to = version.version, error = %e.describe(), "template update failed");
-    }
-    Ok((inst.version, version.version, result?))
 }
 
 /// Instances an auto rollout updates per batch.
@@ -278,10 +331,13 @@ pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreErro
                 None,
                 "rollout",
                 false,
+                true,
             )
             .await
             {
-                Ok(_) => ok += 1,
+                Ok(Some(_)) => ok += 1,
+                // Already there (another update got to it first).
+                Ok(None) => {}
                 Err(_) => failed += 1,
             }
         }

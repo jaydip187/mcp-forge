@@ -165,7 +165,7 @@ pub use pg::PgRoles;
 pub use secrets::{is_valid_secret_name, SecretInfo, SecretRow};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 #[cfg(feature = "pg")]
-pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync};
+pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 #[cfg(feature = "pg")]
 pub use templates::NewTemplate;
 pub use tenant::TenantStore;

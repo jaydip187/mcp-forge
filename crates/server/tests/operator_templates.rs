@@ -479,3 +479,45 @@ async fn rollout_continues_past_failures() {
         assert_eq!(last_update(&h, t).await["ok"], true);
     }
 }
+
+#[tokio::test]
+async fn removed_variable_doesnt_strand_instance() {
+    let Some(t) = setup().await else { return };
+    let with_region = doc("v1", false, "[description]").replacen(
+        "variables:\n",
+        "variables:\n  region: { type: string }\n",
+        1,
+    );
+    t.version(&with_region).await;
+    t.h.ok(
+        Method::POST,
+        &format!("/tenants/{}/projects?dry_run=false", t.tenant),
+        json!({ "slug": "crm", "name": "CRM", "template": t.template,
+                "variables": { "api": "https://api.example.com", "region": "eu" } }),
+    )
+    .await;
+    // v2 no longer declares `region`; the stored value doesn't block the update.
+    t.version(&doc("v2", false, "[description]")).await;
+    let up =
+        t.h.ok(Method::POST, &t.p("crm", "/update"), json!({}))
+            .await;
+    assert_eq!(up["to"], 2, "{up}");
+    // A variable can be unset with null; an unknown one is still refused.
+    let r =
+        t.h.ok(
+            Method::PATCH,
+            &t.p("crm", "/instance"),
+            json!({ "variables": { "region": null } }),
+        )
+        .await;
+    assert!(r["instance"]["variables"].get("region").is_none(), "{r}");
+    let (st, v) =
+        t.h.api(
+            Method::PATCH,
+            &t.p("crm", "/instance"),
+            BOOT,
+            json!({ "variables": { "nope": "x" } }),
+        )
+        .await;
+    assert_eq!(st, 422, "{v}");
+}
