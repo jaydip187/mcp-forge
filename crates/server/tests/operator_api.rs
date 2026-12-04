@@ -545,6 +545,10 @@ async fn openapi_document_lists_every_route() {
         ("get", "/operator/v1/tenants/{tenant}/mcp-endpoints"),
         ("get", "/operator/v1/tenants/{tenant}/calls"),
         ("post", "/operator/v1/tenants/{tenant}/projects"),
+        (
+            "patch",
+            "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}",
+        ),
     ] {
         assert!(
             paths.get(path).and_then(|p| p.get(method)).is_some(),

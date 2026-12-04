@@ -13,12 +13,14 @@ RUN npm run build
 
 # 2. The binary.
 FROM rust:1.91-bookworm AS build
+# `hosted` builds the multi-tenant mode (deploy/compose.hosted.yml).
+ARG FEATURES=""
 WORKDIR /src
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p mcp-forge \
+    cargo build --release --locked -p mcp-forge ${FEATURES:+--features $FEATURES} \
     && cp target/release/mcp-forge /usr/local/bin/mcp-forge
 
 # 3. Runtime: no compilers, a non-root user, data in a volume.

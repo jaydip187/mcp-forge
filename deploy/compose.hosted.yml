@@ -1,0 +1,57 @@
+# Hosted mode on one machine, for trying it out: Postgres plus mcp-forge
+# with path routing on localhost (http://localhost:7410/t/<tenant>/mcp/<project>).
+#
+#   openssl rand -hex 32 > deploy/kek.hex
+#   export MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN=$(openssl rand -hex 32)
+#   docker compose -f deploy/compose.hosted.yml up --build
+#
+# Not for production as is: the passwords below are placeholders, the KEK is
+# a local file (use aws-kms: in production), and traffic is plain HTTP.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-roles.sql:/roles.sql:ro
+      # Runs postgres-roles.sql on the first start.
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "mcp_forge"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build:
+      context: ..
+      args:
+        FEATURES: hosted
+    image: mcp-forge:hosted
+    command: ["migrate"]
+    environment:
+      MCP_FORGE_MIGRATE_DATABASE_URL: postgres://postgres:postgres@postgres/mcp_forge
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp-forge:
+    image: mcp-forge:hosted
+    command: ["serve", "--mode", "hosted"]
+    ports:
+      - "127.0.0.1:7410:7410"
+    environment:
+      MCP_FORGE_DATABASE_URL: postgres://forge_app:app-password@postgres/mcp_forge
+      MCP_FORGE_OPERATOR_DATABASE_URL: postgres://forge_operator:operator-password@postgres/mcp_forge
+      MCP_FORGE_BASE_DOMAIN: localhost
+      MCP_FORGE_PUBLIC_SCHEME: http
+      MCP_FORGE_KMS: local:/run/secrets/kek.hex
+      MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN: ${MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN:?set a bootstrap token}
+    volumes:
+      - ./kek.hex:/run/secrets/kek.hex:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

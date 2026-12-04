@@ -6,7 +6,7 @@ use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{header::AUTHORIZATION, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
@@ -39,6 +39,10 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/secrets", get(list_secrets))
         .route("/tenants/{tenant}/secrets/{name}", put(put_secret))
         .route("/tenants/{tenant}/projects", post(import_project))
+        .route(
+            "/tenants/{tenant}/projects/{project}/tools/{tool}",
+            patch(patch_tool),
+        )
         .route(
             "/tenants/{tenant}/projects/{project}/keys",
             post(create_key),
@@ -647,4 +651,29 @@ async fn import_project(
             "dry_run": dry_run,
         })),
     ))
+}
+
+#[derive(Deserialize)]
+struct ToolPatch {
+    enabled: bool,
+}
+
+/// Turns a tool on or off (tools whose secret wasn't set are imported off).
+async fn patch_tool(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, project, tool)): Path<(String, String, String)>,
+    Json(b): Json<ToolPatch>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let p = ts.get_project_by_slug(&project).await?;
+    let def = ts.get_tool_by_name(p.id, &tool).await?;
+    let mut input = def.input();
+    input.enabled = b.enabled;
+    let def = ts.update_tool(p.id, def.id, &input).await?;
+    s.changes.notify(p.id);
+    tracing::info!(tenant = %t.slug, project = %p.slug, tool = %def.name, enabled = def.enabled, by = %op.name, "tool changed");
+    Ok(Json(json!({ "name": def.name, "enabled": def.enabled })))
 }

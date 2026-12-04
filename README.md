@@ -51,6 +51,7 @@ and to spec URLs you import on purpose. No telemetry.
 - [Call log](#call-log)
 - [Security model](#security-model)
 - [Docker](#docker)
+- [Hosted mode (preview)](#hosted-mode-preview)
 - [CLI reference](#cli-reference)
 - [Troubleshooting](#troubleshooting)
 - [Building from source](#building-from-source)
@@ -636,6 +637,17 @@ docker logs mcp-forge          # "mcp-forge listening …"
   There is no OS keychain inside a container.
 - Clients connect over HTTP with `Authorization: Bearer <token>`. stdio needs the binary on the
   client's machine.
+
+## Hosted mode (preview)
+
+Builds with `--features hosted` can also run as a multi-tenant service on Postgres:
+`mcp-forge serve --mode hosted`. Tenants get their own projects, sealed secrets, access keys,
+rate limits and egress rules, kept apart by Postgres row-level security; an operator manages
+them through the `/operator/v1` API. Self-hosted mode is unchanged.
+
+[deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
+setup, the environment variables, an operator quick start and what the preview doesn't do yet.
+[`deploy/compose.hosted.yml`](deploy/compose.hosted.yml) runs it on one machine.
 
 ## CLI reference
 

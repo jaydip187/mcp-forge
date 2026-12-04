@@ -1,0 +1,120 @@
+//! A hosted server on the Postgres test database, driven over HTTP only.
+#![allow(dead_code)]
+
+use std::net::SocketAddr;
+
+use mcp_forge::hosted::{router, startup, HostedArgs, HostedState};
+use reqwest::Method;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::ServiceExt;
+use serde_json::Value;
+
+pub const BASE: &str = "mcp.test";
+pub const BOOT: &str = "bootstrap-token-for-tests-0123456789abcdef";
+
+pub struct Hosted {
+    pub state: HostedState,
+    pub addr: SocketAddr,
+    _kek: tempfile::NamedTempFile,
+}
+
+pub type Client = rmcp::service::RunningService<rmcp::RoleClient, ()>;
+
+impl Hosted {
+    /// `None` when `MCP_FORGE_PG_ADMIN_URL` isn't set. With `open_egress`,
+    /// tools may reach loopback (for a local mock upstream); otherwise the
+    /// hosted egress guard is the real one.
+    pub async fn start(db: &str, open_egress: bool) -> Option<Self> {
+        forge_store::pg_test::store(db).await?;
+        let kek = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(kek.path(), "5e".repeat(32)).unwrap();
+        let args = HostedArgs {
+            database_url: forge_store::pg_test::url_for(db, "forge_app"),
+            operator_database_url: forge_store::pg_test::url_for(db, "forge_operator"),
+            base_domain: Some(BASE.into()),
+            kms: Some(format!("local:{}", kek.path().display())),
+            public_scheme: "https".into(),
+            bootstrap_token: Some(BOOT.into()),
+            purge_grace_days: 30,
+        };
+        let mut state = startup::prepare(&args).await.unwrap();
+        if open_egress {
+            let gate = state.exec.gate.clone().unwrap();
+            state.exec = forge_mcp::Executors::new(state.secrets.clone()).with_gate(gate);
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Some(Self {
+            state,
+            addr,
+            _kek: kek,
+        })
+    }
+
+    pub fn http(&self, host: &str) -> reqwest::Client {
+        reqwest::Client::builder()
+            .resolve(host, self.addr)
+            .build()
+            .unwrap()
+    }
+
+    pub fn url(&self, host: &str, path: &str) -> String {
+        format!("http://{host}:{}{path}", self.addr.port())
+    }
+
+    /// The operator API on the base host: status and JSON body.
+    pub async fn api(&self, method: Method, path: &str, token: &str, body: Value) -> (u16, Value) {
+        let mut req = self
+            .http(BASE)
+            .request(method, self.url(BASE, &format!("/operator/v1{path}")))
+            .bearer_auth(token);
+        if !body.is_null() {
+            req = req.json(&body);
+        }
+        let r = req.send().await.unwrap();
+        let status = r.status().as_u16();
+        (status, r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// [`api`](Self::api) with the bootstrap token, asserting success.
+    pub async fn ok(&self, method: Method, path: &str, body: Value) -> Value {
+        let (status, v) = self.api(method.clone(), path, BOOT, body).await;
+        assert!(
+            (200..300).contains(&status),
+            "{method} {path}: {status} {v}"
+        );
+        v
+    }
+
+    /// An MCP client on `<tenant>.mcp.test/mcp/<project>`.
+    pub async fn connect(&self, tenant: &str, project: &str, key: &str) -> Client {
+        let host = format!("{tenant}.{BASE}");
+        let config = StreamableHttpClientTransportConfig::with_uri(
+            self.url(&host, &format!("/mcp/{project}")),
+        )
+        .auth_header(key);
+        ().serve(StreamableHttpClientTransport::with_client(
+            self.http(&host),
+            config,
+        ))
+        .await
+        .unwrap()
+    }
+}
+
+/// A tool call's error flag and text.
+pub async fn call(c: &Client, tool: &str) -> (bool, String) {
+    let r = c
+        .call_tool(rmcp::model::CallToolRequestParams::new(tool.to_owned()))
+        .await
+        .unwrap();
+    let text = r
+        .content
+        .iter()
+        .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+        .collect::<String>();
+    (r.is_error == Some(true), text)
+}

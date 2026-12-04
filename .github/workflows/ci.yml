@@ -54,6 +54,36 @@ jobs:
       - name: test
         run: cargo test --workspace
 
+  hosted:
+    name: Hosted mode on Postgres
+    needs: ui
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      MCP_FORGE_PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy (hosted)
+        run: cargo clippy --workspace --features mcp-forge/hosted --all-targets -- -D warnings
+      - name: test (hosted)
+        run: cargo test -p mcp-forge -p forge-store -p forge-hosted --features mcp-forge/hosted
+
   sql-containers:
     name: SQL read-only layers (Postgres / MySQL in Docker)
     runs-on: ubuntu-latest
