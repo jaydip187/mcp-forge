@@ -3,6 +3,20 @@
 //! JSON bodies can have nulls stripped and be transformed by a jq expression
 //! (via jaq). Any body is then capped at a size limit with a notice saying
 //! how much was cut.
+//!
+//! jq runs on a small pool of worker threads, never on the caller's thread:
+//! an expression gets [`SHAPE_TIMEOUT`] to finish and at most
+//! [`MAX_SHAPE_OUTPUTS`] results. jaq can't be interrupted, so a runaway
+//! expression keeps its worker busy after the caller has given up; with
+//! [`SHAPE_WORKERS`] workers, runaways can tie up at most that many cores,
+//! and once all are busy and the queue is full, shaping fails fast instead
+//! of piling up. Known limitation: an expression that recurses without
+//! bound (`def f: 1 + f; f`) overflows the worker's stack, which aborts the
+//! process. Only people who can edit tools can set expressions.
+
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use jaq_core::load::{Arena, File, Loader};
 use jaq_core::{data, unwrap_valr, Compiler, Ctx, Vars};
@@ -10,7 +24,40 @@ use jaq_json::Val;
 use serde_json::Value;
 
 /// More outputs than this from one expression is treated as a runaway filter.
-const MAX_OUTPUTS: usize = 10_000;
+pub const MAX_SHAPE_OUTPUTS: usize = 10_000;
+/// How long one expression may run.
+pub const SHAPE_TIMEOUT: Duration = Duration::from_millis(1_000);
+const SHAPE_WORKERS: usize = 4;
+const SHAPE_QUEUE: usize = 16;
+const SHAPE_STACK: usize = 64 * 1024 * 1024;
+
+type Job = (String, Value, SyncSender<Result<Value, String>>);
+
+/// The shared jq workers, started on first use.
+fn workers() -> &'static SyncSender<Job> {
+    static POOL: OnceLock<SyncSender<Job>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<Job>(SHAPE_QUEUE);
+        let rx = Arc::new(Mutex::new(rx));
+        for i in 0..SHAPE_WORKERS {
+            let rx = rx.clone();
+            std::thread::Builder::new()
+                .name(format!("jq-{i}"))
+                .stack_size(SHAPE_STACK)
+                .spawn(move || loop {
+                    let job = rx
+                        .lock()
+                        .map_err(|_| ())
+                        .and_then(|r| r.recv().map_err(|_| ()));
+                    let Ok((expr, input, reply)) = job else { break };
+                    // The caller may have timed out and gone; that's fine.
+                    let _ = reply.send(run(&expr, &input));
+                })
+                .expect("spawning a jq worker thread");
+        }
+        tx
+    })
+}
 
 /// Per-project shaping settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +117,26 @@ fn describe(errs: &impl std::fmt::Debug) -> String {
 }
 
 /// Runs `expr` on `input`: no output → `null`, one → that value, many → array.
+/// Runs on the jq workers with a time limit (see the module docs).
 pub fn apply(expr: &str, input: &Value) -> Result<Value, String> {
+    let (reply, answer) = mpsc::sync_channel(1);
+    match workers().try_send((expr.to_owned(), input.clone(), reply)) {
+        Ok(()) => {}
+        Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+            return Err("response shaping is busy; try again".into())
+        }
+    }
+    match answer.recv_timeout(SHAPE_TIMEOUT) {
+        Ok(r) => r,
+        Err(RecvTimeoutError::Timeout) => Err(format!(
+            "the response shape took longer than {} ms and was stopped",
+            SHAPE_TIMEOUT.as_millis()
+        )),
+        Err(RecvTimeoutError::Disconnected) => Err("the response shape failed to run".into()),
+    }
+}
+
+fn run(expr: &str, input: &Value) -> Result<Value, String> {
     let filter = compile(expr)?;
     let text = serde_json::to_string(input).expect("JSON serializes");
     let val =
@@ -79,9 +145,9 @@ pub fn apply(expr: &str, input: &Value) -> Result<Value, String> {
     let mut outputs = Vec::new();
     for out in filter.id.run((ctx, val)).map(unwrap_valr) {
         let v = out.map_err(|e| format!("{e}"))?;
-        if outputs.len() >= MAX_OUTPUTS {
+        if outputs.len() >= MAX_SHAPE_OUTPUTS {
             return Err(format!(
-                "the expression produced more than {MAX_OUTPUTS} results"
+                "the response shape produced more than {MAX_SHAPE_OUTPUTS} results"
             ));
         }
         let rendered = v.to_string();

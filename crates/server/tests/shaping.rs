@@ -330,3 +330,34 @@ async fn tool_search_mode() {
     client.cancel().await.unwrap();
     let _ = &h.pid;
 }
+
+/// Stage 30: a runaway shape is stopped after the time limit; the agent gets
+/// the unshaped response with a notice, and other tools keep shaping.
+#[tokio::test]
+async fn runaway_shape_times_out_and_falls_back() {
+    let h = H::start().await;
+    h.tool(
+        "slow_users",
+        "GET",
+        "/users",
+        &[],
+        Some("last(range(1e12))"),
+    )
+    .await;
+    h.tool("user_ids", "GET", "/users", &[], Some("map(.id)"))
+        .await;
+    let client = h.mcp().await;
+    let t = std::time::Instant::now();
+    let r = client
+        .call_tool(call("slow_users", json!({})))
+        .await
+        .unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    let out = text(&r);
+    assert!(out.contains("response_shape not applied"), "{out}");
+    assert!(out.contains("took longer than 1000 ms"), "{out}");
+    assert!(out.contains("Ada"), "unshaped body follows: {out}");
+    let r = client.call_tool(call("user_ids", json!({}))).await.unwrap();
+    assert_eq!(text(&r), "[1,2]");
+    client.cancel().await.unwrap();
+}

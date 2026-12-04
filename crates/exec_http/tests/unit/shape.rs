@@ -117,3 +117,29 @@ fn shape_body_pipeline() {
     let s = shape_body(body, Some("application/json"), None, &tiny);
     assert!(s.truncated && s.text.starts_with(r#"{"items":["#));
 }
+
+#[test]
+fn runaway_filter_times_out() {
+    let t = std::time::Instant::now();
+    let e = apply("last(range(1e12))", &json!(null)).unwrap_err();
+    assert!(e.contains("took longer than"), "{e}");
+    assert!(t.elapsed() < std::time::Duration::from_secs(3));
+}
+
+#[test]
+fn endless_outputs_are_capped() {
+    let e = apply("repeat(1)", &json!(null)).unwrap_err();
+    assert!(e.contains("more than 10000 results"), "{e}");
+}
+
+#[test]
+fn shaping_still_works_after_a_timeout() {
+    let _ = apply("last(range(1e12))", &json!(null));
+    assert_eq!(apply(".a", &json!({ "a": 2 })).unwrap(), json!(2));
+}
+
+#[test]
+fn compile_errors_are_unchanged() {
+    let e = apply(".a |", &json!(null)).unwrap_err();
+    assert!(e.starts_with("can't parse the expression"), "{e}");
+}
