@@ -51,7 +51,18 @@ pub async fn serve(uri: Uri) -> Response {
     }
 }
 
-fn with_headers(body: Vec<u8>, mime: &str, cache: &'static str, status: StatusCode) -> Response {
+/// A built UI file and its MIME type.
+#[cfg(feature = "hosted")]
+pub(crate) fn file(path: &str) -> Option<(Vec<u8>, String)> {
+    Assets::get(path).map(|f| (f.data.into_owned(), f.metadata.mimetype().to_owned()))
+}
+
+pub(crate) fn with_headers(
+    body: Vec<u8>,
+    mime: &str,
+    cache: &'static str,
+    status: StatusCode,
+) -> Response {
     let mut resp = (status, body).into_response();
     let h = resp.headers_mut();
     if let Ok(v) = HeaderValue::from_str(mime) {

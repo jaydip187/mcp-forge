@@ -232,7 +232,9 @@ async fn return_to_only_same_host_paths() {
         let page = b.follow(u.as_str()).await;
         assert_eq!(page.status, 200, "{next}: {}", page.body);
         assert_eq!(page.url.host_str(), Some(host(&t).as_str()), "{next}");
-        assert!(page.body.contains("signed in"), "{next}: {}", page.body);
+        // Back on the tenant's own portal.
+        assert_eq!(page.url.path(), "/", "{next}");
+        assert!(page.body.contains("forge-portal"), "{next}: {}", page.body);
     }
 }
 

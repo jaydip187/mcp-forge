@@ -13,6 +13,7 @@ pub mod resolve;
 pub mod signin;
 pub mod startup;
 pub mod templates;
+mod ui;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,6 +83,15 @@ pub struct HostedArgs {
     /// (comma-separated addresses), for per-client rate limits.
     #[arg(long, env = "MCP_FORGE_TRUSTED_PROXIES", value_delimiter = ',')]
     pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// Which pages to serve: the tenant portal on tenant sites, the
+    /// operator console on the base domain, or neither.
+    #[arg(
+        long,
+        env = "MCP_FORGE_UI",
+        default_value = "portal",
+        value_parser = ["portal", "console+portal", "none"]
+    )]
+    pub ui: String,
 }
 
 /// Validated hosted settings.
@@ -93,6 +103,10 @@ pub struct HostedConfig {
     pub bootstrap_token: Option<String>,
     pub purge_grace: Duration,
     pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// Serve the tenant portal on tenant sites.
+    pub portal: bool,
+    /// Serve the operator console on the base domain.
+    pub console: bool,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -106,6 +120,8 @@ impl std::fmt::Debug for HostedConfig {
             )
             .field("purge_grace", &self.purge_grace)
             .field("trusted_proxies", &self.trusted_proxies)
+            .field("portal", &self.portal)
+            .field("console", &self.console)
             .finish()
     }
 }
@@ -145,6 +161,7 @@ pub fn router(state: HostedState) -> Router {
         .nest("/operator/v1", operator_api::router().route_layer(audit))
         .merge(signin::router())
         .merge(oauth::router())
+        .merge(ui::router())
         .merge(portal_api::router().route_layer(audit_portal))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())

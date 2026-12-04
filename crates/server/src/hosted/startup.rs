@@ -50,6 +50,8 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         bootstrap_token: args.bootstrap_token.clone(),
         purge_grace: Duration::from_secs(u64::from(args.purge_grace_days) * 86_400),
         trusted_proxies: args.trusted_proxies.clone(),
+        portal: args.ui != "none",
+        console: args.ui == "console+portal",
     })
 }
 

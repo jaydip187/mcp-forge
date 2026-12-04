@@ -311,6 +311,16 @@ pub(crate) async fn signed_in(s: &HostedState, site: &Site, headers: &HeaderMap)
     }
 }
 
+/// Where someone lands after signing in without a `next`: the portal, or
+/// a plain "signed in" page when the portal is off.
+fn home(s: &HostedState, site: &Site) -> Response {
+    if s.cfg.portal {
+        see_other(&format!("{}/", site.prefix()))
+    } else {
+        pages::signed_in(&site.tenant.name)
+    }
+}
+
 fn see_other(location: &str) -> Response {
     (StatusCode::SEE_OTHER, [(LOCATION, location.to_owned())]).into_response()
 }
@@ -589,7 +599,7 @@ async fn start_session(
     };
     let mut r = match landing(site, next) {
         Some(n) => see_other(&n),
-        None => pages::signed_in(&site.tenant.name),
+        None => home(s, site),
     };
     r.headers_mut()
         .append(SET_COOKIE, site.session_cookie(Some(&token)));

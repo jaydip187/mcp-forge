@@ -1,0 +1,118 @@
+//! The tenant portal (`{site}/`) and operator console (`{base}/console`)
+//! pages and their built assets, when `MCP_FORGE_UI` turns them on. Both
+//! are single pages with hash routing, so only these paths are served.
+
+use axum::extract::{Path, State};
+use axum::http::header::{CACHE_CONTROL, HOST};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::Router;
+
+use super::resolve::{resolve_tenant, Resolved};
+use super::{error, HostedState};
+use crate::assets;
+
+pub fn router() -> Router<HostedState> {
+    Router::new()
+        .route("/", get(portal_subdomain))
+        .route("/t/{tenant}", get(portal_path))
+        .route("/t/{tenant}/", get(portal_path))
+        .route("/console", get(console))
+        .route("/assets/{*file}", get(asset))
+}
+
+fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "not_found", "no such endpoint")
+}
+
+fn host(headers: &HeaderMap) -> &str {
+    headers
+        .get(HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default()
+}
+
+/// A built page with the site's path prefix filled in.
+fn page(file: &str, base: &str) -> Response {
+    let Some((body, _)) = assets::file(file) else {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "ui_not_built",
+            "the web UI isn't built into this binary (npm --prefix ui run build)",
+        );
+    };
+    let html = String::from_utf8_lossy(&body).replace(
+        "<meta name=\"forge-base\" content=\"\">",
+        &format!("<meta name=\"forge-base\" content=\"{base}\">"),
+    );
+    let mut r = assets::with_headers(
+        html.into_bytes(),
+        "text/html; charset=utf-8",
+        "no-store",
+        StatusCode::OK,
+    );
+    r.headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> Response {
+    if !s.cfg.portal {
+        return not_found();
+    }
+    match resolve_tenant(host(&headers), "/", &s.cfg.base_domain) {
+        Resolved::Subdomain(slug) => match super::mcp::active_tenant(&s, &slug).await {
+            Ok(_) => page("portal.html", ""),
+            Err(r) => r,
+        },
+        _ => not_found(),
+    }
+}
+
+async fn portal_path(
+    State(s): State<HostedState>,
+    headers: HeaderMap,
+    Path(tenant): Path<String>,
+) -> Response {
+    if !s.cfg.portal {
+        return not_found();
+    }
+    let uri = format!("/t/{tenant}/");
+    match resolve_tenant(host(&headers), &uri, &s.cfg.base_domain) {
+        Resolved::Path(slug) if slug == tenant => {
+            match super::mcp::active_tenant(&s, &slug).await {
+                // Slugs are [a-z0-9-], safe inside the attribute.
+                Ok(t) => page("portal.html", &format!("/t/{}", t.slug)),
+                Err(r) => r,
+            }
+        }
+        _ => not_found(),
+    }
+}
+
+async fn console(State(s): State<HostedState>, headers: HeaderMap) -> Response {
+    if !s.cfg.console {
+        return not_found();
+    }
+    match resolve_tenant(host(&headers), "/console", &s.cfg.base_domain) {
+        Resolved::Base => page("console.html", ""),
+        _ => not_found(),
+    }
+}
+
+async fn asset(State(s): State<HostedState>, uri: Uri) -> Response {
+    if !s.cfg.portal && !s.cfg.console {
+        return not_found();
+    }
+    let path = uri.path().trim_start_matches('/');
+    match assets::file(path) {
+        Some((body, mime)) => assets::with_headers(
+            body,
+            &mime,
+            "public, max-age=31536000, immutable",
+            StatusCode::OK,
+        ),
+        None => not_found().into_response(),
+    }
+}

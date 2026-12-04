@@ -42,6 +42,16 @@ impl Hosted {
         open_egress: bool,
         idp: Option<&mock_idp::MockIdp>,
     ) -> Option<Self> {
+        Self::start_args(db, open_egress, idp, |_| {}).await
+    }
+
+    /// [`start_with`](Self::start_with), changing the startup arguments.
+    pub async fn start_args(
+        db: &str,
+        open_egress: bool,
+        idp: Option<&mock_idp::MockIdp>,
+        change: impl FnOnce(&mut HostedArgs),
+    ) -> Option<Self> {
         forge_store::pg_test::store(db).await?;
         let kek = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(kek.path(), "5e".repeat(32)).unwrap();
@@ -58,7 +68,10 @@ impl Hosted {
             oidc_client_secret: idp.map(|_| mock_idp::CLIENT_SECRET.into()),
             oidc_scopes: None,
             trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
+            ui: "console+portal".into(),
         };
+        let mut args = args;
+        change(&mut args);
         let mut state = startup::prepare(&args).await.unwrap();
         if open_egress {
             let gate = state.exec.gate.clone().unwrap();
