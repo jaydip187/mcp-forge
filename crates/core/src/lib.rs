@@ -43,9 +43,9 @@ pub use db::{
 };
 pub use graphql::{schema_for_type, GraphqlOperation, GraphqlSpec, GraphqlVar};
 pub use hosted::{
-    validate_tenant_slug, Capabilities, EgressMode, EgressRule, Instance, InstanceUpdate, Limits,
-    Rollout, Template, TemplateVersion, Tenant, TenantPolicy, TenantStatus, VersionStatus,
-    MAX_TENANT_RESPONSE_BYTES,
+    validate_tenant_slug, AdminAuditEntry, Capabilities, EgressMode, EgressRule, Identity,
+    Instance, InstanceUpdate, Limits, Member, MemberRole, Rollout, Template, TemplateVersion,
+    Tenant, TenantPolicy, TenantStatus, VersionStatus, MAX_TENANT_RESPONSE_BYTES,
 };
 pub use lint::{lint_tool, project_score, LintFinding, Severity, ToolLint, LONG_RESPONSE_CHARS};
 pub use lru::Lru;

@@ -21,7 +21,8 @@ async fn every_tenant_table_forces_rls() {
          WHERE n.nspname = 'public' AND c.relkind = 'r'
            AND EXISTS (SELECT 1 FROM information_schema.columns k
                        WHERE k.table_name = c.relname AND k.column_name = 'tenant_id')
-           AND c.relname NOT IN ('tenant_domains')",
+           -- Operator-level tables that name a tenant but aren't tenant data.
+           AND c.relname NOT IN ('tenant_domains', 'admin_audit')",
     )
     .fetch_all(pg_test::operator_pool(&store))
     .await

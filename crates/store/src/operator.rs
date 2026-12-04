@@ -27,6 +27,9 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "tokens:write",
     "templates:read",
     "templates:write",
+    "members:write",
+    "grants:write",
+    "audit:read",
 ];
 const SHOWN_CHARS: usize = 14;
 

@@ -280,3 +280,81 @@ pub struct InstanceUpdate {
     pub by: String,
     pub at: DateTime<Utc>,
 }
+
+/// A person, as an identity provider (or the operator's app, issuer
+/// `embed`) knows them. Global: one identity can belong to several tenants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Identity {
+    pub id: uuid::Uuid,
+    pub issuer: String,
+    pub subject: String,
+    pub email: Option<String>,
+    pub name: Option<String>,
+}
+
+/// What a tenant member may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    /// Every project of the tenant.
+    Admin,
+    /// The projects the membership lists (all when it lists none).
+    Member,
+}
+
+impl MemberRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Member => "member",
+        }
+    }
+}
+
+impl FromStr for MemberRole {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "admin" => Ok(Self::Admin),
+            "member" => Ok(Self::Member),
+            other => Err(format!("unknown member role {other:?}")),
+        }
+    }
+}
+
+/// A person's membership in a tenant. Provisioned by email or IdP subject;
+/// `identity_id` is set once that person signs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Member {
+    pub id: uuid::Uuid,
+    pub tenant_id: TenantId,
+    pub identity_id: Option<uuid::Uuid>,
+    pub email: Option<String>,
+    pub subject: Option<String>,
+    pub role: MemberRole,
+    /// For `member`: the projects they may connect apps to (`None` = all).
+    pub projects: Option<Vec<uuid::Uuid>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Member {
+    /// Whether this member may approve apps for `project`.
+    pub fn can_use(&self, project: uuid::Uuid) -> bool {
+        match (self.role, &self.projects) {
+            (MemberRole::Admin, _) | (MemberRole::Member, None) => true,
+            (MemberRole::Member, Some(p)) => p.contains(&project),
+        }
+    }
+}
+
+/// One entry in the operator's admin audit log.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AdminAuditEntry {
+    pub id: uuid::Uuid,
+    pub at: DateTime<Utc>,
+    pub actor: String,
+    pub action: String,
+    pub tenant_id: Option<TenantId>,
+    pub target: Option<String>,
+    pub details: serde_json::Value,
+}
