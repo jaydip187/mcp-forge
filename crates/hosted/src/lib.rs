@@ -5,6 +5,7 @@
 pub mod dek;
 pub mod keys;
 pub mod limits;
+pub mod oidc;
 pub mod policy;
 pub mod sealing;
 #[cfg(feature = "pg")]
