@@ -224,7 +224,7 @@ async fn stored_json_is_ir_shaped() {
 async fn lookup_by_name_and_fingerprint() {
     let s = store().await;
     let p = s.create_project(&project("A")).await.unwrap();
-    let empty = s.tools_fingerprint(p.id).await.unwrap();
+    let empty = s.project_fingerprint(p.id).await.unwrap();
     let t = s.create_tool(p.id, &tool("t", None)).await.unwrap();
     assert_eq!(s.get_tool_by_name(p.id, "t").await.unwrap(), t);
     assert!(matches!(
@@ -232,14 +232,14 @@ async fn lookup_by_name_and_fingerprint() {
         Err(StoreError::NotFound(_))
     ));
 
-    let one = s.tools_fingerprint(p.id).await.unwrap();
+    let one = s.project_fingerprint(p.id).await.unwrap();
     assert_ne!(one, empty);
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     s.update_tool(p.id, t.id, &tool("t", None)).await.unwrap();
-    let edited = s.tools_fingerprint(p.id).await.unwrap();
+    let edited = s.project_fingerprint(p.id).await.unwrap();
     assert_ne!(edited, one);
     s.delete_tool(p.id, t.id).await.unwrap();
-    assert_eq!(s.tools_fingerprint(p.id).await.unwrap(), empty);
+    assert_eq!(s.project_fingerprint(p.id).await.unwrap(), empty);
 }
 
 #[tokio::test]
@@ -1104,4 +1104,70 @@ async fn api_keys_are_hashed_and_scoped() {
         Err(StoreError::NotFound(_))
     ));
     s.delete_project(p.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn project_fingerprint_tracks_everything_agents_see() {
+    let s = store().await;
+    let p = s.create_project(&project("A")).await.unwrap();
+    let other = s.create_project(&project("B")).await.unwrap();
+    let a = s.create_auth_config(p.id, &auth("a")).await.unwrap();
+    let c = s
+        .create_connection(p.id, &conn("db", "postgres"))
+        .await
+        .unwrap();
+    let pr = s
+        .create_prompt(
+            p.id,
+            &serde_json::from_value(json!({ "name": "pr", "template": "hi" })).unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut fp = s.project_fingerprint(p.id).await.unwrap();
+    assert_eq!(
+        s.project_fingerprint(p.id).await.unwrap(),
+        fp,
+        "stable without writes"
+    );
+
+    async fn bumped(s: &Store, id: Uuid, prev: &mut String, what: &str) {
+        let now = s.project_fingerprint(id).await.unwrap();
+        assert_ne!(&now, prev, "{what} should change the fingerprint");
+        *prev = now;
+    }
+    let tick = || tokio::time::sleep(std::time::Duration::from_millis(5));
+
+    tick().await;
+    let st = forge_core::ProjectSettings {
+        read_only: true,
+        ..Default::default()
+    };
+    s.update_project_settings(p.id, &st).await.unwrap();
+    bumped(&s, p.id, &mut fp, "update_project_settings").await;
+    tick().await;
+    s.create_tool(p.id, &tool("t", None)).await.unwrap();
+    bumped(&s, p.id, &mut fp, "create_tool").await;
+    tick().await;
+    s.update_auth_config(p.id, a.id, &auth("a2")).await.unwrap();
+    bumped(&s, p.id, &mut fp, "update_auth_config").await;
+    tick().await;
+    s.update_connection(p.id, c.id, &conn("db2", "postgres"))
+        .await
+        .unwrap();
+    bumped(&s, p.id, &mut fp, "update_connection").await;
+    tick().await;
+    s.create_resource(
+        p.id,
+        &serde_json::from_value(json!({ "name": "r", "content": "x" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    bumped(&s, p.id, &mut fp, "create_resource").await;
+    tick().await;
+    s.delete_prompt(p.id, pr.id).await.unwrap();
+    bumped(&s, p.id, &mut fp, "delete_prompt").await;
+
+    // Another project's writes leave this one alone.
+    s.create_tool(other.id, &tool("t", None)).await.unwrap();
+    assert_eq!(s.project_fingerprint(p.id).await.unwrap(), fp);
 }

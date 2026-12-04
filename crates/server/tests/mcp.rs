@@ -304,3 +304,76 @@ async fn initialize_default_branding_unchanged() {
     assert_eq!(info.instructions, None);
     client.cancel().await.unwrap();
 }
+
+/// Stage 33: sessions read a cached snapshot; edits through the API reach
+/// them on the next request.
+#[tokio::test]
+async fn settings_change_reaches_cached_session() {
+    let h = Harness::start().await;
+    h.api_post("/tools", get_user_tool(&h.upstream.uri(), None))
+        .await;
+    h.api_post(
+        "/tools",
+        json!({
+            "name": "create_user", "description": "Create a user",
+            "kind": { "type": "http", "method": "POST", "base_url": h.upstream.uri(), "path_template": "/users" }
+        }),
+    )
+    .await;
+    let (client, _rx) = h.connect("demo").await;
+    let names = |t: Vec<rmcp::model::Tool>| {
+        let mut n: Vec<String> = t.into_iter().map(|t| t.name.to_string()).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(
+        names(client.list_all_tools().await.unwrap()),
+        ["create_user", "get_user"]
+    );
+    let r = h
+        .http
+        .put(format!("{}/api/projects/{}/settings", h.base, h.project_id))
+        .json(&json!({ "read_only": true }))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+    assert_eq!(names(client.list_all_tools().await.unwrap()), ["get_user"]);
+    // A renamed tool shows under its new name straight away.
+    let tools: Value = h
+        .http
+        .get(format!("{}/api/projects/{}/tools", h.base, h.project_id))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "get_user")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut body = get_user_tool(&h.upstream.uri(), None);
+    body["name"] = json!("fetch_user");
+    let r = h
+        .http
+        .put(format!(
+            "{}/api/projects/{}/tools/{id}",
+            h.base, h.project_id
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+    assert_eq!(
+        names(client.list_all_tools().await.unwrap()),
+        ["fetch_user"]
+    );
+    client.cancel().await.unwrap();
+}

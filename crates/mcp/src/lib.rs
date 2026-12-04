@@ -10,6 +10,7 @@ pub mod approvals;
 pub mod chain;
 pub mod context;
 pub mod oauth;
+pub mod snapshot;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,10 +49,12 @@ use uuid::Uuid;
 /// Upstream error bodies are cut to this many characters in tool results.
 pub const MAX_ERROR_BODY_CHARS: usize = 4_000;
 
-/// Broadcasts "tools of project X changed" to every live MCP session.
+/// Broadcasts "tools of project X changed" to every live MCP session, and
+/// owns the snapshot cache those sessions read from.
 #[derive(Debug, Clone)]
 pub struct ChangeBus {
     tx: broadcast::Sender<Uuid>,
+    pub snapshots: snapshot::Snapshots,
 }
 
 impl Default for ChangeBus {
@@ -64,10 +67,14 @@ impl ChangeBus {
     pub fn new() -> Self {
         Self {
             tx: broadcast::channel(64).0,
+            snapshots: snapshot::Snapshots::default(),
         }
     }
 
+    /// Call after any write that changes what agents see in the project.
+    /// Drops its cached snapshot, then tells live sessions.
     pub fn notify(&self, project_id: Uuid) {
+        self.snapshots.invalidate(project_id);
         // No receivers just means nobody is connected.
         let _ = self.tx.send(project_id);
     }
@@ -132,13 +139,17 @@ impl ForgeMcp {
         }
     }
 
-    async fn settings(&self) -> Result<ProjectSettings, ErrorData> {
-        Ok(self
-            .store
-            .get_project(self.project_id)
+    /// The project's cached snapshot (see [`snapshot`]).
+    async fn snapshot(&self) -> Result<Arc<snapshot::ProjectSnapshot>, ErrorData> {
+        self.changes
+            .snapshots
+            .get(&self.store, self.project_id)
             .await
-            .map_err(internal)?
-            .settings)
+            .map_err(internal)
+    }
+
+    async fn settings(&self) -> Result<ProjectSettings, ErrorData> {
+        Ok(self.snapshot().await?.settings.clone())
     }
 
     /// Enabled tools that pass the project's filters and the access key's
@@ -148,48 +159,30 @@ impl ForgeMcp {
         settings: &ProjectSettings,
         key: Option<&KeyScope>,
     ) -> Result<Vec<ToolDef>, ErrorData> {
-        let tools = self
-            .store
-            .list_tools(self.project_id)
-            .await
-            .map_err(internal)?;
-        let conns = self.connections().await?;
-        let by_name: HashMap<String, ToolDef> =
-            tools.iter().map(|t| (t.name.clone(), t.clone())).collect();
-        Ok(tools
-            .into_iter()
+        let snap = self.snapshot().await?;
+        let (conns, by_name) = (&snap.conns, &snap.by_name);
+        Ok(snap
+            .tools
+            .iter()
             .filter(|t| {
-                exposed(settings, t, &conns)
+                exposed(settings, t, conns)
                     && key.is_none_or(|k| k.allows(&t.name))
                     && !(settings.read_only
                         && matches!(t.kind, ToolKind::Chain(_))
-                        && chain::tool_writes(t, &by_name, &conns, 0))
+                        && chain::tool_writes(t, by_name, conns, 0))
             })
+            .cloned()
             .collect())
     }
 
     /// All the project's tools by name (chains look their steps up).
     async fn tools_by_name(&self) -> Result<HashMap<String, ToolDef>, ErrorData> {
-        Ok(self
-            .store
-            .list_tools(self.project_id)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .map(|t| (t.name.clone(), t))
-            .collect())
+        Ok(self.snapshot().await?.by_name.clone())
     }
 
     /// The project's DB connections by id (SQL tool descriptions use them).
     async fn connections(&self) -> Result<HashMap<Uuid, DbConnection>, ErrorData> {
-        Ok(self
-            .store
-            .list_connections(self.project_id)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .map(|c| (c.id, c))
-            .collect())
+        Ok(self.snapshot().await?.conns.clone())
     }
 
     async fn call_named(
@@ -201,10 +194,12 @@ impl ForgeMcp {
         peer: &Peer<RoleServer>,
         ct: &CancellationToken,
     ) -> Result<CallToolResult, ErrorData> {
-        let conns = self.connections().await?;
-        let tool = match self.store.get_tool_by_name(self.project_id, name).await {
-            Ok(t) if exposed(settings, &t, &conns) && caller.allows(&t.name) => t,
-            Ok(_) | Err(StoreError::NotFound(_)) => {
+        let snap = self.snapshot().await?;
+        let conns = snap.conns.clone();
+        let found = snap.by_name.get(name).cloned();
+        let tool = match found {
+            Some(t) if exposed(settings, &t, &conns) && caller.allows(&t.name) => t,
+            _ => {
                 let entry = CallEntry {
                     id: Uuid::new_v4(),
                     project_id: self.project_id,
@@ -229,7 +224,6 @@ impl ForgeMcp {
                     None,
                 ));
             }
-            Err(e) => return Err(internal(e)),
         };
         let mut caller = caller.clone();
         let needs_approval = match &tool.kind {
@@ -1779,13 +1773,14 @@ pub async fn serve_stdio(
     Ok(())
 }
 
-/// Publishes a change whenever the project's tool fingerprint changes.
+/// Publishes a change whenever the project fingerprint changes (tools,
+/// settings, auth configs, connections, resources, prompts, specs).
 pub async fn watch_store(store: Store, project_id: Uuid, changes: ChangeBus, every: Duration) {
-    let mut last = store.tools_fingerprint(project_id).await.ok();
+    let mut last = store.project_fingerprint(project_id).await.ok();
     let mut tick = tokio::time::interval(every);
     loop {
         tick.tick().await;
-        match store.tools_fingerprint(project_id).await {
+        match store.project_fingerprint(project_id).await {
             Ok(fp) if last.as_ref() != Some(&fp) => {
                 last = Some(fp);
                 changes.notify(project_id);

@@ -136,6 +136,28 @@ impl Store {
         Ok(project)
     }
 
+    /// Changes whenever anything agents see in the project changes: its
+    /// settings and name, tools, auth configs, connections, resources,
+    /// prompts and specs (rows added, edited or deleted). Cheap enough to
+    /// poll: one indexed query.
+    pub async fn project_fingerprint(&self, project_id: Uuid) -> Result<String, StoreError> {
+        let (fp,): (String,) = sqlx::query_as(
+            "SELECT COALESCE((SELECT updated_at FROM projects WHERE id = ?1), '') || '|' ||
+                    COALESCE((SELECT GROUP_CONCAT(k, ',') FROM (
+                        SELECT 't' || id || ':' || updated_at AS k FROM tools WHERE project_id = ?1
+                        UNION ALL SELECT 'a' || id || ':' || updated_at FROM auth_configs WHERE project_id = ?1
+                        UNION ALL SELECT 'c' || id || ':' || updated_at FROM db_connections WHERE project_id = ?1
+                        UNION ALL SELECT 'r' || id || ':' || updated_at FROM resources WHERE project_id = ?1
+                        UNION ALL SELECT 'p' || id || ':' || updated_at FROM prompts WHERE project_id = ?1
+                        UNION ALL SELECT 's' || id || ':' || COALESCE(updated_at, created_at) FROM specs WHERE project_id = ?1
+                        ORDER BY 1)), '')",
+        )
+        .bind(project_id.to_string())
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(fp)
+    }
+
     /// Deletes the project and, by cascade, its tools and auth configs.
     pub async fn delete_project(&self, id: Uuid) -> Result<(), StoreError> {
         let done = sqlx::query("DELETE FROM projects WHERE id = ?")

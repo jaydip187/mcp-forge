@@ -242,7 +242,9 @@ async fn update_project(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<ProjectInput>,
 ) -> ApiResult<Json<Project>> {
-    Ok(Json(s.store.update_project(id, &input).await?))
+    let project = s.store.update_project(id, &input).await?;
+    s.changes.notify(id);
+    Ok(Json(project))
 }
 
 async fn delete_project(
@@ -256,7 +258,7 @@ async fn delete_project(
 
 // ---- checks -----------------------------------------------------------------
 //
-// `POST …/check` runs the validation of create without saving anything and
+// `POST â€¦/check` runs the validation of create without saving anything and
 // reports every problem at once (create stops at the first failing check), so
 // the UI can check one step of a form before moving on to the next.
 
@@ -461,7 +463,11 @@ async fn create_auth_config(
 ) -> ApiResult<(StatusCode, Json<AuthConfig>)> {
     Ok((
         StatusCode::CREATED,
-        Json(s.store.create_auth_config(project_id, &input).await?),
+        Json({
+            let a = s.store.create_auth_config(project_id, &input).await?;
+            s.changes.notify(project_id);
+            a
+        }),
     ))
 }
 
@@ -477,9 +483,11 @@ async fn update_auth_config(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<AuthConfigInput>,
 ) -> ApiResult<Json<AuthConfig>> {
-    Ok(Json(
-        s.store.update_auth_config(project_id, id, &input).await?,
-    ))
+    Ok(Json({
+        let a = s.store.update_auth_config(project_id, id, &input).await?;
+        s.changes.notify(project_id);
+        a
+    }))
 }
 
 async fn delete_auth_config(
@@ -487,6 +495,7 @@ async fn delete_auth_config(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     s.store.delete_auth_config(project_id, id).await?;
+    s.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -551,7 +560,11 @@ async fn create_connection(
     check_full_access(&req, None)?;
     Ok((
         StatusCode::CREATED,
-        Json(s.store.create_connection(project_id, &req.input).await?),
+        Json({
+            let c = s.store.create_connection(project_id, &req.input).await?;
+            s.changes.notify(project_id);
+            c
+        }),
     ))
 }
 
@@ -586,6 +599,7 @@ async fn delete_connection(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
     s.store.delete_connection(project_id, id).await?;
+    s.changes.notify(project_id);
     s.exec.sql.forget(id).await;
     s.exec.nosql.forget(id);
     Ok(StatusCode::NO_CONTENT)

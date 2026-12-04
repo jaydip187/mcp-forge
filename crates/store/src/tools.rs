@@ -193,18 +193,6 @@ impl Store {
         .try_into()
     }
 
-    /// Cheap value that changes whenever the project's tool set changes
-    /// (add, delete, edit, enable/disable). Used to detect out-of-process edits.
-    pub async fn tools_fingerprint(&self, project_id: Uuid) -> Result<String, StoreError> {
-        let (fp,): (String,) = sqlx::query_as(
-            "SELECT COALESCE(GROUP_CONCAT(id || ':' || updated_at, ','), '')              FROM (SELECT id, updated_at FROM tools WHERE project_id = ? ORDER BY id)",
-        )
-        .bind(project_id.to_string())
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(fp)
-    }
-
     /// Replaces the user-editable fields; `source` and `created_at` are kept.
     /// On an imported tool, every field that changes is recorded in
     /// `overrides` so a later re-import keeps the user's version.
