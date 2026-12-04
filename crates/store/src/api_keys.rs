@@ -116,7 +116,7 @@ pub(crate) fn random_secret(prefix: &str) -> String {
 }
 
 #[derive(sqlx::FromRow)]
-struct KeyRow {
+pub(crate) struct KeyRow {
     id: String,
     project_id: String,
     name: String,
@@ -149,7 +149,7 @@ impl TryFrom<KeyRow> for ApiKey {
     }
 }
 
-const COLUMNS: &str =
+pub(crate) const COLUMNS: &str =
     "id, project_id, name, prefix, tools, expires_at, created_at, created_by, last_used_at";
 
 impl Store {

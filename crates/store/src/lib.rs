@@ -131,6 +131,8 @@ mod context;
 mod mcp_oauth;
 mod oauth;
 #[cfg(feature = "pg")]
+mod operator;
+#[cfg(feature = "pg")]
 mod pg;
 #[cfg(feature = "pg")]
 #[doc(hidden)]
@@ -147,6 +149,10 @@ pub use bundle::{BundleReport, BundleTool, ConflictPolicy};
 pub use calls::{CallFilter, CallStat, MAX_CALL_PAGE};
 pub use mcp_oauth::{IssuedTokens, OAuthClient, OAuthGrant, ACCESS_PREFIX, REFRESH_PREFIX};
 pub use oauth::{OAuthStatus, OAuthToken};
+#[cfg(feature = "pg")]
+pub use operator::{
+    NewTenant, OperatorStore, OperatorToken, TenantPatch, OPERATOR_SCOPES, OPERATOR_TOKEN_PREFIX,
+};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 pub use tenant::TenantStore;
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};

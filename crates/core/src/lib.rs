@@ -11,6 +11,7 @@ mod chain;
 mod context;
 mod db;
 mod graphql;
+mod hosted;
 mod lint;
 mod lru;
 mod nosql;
@@ -41,6 +42,10 @@ pub use db::{
     PATTERN_ARG, SQL_ARG, SQL_PARAM_TYPES, TABLE_ARG,
 };
 pub use graphql::{schema_for_type, GraphqlOperation, GraphqlSpec, GraphqlVar};
+pub use hosted::{
+    validate_tenant_slug, Capabilities, EgressMode, EgressRule, Limits, Tenant, TenantPolicy,
+    TenantStatus, MAX_TENANT_RESPONSE_BYTES,
+};
 pub use lint::{lint_tool, project_score, LintFinding, Severity, ToolLint, LONG_RESPONSE_CHARS};
 pub use lru::Lru;
 pub use nosql::{

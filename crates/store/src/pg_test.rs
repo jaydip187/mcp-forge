@@ -115,19 +115,22 @@ pub fn url_for(binary: &str, role: &str) -> Option<String> {
 
 /// Creates a tenant with a random slug and a dummy data key.
 pub async fn new_tenant(store: &Store) -> TenantId {
-    let id = Uuid::new_v4();
-    let slug = format!("t{}", &id.simple().to_string()[..12]);
-    sqlx::query(
-        "INSERT INTO tenants (id, slug, name, status, data_key, data_key_kek, created_at, updated_at) \
-         VALUES ($1, $2, $2, 'active', $3, 'test', now(), now())",
-    )
-    .bind(id.to_string())
-    .bind(&slug)
-    .bind(vec![0u8; 32])
-    .execute(store.operator_pool().expect("hosted store"))
-    .await
-    .expect("creating a test tenant");
-    TenantId(id)
+    let slug = format!("t{}", &Uuid::new_v4().simple().to_string()[..12]);
+    store
+        .operator()
+        .create_tenant(
+            &crate::NewTenant {
+                slug: slug.clone(),
+                name: slug,
+                external_ref: None,
+                policy: Default::default(),
+            },
+            &[0u8; 32],
+            "test",
+        )
+        .await
+        .expect("creating a test tenant")
+        .id
 }
 
 /// The pool connected as `forge_app` (row-level security applies).
