@@ -155,3 +155,18 @@ fn schema_must_be_object_and_timeout_in_range() {
     let e = errs(s);
     assert!(e.has("kind.params[1].schema") && e.has("kind.timeout_ms"));
 }
+
+#[test]
+fn template_source_round_trips() {
+    let id = Uuid::new_v4();
+    let s = Source::Template {
+        template_id: id,
+        key: "list".into(),
+    };
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!(v["type"], "template");
+    assert_eq!(v["key"], "list");
+    assert_eq!(serde_json::from_value::<Source>(v).unwrap(), s);
+    assert_eq!(s.spec_id(), None);
+    assert_eq!(s.template_key(), Some((id, "list")));
+}

@@ -7,6 +7,7 @@ pub mod mcp;
 pub mod operator_api;
 pub mod resolve;
 pub mod startup;
+pub mod templates;
 
 use std::sync::Arc;
 use std::time::Duration;

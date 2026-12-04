@@ -147,21 +147,35 @@ pub enum Source {
         spec_id: Uuid,
         op_id: String,
     },
+    /// Materialized from an operator template (hosted mode); `key` is the
+    /// tool's stable identity across template versions.
+    Template {
+        template_id: Uuid,
+        key: String,
+    },
 }
 
 impl Source {
     /// The spec an imported tool came from.
     pub fn spec_id(&self) -> Option<Uuid> {
         match self {
-            Source::Manual => None,
+            Source::Manual | Source::Template { .. } => None,
             Source::OpenApi { spec_id, .. } | Source::Swagger { spec_id, .. } => Some(*spec_id),
         }
     }
 
     pub fn op_id(&self) -> Option<&str> {
         match self {
-            Source::Manual => None,
+            Source::Manual | Source::Template { .. } => None,
             Source::OpenApi { op_id, .. } | Source::Swagger { op_id, .. } => Some(op_id),
+        }
+    }
+
+    /// The template and key a materialized tool came from.
+    pub fn template_key(&self) -> Option<(Uuid, &str)> {
+        match self {
+            Source::Template { template_id, key } => Some((*template_id, key)),
+            _ => None,
         }
     }
 }
