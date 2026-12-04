@@ -219,7 +219,15 @@ pub fn router() -> Router<HostedState> {
                 &format!("{p}/projects/{{project}}/keys"),
                 get(list_keys).post(create_key),
             )
-            .route(&format!("{p}/keys/{{id}}"), delete(delete_key));
+            .route(&format!("{p}/keys/{{id}}"), delete(delete_key))
+            .route(&format!("{p}/members"), get(list_members).post(add_member))
+            .route(
+                &format!("{p}/members/{{id}}"),
+                patch(update_member).delete(remove_member),
+            )
+            .route(&format!("{p}/grants"), get(list_grants))
+            .route(&format!("{p}/grants/{{id}}"), delete(revoke_grant))
+            .route(&format!("{p}/calls"), get(list_calls));
     }
     r
 }
@@ -507,4 +515,149 @@ async fn delete_key(
         .map_err(|_| PortalError::from(StoreError::NotFound("key")))?;
     p.store(&s).delete_api_key_by_id(id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- members ---------------------------------------------------------------
+
+fn path_id(params: &RawPathParams, what: &'static str) -> PortalResult<uuid::Uuid> {
+    param(params, "id")
+        .parse()
+        .map_err(|_| StoreError::NotFound(what).into())
+}
+
+/// An admin can't remove or demote themselves, so a tenant always keeps
+/// the admin who is using it.
+fn not_self(p: &Portal, id: uuid::Uuid, what: &str) -> PortalResult<()> {
+    if id == p.who.member.id {
+        Err(StoreError::Conflict(format!(
+            "you can't {what} yourself; ask another administrator"
+        ))
+        .into())
+    } else {
+        Ok(())
+    }
+}
+
+async fn list_members(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    Ok(Json(json!(
+        super::people_api::members_json(&s, &p.store(&s)).await?
+    )))
+}
+
+async fn add_member(
+    State(s): State<HostedState>,
+    p: Portal,
+    Json(b): Json<super::people_api::AddMember>,
+) -> PortalResult<(StatusCode, Json<Value>)> {
+    p.write()?;
+    p.admin()?;
+    let v = super::people_api::add_member_core(&s, &p.store(&s), b, &p.actor()).await?;
+    Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn update_member(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+    Json(b): Json<super::people_api::UpdateMember>,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "member")?;
+    if b.role.is_some_and(|r| r != forge_core::MemberRole::Admin) {
+        not_self(&p, id, "demote")?;
+    }
+    Ok(Json(
+        super::people_api::update_member_core(&s, &p.store(&s), id, b).await?,
+    ))
+}
+
+async fn remove_member(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "member")?;
+    not_self(&p, id, "remove")?;
+    p.store(&s).remove_member(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- connected apps ----------------------------------------------------------
+
+async fn list_grants(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    let only = p.admin().is_err().then_some(p.who.identity.id);
+    Ok(Json(json!(
+        super::people_api::grants_json(&s, &p.store(&s), only).await?
+    )))
+}
+
+async fn revoke_grant(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    let id = path_id(&params, "connected app")?;
+    let ts = p.store(&s);
+    if p.admin().is_err() {
+        // Members disconnect only their own apps; others' don't exist for them.
+        let own = ts
+            .list_tenant_grants()
+            .await?
+            .into_iter()
+            .any(|g| g.id == id && g.subject == Some(p.who.identity.id));
+        if !own {
+            return Err(StoreError::NotFound("connected app").into());
+        }
+    }
+    ts.delete_tenant_grant(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- calls -------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+struct CallsQuery {
+    project: Option<String>,
+    limit: Option<u32>,
+    tool: Option<String>,
+    status: Option<String>,
+}
+
+/// Most calls one page returns.
+const MAX_CALLS: u32 = 200;
+
+async fn list_calls(
+    State(s): State<HostedState>,
+    p: Portal,
+    axum::extract::Query(q): axum::extract::Query<CallsQuery>,
+) -> PortalResult<Json<Value>> {
+    let Some(slug) = q.project.filter(|v| !v.is_empty()) else {
+        return Err(OpError::BadRequest("name a project: ?project=…".into()).into());
+    };
+    let pr = p.project(&s, &slug).await?;
+    let status = match q.status.as_deref().filter(|v| !v.is_empty()) {
+        None => None,
+        Some(v) => Some(forge_core::CallStatus::parse(v).ok_or_else(|| {
+            OpError::BadRequest(format!(
+                "status must be ok, error or unknown_tool (got {v:?})"
+            ))
+        })?),
+    };
+    let filter = forge_store::CallFilter {
+        tool: q.tool.filter(|v| !v.is_empty()),
+        status,
+        origin: None,
+        since: None,
+        before: None,
+    };
+    let calls = p
+        .store(&s)
+        .list_calls(pr.id, &filter, q.limit.unwrap_or(50).clamp(1, MAX_CALLS))
+        .await?;
+    Ok(Json(json!(calls)))
 }

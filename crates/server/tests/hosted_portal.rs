@@ -551,3 +551,208 @@ async fn operator_lists_projects_and_deletes_secrets() {
         .await;
     assert_eq!(s, 404);
 }
+
+#[tokio::test]
+async fn admin_manages_members() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let email = format!("{}@acme.test", uniq("bob"));
+    let (s, m) = b
+        .api(
+            Method::POST,
+            &w.api("/members"),
+            Some(json!({ "email": email, "role": "member", "projects": ["crm"] })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 201, "{m}");
+    assert_eq!(m["projects"], json!(["crm"]));
+    let id = m["id"].as_str().unwrap();
+    let (s, m) = b
+        .api(
+            Method::PATCH,
+            &w.api(&format!("/members/{id}")),
+            Some(json!({ "role": "admin", "projects": null })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(
+        (s, m["role"].clone(), m["projects"].clone()),
+        (200, json!("admin"), Value::Null),
+        "{m}"
+    );
+    let (_, list) = b.api(Method::GET, &w.api("/members"), None, None).await;
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["email"] == json!(email)),
+        "{list}"
+    );
+    let (s, _) = b
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/members/{id}")),
+            None,
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 204);
+    // Members can't manage members, or even list them.
+    let (m, mcsrf, _) = w.person("member").await;
+    assert_eq!(
+        m.api(Method::GET, &w.api("/members"), None, None).await.0,
+        403
+    );
+    let (s, _) = m
+        .api(
+            Method::POST,
+            &w.api("/members"),
+            Some(json!({ "email": "x@y.z", "role": "admin" })),
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(s, 403);
+}
+
+#[tokio::test]
+async fn admin_cant_remove_self() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, email) = w.person("admin").await;
+    let id = w.member_id(&email).await;
+    let (s, v) = b
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/members/{id}")),
+            None,
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 409, "{v}");
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &w.api(&format!("/members/{id}")),
+            Some(json!({ "role": "member" })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 409, "{v}");
+    // Changing their own project list is fine.
+    let (s, _) = b
+        .api(
+            Method::PATCH,
+            &w.api(&format!("/members/{id}")),
+            Some(json!({ "projects": null })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 200);
+}
+
+/// A grant for the person behind `email`, made the way OAuth makes them.
+async fn grant_for(w: &World, email: &str) -> String {
+    let tid =
+        w.h.ok(Method::GET, &format!("/tenants/{}", w.t), Value::Null)
+            .await["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+    let ts = w.h.state.store.tenant(forge_core::TenantId(tid));
+    let member: uuid::Uuid = w.member_id(email).await.parse().unwrap();
+    let subject = ts.get_member(member).await.unwrap().identity_id.unwrap();
+    let crm = ts.get_project_by_slug("crm").await.unwrap();
+    let (client, _) = ts
+        .register_oauth_client("Claude", &["https://claude.ai/cb".into()], "none")
+        .await
+        .unwrap();
+    ts.create_oauth_grant(
+        &client.client_id,
+        crm.id,
+        Some(email),
+        Some(subject),
+        chrono::Duration::hours(1),
+        chrono::Duration::days(30),
+    )
+    .await
+    .unwrap()
+    .grant
+    .id
+    .to_string()
+}
+
+#[tokio::test]
+async fn member_grants_are_own() {
+    let Some(w) = world().await else { return };
+    let (a, acsrf, aemail) = w.person("admin").await;
+    let (m, mcsrf, memail) = w.person("member").await;
+    let admins = grant_for(&w, &aemail).await;
+    let mine = grant_for(&w, &memail).await;
+    let (_, list) = m.api(Method::GET, &w.api("/grants"), None, None).await;
+    let ids: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [mine.as_str()], "{list}");
+    assert_eq!(list[0]["project"], "crm");
+    assert_eq!(list[0]["client_name"], "Claude");
+    // Someone else's: as if it didn't exist.
+    let (s, _) = m
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/grants/{admins}")),
+            None,
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = m
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/grants/{mine}")),
+            None,
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(s, 204);
+    // The admin sees and revokes anyone's.
+    let (_, all) = a.api(Method::GET, &w.api("/grants"), None, None).await;
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(all[0]["subject_email"], json!(aemail));
+    let (s, _) = a
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/grants/{admins}")),
+            None,
+            Some(&acsrf),
+        )
+        .await;
+    assert_eq!(s, 204);
+}
+
+#[tokio::test]
+async fn calls_respect_reach() {
+    let Some(w) = world().await else { return };
+    let (b, _, email) = w.person("member").await;
+    let id = w.member_id(&email).await;
+    w.h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/members/{id}", w.t),
+        json!({ "projects": ["crm"] }),
+    )
+    .await;
+    let (s, v) = b
+        .api(Method::GET, &w.api("/calls?project=crm"), None, None)
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v, json!([]));
+    let (s, _) = b
+        .api(Method::GET, &w.api("/calls?project=billing"), None, None)
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = b.api(Method::GET, &w.api("/calls"), None, None).await;
+    assert_eq!(s, 400);
+}

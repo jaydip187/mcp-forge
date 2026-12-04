@@ -103,15 +103,20 @@ async fn list_members(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    Ok(Json(json!(members_json(&s, &ts).await?)))
+}
+
+/// Every member, as the operator API and the portal show them.
+pub(crate) async fn members_json(s: &HostedState, ts: &TenantStore) -> OpResult<Vec<Value>> {
     let mut out = Vec::new();
     for m in ts.list_members().await? {
-        out.push(member_json(&s, &ts, &m).await?);
+        out.push(member_json(s, ts, &m).await?);
     }
-    Ok(Json(json!(out)))
+    Ok(out)
 }
 
 #[derive(Deserialize)]
-struct AddMember {
+pub(crate) struct AddMember {
     email: Option<String>,
     subject: Option<String>,
     role: MemberRole,
@@ -126,8 +131,21 @@ async fn add_member(
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("members:write")?;
     let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    Ok((
+        StatusCode::CREATED,
+        Json(add_member_core(&s, &ts, b, &op.creator()).await?),
+    ))
+}
+
+/// Adds a member (operator API and portal).
+pub(crate) async fn add_member_core(
+    s: &HostedState,
+    ts: &TenantStore,
+    b: AddMember,
+    by: &str,
+) -> OpResult<Value> {
     let projects = match &b.projects {
-        Some(keys) => Some(project_ids(&ts, keys).await?),
+        Some(keys) => Some(project_ids(ts, keys).await?),
         None => None,
     };
     let m = ts
@@ -138,15 +156,15 @@ async fn add_member(
                 role: b.role,
                 projects,
             },
-            &op.creator(),
+            by,
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(member_json(&s, &ts, &m).await?)))
+    member_json(s, ts, &m).await
 }
 
 #[derive(Deserialize)]
-struct UpdateMember {
-    role: Option<MemberRole>,
+pub(crate) struct UpdateMember {
+    pub(crate) role: Option<MemberRole>,
     /// Absent: unchanged. `null`: every project.
     #[serde(default, deserialize_with = "serde_with_null::deserialize")]
     projects: Option<Option<Vec<String>>>,
@@ -172,10 +190,20 @@ async fn update_member(
 ) -> OpResult<Json<Value>> {
     op.need("members:write")?;
     let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    Ok(Json(update_member_core(&s, &ts, id, b).await?))
+}
+
+/// Changes a member's role or projects (operator API and portal).
+pub(crate) async fn update_member_core(
+    s: &HostedState,
+    ts: &TenantStore,
+    id: Uuid,
+    b: UpdateMember,
+) -> OpResult<Value> {
     let projects = match b.projects {
         None => None,
         Some(None) => Some(None),
-        Some(Some(keys)) => Some(Some(project_ids(&ts, &keys).await?)),
+        Some(Some(keys)) => Some(Some(project_ids(ts, &keys).await?)),
     };
     let m = ts
         .update_member(
@@ -186,7 +214,7 @@ async fn update_member(
             },
         )
         .await?;
-    Ok(Json(member_json(&s, &ts, &m).await?))
+    member_json(s, ts, &m).await
 }
 
 async fn remove_member(
@@ -211,9 +239,22 @@ async fn list_grants(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    Ok(Json(json!(grants_json(&s, &ts, None).await?)))
+}
+
+/// Connected apps (operator API and portal); with `only`, just the ones
+/// that person approved.
+pub(crate) async fn grants_json(
+    s: &HostedState,
+    ts: &TenantStore,
+    only: Option<Uuid>,
+) -> OpResult<Vec<Value>> {
     let projects = ts.list_projects().await?;
     let mut out = Vec::new();
     for g in ts.list_tenant_grants().await? {
+        if only.is_some() && g.subject != only {
+            continue;
+        }
         let email = match g.subject {
             Some(id) => s
                 .store
@@ -233,7 +274,7 @@ async fn list_grants(
             "last_used_at": g.last_used_at,
         }));
     }
-    Ok(Json(json!(out)))
+    Ok(out)
 }
 
 async fn revoke_grant(
