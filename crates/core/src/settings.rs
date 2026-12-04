@@ -13,6 +13,8 @@ pub const MAX_CALL_LOG_DAYS: u32 = 365;
 pub const DEFAULT_APPROVAL_TIMEOUT_SECS: u32 = 300;
 pub const MIN_APPROVAL_TIMEOUT_SECS: u32 = 10;
 pub const MAX_APPROVAL_TIMEOUT_SECS: u32 = 3_600;
+pub const MAX_SERVER_NAME_CHARS: usize = 64;
+pub const MAX_INSTRUCTIONS_CHARS: usize = 4_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -44,6 +46,10 @@ pub struct ProjectSettings {
     /// `env:`/`keyring:` reference to an Anthropic API key; turns on
     /// "Improve with Claude" in the description linter.
     pub anthropic_key_ref: Option<String>,
+    /// Name MCP clients see for this server (default `mcp-forge`).
+    pub server_name: Option<String>,
+    /// Instructions sent to agents when they connect.
+    pub instructions: Option<String>,
 }
 
 impl Default for ProjectSettings {
@@ -62,8 +68,14 @@ impl Default for ProjectSettings {
             require_key: false,
             share_specs: false,
             anthropic_key_ref: None,
+            server_name: None,
+            instructions: None,
         }
     }
+}
+
+fn trimmed(v: &Option<String>) -> Option<&str> {
+    v.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
 /// Why a tool is hidden from agents, if it is.
@@ -113,6 +125,29 @@ impl ProjectSettings {
                 ),
             );
         }
+        if let Some(n) = self.branding().0 {
+            let ok_chars = n
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '.' | '-'));
+            if n.chars().count() > MAX_SERVER_NAME_CHARS || !ok_chars {
+                errs.push(
+                    "server_name",
+                    format!(
+                        "at most {MAX_SERVER_NAME_CHARS} characters: letters, digits, spaces, _ . -"
+                    ),
+                );
+            }
+        }
+        if self
+            .branding()
+            .1
+            .is_some_and(|i| i.chars().count() > MAX_INSTRUCTIONS_CHARS)
+        {
+            errs.push(
+                "instructions",
+                format!("at most {MAX_INSTRUCTIONS_CHARS} characters"),
+            );
+        }
         for (field, list) in [
             ("include_tags", &self.include_tags),
             ("exclude_tags", &self.exclude_tags),
@@ -129,6 +164,11 @@ impl ProjectSettings {
             }
         }
         errs.into_result()
+    }
+
+    /// The server name and agent instructions, trimmed; `None` when unset or blank.
+    pub fn branding(&self) -> (Option<&str>, Option<&str>) {
+        (trimmed(&self.server_name), trimmed(&self.instructions))
     }
 
     /// `None` if agents can see the tool, else the first reason it's hidden.

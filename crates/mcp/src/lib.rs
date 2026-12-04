@@ -28,11 +28,12 @@ use forge_exec_sql::{SqlError, SqlExecutor, SqlOutcome};
 use forge_store::{Store, StoreError};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ClientResult, ContentBlock,
-    ElicitRequest, ElicitRequestParams, ElicitationAction, ElicitationSchema,
-    GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation, ListPromptsResult,
-    ListResourcesResult, ListToolsResult, PaginatedRequestParams, PromptMessage,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResourceContents, Role,
-    ServerCapabilities, ServerConfig, ServerRequest, SubscriptionFilter, Tool, ToolAnnotations,
+    DiscoverResult, ElicitRequest, ElicitRequestParams, ElicitationAction, ElicitationSchema,
+    GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
+    InitializeRequestParams, InitializeResult, ListPromptsResult, ListResourcesResult,
+    ListToolsResult, PaginatedRequestParams, PromptMessage, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, ResourceContents, Role, ServerCapabilities,
+    ServerConfig, ServerRequest, SubscriptionFilter, Tool, ToolAnnotations,
 };
 use rmcp::service::{
     ElicitationMode, NotificationContext, Peer, PeerRequestOptions, RequestContext,
@@ -1444,19 +1445,73 @@ fn method_str(m: HttpMethod) -> &'static str {
     }
 }
 
+/// What `initialize` and `discover` report for a project: the defaults, with
+/// the project's server name and agent instructions when set.
+fn info_for(settings: &ProjectSettings) -> ServerConfig {
+    let (name, instructions) = settings.branding();
+    let mut info = default_info();
+    if let Some(n) = name {
+        info = info.with_server_info(Implementation::new(n, env!("CARGO_PKG_VERSION")));
+    }
+    if let Some(i) = instructions {
+        info = info.with_instructions(i);
+    }
+    info
+}
+
+fn default_info() -> ServerConfig {
+    ServerConfig::new(
+        ServerCapabilities::builder()
+            .enable_tools()
+            .enable_tool_list_changed()
+            .enable_resources()
+            .enable_resources_list_changed()
+            .enable_prompts()
+            .enable_prompts_list_changed()
+            .build(),
+    )
+    .with_server_info(Implementation::new("mcp-forge", env!("CARGO_PKG_VERSION")))
+}
+
+impl ForgeMcp {
+    /// The project's branding; the defaults if its settings can't be read,
+    /// so a settings problem never blocks connecting.
+    async fn branded_info(&self) -> ServerConfig {
+        match self.settings().await {
+            Ok(s) => info_for(&s),
+            Err(_) => default_info(),
+        }
+    }
+}
+
 impl ServerHandler for ForgeMcp {
+    /// The defaults. rmcp calls this synchronously in places, so per-project
+    /// branding is applied in `initialize` and `discover` instead.
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_tool_list_changed()
-                .enable_resources()
-                .enable_resources_list_changed()
-                .enable_prompts()
-                .enable_prompts_list_changed()
-                .build(),
-        )
-        .with_server_info(Implementation::new("mcp-forge", env!("CARGO_PKG_VERSION")))
+        default_info()
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let mut result = self.negotiate_initialize(&request)?;
+        let branded = self.branded_info().await;
+        result.server_info = branded.server_info;
+        result.instructions = branded.instructions;
+        Ok(result)
+    }
+
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, ErrorData> {
+        Ok(DiscoverResult::from_server_info(
+            self.supported_protocol_versions().into_owned(),
+            self.branded_info().await,
+        ))
     }
 
     async fn list_tools(

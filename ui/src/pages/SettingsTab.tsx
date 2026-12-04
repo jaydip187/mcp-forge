@@ -78,6 +78,8 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
 
       <CurationCard project={project} onSaved={onSaved} />
 
+      <BrandingCard project={project} onSaved={onSaved} />
+
       <CallLogCard project={project} onSaved={onSaved} />
 
       <ApprovalsCard project={project} onSaved={onSaved} />
@@ -304,6 +306,84 @@ function CurationCard({ project, onSaved }: { project: Project; onSaved: (p: Pro
           </div>
           <Button type="submit" className="w-fit" disabled={!dirty}>
             Save curation
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+const MAX_INSTRUCTIONS = 4000;
+
+function BrandingCard({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
+  const st = project.settings;
+  const [name, setName] = useState(st.server_name ?? "");
+  const [instructions, setInstructions] = useState(st.instructions ?? "");
+  const [err, setErr] = useState<unknown>(null);
+  const blankToNull = (v: string) => (v.trim() ? v.trim() : null);
+  const next = { ...st, server_name: blankToNull(name), instructions: blankToNull(instructions) };
+  const dirty = next.server_name !== (st.server_name ?? null) || next.instructions !== (st.instructions ?? null);
+  const count = [...instructions.trim()].length;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      onSaved(await api.updateSettings(project.id, next));
+      setErr(null);
+      toast.success("Saved. Agents see the change the next time they connect.");
+    } catch (e) {
+      setErr(e);
+      if (!(e instanceof ApiError && e.fields.length)) toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How agents see this server</CardTitle>
+        <CardDescription>The name and instructions MCP clients receive when they connect.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={save} className="grid gap-4">
+          <div className="grid max-w-sm gap-1.5">
+            <Label htmlFor="b-name">Server name</Label>
+            <Input
+              id="b-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="mcp-forge"
+              maxLength={64}
+              aria-invalid={!!fieldError(err, "server_name")}
+            />
+            {fieldError(err, "server_name") ? (
+              <p className="text-xs text-destructive">{fieldError(err, "server_name")}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Up to 64 letters, digits, spaces and <code>_ . -</code></p>
+            )}
+          </div>
+          <div className="grid gap-1.5">
+            <div className="flex items-baseline justify-between">
+              <Label htmlFor="b-instr">Instructions for agents</Label>
+              <span className={`text-xs tabular-nums ${count > MAX_INSTRUCTIONS ? "text-destructive" : "text-muted-foreground"}`}>
+                {count} / {MAX_INSTRUCTIONS}
+              </span>
+            </div>
+            <Textarea
+              id="b-instr"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="For example: Look customers up with search_customers before calling other tools."
+              className="min-h-24"
+              aria-invalid={!!fieldError(err, "instructions")}
+            />
+            {fieldError(err, "instructions") ? (
+              <p className="text-xs text-destructive">{fieldError(err, "instructions")}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">Clients that support it add these to the agent's context.</p>
+            )}
+          </div>
+          <Button type="submit" className="w-fit" disabled={!dirty || count > MAX_INSTRUCTIONS}>
+            Save
           </Button>
         </form>
       </CardContent>

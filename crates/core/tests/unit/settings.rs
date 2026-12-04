@@ -96,3 +96,73 @@ fn validation_and_defaults() {
     let e = bad.validate().unwrap_err();
     assert!(e.has("max_response_chars") && e.has("include_tags[0]"));
 }
+
+fn field_errors(s: &ProjectSettings) -> Vec<String> {
+    match s.validate() {
+        Ok(()) => vec![],
+        Err(e) => e.errors.iter().map(|e| e.field.clone()).collect(),
+    }
+}
+
+#[test]
+fn server_name_is_validated() {
+    let ok = ProjectSettings {
+        server_name: Some("Acme CRM_v2.0-beta".into()),
+        ..ProjectSettings::default()
+    };
+    assert!(ok.validate().is_ok());
+    for bad in [
+        "a".repeat(65),
+        "Acme/CRM".into(),
+        "Acme\nCRM".into(),
+        "<b>".into(),
+    ] {
+        let s = ProjectSettings {
+            server_name: Some(bad.clone()),
+            ..ProjectSettings::default()
+        };
+        assert_eq!(field_errors(&s), vec!["server_name"], "{bad:?}");
+    }
+    let max = ProjectSettings {
+        server_name: Some("a".repeat(64)),
+        ..ProjectSettings::default()
+    };
+    assert!(max.validate().is_ok());
+}
+
+#[test]
+fn instructions_are_capped() {
+    let s = ProjectSettings {
+        instructions: Some("x".repeat(4_001)),
+        ..ProjectSettings::default()
+    };
+    assert_eq!(field_errors(&s), vec!["instructions"]);
+    let s = ProjectSettings {
+        instructions: Some("é".repeat(4_000)),
+        ..ProjectSettings::default()
+    };
+    assert!(s.validate().is_ok(), "counted in characters, not bytes");
+}
+
+#[test]
+fn blank_branding_is_unset() {
+    let s = ProjectSettings {
+        server_name: Some("  ".into()),
+        instructions: Some("\n".into()),
+        ..ProjectSettings::default()
+    };
+    assert_eq!(s.branding(), (None, None));
+    assert!(s.validate().is_ok());
+    let s = ProjectSettings {
+        server_name: Some(" Acme ".into()),
+        instructions: Some(" Use x first.\n".into()),
+        ..ProjectSettings::default()
+    };
+    assert_eq!(s.branding(), (Some("Acme"), Some("Use x first.")));
+}
+
+#[test]
+fn old_settings_json_still_loads() {
+    let s: ProjectSettings = serde_json::from_value(json!({ "read_only": true })).unwrap();
+    assert_eq!(s.branding(), (None, None));
+}

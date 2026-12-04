@@ -213,6 +213,8 @@ describe("visibility", () => {
     require_key: false,
     share_specs: false,
     anthropic_key_ref: null,
+    server_name: null,
+    instructions: null,
     ...s,
   });
   const tool = (method: string, path: string, tags: string[], enabled = true) =>

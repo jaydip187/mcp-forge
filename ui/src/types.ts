@@ -25,6 +25,10 @@ export interface ProjectSettings {
   share_specs: boolean;
   /** env:/keyring: reference to an Anthropic API key for "Improve with Claude". */
   anthropic_key_ref: string | null;
+  /** Name MCP clients see for this server; null means "mcp-forge". */
+  server_name: string | null;
+  /** Instructions sent to agents when they connect. */
+  instructions: string | null;
 }
 
 /** What the consent page shows about an app asking to connect. */

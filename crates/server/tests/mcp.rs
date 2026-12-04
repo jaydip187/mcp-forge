@@ -268,3 +268,39 @@ async fn unknown_project_is_404() {
         .unwrap();
     assert_eq!(resp.status(), 404);
 }
+
+/// Stage 31: the project's server name and agent instructions reach clients.
+#[tokio::test]
+async fn initialize_uses_project_branding() {
+    let h = Harness::start().await;
+    let r = h
+        .http
+        .put(format!("{}/api/projects/{}/settings", h.base, h.project_id))
+        .json(&json!({ "server_name": "Acme CRM", "instructions": "Use search_customers first." }))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.text().await.unwrap());
+    let (client, _rx) = h.connect("demo").await;
+    let info = client.peer_info().unwrap();
+    assert_eq!(info.server_info.as_ref().unwrap().name, "Acme CRM");
+    assert_eq!(
+        info.server_info.as_ref().unwrap().version,
+        env!("CARGO_PKG_VERSION")
+    );
+    assert_eq!(
+        info.instructions.as_deref(),
+        Some("Use search_customers first.")
+    );
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn initialize_default_branding_unchanged() {
+    let h = Harness::start().await;
+    let (client, _rx) = h.connect("demo").await;
+    let info = client.peer_info().unwrap();
+    assert_eq!(info.server_info.as_ref().unwrap().name, "mcp-forge");
+    assert_eq!(info.instructions, None);
+    client.cancel().await.unwrap();
+}
