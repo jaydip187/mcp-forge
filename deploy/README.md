@@ -79,7 +79,7 @@ BOOT=$MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN
 # A scoped operator token (mcpop_…), shown once.
 curl -s -X POST $API/tokens -H "Authorization: Bearer $BOOT" \
   -H 'content-type: application/json' \
-  -d '{"name":"ops","scopes":["tenants:read","tenants:write","secrets:write","keys:write","calls:read"]}'
+  -d '{"name":"ops","scopes":["tenants:read","tenants:write","secrets:write","keys:write","calls:read","templates:read","templates:write"]}'
 TOKEN=mcpop_…
 
 # 1. A tenant.
@@ -133,7 +133,121 @@ Secrets are `sealed:` only: `env:` and `keyring:` references in a bundle become 
 Values are encrypted with the tenant's data key and are never shown again; listing shows names,
 versions and what uses them.
 
+## Templates
+
+A template is a project you define once and give to many tenants. Each tenant gets its own copy
+(an *instance*) with its own variable values and secrets. When you publish a new version, each
+instance moves to it and keeps the edits the template allows it to keep.
+
+### The template file
+
+A template is a version 2 bundle file (what `mcp-forge export` writes) with three more sections:
+
+```yaml
+version: 2
+variables:
+  api:    { type: url, description: "The customer's API root" }
+  region: { type: enum, values: [us, eu], default: us }
+secrets:
+  key: { description: "The customer's API key" }
+overridable: [description, enabled]   # what instances may change; leave it out for the default
+auth_configs:
+- name: crm
+  kind: { type: api_key, location: header, name: x-api-key }
+  secret_ref: "{{secret.key}}"
+tools:
+- name: list_items
+  key: list                  # stable identity across versions; defaults to the name
+  overridable: [description] # per tool, replaces the template's list
+  description: List items
+  auth: crm
+  kind:
+    type: http
+    method: GET
+    base_url: "{{var.api}}/v1"
+    path_template: /items
+    params:
+    - { name: region, location: query, fixed_value: "{{var.region}}" }
+resources: []
+prompts: []
+```
+
+- **Variables** are `url` (http or https, no user name or password), `string` or `enum`, with an
+  optional `default`. Values can't contain `{{`, `}}` or line breaks.
+- **Secrets** are slots each tenant fills with `PUT /tenants/{t}/secrets/{name}`. They are always
+  that tenant's own sealed secrets: a template can't use an operator-wide secret.
+- **Placeholders** are allowed only where a value picks where a call goes or which secret it
+  uses: `{{var.NAME}}` in a tool's `base_url` or GraphQL `endpoint`, a parameter's
+  `fixed_value`, and an auth config's `token_url`, `audience` and `username`; `{{secret.NAME}}`
+  only as the whole `secret_ref` of an auth config or `dsn_ref` of a connection. Anywhere an
+  agent reads text (names, descriptions, SQL, prompts) a placeholder is refused, so a variable
+  can't be used to inject instructions. Prompts keep their own `{{argument}}` syntax.
+- **Overridable** fields default to `enabled`, `description`, `tags`, `response_shape` and
+  `require_approval`. `kind.base_url`, `kind.auth_ref`, `kind.path_template` and `kind.params`
+  are never overridable, and tools other than HTTP ones can only list the top-level fields.
+
+A plain bundle (for `POST /tenants/{t}/projects` with `bundle`) can't have these sections.
+
+### Versions
+
+`POST /templates/{template}/versions` adds a draft. It must already pass the publish checks
+(placeholders only in allowed fields, every variable and secret declared, every declared secret
+used, and the file valid as a bundle); errors come back as 422 with the field paths. Publishing
+(`POST …/versions/{n}/publish`) makes a version permanent. Drafts can be deleted; published
+versions can't.
+
+### Instances
+
+```sh
+# Template and first version (scopes templates:write).
+curl -s -X POST $API/templates -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"slug":"crm","name":"CRM","rollout":"auto"}'
+DOC=$(jq -Rs . < crm-template.yaml)
+curl -s -X POST $API/templates/crm/versions -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d "{\"document\":$DOC}"
+curl -s -X POST $API/templates/crm/versions/1/publish -H "Authorization: Bearer $TOKEN"
+
+# A tenant's instance (tenants:write and templates:read). Dry run first, then for real.
+curl -s -X POST "$API/tenants/acme/projects?dry_run=false" -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"slug":"crm","name":"CRM","template":"crm","variables":{"api":"https://acme.example.com"}}'
+
+# Its secret, then turn on the tools listed under policy.needs_setup (or re-apply with /update).
+curl -s -X PUT $API/tenants/acme/secrets/key -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"value":"…"}'
+curl -s -X POST $API/tenants/acme/projects/crm/update -H "Authorization: Bearer $TOKEN"
+```
+
+- `POST /tenants/{t}/projects/{p}/update` with `{"to_version": n, "dry_run": true}` (both
+  optional) moves an instance to a version: the latest published one by default, or an older one
+  to roll back. It checks the tenant's policy like a bundle import.
+- `PATCH /tenants/{t}/projects/{p}/instance` changes `variables` (applied at once), `rollout`
+  (`manual`, `auto`, or `template` to follow the template) and `keep_removed`.
+- `PATCH /tenants/{t}/projects/{p}/tools/{tool}` changes `enabled`, `description`, `tags`,
+  `response_shape` and `require_approval`; on a template tool only the overridable ones (422
+  `"{field} is set by the template"` otherwise).
+- `GET /tenants/{t}/projects/{p}/updates` lists every update attempt with its report.
+
+What an update does: auth configs and connections are matched by name and changed in place;
+tools are matched by key. A tool keeps the edits its new version still allows; an edit the
+version no longer allows takes the template's value and is listed under `overrides_dropped`.
+New tools are added (disabled while their secret isn't set). Tools the version removed are
+deleted, or disabled when the instance has `keep_removed`. Resources and prompts become the
+version's. Chain tools left calling a missing tool are listed under `broken_chains`. If the new
+version needs a variable the instance has no value for, or the tenant's policy refuses it, the
+update fails, is recorded with `ok: false`, and the instance stays on its version.
+
+### Rollout
+
+A template's `rollout` is `manual` (you call `/update` per instance) or `auto`: publishing
+updates every instance that follows auto, in the background, 20 at a time. An instance that
+fails is recorded and skipped. Instances can opt in or out of auto on their own. Rollouts cut
+short by a restart resume when the server starts. `GET /templates/{template}/rollout` shows the
+latest version, how many instances are on each version, and whether a rollout is running.
+Agents connected to an updated project get `notifications/tools/list_changed`.
+
 ## Not in this preview
 
-Operator templates, OAuth sign-in for upstream APIs (authorization code), a tenant portal and OIDC
-sign-in, Redis fan-out and running more than one node.
+OAuth sign-in for upstream APIs (authorization code), a tenant portal and OIDC sign-in (so
+tenants can't yet edit their own instances), staged or canary template rollouts, Redis fan-out
+and running more than one node.

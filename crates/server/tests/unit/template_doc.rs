@@ -166,3 +166,17 @@ fn overridable_rules() {
         ["description", "kind.timeout_ms"]
     );
 }
+
+#[test]
+fn hosting_guide_example_parses() {
+    let guide = include_str!("../../../../deploy/README.md");
+    let start = guide
+        .find("```yaml\nversion: 2")
+        .expect("example in deploy/README.md")
+        + 8;
+    let end = start + guide[start..].find("```").unwrap();
+    let doc = parse_template(&guide[start..end]).unwrap();
+    let v = check_vars(&doc, &vars(&[("api", "https://acme.example.com")])).unwrap();
+    let b = render(&doc, &v).unwrap();
+    assert_eq!(b.tools[0].key.as_deref(), Some("list"));
+}
