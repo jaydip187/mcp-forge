@@ -1,0 +1,305 @@
+//! Hosted MCP endpoints: tenant routing by host or path, and access keys
+//! that only work on their own tenant's project.
+#![cfg(feature = "hosted")]
+
+use std::net::SocketAddr;
+
+use forge_core::{ProjectInput, TenantId, ToolInput};
+use forge_store::{pg_test, ApiKeyInput, CallFilter, NewTenant};
+use mcp_forge::hosted::resolve::{resolve_tenant, Resolved};
+use mcp_forge::hosted::{router, startup, HostedArgs, HostedState};
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::ServiceExt;
+use serde_json::json;
+use uuid::Uuid;
+
+const NAME: &str = env!("CARGO_CRATE_NAME");
+const BASE: &str = "mcp.test";
+
+#[test]
+fn host_variants_resolve_or_404() {
+    use Resolved::*;
+    let cases: &[(&str, &str, Resolved)] = &[
+        ("acme.mcp.test", "/mcp/crm", Subdomain("acme".into())),
+        ("ACME.MCP.TEST.", "/mcp/crm", Subdomain("acme".into())),
+        ("acme.mcp.test:8443", "/mcp/crm", Subdomain("acme".into())),
+        ("a.b.mcp.test", "/mcp/crm", Unknown),
+        ("mcp.test", "/t/acme/mcp/crm", Path("acme".into())),
+        ("MCP.test:443", "/t/acme/mcp/crm", Path("acme".into())),
+        ("mcp.test", "/mcp/crm", Base),
+        ("evil.com", "/mcp/crm", Unknown),
+        ("acme.mcp.test.evil.com", "/mcp/crm", Unknown),
+        ("xmcp.test", "/mcp/crm", Unknown),
+        ("Bad_Slug.mcp.test", "/mcp/crm", Unknown),
+        ("", "/mcp/crm", Unknown),
+    ];
+    for (host, path, want) in cases {
+        assert_eq!(&resolve_tenant(host, path, BASE), want, "{host} {path}");
+    }
+}
+
+struct Harness {
+    state: HostedState,
+    addr: SocketAddr,
+    _kek: tempfile::NamedTempFile,
+}
+
+struct TenantFixture {
+    id: TenantId,
+    slug: String,
+    key: String,
+    other_key: String,
+}
+
+impl Harness {
+    async fn start() -> Option<Self> {
+        pg_test::store(NAME).await?;
+        let kek = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(kek.path(), "6c".repeat(32)).unwrap();
+        let args = HostedArgs {
+            database_url: pg_test::url_for(NAME, "forge_app"),
+            operator_database_url: pg_test::url_for(NAME, "forge_operator"),
+            base_domain: Some(BASE.into()),
+            kms: Some(format!("local:{}", kek.path().display())),
+            public_scheme: "http".into(),
+            bootstrap_token: None,
+            purge_grace_days: 30,
+        };
+        let state = startup::prepare(&args).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Some(Self {
+            state,
+            addr,
+            _kek: kek,
+        })
+    }
+
+    /// A tenant with projects `crm` (one tool, two keys... one for `crm`,
+    /// one for `other`) and `other`.
+    async fn tenant(&self, tool: &str) -> TenantFixture {
+        let slug = format!("t{}", &Uuid::new_v4().simple().to_string()[..10]);
+        let (wrapped, kek) = self.state.deks.new_wrapped_key().await.unwrap();
+        let t = self
+            .state
+            .store
+            .operator()
+            .create_tenant(
+                &NewTenant {
+                    slug: slug.clone(),
+                    name: slug.clone(),
+                    external_ref: None,
+                    policy: Default::default(),
+                },
+                &wrapped,
+                &kek,
+            )
+            .await
+            .unwrap();
+        let ts = self.state.store.tenant(t.id);
+        let crm = ts
+            .create_project(&ProjectInput {
+                name: "CRM".into(),
+                slug: Some("crm".into()),
+            })
+            .await
+            .unwrap();
+        let other = ts
+            .create_project(&ProjectInput {
+                name: "Other".into(),
+                slug: Some("other".into()),
+            })
+            .await
+            .unwrap();
+        let input: ToolInput = serde_json::from_value(json!({
+            "name": tool, "description": "Ping",
+            "kind": { "type": "http", "method": "GET", "base_url": "http://127.0.0.1:9", "path_template": "/" }
+        }))
+        .unwrap();
+        ts.create_tool(crm.id, &input).await.unwrap();
+        let key_input = ApiKeyInput {
+            name: "ci".into(),
+            tools: None,
+            expires_at: None,
+        };
+        let (_, key) = ts.create_api_key(crm.id, &key_input, None).await.unwrap();
+        let (_, other_key) = ts.create_api_key(other.id, &key_input, None).await.unwrap();
+        TenantFixture {
+            id: t.id,
+            slug,
+            key,
+            other_key,
+        }
+    }
+
+    fn http(&self, host: &str) -> reqwest::Client {
+        reqwest::Client::builder()
+            .resolve(host, self.addr)
+            .build()
+            .unwrap()
+    }
+
+    fn url(&self, host: &str, path: &str) -> String {
+        format!("http://{host}:{}{path}", self.addr.port())
+    }
+
+    /// Status of an MCP `initialize` POST.
+    async fn status(&self, host: &str, path: &str, key: Option<&str>) -> (u16, String) {
+        let mut req = self
+            .http(host)
+            .post(self.url(host, path))
+            .header("accept", "application/json, text/event-stream")
+            .json(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                            "clientInfo": { "name": "t", "version": "1" } }
+            }));
+        if let Some(k) = key {
+            req = req.bearer_auth(k);
+        }
+        let r = req.send().await.unwrap();
+        let status = r.status().as_u16();
+        (status, r.text().await.unwrap_or_default())
+    }
+
+    async fn tools(&self, host: &str, path: &str, key: &str) -> Vec<String> {
+        let config =
+            StreamableHttpClientTransportConfig::with_uri(self.url(host, path)).auth_header(key);
+        let transport = StreamableHttpClientTransport::with_client(self.http(host), config);
+        let c = ().serve(transport).await.unwrap();
+        let names = c
+            .list_all_tools()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name.to_string())
+            .collect();
+        c.cancel().await.unwrap();
+        names
+    }
+}
+
+#[tokio::test]
+async fn key_works_on_own_tenant_only() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let b = h.tenant("ping_b").await;
+    let a_host = format!("{}.{BASE}", a.slug);
+    let b_host = format!("{}.{BASE}", b.slug);
+    assert_eq!(h.tools(&a_host, "/mcp/crm", &a.key).await, ["ping_a"]);
+    assert_eq!(h.tools(&b_host, "/mcp/crm", &b.key).await, ["ping_b"]);
+    // A's key on B's host, and A's `other` key on A's `crm`.
+    assert_eq!(h.status(&b_host, "/mcp/crm", Some(&a.key)).await.0, 401);
+    assert_eq!(
+        h.status(&a_host, "/mcp/crm", Some(&a.other_key)).await.0,
+        401
+    );
+    assert_eq!(h.status(&a_host, "/mcp/other", Some(&a.key)).await.0, 401);
+    // Unknown tenant, unknown project, base host without /t/.
+    let ghost = format!("ghost{}.{BASE}", &Uuid::new_v4().simple().to_string()[..6]);
+    assert_eq!(h.status(&ghost, "/mcp/crm", Some(&a.key)).await.0, 404);
+    assert_eq!(h.status(BASE, "/mcp/crm", Some(&a.key)).await.0, 404);
+    assert_eq!(h.status(&a_host, "/mcp/nope", Some(&a.key)).await.0, 401);
+}
+
+#[tokio::test]
+async fn path_mode_works() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let path = format!("/t/{}/mcp/crm", a.slug);
+    assert_eq!(h.tools(BASE, &path, &a.key).await, ["ping_a"]);
+    // Path mode only on the base host.
+    let a_host = format!("{}.{BASE}", a.slug);
+    assert_eq!(h.status(&a_host, &path, Some(&a.key)).await.0, 404);
+}
+
+#[tokio::test]
+async fn missing_and_garbage_keys_get_same_401() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let b = h.tenant("ping_b").await;
+    let host = format!("{}.{BASE}", a.slug);
+    let mut bodies = Vec::new();
+    for key in [
+        None,
+        Some("garbage"),
+        Some("mcpf_unknown"),
+        Some(b.key.as_str()),
+    ] {
+        let (status, body) = h.status(&host, "/mcp/crm", key).await;
+        assert_eq!(status, 401, "{key:?}");
+        bodies.push(body);
+    }
+    assert!(
+        bodies[0].contains("invalid or missing access key"),
+        "{}",
+        bodies[0]
+    );
+    assert!(bodies.iter().all(|b| b == &bodies[0]), "{bodies:?}");
+}
+
+#[tokio::test]
+async fn suspended_tenant_is_refused() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let host = format!("{}.{BASE}", a.slug);
+    h.state
+        .store
+        .operator()
+        .set_status(a.id, forge_core::TenantStatus::Suspended)
+        .await
+        .unwrap();
+    let (status, body) = h.status(&host, "/mcp/crm", Some(&a.key)).await;
+    assert_eq!(status, 403);
+    assert!(body.contains("tenant_suspended"), "{body}");
+}
+
+#[tokio::test]
+async fn call_log_records_tenant_and_key() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let b = h.tenant("ping_b").await;
+    let host = format!("{}.{BASE}", a.slug);
+    let config = StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/crm"))
+        .auth_header(a.key.as_str());
+    let c = ()
+        .serve(StreamableHttpClientTransport::with_client(
+            h.http(&host),
+            config,
+        ))
+        .await
+        .unwrap();
+    // The upstream is loopback, so hosted egress refuses it; the call is still logged.
+    let _ = c
+        .call_tool(rmcp::model::CallToolRequestParams::new("ping_a"))
+        .await;
+    c.cancel().await.unwrap();
+    let ta = h.state.store.tenant(a.id);
+    let crm = ta.get_project_by_slug("crm").await.unwrap();
+    let calls = ta
+        .list_calls(crm.id, &CallFilter::default(), 10)
+        .await
+        .unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].api_key.as_deref(), Some("ci"));
+    let tb = h.state.store.tenant(b.id);
+    let crm_b = tb.get_project_by_slug("crm").await.unwrap();
+    assert!(tb
+        .list_calls(crm_b.id, &CallFilter::default(), 10)
+        .await
+        .unwrap()
+        .is_empty());
+}

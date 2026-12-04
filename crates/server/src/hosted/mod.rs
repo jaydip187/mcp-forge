@@ -2,6 +2,8 @@
 //! database. Headless in Phase 1: MCP endpoints and the operator API only,
 //! no web UI, `/api` or OAuth endpoints.
 
+pub mod mcp;
+pub mod resolve;
 pub mod startup;
 
 use std::sync::Arc;
@@ -10,7 +12,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum::{Json, Router};
 use clap::Args;
 use forge_hosted::dek::DekCache;
@@ -88,6 +90,8 @@ pub struct HostedState {
     pub secrets: Arc<SealedSecretResolver>,
     pub cfg: Arc<HostedConfig>,
     pub shutdown: CancellationToken,
+    /// MCP services per tenant and project.
+    pub mcp: Arc<mcp::HostedMcp>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
@@ -95,6 +99,8 @@ pub fn router(state: HostedState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/livez", get(livez))
+        .route("/mcp/{slug}", any(mcp::handle_subdomain))
+        .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

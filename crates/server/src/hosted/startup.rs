@@ -115,5 +115,6 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         secrets,
         cfg: Arc::new(cfg),
         shutdown: CancellationToken::new(),
+        mcp: Arc::default(),
     })
 }
