@@ -62,6 +62,21 @@ impl TenantStore {
         tools: &[BundleTool],
         policy: ConflictPolicy,
     ) -> Result<BundleReport, StoreError> {
+        self.import_bundle_checked(project_id, auths, conns, tools, policy, false)
+            .await
+    }
+
+    /// [`import_bundle`](Self::import_bundle), or with `dry_run` the same
+    /// work and report rolled back.
+    pub async fn import_bundle_checked(
+        &self,
+        project_id: Uuid,
+        auths: &[AuthConfigInput],
+        conns: &[DbConnectionInput],
+        tools: &[BundleTool],
+        policy: ConflictPolicy,
+        dry_run: bool,
+    ) -> Result<BundleReport, StoreError> {
         self.ensure_project(project_id).await?;
         let mut errs = ValidationErrors::default();
         for (i, a) in auths.iter().enumerate() {
@@ -265,6 +280,10 @@ impl TenantStore {
                         report.tools_created.push(t.name.clone());
                     }
                 }
+            }
+            if dry_run {
+                // Leaves without committing: the transaction rolls back.
+                return Ok(report);
             }
             Ok(report)
         })

@@ -38,6 +38,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/resume", post(resume))
         .route("/tenants/{tenant}/secrets", get(list_secrets))
         .route("/tenants/{tenant}/secrets/{name}", put(put_secret))
+        .route("/tenants/{tenant}/projects", post(import_project))
         .route(
             "/tenants/{tenant}/projects/{project}/keys",
             post(create_key),
@@ -52,6 +53,8 @@ pub enum OpError {
     Unauthorized,
     Forbidden(&'static str),
     BadRequest(String),
+    /// The bundle breaks the tenant's policy.
+    Policy(Vec<forge_hosted::policy::PolicyError>),
     Store(StoreError),
     Internal(String),
 }
@@ -82,6 +85,16 @@ impl IntoResponse for OpError {
                 format!("this token lacks the `{scope}` scope"),
             ),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
+            Self::Policy(errs) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "error": {
+                    "code": "policy",
+                    "message": "the bundle isn't allowed for this workspace",
+                    "type": "https://mcp-forge.dev/errors/policy",
+                    "fields": errs,
+                } })),
+            )
+                .into_response(),
             Self::Store(StoreError::NotFound(what)) => error(
                 StatusCode::NOT_FOUND,
                 "not_found",
@@ -531,4 +544,107 @@ async fn list_calls(
         .list_calls(p.id, &filter, q.limit.unwrap_or(100).min(500))
         .await?;
     Ok(Json(json!(calls)))
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    slug: String,
+    name: String,
+    /// The bundle file's text (YAML or JSON).
+    bundle: String,
+    #[serde(default)]
+    conflict: forge_store::ConflictPolicy,
+}
+
+#[derive(Deserialize)]
+struct ImportQuery {
+    /// Defaults to true: nothing is written unless `dry_run=false`.
+    dry_run: Option<bool>,
+}
+
+/// Creates (or updates) a project from a bundle, under the tenant's policy.
+async fn import_project(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    Query(q): Query<ImportQuery>,
+    Json(b): Json<ImportBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("tenants:write")?;
+    let dry_run = q.dry_run.unwrap_or(true);
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let mut bundle = crate::bundle::parse_bundle(&b.bundle)?;
+    for (i, tool) in bundle.tools.iter().enumerate() {
+        if let Err(crate::api::ApiError::Store(StoreError::Validation(mut v))) =
+            crate::api::check_shape(&tool.input)
+        {
+            for f in &mut v.errors {
+                f.field = format!("tools[{i}].{}", f.field);
+            }
+            return Err(v.into());
+        }
+    }
+    let set: std::collections::BTreeSet<String> = ts
+        .list_secrets()
+        .await?
+        .into_iter()
+        .map(|x| x.name)
+        .collect();
+    let policy = forge_hosted::policy::check_bundle(
+        &mut bundle.auth_configs,
+        &mut bundle.db_connections,
+        &mut bundle.tools,
+        &t.policy,
+        &set,
+    )
+    .map_err(OpError::Policy)?;
+    let (project, created) = match ts.get_project_by_slug(&b.slug).await {
+        Ok(p) => (p, false),
+        Err(StoreError::NotFound(_)) => (
+            ts.create_project(&forge_core::ProjectInput {
+                name: b.name.clone(),
+                slug: Some(b.slug.clone()),
+            })
+            .await?,
+            true,
+        ),
+        Err(e) => return Err(e.into()),
+    };
+    let result = async {
+        crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
+        ts.import_bundle_checked(
+            project.id,
+            &bundle.auth_configs,
+            &bundle.db_connections,
+            &bundle.tools,
+            b.conflict,
+            dry_run,
+        )
+        .await
+    }
+    .await;
+    // A dry run (or a failed import) leaves no new project behind.
+    if created && (dry_run || result.is_err()) {
+        ts.delete_project(project.id).await?;
+    }
+    let report = result?;
+    if !dry_run {
+        s.changes.notify(project.id);
+        tracing::info!(tenant = %t.slug, project = %project.slug, by = %op.name, "bundle imported");
+    }
+    let status = if created && !dry_run {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((
+        status,
+        Json(json!({
+            "project": { "id": project.id, "slug": project.slug, "name": project.name },
+            "report": report,
+            "policy": policy,
+            "dry_run": dry_run,
+        })),
+    ))
 }

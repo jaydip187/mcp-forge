@@ -1054,7 +1054,7 @@ async fn import_bundle(
 }
 
 /// A `response_shape` must compile before it's saved.
-fn check_shape(input: &ToolInput) -> ApiResult<()> {
+pub(crate) fn check_shape(input: &ToolInput) -> ApiResult<()> {
     if let Some(expr) = input
         .response_shape
         .as_deref()

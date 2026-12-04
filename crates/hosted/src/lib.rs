@@ -4,6 +4,7 @@
 #[cfg(feature = "pg")]
 pub mod dek;
 pub mod keys;
+pub mod policy;
 pub mod sealing;
 #[cfg(feature = "pg")]
 pub mod secrets;

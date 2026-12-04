@@ -544,10 +544,145 @@ async fn openapi_document_lists_every_route() {
         ("delete", "/operator/v1/tenants/{tenant}/keys/{id}"),
         ("get", "/operator/v1/tenants/{tenant}/mcp-endpoints"),
         ("get", "/operator/v1/tenants/{tenant}/calls"),
+        ("post", "/operator/v1/tenants/{tenant}/projects"),
     ] {
         assert!(
             paths.get(path).and_then(|p| p.get(method)).is_some(),
             "{method} {path}"
         );
     }
+}
+
+fn bundle(upstream: &str, with_sqlite: bool) -> String {
+    let mut b = json!({
+        "version": 1,
+        "auth_configs": [
+            { "name": "api", "kind": { "type": "bearer" }, "secret_ref": "keyring:SHOP_TOKEN" }
+        ],
+        "tools": [{
+            "name": "get_item", "description": "Fetch an item",
+            "kind": { "type": "http", "method": "GET", "base_url": upstream, "path_template": "/items" },
+            "auth": "api"
+        }]
+    });
+    if with_sqlite {
+        b["db_connections"] = json!([{ "name": "local", "driver": "sqlite", "dsn_ref": "env:DB" }]);
+    }
+    b.to_string()
+}
+
+#[tokio::test]
+async fn bundle_policy_and_dry_run() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(mut h) = Harness::start().await else {
+        return;
+    };
+    // The upstream is a local mock: this test lets tools reach loopback.
+    h.state.exec = forge_mcp::Executors::new(h.state.secrets.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    h.addr = listener.local_addr().unwrap();
+    let app = router(h.state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/items"))
+        .and(header("authorization", "Bearer tok-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [1, 2] })))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+    let slug = h.tenant().await;
+    let projects = format!("/tenants/{slug}/projects");
+    let count = |h: &Harness, slug: String| {
+        let store = h.state.store.clone();
+        async move {
+            let t = store.operator().tenant_by_slug(&slug).await.unwrap();
+            store.tenant(t.id).list_projects().await.unwrap().len()
+        }
+    };
+    // Rejected by policy: nothing written.
+    let (s, v) = h
+        .api(
+            Method::POST,
+            &projects,
+            BOOT,
+            json!({ "slug": "shop", "name": "Shop", "bundle": bundle(&upstream.uri(), true) }),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_error(&v, "policy");
+    assert_eq!(v["error"]["fields"][0]["path"], "db_connections[0].driver");
+    assert_eq!(count(&h, slug.clone()).await, 1);
+    // Dry run by default.
+    let body = json!({ "slug": "shop", "name": "Shop", "bundle": bundle(&upstream.uri(), false) });
+    let (s, v) = h.api(Method::POST, &projects, BOOT, body.clone()).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["dry_run"], true);
+    assert_eq!(v["report"]["tools_created"], json!(["get_item"]));
+    assert_eq!(v["policy"]["secrets_to_provide"], json!(["SHOP_TOKEN"]));
+    assert_eq!(count(&h, slug.clone()).await, 1);
+    // Committed.
+    let (s, v) = h
+        .api(
+            Method::POST,
+            &format!("{projects}?dry_run=false"),
+            BOOT,
+            body,
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["dry_run"], false);
+    assert_eq!(v["policy"]["needs_setup"], json!(["get_item"]));
+    assert_eq!(count(&h, slug.clone()).await, 2);
+    let t = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&slug)
+        .await
+        .unwrap();
+    let ts = h.state.store.tenant(t.id);
+    let shop = ts.get_project_by_slug("shop").await.unwrap();
+    let tool = ts.list_tools(shop.id).await.unwrap().remove(0);
+    assert!(!tool.enabled);
+    let auth = ts.list_auth_configs(shop.id).await.unwrap().remove(0);
+    assert_eq!(auth.secret_ref.as_str(), "sealed:SHOP_TOKEN");
+    // Set the secret, enable the tool, call it.
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{slug}/secrets/SHOP_TOKEN"),
+        json!({ "value": "tok-123" }),
+    )
+    .await;
+    let mut input = tool.input();
+    input.enabled = true;
+    ts.update_tool(shop.id, tool.id, &input).await.unwrap();
+    let key = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{slug}/projects/shop/keys"),
+            json!({ "name": "agent" }),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let host = format!("{slug}.{BASE}");
+    let config = StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/shop"))
+        .auth_header(key.as_str());
+    let c = ()
+        .serve(StreamableHttpClientTransport::with_client(
+            h.http(&host),
+            config,
+        ))
+        .await
+        .unwrap();
+    let r = c
+        .call_tool(rmcp::model::CallToolRequestParams::new("get_item"))
+        .await
+        .unwrap();
+    assert_ne!(r.is_error, Some(true), "{r:?}");
+    c.cancel().await.unwrap();
 }

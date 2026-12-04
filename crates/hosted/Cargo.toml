@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 forge-core.workspace = true
-forge-store = { workspace = true, optional = true }
+forge-store.workspace = true
 base64 = "0.22"
 chrono.workspace = true
 hex.workspace = true
@@ -23,7 +23,7 @@ zeroize = "1"
 [features]
 # Pieces that read the hosted (Postgres) store: data key cache, sealed
 # secret resolver.
-pg = ["dep:forge-store", "forge-store/pg"]
+pg = ["forge-store/pg"]
 
 [dev-dependencies]
 forge-exec-http.workspace = true

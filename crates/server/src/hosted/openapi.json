@@ -781,6 +781,94 @@
           }
         ]
       }
+    },
+    "/operator/v1/tenants/{tenant}/projects": {
+      "post": {
+        "summary": "Create or update a project from a bundle, under the tenant's policy. Dry run unless dry_run=false",
+        "x-scope": "tenants:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name",
+                  "bundle"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "bundle": {
+                    "type": "string",
+                    "description": "The bundle file (YAML or JSON)"
+                  },
+                  "conflict": {
+                    "type": "string",
+                    "enum": [
+                      "fail",
+                      "skip",
+                      "replace"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dry run, or an existing project updated: {project, report, policy, dry_run}"
+          },
+          "201": {
+            "description": "Project created"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "description": "Invalid bundle (code validation) or not allowed by policy (code policy, fields: [{path, message}])"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -1,0 +1,184 @@
+//! Bundles checked against a tenant's policy before import.
+
+use std::collections::BTreeSet;
+
+use forge_core::{AuthConfigInput, DbConnectionInput, EgressMode, TenantPolicy, ToolKind};
+use forge_hosted::policy::{check_bundle, PolicyError};
+use forge_store::BundleTool;
+use serde_json::{json, Value};
+
+fn auth(name: &str, secret: &str) -> AuthConfigInput {
+    serde_json::from_value(
+        json!({ "name": name, "kind": { "type": "bearer" }, "secret_ref": secret }),
+    )
+    .unwrap()
+}
+
+fn conn(name: &str, driver: &str, mode: &str) -> DbConnectionInput {
+    serde_json::from_value(
+        json!({ "name": name, "driver": driver, "dsn_ref": "env:DB_URL", "access_mode": mode }),
+    )
+    .unwrap()
+}
+
+fn http_tool(name: &str, base: &str, auth: Option<&str>) -> BundleTool {
+    BundleTool {
+        input: serde_json::from_value(json!({
+            "name": name, "description": "d",
+            "kind": { "type": "http", "method": "GET", "base_url": base, "path_template": "/" }
+        }))
+        .unwrap(),
+        auth: auth.map(str::to_owned),
+        connection: None,
+    }
+}
+
+fn sql_tool(name: &str, mode: Value, connection: &str) -> BundleTool {
+    BundleTool {
+        input: serde_json::from_value(json!({
+            "name": name, "description": "d",
+            "kind": { "type": "sql", "connection_id": uuid::Uuid::nil(), "mode": mode }
+        }))
+        .unwrap(),
+        auth: None,
+        connection: Some(connection.to_owned()),
+    }
+}
+
+fn db_policy() -> TenantPolicy {
+    let mut p = TenantPolicy::default();
+    p.capabilities.db_connections = true;
+    p
+}
+
+fn messages(e: &[PolicyError]) -> Vec<String> {
+    e.iter()
+        .map(|e| format!("{}: {}", e.path, e.message))
+        .collect()
+}
+
+#[test]
+fn rejects_local_drivers_and_full_access() {
+    let mut conns = vec![
+        conn("lite", "sqlite", "read_only"),
+        conn("duck", "duckdb", "read_only"),
+        conn("pg", "postgres", "full_access"),
+    ];
+    let e = check_bundle(&mut [], &mut conns, &mut [], &db_policy(), &BTreeSet::new()).unwrap_err();
+    let m = messages(&e);
+    assert!(
+        m.contains(
+            &"db_connections[0].driver: this database driver isn't available in hosted mode"
+                .to_string()
+        ),
+        "{m:?}"
+    );
+    assert!(
+        m.iter().any(|x| x.starts_with("db_connections[1].driver")),
+        "{m:?}"
+    );
+    assert!(
+        m.contains(
+            &"db_connections[2].access_mode: full_access isn't allowed for tenants".to_string()
+        ),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn rewrites_refs_to_sealed() {
+    let mut auths = vec![
+        auth("a", "env:STRIPE_KEY"),
+        auth("b", "keyring:STRIPE_KEY"),
+        auth("c", "sealed:OTHER"),
+    ];
+    let mut conns = vec![conn("db", "postgres", "read_only")];
+    let mut tools = vec![
+        http_tool("t1", "https://api.stripe.com", Some("a")),
+        http_tool("t2", "https://api.stripe.com", Some("c")),
+    ];
+    let set = BTreeSet::from(["OTHER".to_string()]);
+    let r = check_bundle(&mut auths, &mut conns, &mut tools, &db_policy(), &set).unwrap();
+    assert_eq!(auths[0].secret_ref.as_str(), "sealed:STRIPE_KEY");
+    assert_eq!(auths[1].secret_ref.as_str(), "sealed:STRIPE_KEY");
+    assert_eq!(conns[0].dsn_ref.as_str(), "sealed:DB_URL");
+    assert_eq!(r.secrets_to_provide, ["DB_URL", "OTHER", "STRIPE_KEY"]);
+    // t1's secret isn't set; t2's is.
+    assert_eq!(r.needs_setup, ["t1"]);
+    assert!(!tools[0].input.enabled);
+    assert!(tools[1].input.enabled);
+}
+
+#[test]
+fn allowlist_checks_base_url_hosts() {
+    let mut p = TenantPolicy::default();
+    p.egress.mode = EgressMode::Allowlist;
+    p.egress.hosts = vec!["api.stripe.com".into(), "*.example.com".into()];
+    let mut ok = vec![
+        http_tool("a", "https://api.stripe.com/v1", None),
+        http_tool("b", "https://eu.example.com", None),
+        http_tool("c", "https://API.Stripe.com:443", None),
+    ];
+    assert!(check_bundle(&mut [], &mut [], &mut ok, &p, &BTreeSet::new()).is_ok());
+    let mut bad = vec![
+        http_tool("a", "https://evil.com", None),
+        http_tool("b", "https://example.com", None),
+        http_tool("c", "https://api.stripe.com.evil.com", None),
+    ];
+    let e = check_bundle(&mut [], &mut [], &mut bad, &p, &BTreeSet::new()).unwrap_err();
+    assert_eq!(e.len(), 3, "{:?}", messages(&e));
+    assert!(e[0].message.contains("evil.com"), "{:?}", messages(&e));
+    // Public mode allows any public host.
+    let mut any = vec![http_tool("a", "https://evil.com", None)];
+    assert!(check_bundle(
+        &mut [],
+        &mut [],
+        &mut any,
+        &TenantPolicy::default(),
+        &BTreeSet::new()
+    )
+    .is_ok());
+}
+
+#[test]
+fn capabilities_gate_db_and_run_sql() {
+    let none = TenantPolicy::default();
+    let mut conns = vec![conn("db", "postgres", "read_only")];
+    let e = check_bundle(&mut [], &mut conns, &mut [], &none, &BTreeSet::new()).unwrap_err();
+    assert!(
+        messages(&e)[0].contains("database connections aren't enabled"),
+        "{:?}",
+        messages(&e)
+    );
+
+    let mut conns = vec![conn("db", "postgres", "curated_write")];
+    let e = check_bundle(&mut [], &mut conns, &mut [], &db_policy(), &BTreeSet::new()).unwrap_err();
+    assert!(
+        messages(&e)[0].contains("curated_write"),
+        "{:?}",
+        messages(&e)
+    );
+    let mut write = db_policy();
+    write.capabilities.curated_write = true;
+    assert!(check_bundle(&mut [], &mut conns, &mut [], &write, &BTreeSet::new()).is_ok());
+
+    let mut conns = vec![conn("db", "postgres", "read_only")];
+    let mut tools = vec![sql_tool("explore", json!({ "type": "run_sql" }), "db")];
+    let e = check_bundle(
+        &mut [],
+        &mut conns,
+        &mut tools,
+        &db_policy(),
+        &BTreeSet::new(),
+    )
+    .unwrap_err();
+    assert!(
+        messages(&e)[0].starts_with("tools[0]"),
+        "{:?}",
+        messages(&e)
+    );
+    let mut sql = db_policy();
+    sql.capabilities.run_sql = true;
+    assert!(check_bundle(&mut [], &mut conns, &mut tools, &sql, &BTreeSet::new()).is_ok());
+    assert!(matches!(tools[0].input.kind, ToolKind::Sql(_)));
+}
