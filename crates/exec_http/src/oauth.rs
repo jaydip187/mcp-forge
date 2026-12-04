@@ -195,6 +195,9 @@ impl HttpExecutor {
                 )))
             }
         };
+        if let Ok(u) = Url::parse(token_url) {
+            crate::egress::check_url(&u, self.egress()).map_err(ExecError::Request)?;
+        }
         let secret = self.resolve_secret(cfg).await?;
         let mut secrets: Vec<String> = vec![secret.clone()];
         secrets.extend(extra_secrets.iter().map(|s| (*s).to_owned()));
@@ -229,9 +232,10 @@ impl HttpExecutor {
             .send()
             .await
             .map_err(|e| {
+                let why = crate::egress::blocked_reason(&e)
+                    .unwrap_or_else(|| e.without_url().to_string());
                 ExecError::Request(redact(&format!(
-                    "OAuth token request to {host} failed: {}",
-                    e.without_url()
+                    "OAuth token request to {host} failed: {why}"
                 )))
             })?;
         let status = resp.status();

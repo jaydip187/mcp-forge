@@ -163,9 +163,11 @@ async fn resolve_inputs(
             let doc = crate::import::introspect(s, project_id, u.trim(), auth).await?;
             (doc, Some(u.trim().to_owned()), true)
         }
-        (_, Some(u)) if !u.trim().is_empty() => {
-            (fetch_spec(u.trim()).await?, Some(u.trim().to_owned()), true)
-        }
+        (_, Some(u)) if !u.trim().is_empty() => (
+            fetch_spec(u.trim(), s.egress).await?,
+            Some(u.trim().to_owned()),
+            true,
+        ),
         // Neither: re-run against the stored spec (e.g. to change base URL or auth).
         _ => (
             s.store.get_spec_raw(project_id, spec_id).await?,

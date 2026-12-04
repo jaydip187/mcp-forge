@@ -59,6 +59,8 @@ pub struct AppState {
     /// Base URL of the Anthropic API ("Improve with Claude"); tests point it
     /// at a mock.
     pub anthropic_url: String,
+    /// Where tool calls and spec fetches may connect (`--block-private-egress`).
+    pub egress: forge_exec_http::egress::EgressPolicy,
     mcp: Arc<mcp_http::McpServices>,
 }
 
@@ -69,6 +71,7 @@ impl AppState {
             exec: Executors::new(secrets.clone()),
             secrets,
             anthropic_url: "https://api.anthropic.com".into(),
+            egress: forge_exec_http::egress::EgressPolicy::default(),
             changes: ChangeBus::new(),
             shutdown: CancellationToken::new(),
             security: Security::default(),
@@ -83,6 +86,13 @@ impl AppState {
     /// Points "Improve with Claude" at another Anthropic API base URL.
     pub fn with_anthropic_url(mut self, url: impl Into<String>) -> Self {
         self.anthropic_url = url.into();
+        self
+    }
+
+    /// Applies `policy` to tool calls, OAuth token requests and spec fetches.
+    pub fn with_egress(mut self, policy: forge_exec_http::egress::EgressPolicy) -> Self {
+        self.exec = self.exec.with_egress(policy);
+        self.egress = policy;
         self
     }
 

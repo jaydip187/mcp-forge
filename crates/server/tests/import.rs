@@ -22,16 +22,22 @@ struct H {
 
 impl H {
     async fn start() -> Self {
+        Self::start_with(|s| s).await
+    }
+
+    async fn start_with(f: impl FnOnce(AppState) -> AppState) -> Self {
         let store = Store::open_in_memory().await.unwrap();
         let secrets = MapSecretResolver::default().with("env:PET_KEY", "pet-secret");
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/api", listener.local_addr().unwrap());
         tokio::spawn(mcp_forge::serve(
             listener,
-            AppState::new(store, Arc::new(secrets)).with_security(Security {
-                require_login: false,
-                ..Security::default()
-            }),
+            f(
+                AppState::new(store, Arc::new(secrets)).with_security(Security {
+                    require_login: false,
+                    ..Security::default()
+                }),
+            ),
             std::future::pending(),
         ));
         let c = Client::new();
@@ -333,4 +339,28 @@ async fn swagger2_imports_through_the_same_flow() {
         "{}",
         done["created"][1]
     );
+}
+
+#[tokio::test]
+async fn fetch_spec_blocked_when_private_egress_is_blocked() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(PETSTORE))
+        .expect(0)
+        .mount(&upstream)
+        .await;
+    let h = H::start_with(|s| {
+        s.with_egress(forge_exec_http::egress::EgressPolicy {
+            block_private: true,
+        })
+    })
+    .await;
+    let (st, body) = h
+        .post(
+            "/import/openapi/preview",
+            json!({ "url": format!("{}/openapi.json", upstream.uri()) }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("not allowed"), "{body}");
 }

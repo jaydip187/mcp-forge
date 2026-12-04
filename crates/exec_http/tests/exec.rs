@@ -353,3 +353,102 @@ async fn wire_names_used_on_the_wire() {
         .unwrap();
     assert_eq!(out.status, 200);
 }
+
+fn blocking(secrets: MapSecretResolver) -> HttpExecutor {
+    HttpExecutor::with_egress(
+        Arc::new(secrets),
+        forge_exec_http::egress::EgressPolicy {
+            block_private: true,
+        },
+    )
+}
+
+fn ping_spec(base: &str) -> HttpSpec {
+    spec(base, json!({ "method": "GET", "path_template": "/ping" }))
+}
+
+#[tokio::test]
+async fn default_policy_allows_loopback() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/ping"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let out = exec(MapSecretResolver::default())
+        .execute(&ping_spec(&server.uri()), None, &Map::new())
+        .await
+        .unwrap();
+    assert_eq!(out.status, 200);
+}
+
+#[tokio::test]
+async fn blocking_policy_refuses_loopback_literal() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let err = blocking(MapSecretResolver::default())
+        .execute(&ping_spec(&server.uri()), None, &Map::new())
+        .await
+        .unwrap_err();
+    match err {
+        ExecError::Request(m) => assert!(m.contains("not allowed"), "{m}"),
+        other => panic!("expected a request error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blocking_policy_refuses_localhost_name() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let port = server.address().port();
+    let err = blocking(MapSecretResolver::default())
+        .execute(
+            &ping_spec(&format!("http://localhost:{port}")),
+            None,
+            &Map::new(),
+        )
+        .await
+        .unwrap_err();
+    match err {
+        ExecError::Request(m) => assert!(m.contains("not allowed"), "{m}"),
+        other => panic!("expected a request error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blocking_policy_refuses_private_token_endpoint() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let cfg = auth_config(
+        json!({
+            "type": "oauth2_client_credentials",
+            "token_url": format!("{}/token", server.uri()),
+            "client_id": "id"
+        }),
+        "env:T",
+    );
+    let err = blocking(MapSecretResolver::default().with("env:T", "s3cret"))
+        .client_credentials_token(&cfg)
+        .await
+        .unwrap_err();
+    match err {
+        ExecError::Request(m) | ExecError::Config(m) => {
+            assert!(m.contains("not allowed"), "{m}");
+            assert!(!m.contains("s3cret"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}

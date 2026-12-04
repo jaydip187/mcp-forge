@@ -604,7 +604,7 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
 
 <section id="cli">
   <h2>CLI reference</h2>
-<pre class="code"><code>mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR]
+<pre class="code"><code>mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
 mcp-forge stdio  --project SLUG [--data-dir DIR]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
@@ -618,6 +618,7 @@ mcp-forge user remove NAME</code></pre>
       <tbody>
         <tr><th scope="row"><code>MCP_FORGE_BIND</code></th><td><code>--bind</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_ADMIN_TOKEN</code></th><td><code>--admin-token</code></td></tr>
+        <tr><th scope="row"><code>MCP_FORGE_BLOCK_PRIVATE_EGRESS</code></th><td><code>--block-private-egress</code>: tools, OAuth token requests and spec downloads can't reach private, loopback or cloud-metadata addresses</td></tr>
         <tr><th scope="row"><code>MCP_FORGE_DATA_DIR</code></th><td><code>--data-dir</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_PROJECT</code></th><td><code>stdio --project</code></td></tr>
         <tr><th scope="row"><code>RUST_LOG</code></th><td>Log level, for example <code>info,mcp_forge=debug</code>. Logs go to stderr.</td></tr>

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::Parser;
+use forge_exec_http::egress::EgressPolicy;
 use forge_exec_http::DefaultSecretResolver;
 use forge_store::Store;
 use mcp_forge::config::{
@@ -51,7 +52,14 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     if security.admin_token.is_some() {
         tracing::info!("admin token required on /mcp (and accepted on /api)");
     }
+    let egress = EgressPolicy {
+        block_private: args.block_private_egress,
+    };
+    if egress.block_private {
+        tracing::info!("private-network egress blocked");
+    }
     let state = AppState::new(store, Arc::new(DefaultSecretResolver))
+        .with_egress(egress)
         .with_security(security)
         .with_port(addr.port())
         .with_data_dir(data_dir);
@@ -67,7 +75,10 @@ async fn stdio(args: StdioArgs) -> anyhow::Result<()> {
     let store = Store::open(&data_dir)
         .await
         .with_context(|| format!("opening store in {}", data_dir.display()))?;
-    let exec = forge_mcp::Executors::new(Arc::new(DefaultSecretResolver));
+    let exec =
+        forge_mcp::Executors::new(Arc::new(DefaultSecretResolver)).with_egress(EgressPolicy {
+            block_private: args.block_private_egress,
+        });
     forge_mcp::serve_stdio(store, exec, &args.project, STDIO_POLL).await?;
     Ok(())
 }

@@ -95,6 +95,14 @@ impl Executors {
             approvals: approvals::Approvals::default(),
         }
     }
+
+    /// Sends HTTP tool calls and OAuth token requests under `policy`.
+    /// Pending approvals are kept.
+    pub fn with_egress(mut self, policy: forge_exec_http::egress::EgressPolicy) -> Self {
+        let secrets = self.http.secrets();
+        self.http = HttpExecutor::with_egress(secrets, policy);
+        self
+    }
 }
 
 /// Meta-tools listed instead of the real tools when a project has

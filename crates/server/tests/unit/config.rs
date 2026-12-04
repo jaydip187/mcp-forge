@@ -101,3 +101,27 @@ fn data_dir_defaults_under_home() {
         assert!(dir.ends_with(DATA_DIR_NAME));
     }
 }
+
+#[test]
+fn block_private_egress_flag() {
+    let Command::Serve(s) = parse(&["mcp-forge", "serve"]).command else {
+        panic!("expected serve");
+    };
+    assert!(!s.block_private_egress, "off by default");
+    let Command::Serve(s) = parse(&["mcp-forge", "serve", "--block-private-egress"]).command else {
+        panic!("expected serve");
+    };
+    assert!(s.block_private_egress);
+    let Command::Stdio(s) = parse(&[
+        "mcp-forge",
+        "stdio",
+        "--project",
+        "p",
+        "--block-private-egress",
+    ])
+    .command
+    else {
+        panic!("expected stdio");
+    };
+    assert!(s.block_private_egress);
+}

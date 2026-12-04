@@ -126,6 +126,11 @@ pub struct ServeArgs {
     /// loopback address. Prefer the env var: flags show up in process lists.
     #[arg(long, env = "MCP_FORGE_ADMIN_TOKEN", hide_env_values = true)]
     pub admin_token: Option<String>,
+    /// Refuse tool calls, OAuth token requests and spec fetches to private,
+    /// loopback, link-local and cloud-metadata addresses. Recommended when
+    /// people other than you can edit tools. Database hosts aren't covered.
+    #[arg(long, env = "MCP_FORGE_BLOCK_PRIVATE_EGRESS")]
+    pub block_private_egress: bool,
     #[command(flatten)]
     pub common: CommonArgs,
 }
@@ -157,6 +162,11 @@ pub struct StdioArgs {
     /// Slug of the project whose tools to expose.
     #[arg(long, env = "MCP_FORGE_PROJECT")]
     pub project: String,
+    /// Refuse tool calls, OAuth token requests and spec fetches to private,
+    /// loopback, link-local and cloud-metadata addresses. Recommended when
+    /// people other than you can edit tools. Database hosts aren't covered.
+    #[arg(long, env = "MCP_FORGE_BLOCK_PRIVATE_EGRESS")]
+    pub block_private_egress: bool,
     #[command(flatten)]
     pub common: CommonArgs,
 }

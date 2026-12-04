@@ -10,6 +10,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::ValidationErrors;
+use forge_exec_http::egress::{self, EgressPolicy};
 use forge_importers::openapi3::{self, BuiltOperation, Imported};
 use forge_importers::{import_text, unique_name, ImportError};
 use forge_store::{NewSpec, SpecRecord, StoreError};
@@ -121,9 +122,10 @@ async fn preview(
             introspect(&s, project_id, u.trim(), req.auth_ref).await?,
             Some(u.trim().to_owned()),
         ),
-        (_, Some(u)) if !u.trim().is_empty() => {
-            (fetch_spec(u.trim()).await?, Some(u.trim().to_owned()))
-        }
+        (_, Some(u)) if !u.trim().is_empty() => (
+            fetch_spec(u.trim(), s.egress).await?,
+            Some(u.trim().to_owned()),
+        ),
         _ => {
             return Err(ApiError::BadRequest(
                 "Send the spec text or a URL to fetch it from.".into(),
@@ -300,7 +302,7 @@ fn assign_names(ops: &[BuiltOperation], existing: &[String]) -> HashMap<String, 
 }
 
 /// Fetches a spec from a URL the user typed. http(s) only, size- and time-capped.
-pub(crate) async fn fetch_spec(url: &str) -> Result<String, ApiError> {
+pub(crate) async fn fetch_spec(url: &str, policy: EgressPolicy) -> Result<String, ApiError> {
     let parsed = reqwest::Url::parse(url)
         .map_err(|e| ApiError::BadRequest(format!("That URL isn't valid: {e}")))?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -308,15 +310,27 @@ pub(crate) async fn fetch_spec(url: &str) -> Result<String, ApiError> {
             "Only http and https URLs can be fetched.".into(),
         ));
     }
+    egress::check_url(&parsed, policy)
+        .map_err(|m| ApiError::BadRequest(format!("Couldn't fetch the spec: {m}")))?;
     tracing::info!(url = %parsed, "fetching spec (user request)");
-    let client = reqwest::Client::builder()
+    let redirects = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("too many redirects")
+        } else if let Err(m) = egress::check_url(attempt.url(), policy) {
+            attempt.error(m)
+        } else {
+            attempt.follow()
+        }
+    });
+    let client = egress::client_builder(policy)
         .timeout(FETCH_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(redirects)
         .user_agent(concat!("mcp-forge/", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("static client config");
     let fail = |e: reqwest::Error| {
-        ApiError::BadRequest(format!("Couldn't fetch the spec: {}", e.without_url()))
+        let why = egress::blocked_reason(&e).unwrap_or_else(|| e.without_url().to_string());
+        ApiError::BadRequest(format!("Couldn't fetch the spec: {why}"))
     };
     let mut resp = client.get(parsed).send().await.map_err(fail)?;
     if !resp.status().is_success() {

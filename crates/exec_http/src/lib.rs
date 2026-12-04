@@ -5,6 +5,7 @@
 //! reported URL, error messages and response bodies.
 
 mod args;
+pub mod egress;
 pub mod graphql;
 pub mod oauth;
 mod secrets;
@@ -76,25 +77,42 @@ pub struct HttpExecutor {
     secrets: Arc<dyn SecretResolver>,
     /// OAuth2 access tokens (shared by clones).
     tokens: oauth::TokenCache,
+    egress: egress::EgressPolicy,
+}
+
+/// Whether to follow a redirect to `next`: only within the same host, so
+/// credentials in custom headers never travel to a different origin, and
+/// never to a forbidden IP literal when private egress is blocked.
+/// `Ok(false)` = stop and return the redirect response; `Err` = fail.
+fn redirect_allowed(
+    first_host: Option<&str>,
+    next: &Url,
+    policy: egress::EgressPolicy,
+) -> Result<bool, String> {
+    egress::check_url(next, policy)?;
+    Ok(first_host == next.host_str())
 }
 
 impl HttpExecutor {
     pub fn new(secrets: Arc<dyn SecretResolver>) -> Self {
-        // Follow redirects only within the same host so credentials in custom
-        // headers never travel to a different origin.
-        let policy = reqwest::redirect::Policy::custom(|attempt| {
-            let same_host =
-                attempt.previous().first().map(|u| u.host_str()) == Some(attempt.url().host_str());
+        Self::with_egress(secrets, egress::EgressPolicy::default())
+    }
+
+    /// An executor whose upstream requests follow `policy`.
+    pub fn with_egress(secrets: Arc<dyn SecretResolver>, policy: egress::EgressPolicy) -> Self {
+        let redirects = reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() > MAX_REDIRECTS {
-                attempt.error("too many redirects")
-            } else if same_host {
-                attempt.follow()
-            } else {
-                attempt.stop()
+                return attempt.error("too many redirects");
+            }
+            let first = attempt.previous().first().and_then(|u| u.host_str());
+            match redirect_allowed(first, attempt.url(), policy) {
+                Ok(true) => attempt.follow(),
+                Ok(false) => attempt.stop(),
+                Err(e) => attempt.error(e),
             }
         });
-        let client = reqwest::Client::builder()
-            .redirect(policy)
+        let client = egress::client_builder(policy)
+            .redirect(redirects)
             .user_agent(concat!("mcp-forge/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("reqwest client config is static");
@@ -102,7 +120,18 @@ impl HttpExecutor {
             client,
             secrets,
             tokens: oauth::TokenCache::default(),
+            egress: policy,
         }
+    }
+
+    /// The resolver this executor reads secrets with.
+    pub fn secrets(&self) -> Arc<dyn SecretResolver> {
+        self.secrets.clone()
+    }
+
+    /// The outbound policy this executor enforces.
+    pub fn egress(&self) -> egress::EgressPolicy {
+        self.egress
     }
 
     pub fn tokens(&self) -> &oauth::TokenCache {
@@ -282,10 +311,13 @@ impl HttpExecutor {
             req = req.json(b);
         }
 
+        egress::check_url(&url, self.egress).map_err(ExecError::Request)?;
         tracing::debug!(method = %method, url = %redact(url.as_str()), "upstream request");
         let mut resp = req.send().await.map_err(|e| {
             let msg = if e.is_timeout() {
                 format!("timed out after {} ms", spec.timeout_ms)
+            } else if let Some(m) = egress::blocked_reason(&e) {
+                m
             } else if e.is_connect() {
                 format!(
                     "could not connect to {}: {}",

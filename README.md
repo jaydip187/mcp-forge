@@ -543,6 +543,13 @@ mcp-forge gives AI agents real access to your APIs and data, so it is built to f
   `MCP_FORGE_ADMIN_TOKEN` or `--admin-token`). MCP clients must send it (or a project's
   [access key](#access-keys)) on `/mcp`; scripts may send it on `/api` instead of signing in. `/healthz` stays open. Put TLS in front (a reverse proxy) if the
   server is reachable from other machines.
+- **Private-network egress.** By default tools may call any address, including `localhost` and your
+  LAN, since that's often the point. If people other than you can create or edit tools, start with
+  `--block-private-egress` (or `MCP_FORGE_BLOCK_PRIVATE_EGRESS=true`): HTTP and GraphQL tool calls,
+  OAuth token requests and spec downloads then refuse private, loopback, link-local and
+  cloud-metadata addresses (such as `169.254.169.254`). Names are checked after DNS lookup and the
+  connection goes to the checked address, so DNS tricks can't slip past it; redirects are checked
+  too and proxy environment variables are ignored. Database and NoSQL connections aren't covered.
 
 **Accounts** (web UI and `/api`)
 
@@ -633,8 +640,8 @@ docker logs mcp-forge          # "mcp-forge listening …"
 ## CLI reference
 
 ```text
-mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR]
-mcp-forge stdio  --project SLUG [--data-dir DIR]
+mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
+mcp-forge stdio  --project SLUG [--data-dir DIR] [--block-private-egress]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
 mcp-forge user add NAME [--password-stdin] [--role admin|member]   # create an account (default admin)
@@ -652,6 +659,7 @@ forgotten password. Removing the last account brings back the first-run setup co
 | `MCP_FORGE_ADMIN_TOKEN` | `--admin-token`  |
 | `MCP_FORGE_DATA_DIR`    | `--data-dir`     |
 | `MCP_FORGE_PROJECT`     | `stdio --project`|
+| `MCP_FORGE_BLOCK_PRIVATE_EGRESS` | `--block-private-egress` |
 | `RUST_LOG`              | log level, e.g. `info,mcp_forge=debug` (logs go to stderr) |
 
 `tools.yaml` (from `export`, or *Settings → Download tools.yaml*) holds a project's tools, auth
