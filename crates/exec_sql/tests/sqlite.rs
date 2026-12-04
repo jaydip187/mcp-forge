@@ -261,3 +261,49 @@ async fn test_connection_reports_version_and_write_access() {
     let r = exec.test_connection(&conn).await;
     assert!(!r.ok && r.error.is_some(), "{r:?}");
 }
+
+/// Three connections (same file, separate ids) and one executor that caches
+/// at most `cap` pools.
+fn bounded_setup(
+    path: &str,
+    cap: usize,
+) -> (forge_exec_sql::SqlExecutor, Vec<forge_core::DbConnection>) {
+    let (exec, _) = setup("sqlite", path, json!({}));
+    let secrets = std::sync::Arc::new(common::Secrets(std::collections::HashMap::from([(
+        "DB".to_owned(),
+        path.to_owned(),
+    )])));
+    let exec2 = forge_exec_sql::SqlExecutor::with_capacity(secrets, cap);
+    drop(exec);
+    let conns = (0..3).map(|_| setup("sqlite", path, json!({})).1).collect();
+    (exec2, conns)
+}
+
+#[tokio::test]
+async fn pool_cache_is_bounded() {
+    let (_dir, path) = fixture().await;
+    let (exec, conns) = bounded_setup(&path, 2);
+    let q = query("SELECT count(*) AS n FROM users", json!([]));
+    for c in &conns {
+        exec.run_query(c, &q, &args(json!({}))).await.unwrap();
+    }
+    assert_eq!(exec.cached_pools(), 2);
+}
+
+#[tokio::test]
+async fn evicted_pool_is_rebuilt() {
+    let (_dir, path) = fixture().await;
+    let (exec, conns) = bounded_setup(&path, 2);
+    let q = query("SELECT count(*) AS n FROM users", json!([]));
+    for c in [&conns[0], &conns[1], &conns[2], &conns[0]] {
+        let out = exec.run_query(c, &q, &args(json!({}))).await.unwrap();
+        assert!(
+            serde_json::to_string(&out.result_json())
+                .unwrap()
+                .contains('3'),
+            "{:?}",
+            out.result_json()
+        );
+    }
+    assert_eq!(exec.cached_pools(), 2);
+}

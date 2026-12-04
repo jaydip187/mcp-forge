@@ -1,13 +1,12 @@
 //! The pooled executor that runs SQL tools.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use forge_core::{
-    check_args, AuditOutcome, DbConnection, Driver, SecretResolver, SqlMode, SqlSpec,
+    check_args, AuditOutcome, DbConnection, Driver, Lru, SecretResolver, SqlMode, SqlSpec,
     ValidationErrors, PATTERN_ARG, SQL_ARG, TABLE_ARG,
 };
 use serde_json::{Map, Value};
@@ -23,7 +22,10 @@ use crate::{
 };
 
 /// Cached pools: (connection, writable) → (settings fingerprint, pool).
-type PoolMap = HashMap<(Uuid, bool), (u64, DbPool)>;
+type PoolMap = Lru<(Uuid, bool), (u64, DbPool)>;
+
+/// Most pools kept open at once; the least recently used goes first.
+pub const MAX_POOLS: usize = 64;
 
 /// Runs SQL tools. Keeps one small pool per connection, rebuilt when the
 /// connection's settings or DSN change.
@@ -37,10 +39,20 @@ pub struct SqlExecutor {
 
 impl SqlExecutor {
     pub fn new(secrets: Arc<dyn SecretResolver>) -> Self {
+        Self::with_capacity(secrets, MAX_POOLS)
+    }
+
+    /// An executor that keeps at most `cap` pools open.
+    pub fn with_capacity(secrets: Arc<dyn SecretResolver>, cap: usize) -> Self {
         Self {
             secrets,
-            pools: Arc::default(),
+            pools: Arc::new(Mutex::new(Lru::new(cap))),
         }
+    }
+
+    /// How many pools are cached (for tests).
+    pub fn cached_pools(&self) -> usize {
+        self.pools.lock().expect("pool map poisoned").len()
     }
 
     async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
@@ -70,7 +82,7 @@ impl SqlExecutor {
             .hash(&mut h);
         let key = h.finish();
         let stale = {
-            let pools = self.pools.lock().expect("pool map poisoned");
+            let mut pools = self.pools.lock().expect("pool map poisoned");
             match pools.get(&(conn.id, writable)) {
                 Some((k, p)) if *k == key => return Ok(p.clone()),
                 Some((_, p)) => Some(p.clone()),
@@ -81,10 +93,15 @@ impl SqlExecutor {
             old.close().await;
         }
         let pool = build_pool(conn, dsn, writable)?;
-        self.pools
+        let evicted = self
+            .pools
             .lock()
             .expect("pool map poisoned")
             .insert((conn.id, writable), (key, pool.clone()));
+        // Dropped, not closed: a query may still hold a clone it hasn't used
+        // yet, and closing would fail it. The connections go when the last
+        // clone does.
+        drop(evicted);
         Ok(pool)
     }
 

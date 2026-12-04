@@ -12,6 +12,7 @@ mod context;
 mod db;
 mod graphql;
 mod lint;
+mod lru;
 mod nosql;
 mod overrides;
 mod project;
@@ -40,6 +41,7 @@ pub use db::{
 };
 pub use graphql::{schema_for_type, GraphqlOperation, GraphqlSpec, GraphqlVar};
 pub use lint::{lint_tool, project_score, LintFinding, Severity, ToolLint, LONG_RESPONSE_CHARS};
+pub use lru::Lru;
 pub use nosql::{
     nosql_operations, op_class, render_target, render_value, NosqlSpec, OpClass, DESCRIBE_TARGET,
     EXPLORATION_OPS, LIST_TARGETS, NOSQL_BODY_ARG, NOSQL_OPERATION_ARG, NOSQL_PATTERN_ARG,

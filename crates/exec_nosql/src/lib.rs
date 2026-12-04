@@ -20,14 +20,13 @@ pub mod policy;
 mod redis_db;
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use forge_core::{
     check_args, AccessMode, ArgBinding, ArgTarget, AuditOutcome, DbConnection, DerivedInput,
-    Driver, NosqlSpec, OpClass, SecretResolver, DESCRIBE_TARGET, LIST_TARGETS, NOSQL_BODY_ARG,
+    Driver, Lru, NosqlSpec, OpClass, SecretResolver, DESCRIBE_TARGET, LIST_TARGETS, NOSQL_BODY_ARG,
     NOSQL_OPERATION_ARG, NOSQL_PATTERN_ARG, NOSQL_TARGET_ARG, RUN_QUERY,
 };
 use forge_exec_sql::{
@@ -226,7 +225,10 @@ pub fn tool_input(spec: &NosqlSpec, conn: &DbConnection) -> DerivedInput {
 }
 
 /// Cached clients: connection → (settings fingerprint, client).
-type ClientMap = HashMap<Uuid, (u64, Client)>;
+type ClientMap = Lru<Uuid, (u64, Client)>;
+
+/// Most clients kept open at once; the least recently used goes first.
+pub const MAX_CLIENTS: usize = 64;
 
 /// Runs NoSQL tools; keeps one client per connection, rebuilt when the
 /// connection string or limits change.
@@ -240,7 +242,7 @@ impl NosqlExecutor {
     pub fn new(secrets: Arc<dyn SecretResolver>) -> Self {
         Self {
             secrets,
-            clients: Arc::default(),
+            clients: Arc::new(Mutex::new(Lru::new(MAX_CLIENTS))),
         }
     }
 
@@ -268,10 +270,13 @@ impl NosqlExecutor {
             }
         }
         let c = Client::connect(conn.driver, dsn, conn.timeout_ms).await?;
-        self.clients
+        let evicted = self
+            .clients
             .lock()
             .expect("client map poisoned")
             .insert(conn.id, (key, c.clone()));
+        // Dropped here, after the lock is released.
+        drop(evicted);
         Ok(c)
     }
 
