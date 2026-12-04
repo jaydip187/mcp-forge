@@ -107,8 +107,14 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     check(&store).await?;
     let deks = Arc::new(DekCache::new(provider, store.operator(), DEK_TTL));
     let secrets = Arc::new(SealedSecretResolver::new(store.clone(), deks.clone()));
+    let limits = Arc::new(forge_hosted::limits::TenantLimits::default());
+    let gate = Arc::new(super::limits::HostedGate::new(
+        store.clone(),
+        limits.clone(),
+    ));
     Ok(HostedState {
-        exec: Executors::hosted(secrets.clone()),
+        exec: Executors::hosted(secrets.clone()).with_gate(gate),
+        limits,
         store,
         changes: ChangeBus::new(),
         deks,

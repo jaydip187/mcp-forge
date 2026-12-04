@@ -54,6 +54,12 @@ struct TenantFixture {
 
 impl Harness {
     async fn start() -> Option<Self> {
+        Self::start_with(false).await
+    }
+
+    /// With `open_egress`, tools may reach loopback (test upstreams); the
+    /// tenant call gate stays.
+    async fn start_with(open_egress: bool) -> Option<Self> {
         pg_test::store(NAME).await?;
         let kek = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(kek.path(), "6c".repeat(32)).unwrap();
@@ -66,7 +72,15 @@ impl Harness {
             bootstrap_token: None,
             purge_grace_days: 30,
         };
-        let state = startup::prepare(&args).await.unwrap();
+        let mut state = startup::prepare(&args).await.unwrap();
+        if open_egress {
+            let gate = state
+                .exec
+                .gate
+                .clone()
+                .expect("hosted executors have a gate");
+            state.exec = forge_mcp::Executors::new(state.secrets.clone()).with_gate(gate);
+        }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
@@ -302,4 +316,167 @@ async fn call_log_records_tenant_and_key() {
         .await
         .unwrap()
         .is_empty());
+}
+
+impl Harness {
+    async fn set_limits(&self, t: TenantId, f: impl FnOnce(&mut forge_core::Limits)) {
+        let op = self.state.store.operator();
+        let mut policy = op.get_tenant(t).await.unwrap().policy;
+        f(&mut policy.limits);
+        op.update_tenant(
+            t,
+            &forge_store::TenantPatch {
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Status and `Retry-After` of a bare `initialize`.
+    async fn status_and_retry(&self, host: &str, key: &str) -> (u16, Option<String>) {
+        let r = self
+            .http(host)
+            .post(self.url(host, "/mcp/crm"))
+            .header("accept", "application/json, text/event-stream")
+            .bearer_auth(key)
+            .json(&json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                            "clientInfo": { "name": "t", "version": "1" } }
+            }))
+            .send()
+            .await
+            .unwrap();
+        let retry = r
+            .headers()
+            .get("retry-after")
+            .map(|v| v.to_str().unwrap().to_owned());
+        (r.status().as_u16(), retry)
+    }
+
+    async fn call(&self, slug: &str, key: &str, tool: &str) -> Vec<(bool, String)> {
+        self.calls(slug, key, tool, 1).await
+    }
+
+    async fn calls(&self, slug: &str, key: &str, tool: &str, n: usize) -> Vec<(bool, String)> {
+        let host = format!("{slug}.{BASE}");
+        let config = StreamableHttpClientTransportConfig::with_uri(self.url(&host, "/mcp/crm"))
+            .auth_header(key);
+        let c = ()
+            .serve(StreamableHttpClientTransport::with_client(
+                self.http(&host),
+                config,
+            ))
+            .await
+            .unwrap();
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let r = c
+                .call_tool(rmcp::model::CallToolRequestParams::new(tool.to_owned()))
+                .await
+                .unwrap();
+            let text = r
+                .content
+                .iter()
+                .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+                .collect::<String>();
+            out.push((r.is_error == Some(true), text));
+        }
+        c.cancel().await.unwrap();
+        out
+    }
+}
+
+#[tokio::test]
+async fn request_rate_gets_429_with_retry_after() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    h.set_limits(a.id, |l| {
+        l.requests_per_sec = 1;
+        l.burst = 1;
+    })
+    .await;
+    let host = format!("{}.{BASE}", a.slug);
+    assert_eq!(h.status_and_retry(&host, &a.key).await.0, 200);
+    let (status, retry) = h.status_and_retry(&host, &a.key).await;
+    assert_eq!(status, 429);
+    let secs: u64 = retry.expect("Retry-After").parse().unwrap();
+    assert!((1..=2).contains(&secs), "{secs}");
+}
+
+#[tokio::test]
+async fn other_tenant_unaffected() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let b = h.tenant("ping_b").await;
+    h.set_limits(a.id, |l| {
+        l.requests_per_sec = 1;
+        l.burst = 1;
+    })
+    .await;
+    let (ah, bh) = (format!("{}.{BASE}", a.slug), format!("{}.{BASE}", b.slug));
+    h.status_and_retry(&ah, &a.key).await;
+    assert_eq!(h.status_and_retry(&ah, &a.key).await.0, 429);
+    for _ in 0..3 {
+        assert_eq!(h.status_and_retry(&bh, &b.key).await.0, 200);
+    }
+}
+
+#[tokio::test]
+async fn tool_rate_is_an_error_result() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    h.set_limits(a.id, |l| l.tool_calls_per_min = 1).await;
+    let out = h.calls(&a.slug, &a.key, "ping_a", 2).await;
+    // The first runs (and fails: loopback is refused); the second is limited.
+    assert!(!out[0].1.contains("Rate limit"), "{out:?}");
+    assert!(out[1].0, "{out:?}");
+    assert!(
+        out[1]
+            .1
+            .starts_with("Rate limit for this workspace reached; retry in "),
+        "{out:?}"
+    );
+}
+
+#[tokio::test]
+async fn timeout_is_clamped() {
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(h) = Harness::start_with(true).await else {
+        return;
+    };
+    let upstream = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(1)))
+        .mount(&upstream)
+        .await;
+    let a = h.tenant("ping_a").await;
+    let ts = h.state.store.tenant(a.id);
+    let crm = ts.get_project_by_slug("crm").await.unwrap();
+    let input: ToolInput = serde_json::from_value(json!({
+        "name": "slow", "description": "Slow",
+        "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(),
+                  "path_template": "/", "timeout_ms": 60000 }
+    }))
+    .unwrap();
+    ts.create_tool(crm.id, &input).await.unwrap();
+    h.set_limits(a.id, |l| l.max_timeout_ms = 200).await;
+    let started = std::time::Instant::now();
+    let out = h.call(&a.slug, &a.key, "slow").await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(900),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(out[0].0, "{out:?}");
+    assert!(out[0].1.contains("timed out after 200 ms"), "{out:?}");
 }

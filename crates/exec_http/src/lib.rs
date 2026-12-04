@@ -29,6 +29,28 @@ pub use secrets::{DefaultSecretResolver, MapSecretResolver, KEYRING_SERVICE};
 /// Upstream bodies larger than this are cut off and flagged `truncated`.
 pub const MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
+
+/// Lower ceilings for the calls made inside [`with_call_limits`] (hosted
+/// mode sets them per tenant).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallLimits {
+    pub max_timeout_ms: u32,
+    pub max_response_bytes: usize,
+}
+
+tokio::task_local! {
+    static CALL_LIMITS: CallLimits;
+}
+
+/// Runs `fut` with `limits` applied to every upstream call it makes.
+pub async fn with_call_limits<F: std::future::Future>(limits: CallLimits, fut: F) -> F::Output {
+    CALL_LIMITS.scope(limits, fut).await
+}
+
+/// The limits of the call running on this task, if any.
+pub fn call_limits() -> Option<CallLimits> {
+    CALL_LIMITS.try_with(|l| *l).ok()
+}
 const REDACTED: &str = "[REDACTED]";
 
 #[derive(Debug, thiserror::Error)]
@@ -301,12 +323,17 @@ impl HttpExecutor {
         }
         let redact = |s: &str| redact_all(s, &secrets_used);
 
+        let limits = call_limits();
+        let timeout_ms = limits.map_or(spec.timeout_ms, |l| spec.timeout_ms.min(l.max_timeout_ms));
+        let max_bytes = limits.map_or(MAX_RESPONSE_BYTES, |l| {
+            l.max_response_bytes.min(MAX_RESPONSE_BYTES)
+        });
         let method = to_reqwest_method(spec.method);
         let mut req = self
             .client
             .request(method.clone(), url.clone())
             .headers(headers)
-            .timeout(Duration::from_millis(u64::from(spec.timeout_ms)));
+            .timeout(Duration::from_millis(u64::from(timeout_ms)));
         if let Some(b) = &body {
             req = req.json(b);
         }
@@ -315,7 +342,7 @@ impl HttpExecutor {
         tracing::debug!(method = %method, url = %redact(url.as_str()), "upstream request");
         let mut resp = req.send().await.map_err(|e| {
             let msg = if e.is_timeout() {
-                format!("timed out after {} ms", spec.timeout_ms)
+                format!("timed out after {timeout_ms} ms")
             } else if let Some(m) = egress::blocked_reason(&e) {
                 m
             } else if e.is_connect() {
@@ -341,7 +368,7 @@ impl HttpExecutor {
         loop {
             match resp.chunk().await {
                 Ok(Some(chunk)) => {
-                    let room = MAX_RESPONSE_BYTES - bytes.len();
+                    let room = max_bytes - bytes.len();
                     if chunk.len() > room {
                         bytes.extend_from_slice(&chunk[..room]);
                         truncated = true;
@@ -352,10 +379,7 @@ impl HttpExecutor {
                 Ok(None) => break,
                 Err(e) => {
                     let msg = if e.is_timeout() {
-                        format!(
-                            "timed out after {} ms while reading the response",
-                            spec.timeout_ms
-                        )
+                        format!("timed out after {timeout_ms} ms while reading the response")
                     } else {
                         format!("error reading response: {}", e.without_url())
                     };

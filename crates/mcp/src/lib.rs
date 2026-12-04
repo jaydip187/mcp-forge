@@ -92,6 +92,33 @@ pub struct Executors {
     pub nosql: NosqlExecutor,
     /// Calls waiting for a person's approval, shared with the web UI.
     pub approvals: approvals::Approvals,
+    /// Admits tool calls and lowers their limits (hosted mode); none
+    /// self-hosted.
+    pub gate: Option<Arc<dyn CallGate>>,
+}
+
+/// Holds what a running tool call took (a concurrency slot) until dropped.
+pub struct CallPermit(#[allow(dead_code)] Option<Box<dyn std::any::Any + Send + Sync>>);
+
+impl CallPermit {
+    pub fn holding(hold: impl std::any::Any + Send + Sync) -> Self {
+        Self(Some(Box::new(hold)))
+    }
+
+    pub fn none() -> Self {
+        Self(None)
+    }
+}
+
+pub type GateFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<CallPermit, String>> + Send + 'a>>;
+
+/// Decides whether a tool call may run now, after any approval. A refusal's
+/// text becomes the tool's error result.
+pub trait CallGate: Send + Sync {
+    fn enter<'a>(&'a self, project_id: Uuid, tool: &'a ToolDef) -> GateFuture<'a>;
+    /// Lower timeout and response-size ceilings for the project's calls.
+    fn clamp(&self, project_id: Uuid) -> Option<forge_exec_http::CallLimits>;
 }
 
 impl Executors {
@@ -101,6 +128,7 @@ impl Executors {
             sql: SqlExecutor::new(secrets.clone()),
             nosql: NosqlExecutor::new(secrets),
             approvals: approvals::Approvals::default(),
+            gate: None,
         }
     }
 
@@ -118,7 +146,14 @@ impl Executors {
                 .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb]),
             nosql: NosqlExecutor::new(secrets),
             approvals: approvals::Approvals::default(),
+            gate: None,
         }
+    }
+
+    /// Checks every tool call with `gate` first.
+    pub fn with_gate(mut self, gate: Arc<dyn CallGate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     /// Sends HTTP tool calls and OAuth token requests under `policy`.
@@ -286,6 +321,35 @@ impl ForgeMcp {
                 }
             }
         }
+        // After approval: waiting for a person doesn't hold a slot.
+        let _permit = match &self.exec.gate {
+            Some(g) => match g.enter(self.project_id, &tool).await {
+                Ok(p) => p,
+                Err(text) => {
+                    let entry = CallEntry {
+                        id: Uuid::new_v4(),
+                        project_id: self.project_id,
+                        ts: chrono::Utc::now(),
+                        tool_id: Some(tool.id),
+                        tool_name: tool.name.clone(),
+                        origin: caller.origin.to_owned(),
+                        client: caller.client.clone(),
+                        arguments: logged_arguments(args),
+                        status: CallStatus::Error,
+                        duration_ms: 0,
+                        response_chars: text.chars().count() as u64,
+                        upstream_status: None,
+                        error: Some(logged_error(&text)),
+                        approval: caller.approval.clone(),
+                        api_key: caller.key_name(),
+                        parent_id: caller.parent,
+                    };
+                    log_call(&self.store, settings, &entry).await;
+                    return Ok(result(true, text));
+                }
+            },
+            None => CallPermit::none(),
+        };
         let run = run_tool(&self.store, &self.exec, &tool, args, settings, &caller)
             .await
             .map_err(internal)?;
@@ -732,7 +796,13 @@ pub async fn run_tool(
     let started = Instant::now();
     // Known up front: a chain's steps point at it.
     let id = Uuid::new_v4();
-    let run = execute(store, exec, tool, args, settings, caller, id).await?;
+    // Boxed: the executor future is large, and nesting it again overflowed
+    // debug-build stacks.
+    let work = Box::pin(execute(store, exec, tool, args, settings, caller, id));
+    let run = match exec.gate.as_ref().and_then(|g| g.clamp(tool.project_id)) {
+        Some(limits) => forge_exec_http::with_call_limits(limits, work).await?,
+        None => work.await?,
+    };
     let entry = CallEntry {
         id,
         project_id: tool.project_id,
@@ -788,7 +858,7 @@ async fn execute(
                 .get_connection(tool.project_id, spec.connection_id)
                 .await
             {
-                Ok(c) => c,
+                Ok(c) => clamped(c),
                 Err(StoreError::NotFound(_)) => {
                     let outcome = Err(SqlError::Config(format!(
                         "tool `{}` references a missing connection",
@@ -809,7 +879,7 @@ async fn execute(
                 .get_connection(tool.project_id, spec.connection_id)
                 .await
             {
-                Ok(c) => c,
+                Ok(c) => clamped(c),
                 Err(StoreError::NotFound(_)) => {
                     let outcome = Err(SqlError::Config(format!(
                         "tool `{}` references a missing connection",
@@ -845,6 +915,14 @@ async fn execute(
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
+}
+
+/// The connection with its timeout lowered to the call's limit, if any.
+fn clamped(mut conn: DbConnection) -> DbConnection {
+    if let Some(l) = forge_exec_http::call_limits() {
+        conn.timeout_ms = conn.timeout_ms.min(l.max_timeout_ms);
+    }
+    conn
 }
 
 /// Records a database write in the audit log. The write already happened;

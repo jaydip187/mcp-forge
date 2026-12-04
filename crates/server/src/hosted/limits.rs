@@ -1,0 +1,106 @@
+//! Each tenant's limits applied to its MCP requests and tool calls.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use forge_core::{Limits, Lru, TenantId, ToolDef};
+use forge_exec_http::CallLimits;
+use forge_hosted::limits::TenantLimits;
+use forge_mcp::{CallGate, CallPermit, GateFuture};
+use forge_store::Store;
+use uuid::Uuid;
+
+/// Whole seconds to wait, at least one.
+pub fn retry_secs(d: Duration) -> u64 {
+    d.as_millis().div_ceil(1000).max(1) as u64
+}
+
+pub fn rate_limited_text(wait: Duration) -> String {
+    format!(
+        "Rate limit for this workspace reached; retry in {} s",
+        retry_secs(wait)
+    )
+}
+
+pub const TOO_MANY_RUNNING: &str =
+    "Too many tool calls are running for this workspace; retry shortly";
+
+/// A project's tenant and that tenant's limits as last read.
+#[derive(Clone, Copy)]
+struct Seen {
+    tenant: TenantId,
+    limits: Limits,
+}
+
+/// Admits tool calls by their tenant's limits.
+pub struct HostedGate {
+    store: Store,
+    limits: Arc<TenantLimits>,
+    /// Project → its tenant and that tenant's last seen limits.
+    projects: Mutex<Lru<Uuid, Seen>>,
+}
+
+impl HostedGate {
+    pub fn new(store: Store, limits: Arc<TenantLimits>) -> Self {
+        Self {
+            store,
+            limits,
+            projects: Mutex::new(Lru::new(forge_hosted::limits::MAX_TRACKED_TENANTS)),
+        }
+    }
+
+    async fn admit(&self, project_id: Uuid) -> Result<CallPermit, String> {
+        let op = self.store.operator();
+        let known = self
+            .projects
+            .lock()
+            .expect("gate cache poisoned")
+            .get(&project_id)
+            .map(|s| s.tenant);
+        let tenant_id = match known {
+            Some(t) => t,
+            None => op.project_tenant(project_id).await.map_err(|e| {
+                tracing::error!(error = %e, "resolving a project's tenant");
+                "internal error; see server logs".to_owned()
+            })?,
+        };
+        // Read fresh: a policy change applies to the next call.
+        let t = op.get_tenant(tenant_id).await.map_err(|e| {
+            tracing::error!(error = %e, "reading tenant limits");
+            "internal error; see server logs".to_owned()
+        })?;
+        let l = t.policy.limits;
+        self.projects.lock().expect("gate cache poisoned").insert(
+            project_id,
+            Seen {
+                tenant: t.id,
+                limits: l,
+            },
+        );
+        self.limits
+            .check_tool_call(t.id, t.updated_at, &l, Instant::now())
+            .map_err(rate_limited_text)?;
+        let slot = self
+            .limits
+            .try_slot(t.id, t.updated_at, &l)
+            .ok_or_else(|| TOO_MANY_RUNNING.to_owned())?;
+        Ok(CallPermit::holding(slot))
+    }
+}
+
+impl CallGate for HostedGate {
+    fn enter<'a>(&'a self, project_id: Uuid, _tool: &'a ToolDef) -> GateFuture<'a> {
+        Box::pin(self.admit(project_id))
+    }
+
+    fn clamp(&self, project_id: Uuid) -> Option<CallLimits> {
+        self.projects
+            .lock()
+            .expect("gate cache poisoned")
+            .get(&project_id)
+            .map(|s| CallLimits {
+                max_timeout_ms: s.limits.max_timeout_ms,
+                max_response_bytes: s.limits.max_response_bytes as usize,
+            })
+    }
+}

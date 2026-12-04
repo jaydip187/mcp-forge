@@ -2,6 +2,7 @@
 //! database. Headless in Phase 1: MCP endpoints and the operator API only,
 //! no web UI, `/api` or OAuth endpoints.
 
+pub mod limits;
 pub mod mcp;
 pub mod operator_api;
 pub mod resolve;
@@ -93,6 +94,8 @@ pub struct HostedState {
     pub shutdown: CancellationToken,
     /// MCP services per tenant and project.
     pub mcp: Arc<mcp::HostedMcp>,
+    /// Request and tool-call rates and concurrency per tenant.
+    pub limits: Arc<forge_hosted::limits::TenantLimits>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
