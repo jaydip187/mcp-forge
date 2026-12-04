@@ -32,6 +32,7 @@ impl SecretResolver for DefaultSecretResolver {
                     .await
                     .map_err(|e| format!("secret lookup panicked: {e}"))?
                 }
+                "sealed" => Err("sealed: secrets need hosted mode".to_owned()),
                 other => Err(format!("unsupported secret scheme `{other}`")),
             }
         })

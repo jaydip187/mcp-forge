@@ -1794,6 +1794,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-hosted"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "forge-core",
+ "forge-exec-http",
+ "forge-store",
+ "hex",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+ "zeroize",
+]
+
+[[package]]
 name = "forge-importers"
 version = "0.3.0"
 dependencies = [
@@ -3029,6 +3051,7 @@ dependencies = [
  "forge-exec-http",
  "forge-exec-nosql",
  "forge-exec-sql",
+ "forge-hosted",
  "forge-importers",
  "forge-mcp",
  "forge-store",
@@ -3045,6 +3068,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",

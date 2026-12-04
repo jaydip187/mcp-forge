@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub struct SecretRef(String);
 
 impl SecretRef {
-    pub const SCHEMES: [&'static str; 2] = ["env", "keyring"];
+    pub const SCHEMES: [&'static str; 3] = ["env", "keyring", "sealed"];
 
     pub fn parse(s: &str) -> Result<Self, String> {
         let Some((scheme, name)) = s.split_once(':') else {

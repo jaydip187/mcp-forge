@@ -138,6 +138,8 @@ mod pg;
 #[doc(hidden)]
 pub mod pg_test;
 mod projects;
+#[cfg(feature = "pg")]
+mod secrets;
 mod specs;
 mod tenant;
 mod tools;
@@ -153,6 +155,8 @@ pub use oauth::{OAuthStatus, OAuthToken};
 pub use operator::{
     NewTenant, OperatorStore, OperatorToken, TenantPatch, OPERATOR_SCOPES, OPERATOR_TOKEN_PREFIX,
 };
+#[cfg(feature = "pg")]
+pub use secrets::{SecretInfo, SecretRow};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 pub use tenant::TenantStore;
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};

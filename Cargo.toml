@@ -18,6 +18,7 @@ forge-exec-http = { path = "crates/exec_http" }
 forge-exec-sql = { path = "crates/exec_sql" }
 forge-exec-nosql = { path = "crates/exec_nosql" }
 forge-mcp = { path = "crates/mcp" }
+forge-hosted = { path = "crates/hosted" }
 
 anyhow = "1"
 argon2 = "0.5"
