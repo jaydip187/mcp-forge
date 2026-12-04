@@ -1,6 +1,7 @@
 //! Bulk import of auth configs, DB connections and tools (the YAML bundle),
 //! all or nothing.
 
+use crate::tenant::TenantStore;
 use std::collections::HashMap;
 
 use forge_core::{AuthConfigInput, DbConnectionInput, ToolInput, ValidationErrors};
@@ -9,7 +10,7 @@ use uuid::Uuid;
 
 use crate::connections::{insert_connection, new_connection};
 use crate::tools::{apply_input, insert_tool, new_tool_def, write_tool};
-use crate::{now, to_json, Store, StoreError};
+use crate::{now, to_json, StoreError};
 
 /// What to do when an item with the same name already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -49,7 +50,7 @@ pub struct BundleTool {
     pub connection: Option<String>,
 }
 
-impl Store {
+impl TenantStore {
     /// Imports auth configs, connections, then tools. A tool's `auth` /
     /// `connection` names an item from the bundle or already in the project.
     /// New tools are manual tools.
@@ -101,7 +102,7 @@ impl Store {
             .iter()
             .map(|(n, a)| (n.clone(), a.id))
             .collect();
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.store.pool.begin().await?;
 
         for a in auths {
             match existing_auth.get(&a.name) {

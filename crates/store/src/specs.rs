@@ -1,3 +1,4 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{Source, ToolDef, ToolInput, ValidationErrors};
 use serde::Serialize;
@@ -5,7 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::tools::{apply_input, insert_tool, new_tool_def, write_tool};
-use crate::{from_json, now, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, parse_id, to_json, StoreError};
 
 /// An API description to store alongside the tools imported from it.
 #[derive(Debug, Clone)]
@@ -86,7 +87,7 @@ fn source_for(kind: &str, spec_id: Uuid, op_id: String) -> Source {
     }
 }
 
-impl Store {
+impl TenantStore {
     /// Stores `spec` and creates one tool per entry, all or nothing. Each
     /// tool's `Source` gets the new spec's id. Names must already be unique.
     pub async fn import_tools(
@@ -111,7 +112,7 @@ impl Store {
             created_at: now(),
             updated_at: None,
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.store.pool.begin().await?;
         sqlx::query(
             "INSERT INTO specs (id, project_id, kind, title, version, source_url, filename, raw, options, created_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -180,7 +181,7 @@ impl Store {
         record.options = spec.options.clone();
         record.updated_at = Some(now());
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.store.pool.begin().await?;
         sqlx::query(
             "UPDATE specs SET kind = ?, title = ?, version = ?, source_url = ?, filename = ?, raw = ?, \
              options = ?, updated_at = ? WHERE project_id = ? AND id = ?",
@@ -237,7 +238,7 @@ impl Store {
             "SELECT {COLUMNS} FROM specs WHERE project_id = ? ORDER BY created_at DESC"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(SpecRecord::try_from)
@@ -250,7 +251,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("spec"))?
         .try_into()
@@ -262,7 +263,7 @@ impl Store {
             sqlx::query_as("SELECT raw FROM specs WHERE project_id = ? AND id = ?")
                 .bind(project_id.to_string())
                 .bind(id.to_string())
-                .fetch_optional(&self.pool)
+                .fetch_optional(&self.store.pool)
                 .await?;
         row.map(|(r,)| r).ok_or(StoreError::NotFound("spec"))
     }
@@ -285,7 +286,7 @@ impl Store {
     pub async fn tool_names(&self, project_id: Uuid) -> Result<Vec<String>, StoreError> {
         let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM tools WHERE project_id = ?")
             .bind(project_id.to_string())
-            .fetch_all(&self.pool)
+            .fetch_all(&self.store.pool)
             .await?;
         Ok(rows.into_iter().map(|(n,)| n).collect())
     }

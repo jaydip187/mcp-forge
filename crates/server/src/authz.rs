@@ -178,7 +178,7 @@ async fn protected_resource(
     headers: HeaderMap,
     axum::extract::Path(slug): axum::extract::Path<String>,
 ) -> Response {
-    match s.store.get_project_by_slug(&slug).await {
+    match s.store.local().get_project_by_slug(&slug).await {
         Ok(_) => {}
         Err(StoreError::NotFound(_)) => return StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
@@ -445,7 +445,7 @@ async fn authorize(
     let Some(slug) = q.resource.as_deref().and_then(|r| resource_slug(r, &iss)) else {
         return redirect_error(&redirect_uri, "invalid_target", state, &iss);
     };
-    let project = match s.store.get_project_by_slug(slug).await {
+    let project = match s.store.local().get_project_by_slug(slug).await {
         Ok(p) => p,
         Err(_) => return redirect_error(&redirect_uri, "invalid_target", state, &iss),
     };
@@ -497,7 +497,7 @@ async fn consent_info(
         .request(&id)
         .ok_or(ApiError::Store(StoreError::NotFound("sign-in request")))?;
     ensure_write(&s, user.as_ref(), r.project_id).await?;
-    let project = s.store.get_project(r.project_id).await?;
+    let project = s.store.local().get_project(r.project_id).await?;
     let redirect_host = url::Url::parse(&r.redirect_uri)
         .ok()
         .and_then(|u| {
@@ -740,6 +740,7 @@ async fn token(
                 return invalid_grant("code_verifier doesn't match the code challenge");
             }
             s.store
+                .local()
                 .create_oauth_grant(
                     &client_id,
                     c.project_id,
@@ -811,14 +812,17 @@ async fn list_grants(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Vec<OAuthGrant>>, ApiError> {
-    Ok(Json(s.store.list_oauth_grants(project_id).await?))
+    Ok(Json(s.store.local().list_oauth_grants(project_id).await?))
 }
 
 async fn delete_grant(
     State(s): State<AppState>,
     ApiPath((project_id, grant_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    s.store.delete_oauth_grant(project_id, grant_id).await?;
+    s.store
+        .local()
+        .delete_oauth_grant(project_id, grant_id)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

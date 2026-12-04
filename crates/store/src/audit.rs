@@ -1,8 +1,9 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::AuditEntry;
 use uuid::Uuid;
 
-use crate::{from_json, parse_id, to_json, Store, StoreError};
+use crate::{from_json, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct AuditRow {
@@ -48,7 +49,7 @@ impl TryFrom<AuditRow> for AuditEntry {
 /// Most entries returned by one listing.
 pub const MAX_AUDIT_PAGE: u32 = 500;
 
-impl Store {
+impl TenantStore {
     pub async fn append_audit(&self, e: &AuditEntry) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO audit_log (id, project_id, ts, tool_id, tool_name, connection_id, connection_name, \
@@ -69,7 +70,7 @@ impl Store {
         .bind(e.rows_affected.map(|n| n as i64))
         .bind(e.outcome.as_str())
         .bind(&e.error)
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await?;
         Ok(())
     }
@@ -92,7 +93,7 @@ impl Store {
         .bind(before)
         .bind(before)
         .bind(i64::from(limit))
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(AuditEntry::try_from)

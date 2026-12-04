@@ -200,7 +200,7 @@ async fn list_projects(
     State(s): State<AppState>,
     user: Option<Extension<CurrentUser>>,
 ) -> ApiResult<Json<Vec<Project>>> {
-    let all = s.store.list_projects().await?;
+    let all = s.store.local().list_projects().await?;
     let user = user.map(|Extension(u)| u);
     if crate::permissions::is_admin(user.as_ref()) {
         return Ok(Json(all));
@@ -226,7 +226,7 @@ async fn create_project(
 ) -> ApiResult<(StatusCode, Json<Project>)> {
     Ok((
         StatusCode::CREATED,
-        Json(s.store.create_project(&input).await?),
+        Json(s.store.local().create_project(&input).await?),
     ))
 }
 
@@ -234,7 +234,7 @@ async fn get_project(
     State(s): State<AppState>,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Project>> {
-    Ok(Json(s.store.get_project(id).await?))
+    Ok(Json(s.store.local().get_project(id).await?))
 }
 
 async fn update_project(
@@ -242,7 +242,7 @@ async fn update_project(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<ProjectInput>,
 ) -> ApiResult<Json<Project>> {
-    let project = s.store.update_project(id, &input).await?;
+    let project = s.store.local().update_project(id, &input).await?;
     s.changes.notify(id);
     Ok(Json(project))
 }
@@ -251,7 +251,7 @@ async fn delete_project(
     State(s): State<AppState>,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_project(id).await?;
+    s.store.local().delete_project(id).await?;
     s.changes.notify(id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -323,11 +323,12 @@ async fn check_tool(
     collect(
         &mut errs,
         s.store
+            .local()
             .check_auth_ref(project_id, &input)
             .await
             .map_err(ApiError::Store),
     )?;
-    let tools = s.store.list_tools(project_id).await?;
+    let tools = s.store.local().list_tools(project_id).await?;
     if tools.iter().any(|t| t.name == input.name) {
         errs.push(
             "name",
@@ -350,7 +351,7 @@ async fn check_auth_config(
     take_secret_ref(&mut body, "secret_ref", &mut errs);
     let input: AuthConfigInput = parse_check(body)?;
     collect(&mut errs, invalid_if(input.validate()))?;
-    let configs = s.store.list_auth_configs(project_id).await?;
+    let configs = s.store.local().list_auth_configs(project_id).await?;
     if configs
         .iter()
         .any(|c| c.name == input.name && Some(c.id) != q.id)
@@ -375,7 +376,7 @@ async fn check_connection(
     let mut errs = ValidationErrors::default();
     take_secret_ref(&mut body, "dsn_ref", &mut errs);
     let req: ConnectionRequest = parse_check(body)?;
-    let conns = s.store.list_connections(project_id).await?;
+    let conns = s.store.local().list_connections(project_id).await?;
     let before = conns
         .iter()
         .find(|c| Some(c.id) == q.id)
@@ -404,7 +405,7 @@ async fn list_tools(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<ToolDef>>> {
-    Ok(Json(s.store.list_tools(project_id).await?))
+    Ok(Json(s.store.local().list_tools(project_id).await?))
 }
 
 async fn create_tool(
@@ -414,7 +415,7 @@ async fn create_tool(
 ) -> ApiResult<(StatusCode, Json<ToolDef>)> {
     check_shape(&input)?;
     check_sql(&s, project_id, &input).await?;
-    let tool = s.store.create_tool(project_id, &input).await?;
+    let tool = s.store.local().create_tool(project_id, &input).await?;
     s.changes.notify(project_id);
     Ok((StatusCode::CREATED, Json(tool)))
 }
@@ -423,7 +424,7 @@ async fn get_tool(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<ToolDef>> {
-    Ok(Json(s.store.get_tool(project_id, id).await?))
+    Ok(Json(s.store.local().get_tool(project_id, id).await?))
 }
 
 async fn update_tool(
@@ -433,7 +434,7 @@ async fn update_tool(
 ) -> ApiResult<Json<ToolDef>> {
     check_shape(&input)?;
     check_sql(&s, project_id, &input).await?;
-    let tool = s.store.update_tool(project_id, id, &input).await?;
+    let tool = s.store.local().update_tool(project_id, id, &input).await?;
     s.changes.notify(project_id);
     Ok(Json(tool))
 }
@@ -442,7 +443,7 @@ async fn delete_tool(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_tool(project_id, id).await?;
+    s.store.local().delete_tool(project_id, id).await?;
     s.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -453,7 +454,7 @@ async fn list_auth_configs(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<AuthConfig>>> {
-    Ok(Json(s.store.list_auth_configs(project_id).await?))
+    Ok(Json(s.store.local().list_auth_configs(project_id).await?))
 }
 
 async fn create_auth_config(
@@ -464,7 +465,11 @@ async fn create_auth_config(
     Ok((
         StatusCode::CREATED,
         Json({
-            let a = s.store.create_auth_config(project_id, &input).await?;
+            let a = s
+                .store
+                .local()
+                .create_auth_config(project_id, &input)
+                .await?;
             s.changes.notify(project_id);
             a
         }),
@@ -475,7 +480,7 @@ async fn get_auth_config(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<AuthConfig>> {
-    Ok(Json(s.store.get_auth_config(project_id, id).await?))
+    Ok(Json(s.store.local().get_auth_config(project_id, id).await?))
 }
 
 async fn update_auth_config(
@@ -484,7 +489,11 @@ async fn update_auth_config(
     ApiJson(input): ApiJson<AuthConfigInput>,
 ) -> ApiResult<Json<AuthConfig>> {
     Ok(Json({
-        let a = s.store.update_auth_config(project_id, id, &input).await?;
+        let a = s
+            .store
+            .local()
+            .update_auth_config(project_id, id, &input)
+            .await?;
         s.changes.notify(project_id);
         a
     }))
@@ -494,7 +503,7 @@ async fn delete_auth_config(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_auth_config(project_id, id).await?;
+    s.store.local().delete_auth_config(project_id, id).await?;
     s.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -505,7 +514,7 @@ async fn list_connections(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<DbConnection>>> {
-    Ok(Json(s.store.list_connections(project_id).await?))
+    Ok(Json(s.store.local().list_connections(project_id).await?))
 }
 
 /// Connection payload plus the explicit opt-in that `full_access` needs.
@@ -561,7 +570,11 @@ async fn create_connection(
     Ok((
         StatusCode::CREATED,
         Json({
-            let c = s.store.create_connection(project_id, &req.input).await?;
+            let c = s
+                .store
+                .local()
+                .create_connection(project_id, &req.input)
+                .await?;
             s.changes.notify(project_id);
             c
         }),
@@ -572,7 +585,7 @@ async fn get_connection(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<DbConnection>> {
-    Ok(Json(s.store.get_connection(project_id, id).await?))
+    Ok(Json(s.store.local().get_connection(project_id, id).await?))
 }
 
 async fn update_connection(
@@ -580,11 +593,17 @@ async fn update_connection(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<ConnectionRequest>,
 ) -> ApiResult<Json<DbConnection>> {
-    let before = s.store.get_connection(project_id, id).await?.access_mode;
+    let before = s
+        .store
+        .local()
+        .get_connection(project_id, id)
+        .await?
+        .access_mode;
     check_driver(&req)?;
     check_full_access(&req, Some(before))?;
     let conn = s
         .store
+        .local()
         .update_connection(project_id, id, &req.input)
         .await?;
     // Tool descriptions, schemas (dry_run) and annotations depend on it.
@@ -598,7 +617,7 @@ async fn delete_connection(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_connection(project_id, id).await?;
+    s.store.local().delete_connection(project_id, id).await?;
     s.changes.notify(project_id);
     s.exec.sql.forget(id).await;
     s.exec.nosql.forget(id);
@@ -611,7 +630,7 @@ async fn test_connection(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<forge_exec_sql::ConnectionReport>> {
-    let conn = s.store.get_connection(project_id, id).await?;
+    let conn = s.store.local().get_connection(project_id, id).await?;
     if conn.driver.is_sql() {
         Ok(Json(s.exec.sql.test_connection(&conn).await))
     } else {
@@ -636,6 +655,7 @@ async fn list_audit(
 ) -> ApiResult<Json<Vec<forge_core::AuditEntry>>> {
     Ok(Json(
         s.store
+            .local()
             .list_audit(project_id, q.limit.unwrap_or(100), q.before)
             .await?,
     ))
@@ -656,8 +676,8 @@ async fn add_exploration_tools(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<ExplorationRequest>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let conn = s.store.get_connection(project_id, id).await?;
-    let tools = s.store.list_tools(project_id).await?;
+    let conn = s.store.local().get_connection(project_id, id).await?;
+    let tools = s.store.local().list_tools(project_id).await?;
     let mut created = Vec::new();
     let mut existing = Vec::new();
     let mut taken: std::collections::HashSet<String> =
@@ -702,7 +722,7 @@ async fn add_exploration_tools(
                 response_shape: None,
                 require_approval: false,
             };
-            created.push(s.store.create_tool(project_id, &input).await?);
+            created.push(s.store.local().create_tool(project_id, &input).await?);
             continue;
         }
         let mode = match m.as_str() {
@@ -741,7 +761,7 @@ async fn add_exploration_tools(
             response_shape: None,
             require_approval: false,
         };
-        created.push(s.store.create_tool(project_id, &input).await?);
+        created.push(s.store.local().create_tool(project_id, &input).await?);
     }
     if !created.is_empty() {
         s.changes.notify(project_id);
@@ -775,7 +795,7 @@ fn unique_name(conn: &str, suffix: &str, taken: &mut std::collections::HashSet<S
 /// exists for the engine, its target is allowed and its body is safe.
 pub(crate) async fn check_sql(s: &AppState, project_id: Uuid, input: &ToolInput) -> ApiResult<()> {
     if let ToolKind::Chain(c) = &input.kind {
-        let tools = s.store.list_tools(project_id).await?;
+        let tools = s.store.local().list_tools(project_id).await?;
         let problems = forge_mcp::chain::check(&input.name, c, &tools);
         if problems.is_empty() {
             return Ok(());
@@ -790,7 +810,7 @@ pub(crate) async fn check_sql(s: &AppState, project_id: Uuid, input: &ToolInput)
         return Ok(());
     };
     // A missing connection is reported by the store (422 on kind.connection_id).
-    let Ok(conn) = s.store.get_connection(project_id, cid).await else {
+    let Ok(conn) = s.store.local().get_connection(project_id, cid).await else {
         return Ok(());
     };
     let invalid = |e| ApiError::Store(StoreError::Validation(e));
@@ -829,9 +849,10 @@ async fn get_tool_mcp_view(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<rmcp::model::Tool>> {
-    let tool = s.store.get_tool(project_id, id).await?;
+    let tool = s.store.local().get_tool(project_id, id).await?;
     let tools: std::collections::HashMap<String, ToolDef> = s
         .store
+        .local()
         .list_tools(project_id)
         .await?
         .into_iter()
@@ -839,6 +860,7 @@ async fn get_tool_mcp_view(
         .collect();
     let conns: std::collections::HashMap<Uuid, DbConnection> = s
         .store
+        .local()
         .list_connections(project_id)
         .await?
         .into_iter()
@@ -861,12 +883,19 @@ async fn test_tool(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<TestRequest>,
 ) -> ApiResult<Json<Value>> {
-    let tool = s.store.get_tool(project_id, id).await?;
-    let settings = s.store.get_project(project_id).await?.settings;
+    let tool = s.store.local().get_tool(project_id, id).await?;
+    let settings = s.store.local().get_project(project_id).await?.settings;
     // No user when the admin token was used (or sign-in is off).
     let caller = forge_mcp::Caller::console(user.map(|Extension(u)| u.user.username));
-    let run =
-        forge_mcp::run_tool(&s.store, &s.exec, &tool, &req.arguments, &settings, &caller).await?;
+    let run = forge_mcp::run_tool(
+        &s.store.local(),
+        &s.exec,
+        &tool,
+        &req.arguments,
+        &settings,
+        &caller,
+    )
+    .await?;
     let (request, response, error) = match &run.outcome {
         RunOutcome::Sql(Ok(o)) => (
             json!({ "sql": o.sql, "params": o.params }),
@@ -953,6 +982,7 @@ async fn reset_overrides(
 ) -> ApiResult<Json<ToolDef>> {
     Ok(Json(
         s.store
+            .local()
             .reset_overrides(project_id, id, req.fields.as_deref())
             .await?,
     ))
@@ -963,8 +993,8 @@ async fn export_bundle(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<axum::response::Response> {
-    let project = s.store.get_project(project_id).await?;
-    let yaml = crate::bundle::export_project(&s.store, project_id).await?;
+    let project = s.store.local().get_project(project_id).await?;
+    let yaml = crate::bundle::export_project(&s.store.local(), project_id).await?;
     let disposition = format!("attachment; filename=\"{}-tools.yaml\"", project.slug);
     Ok((
         [
@@ -1007,9 +1037,10 @@ async fn import_bundle(
         })?;
     }
     crate::bundle::check_full_access(&bundle, req.confirm_full_access)?;
-    crate::bundle::check_sql_tools(&s.store, project_id, &bundle).await?;
+    crate::bundle::check_sql_tools(&s.store.local(), project_id, &bundle).await?;
     let report = s
         .store
+        .local()
         .import_bundle(
             project_id,
             &bundle.auth_configs,
@@ -1042,7 +1073,11 @@ async fn update_settings(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(settings): ApiJson<forge_core::ProjectSettings>,
 ) -> ApiResult<Json<Project>> {
-    let project = s.store.update_project_settings(id, &settings).await?;
+    let project = s
+        .store
+        .local()
+        .update_project_settings(id, &settings)
+        .await?;
     // Filters and tool_search change what agents see.
     s.changes.notify(id);
     Ok(Json(project))

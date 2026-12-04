@@ -73,13 +73,13 @@ pub(crate) async fn introspect(
         timeout_ms: 30_000,
     };
     let auth = match auth_ref {
-        Some(id) => Some(s.store.get_auth_config(project_id, id).await?),
+        Some(id) => Some(s.store.local().get_auth_config(project_id, id).await?),
         None => None,
     };
     let fail = |m: String| ApiError::BadRequest(format!("Introspection of {url} failed: {m}"));
     let token = match auth.as_ref().filter(|a| a.kind.is_oauth()) {
         Some(a) => Some(
-            forge_mcp::oauth::access_token(&s.store, &s.exec.http, a, None)
+            forge_mcp::oauth::access_token(&s.store.local(), &s.exec.http, a, None)
                 .await
                 .map_err(|e| fail(e.to_string()))?,
         ),
@@ -115,7 +115,7 @@ async fn preview(
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<PreviewRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    s.store.get_project(project_id).await?;
+    s.store.local().get_project(project_id).await?;
     let (content, source_url) = match (req.content, req.url) {
         (Some(c), _) if !c.trim().is_empty() => (c, None),
         (_, Some(u)) if !u.trim().is_empty() && req.graphql => (
@@ -133,7 +133,7 @@ async fn preview(
         }
     };
     let (imported, converted) = run_import(&content, req.base_url, source_url.clone())?;
-    let existing = s.store.tool_names(project_id).await?;
+    let existing = s.store.local().tool_names(project_id).await?;
     let names = assign_names(&imported.operations, &existing);
     let operations: Vec<Value> = imported
         .operations
@@ -187,7 +187,7 @@ async fn commit(
     }
     let base_url_opt = req.base_url.clone().filter(|b| !b.trim().is_empty());
     let (imported, converted) = run_import(&req.content, req.base_url, req.source_url.clone())?;
-    let existing = s.store.tool_names(project_id).await?;
+    let existing = s.store.local().tool_names(project_id).await?;
     let names = assign_names(&imported.operations, &existing);
     let by_key: HashMap<&str, &BuiltOperation> = imported
         .operations
@@ -239,7 +239,11 @@ async fn commit(
         raw: converted.unwrap_or(req.content),
         options: json!({ "base_url": base_url_opt, "auth_ref": req.auth_ref }),
     };
-    let (record, created) = s.store.import_tools(project_id, &spec, &tools).await?;
+    let (record, created) = s
+        .store
+        .local()
+        .import_tools(project_id, &spec, &tools)
+        .await?;
     s.changes.notify(project_id);
     tracing::info!(project = %project_id, spec = %record.id, kind = %record.kind, tools = created.len(), "imported spec");
     Ok(Json(json!({ "spec": record, "created": created })))
@@ -249,7 +253,7 @@ async fn list_specs(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Vec<SpecRecord>>, ApiError> {
-    Ok(Json(s.store.list_specs(project_id).await?))
+    Ok(Json(s.store.local().list_specs(project_id).await?))
 }
 
 /// Imports any supported text. For Postman, HAR and curl the second value

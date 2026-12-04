@@ -10,7 +10,7 @@ use forge_core::{
     ToolKind, MAX_CHAIN_DEPTH,
 };
 use forge_exec_http::shape;
-use forge_store::{Store, StoreError};
+use forge_store::{StoreError, TenantStore};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
@@ -177,7 +177,7 @@ fn failed(trace: ChainTrace, text: String) -> ToolRun {
 
 /// Where a chain runs.
 pub(crate) struct Env<'a> {
-    pub store: &'a Store,
+    pub store: &'a TenantStore,
     pub exec: &'a Executors,
     pub settings: &'a ProjectSettings,
 }

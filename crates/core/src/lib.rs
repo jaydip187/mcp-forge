@@ -19,6 +19,7 @@ mod project;
 mod schema;
 mod secret;
 mod settings;
+mod tenant;
 mod tool;
 mod validate;
 
@@ -56,6 +57,7 @@ pub use settings::{
     DEFAULT_MAX_RESPONSE_CHARS, MAX_APPROVAL_TIMEOUT_SECS, MAX_CALL_LOG_DAYS,
     MIN_APPROVAL_TIMEOUT_SECS,
 };
+pub use tenant::TenantId;
 pub use tool::{
     is_valid_param_name, path_placeholders, HttpMethod, HttpSpec, Overrides, ParamDef,
     ParamLocation, Source, ToolDef, ToolInput, ToolKind, DEFAULT_TIMEOUT_MS, MAX_TAGS,

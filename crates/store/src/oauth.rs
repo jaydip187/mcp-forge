@@ -1,8 +1,9 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::{now, parse_id, Store, StoreError};
+use crate::{now, parse_id, StoreError};
 
 /// Tokens of a connected OAuth2 authorization-code config (decrypted).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,22 +48,22 @@ struct StatusRow {
     has_refresh: bool,
 }
 
-impl Store {
+impl TenantStore {
     pub async fn get_oauth_token(&self, auth_id: Uuid) -> Result<Option<OAuthToken>, StoreError> {
         let row = sqlx::query_as::<_, TokenRow>(
             "SELECT access_token, refresh_token, expires_at, scope, connected_at, connected_by \
              FROM oauth_tokens WHERE auth_config_id = ?",
         )
         .bind(auth_id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?;
         row.map(|r| {
             Ok(OAuthToken {
-                access_token: self.cipher.open(&r.access_token)?,
+                access_token: self.store.cipher.open(&r.access_token)?,
                 refresh_token: r
                     .refresh_token
                     .as_deref()
-                    .map(|t| self.cipher.open(t))
+                    .map(|t| self.store.cipher.open(t))
                     .transpose()?,
                 expires_at: r.expires_at,
                 scope: r.scope,
@@ -84,14 +85,14 @@ impl Store {
              connected_by = excluded.connected_by, updated_at = excluded.updated_at",
         )
         .bind(auth_id.to_string())
-        .bind(self.cipher.seal(&t.access_token))
-        .bind(t.refresh_token.as_deref().map(|r| self.cipher.seal(r)))
+        .bind(self.store.cipher.seal(&t.access_token))
+        .bind(t.refresh_token.as_deref().map(|r| self.store.cipher.seal(r)))
         .bind(t.expires_at)
         .bind(&t.scope)
         .bind(t.connected_at)
         .bind(&t.connected_by)
         .bind(now())
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await?;
         Ok(())
     }
@@ -99,7 +100,7 @@ impl Store {
     pub async fn delete_oauth_token(&self, auth_id: Uuid) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = ?")
             .bind(auth_id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         Ok(())
     }
@@ -117,7 +118,7 @@ impl Store {
              WHERE a.project_id = ? ORDER BY a.name",
         )
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(|r| {

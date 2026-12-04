@@ -1,10 +1,11 @@
 //! MCP resources (text documents) and prompts of a project.
 
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{PromptArg, PromptDef, PromptInput, ResourceDef, ResourceInput};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct ResourceRow {
@@ -72,14 +73,14 @@ fn taken<'a>(kind: &'static str, name: &'a str) -> impl FnOnce() -> String + 'a 
     move || format!("a {kind} named `{name}` already exists in this project")
 }
 
-impl Store {
+impl TenantStore {
     pub async fn list_resources(&self, project_id: Uuid) -> Result<Vec<ResourceDef>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, ResourceRow>(&format!(
             "SELECT {RESOURCE_COLUMNS} FROM resources WHERE project_id = ? ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(ResourceDef::try_from)
@@ -96,7 +97,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("resource"))?
         .try_into()
@@ -132,7 +133,7 @@ impl Store {
         .bind(&r.content)
         .bind(r.created_at)
         .bind(r.updated_at)
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, taken("resource", &r.name)))?;
         Ok(r)
@@ -162,7 +163,7 @@ impl Store {
         .bind(r.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, taken("resource", &r.name)))?;
         Ok(r)
@@ -172,7 +173,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM resources WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("resource"));
@@ -186,7 +187,7 @@ impl Store {
             "SELECT {PROMPT_COLUMNS} FROM prompts WHERE project_id = ? ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(PromptDef::try_from)
@@ -199,7 +200,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("prompt"))?
         .try_into()
@@ -235,7 +236,7 @@ impl Store {
         .bind(&p.template)
         .bind(p.created_at)
         .bind(p.updated_at)
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, taken("prompt", &p.name)))?;
         Ok(p)
@@ -265,7 +266,7 @@ impl Store {
         .bind(p.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, taken("prompt", &p.name)))?;
         Ok(p)
@@ -275,7 +276,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM prompts WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("prompt"));

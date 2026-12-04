@@ -26,7 +26,7 @@ use forge_exec_http::shape::{shape_body, ShapeOptions};
 use forge_exec_http::{ExecError, HttpExecutor, HttpOutcome};
 use forge_exec_nosql::{NosqlExecutor, NosqlOutcome};
 use forge_exec_sql::{SqlError, SqlExecutor, SqlOutcome};
-use forge_store::{Store, StoreError};
+use forge_store::{Store, StoreError, TenantStore};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ClientResult, ContentBlock,
     DiscoverResult, ElicitRequest, ElicitRequestParams, ElicitationAction, ElicitationSchema,
@@ -123,14 +123,14 @@ const MAX_SEARCH_LIMIT: usize = 25;
 /// MCP handler for a single project.
 #[derive(Clone)]
 pub struct ForgeMcp {
-    store: Store,
+    store: TenantStore,
     project_id: Uuid,
     exec: Executors,
     changes: ChangeBus,
 }
 
 impl ForgeMcp {
-    pub fn new(store: Store, project_id: Uuid, exec: Executors, changes: ChangeBus) -> Self {
+    pub fn new(store: TenantStore, project_id: Uuid, exec: Executors, changes: ChangeBus) -> Self {
         Self {
             store,
             project_id,
@@ -690,7 +690,7 @@ fn confirm_schema() -> ElicitationSchema {
 
 /// Appends to the call log unless the project turned it off. A failed
 /// insert is logged, not surfaced: the call itself already happened.
-pub async fn log_call(store: &Store, settings: &ProjectSettings, entry: &CallEntry) {
+pub async fn log_call(store: &TenantStore, settings: &ProjectSettings, entry: &CallEntry) {
     if settings.call_log_days == 0 {
         return;
     }
@@ -704,7 +704,7 @@ pub async fn log_call(store: &Store, settings: &ProjectSettings, entry: &CallEnt
 /// both report identical results. Every run goes to the call log; SQL writes
 /// also go to the audit log.
 pub async fn run_tool(
-    store: &Store,
+    store: &TenantStore,
     exec: &Executors,
     tool: &ToolDef,
     args: &Map<String, Value>,
@@ -746,7 +746,7 @@ pub async fn run_tool(
 }
 
 async fn execute(
-    store: &Store,
+    store: &TenantStore,
     exec: &Executors,
     tool: &ToolDef,
     args: &Map<String, Value>,
@@ -833,7 +833,7 @@ async fn execute(
 /// Records a database write in the audit log. The write already happened;
 /// a failed insert is logged, not turned into a tool error.
 async fn record_audit(
-    store: &Store,
+    store: &TenantStore,
     tool: &ToolDef,
     conn: &DbConnection,
     origin: &str,
@@ -864,7 +864,7 @@ async fn record_audit(
 /// retried once on 401), then `errors` become an error result and `data`
 /// is what the agent sees (shaped like any response).
 async fn run_graphql(
-    store: &Store,
+    store: &TenantStore,
     exec: &Executors,
     tool: &ToolDef,
     spec: &forge_core::GraphqlSpec,
@@ -1746,6 +1746,7 @@ pub async fn serve_stdio(
     slug: &str,
     poll: Duration,
 ) -> Result<(), StdioError> {
+    let store = store.local();
     let project = match store.get_project_by_slug(slug).await {
         Ok(p) => p,
         Err(StoreError::NotFound(_)) => return Err(StdioError::UnknownProject(slug.into())),
@@ -1775,7 +1776,12 @@ pub async fn serve_stdio(
 
 /// Publishes a change whenever the project fingerprint changes (tools,
 /// settings, auth configs, connections, resources, prompts, specs).
-pub async fn watch_store(store: Store, project_id: Uuid, changes: ChangeBus, every: Duration) {
+pub async fn watch_store(
+    store: TenantStore,
+    project_id: Uuid,
+    changes: ChangeBus,
+    every: Duration,
+) {
     let mut last = store.project_fingerprint(project_id).await.ok();
     let mut tick = tokio::time::interval(every);
     loop {

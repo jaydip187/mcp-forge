@@ -54,7 +54,7 @@ pub async fn access(
     match user {
         None => Ok(Some(Access::Write)),
         Some(u) if u.user.role == Role::Admin => Ok(Some(Access::Write)),
-        Some(u) => store.project_access(u.user.id, project_id).await,
+        Some(u) => store.local().project_access(u.user.id, project_id).await,
     }
 }
 

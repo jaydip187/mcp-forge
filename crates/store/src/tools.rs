@@ -1,8 +1,9 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{changed_fields, Overrides, Source, ToolDef, ToolInput, ValidationErrors};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct ToolRow {
@@ -137,7 +138,7 @@ where
     Ok(())
 }
 
-impl Store {
+impl TenantStore {
     /// Creates a manual tool. Importers will set other sources (Stage 4+).
     pub async fn create_tool(
         &self,
@@ -148,7 +149,7 @@ impl Store {
         self.ensure_project(project_id).await?;
         self.check_auth_ref(project_id, input).await?;
         let tool = new_tool_def(project_id, input, Source::Manual);
-        insert_tool(&self.pool, &tool).await?;
+        insert_tool(&self.store.pool, &tool).await?;
         Ok(tool)
     }
 
@@ -158,7 +159,7 @@ impl Store {
             "SELECT {COLUMNS} FROM tools WHERE project_id = ? ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(ToolDef::try_from)
@@ -171,7 +172,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("tool"))?
         .try_into()
@@ -187,7 +188,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(name)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("tool"))?
         .try_into()
@@ -218,7 +219,7 @@ impl Store {
             }
         }
         apply_input(&mut tool, input);
-        write_tool(&self.pool, &tool).await?;
+        write_tool(&self.store.pool, &tool).await?;
         Ok(tool)
     }
 
@@ -240,7 +241,7 @@ impl Store {
             }
         }
         tool.updated_at = now();
-        write_tool(&self.pool, &tool).await?;
+        write_tool(&self.store.pool, &tool).await?;
         Ok(tool)
     }
 
@@ -248,7 +249,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM tools WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("tool"));

@@ -1,3 +1,4 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -455,7 +456,7 @@ impl Store {
         access: Option<Access>,
     ) -> Result<(), StoreError> {
         self.get_user(user_id).await?;
-        self.ensure_project(project_id).await?;
+        self.local().ensure_project(project_id).await?;
         match access {
             Some(a) => {
                 sqlx::query(
@@ -479,6 +480,20 @@ impl Store {
         Ok(())
     }
 
+    /// Every project a member has access to.
+    pub async fn user_access(&self, user_id: Uuid) -> Result<Vec<(Uuid, Access)>, StoreError> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT project_id, level FROM project_access WHERE user_id = ?")
+                .bind(user_id.to_string())
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|(p, l)| Ok((parse_id(&p)?, Access::parse(&l)?)))
+            .collect()
+    }
+}
+
+impl TenantStore {
     /// A member's permission on a project (admins aren't listed here).
     pub async fn project_access(
         &self,
@@ -490,21 +505,9 @@ impl Store {
         )
         .bind(user_id.to_string())
         .bind(project_id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?;
         level.as_deref().map(Access::parse).transpose()
-    }
-
-    /// Every project a member has access to.
-    pub async fn user_access(&self, user_id: Uuid) -> Result<Vec<(Uuid, Access)>, StoreError> {
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT project_id, level FROM project_access WHERE user_id = ?")
-                .bind(user_id.to_string())
-                .fetch_all(&self.pool)
-                .await?;
-        rows.into_iter()
-            .map(|(p, l)| Ok((parse_id(&p)?, Access::parse(&l)?)))
-            .collect()
     }
 
     /// Admins plus members with access to the project.
@@ -522,7 +525,7 @@ impl Store {
              WHERE u.role = 'admin' OR a.level IS NOT NULL ORDER BY u.username COLLATE NOCASE",
         )
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(|r| {

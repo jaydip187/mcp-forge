@@ -26,7 +26,7 @@ async fn list(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Vec<ApiKey>>, ApiError> {
-    Ok(Json(s.store.list_api_keys(project_id).await?))
+    Ok(Json(s.store.local().list_api_keys(project_id).await?))
 }
 
 /// Validates a new key without creating it (see `api::checked`).
@@ -36,7 +36,7 @@ async fn check(
     ApiJson(input): ApiJson<ApiKeyInput>,
 ) -> Result<StatusCode, ApiError> {
     let mut errs = input.validate(chrono::Utc::now()).err().unwrap_or_default();
-    let keys = s.store.list_api_keys(project_id).await?;
+    let keys = s.store.local().list_api_keys(project_id).await?;
     if keys.iter().any(|k| k.name == input.name) {
         errs.push(
             "name",
@@ -59,6 +59,7 @@ async fn create(
     let by = user.map(|Extension(u)| u.user.username);
     let (key, secret) = s
         .store
+        .local()
         .create_api_key(project_id, &input, by.as_deref())
         .await?;
     tracing::info!(project = %project_id, key = %key.name, "access key created");
@@ -72,6 +73,6 @@ async fn remove(
     State(s): State<AppState>,
     ApiPath((project_id, key_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    s.store.delete_api_key(project_id, key_id).await?;
+    s.store.local().delete_api_key(project_id, key_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

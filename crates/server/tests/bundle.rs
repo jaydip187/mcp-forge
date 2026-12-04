@@ -152,6 +152,7 @@ async fn cli_export_then_import_into_new_project() {
     {
         let store = Store::open(tmp.path()).await.unwrap();
         let p = store
+            .local()
             .create_project(&ProjectInput {
                 name: "Origin".into(),
                 slug: None,
@@ -162,13 +163,13 @@ async fn cli_export_then_import_into_new_project() {
             "name": "key", "kind": { "type": "api_key", "location": "header", "name": "X-Key" }, "secret_ref": "keyring:my-api"
         }))
         .unwrap();
-        let a = store.create_auth_config(p.id, &auth).await.unwrap();
+        let a = store.local().create_auth_config(p.id, &auth).await.unwrap();
         let mut t: ToolInput = serde_json::from_value(tool_json("get_user")).unwrap();
         let forge_core::ToolKind::Http(h) = &mut t.kind else {
             panic!("expected an HTTP tool")
         };
         h.auth_ref = Some(a.id);
-        store.create_tool(p.id, &t).await.unwrap();
+        store.local().create_tool(p.id, &t).await.unwrap();
         store.pool().close().await;
     }
     let exe = env!("CARGO_BIN_EXE_mcp-forge");
@@ -219,10 +220,10 @@ async fn cli_export_then_import_into_new_project() {
     );
 
     let store = Store::open(tmp.path()).await.unwrap();
-    let copy = store.get_project_by_slug("copy").await.unwrap();
+    let copy = store.local().get_project_by_slug("copy").await.unwrap();
     assert_eq!(copy.name, "Origin");
-    let tools = store.list_tools(copy.id).await.unwrap();
-    let auths = store.list_auth_configs(copy.id).await.unwrap();
+    let tools = store.local().list_tools(copy.id).await.unwrap();
+    let auths = store.local().list_auth_configs(copy.id).await.unwrap();
     let forge_core::ToolKind::Http(h) = &tools[0].kind else {
         panic!("expected an HTTP tool")
     };

@@ -46,7 +46,7 @@ impl McpServices {
                 StreamableHttpService::new(
                     move || {
                         Ok(ForgeMcp::new(
-                            store.clone(),
+                            store.local(),
                             project_id,
                             exec.clone(),
                             changes.clone(),
@@ -65,7 +65,7 @@ pub async fn handle(
     Path(slug): Path<String>,
     request: Request,
 ) -> Response {
-    let project = match state.store.get_project_by_slug(&slug).await {
+    let project = match state.store.local().get_project_by_slug(&slug).await {
         Ok(p) => p,
         Err(StoreError::NotFound(_)) => {
             return (

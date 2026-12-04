@@ -1,6 +1,7 @@
 //! Storage for mcp-forge's own OAuth server (sign-in for `/mcp`): registered
 //! clients and approved grants. Tokens are kept as SHA-256 only.
 
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use uuid::Uuid;
@@ -177,45 +178,6 @@ impl Store {
         .transpose()
     }
 
-    /// Creates a grant with fresh tokens.
-    pub async fn create_oauth_grant(
-        &self,
-        client_id: &str,
-        project_id: Uuid,
-        approved_by: Option<&str>,
-        access_ttl: Duration,
-        refresh_ttl: Duration,
-    ) -> Result<IssuedTokens, StoreError> {
-        let ts = now();
-        let id = Uuid::new_v4();
-        let access = random_secret(ACCESS_PREFIX);
-        let refresh = random_secret(REFRESH_PREFIX);
-        sqlx::query(
-            "INSERT INTO oauth_grants (id, client_id, project_id, approved_by, access_hash, \
-             access_expires_at, refresh_hash, refresh_expires_at, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(id.to_string())
-        .bind(client_id)
-        .bind(project_id.to_string())
-        .bind(approved_by)
-        .bind(key_hash(&access))
-        .bind(ts + access_ttl)
-        .bind(key_hash(&refresh))
-        .bind(ts + refresh_ttl)
-        .bind(ts)
-        .execute(&self.pool)
-        .await?;
-        Ok(IssuedTokens {
-            grant: self
-                .grant_where("g.id = ?", &id.to_string())
-                .await?
-                .ok_or(StoreError::NotFound("grant"))?,
-            access_token: access,
-            refresh_token: refresh,
-        })
-    }
-
     async fn grant_where(&self, cond: &str, value: &str) -> Result<Option<OAuthGrant>, StoreError> {
         sqlx::query_as::<_, GrantRow>(&format!(
             "SELECT {GRANT_COLUMNS} FROM oauth_grants g JOIN oauth_clients c ON c.client_id = g.client_id \
@@ -315,6 +277,48 @@ impl Store {
                 .await?;
         Ok(done.rows_affected() > 0)
     }
+}
+
+impl TenantStore {
+    /// Creates a grant with fresh tokens.
+    pub async fn create_oauth_grant(
+        &self,
+        client_id: &str,
+        project_id: Uuid,
+        approved_by: Option<&str>,
+        access_ttl: Duration,
+        refresh_ttl: Duration,
+    ) -> Result<IssuedTokens, StoreError> {
+        let ts = now();
+        let id = Uuid::new_v4();
+        let access = random_secret(ACCESS_PREFIX);
+        let refresh = random_secret(REFRESH_PREFIX);
+        sqlx::query(
+            "INSERT INTO oauth_grants (id, client_id, project_id, approved_by, access_hash, \
+             access_expires_at, refresh_hash, refresh_expires_at, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id.to_string())
+        .bind(client_id)
+        .bind(project_id.to_string())
+        .bind(approved_by)
+        .bind(key_hash(&access))
+        .bind(ts + access_ttl)
+        .bind(key_hash(&refresh))
+        .bind(ts + refresh_ttl)
+        .bind(ts)
+        .execute(&self.store.pool)
+        .await?;
+        Ok(IssuedTokens {
+            grant: self
+                .store
+                .grant_where("g.id = ?", &id.to_string())
+                .await?
+                .ok_or(StoreError::NotFound("grant"))?,
+            access_token: access,
+            refresh_token: refresh,
+        })
+    }
 
     pub async fn list_oauth_grants(&self, project_id: Uuid) -> Result<Vec<OAuthGrant>, StoreError> {
         self.ensure_project(project_id).await?;
@@ -323,7 +327,7 @@ impl Store {
              WHERE g.project_id = ? ORDER BY g.created_at DESC"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(OAuthGrant::try_from)
@@ -334,7 +338,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM oauth_grants WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("connected app"));

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use forge_core::{AuthConfigInput, DbConnectionInput, ToolInput, ToolKind, ValidationErrors};
-use forge_store::{BundleTool, Store, StoreError};
+use forge_store::{BundleTool, StoreError, TenantStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -47,7 +47,7 @@ pub struct Bundle {
 }
 
 /// Serializes a project to YAML.
-pub async fn export_project(store: &Store, project_id: Uuid) -> Result<String, StoreError> {
+pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<String, StoreError> {
     let project = store.get_project(project_id).await?;
     let auths = store.list_auth_configs(project_id).await?;
     let names: HashMap<Uuid, String> = auths.iter().map(|a| (a.id, a.name.clone())).collect();
@@ -265,7 +265,7 @@ pub fn check_full_access(bundle: &Bundle, confirmed: bool) -> Result<(), StoreEr
 /// Checks each SQL tool's statement against its connection's dialect (from
 /// the bundle, else already in the project).
 pub async fn check_sql_tools(
-    store: &Store,
+    store: &TenantStore,
     project_id: Uuid,
     bundle: &Bundle,
 ) -> Result<(), StoreError> {

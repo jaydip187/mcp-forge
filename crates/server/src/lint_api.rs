@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
 async fn average_chars(s: &AppState, project_id: Uuid) -> Result<HashMap<String, u64>, StoreError> {
     let calls = s
         .store
+        .local()
         .list_calls(project_id, &CallFilter::default(), 500)
         .await?;
     let mut sums: HashMap<String, (u64, u64)> = HashMap::new();
@@ -55,8 +56,8 @@ async fn lint_project(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let project = s.store.get_project(project_id).await?;
-    let tools = s.store.list_tools(project_id).await?;
+    let project = s.store.local().get_project(project_id).await?;
+    let tools = s.store.local().list_tools(project_id).await?;
     let avg = average_chars(&s, project_id).await?;
     let mut rows: Vec<(u32, Value)> = tools
         .iter()
@@ -169,8 +170,8 @@ async fn improve_tool(
     State(s): State<AppState>,
     ApiPath((project_id, tool_id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    let project = s.store.get_project(project_id).await?;
-    let tool = s.store.get_tool(project_id, tool_id).await?;
+    let project = s.store.local().get_project(project_id).await?;
+    let tool = s.store.local().get_tool(project_id, tool_id).await?;
     let Some(key_ref) = project
         .settings
         .anthropic_key_ref

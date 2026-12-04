@@ -80,6 +80,7 @@ async fn har_import_keeps_only_the_conversion() {
     );
     let spec_id = body["spec"]["id"].as_str().unwrap().parse().unwrap();
     let raw = store
+        .local()
         .get_spec_raw(pid.parse().unwrap(), spec_id)
         .await
         .unwrap();

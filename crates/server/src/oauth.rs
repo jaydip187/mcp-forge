@@ -111,7 +111,7 @@ async fn status(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Vec<OAuthStatus>>, ApiError> {
-    Ok(Json(s.store.list_oauth_status(project_id).await?))
+    Ok(Json(s.store.local().list_oauth_status(project_id).await?))
 }
 
 async fn start(
@@ -120,7 +120,7 @@ async fn start(
     headers: HeaderMap,
     ApiPath((project_id, auth_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<Value>, ApiError> {
-    let cfg = s.store.get_auth_config(project_id, auth_id).await?;
+    let cfg = s.store.local().get_auth_config(project_id, auth_id).await?;
     if !matches!(cfg.kind, AuthKind::OAuth2AuthorizationCode { .. }) {
         return Err(ApiError::BadRequest(format!(
             "auth config `{}` doesn't use the authorization code flow",
@@ -153,8 +153,8 @@ async fn disconnect(
     State(s): State<AppState>,
     ApiPath((project_id, auth_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    s.store.get_auth_config(project_id, auth_id).await?;
-    s.store.delete_oauth_token(auth_id).await?;
+    s.store.local().get_auth_config(project_id, auth_id).await?;
+    s.store.local().delete_oauth_token(auth_id).await?;
     s.exec.http.tokens().forget(auth_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -210,7 +210,12 @@ async fn callback(State(s): State<AppState>, Query(q): Query<CallbackQuery>) -> 
     let Some(code) = q.code.filter(|c| !c.is_empty()) else {
         return problem(StatusCode::BAD_REQUEST, "The provider sent no code.", &back);
     };
-    let cfg = match s.store.get_auth_config(flow.project_id, flow.auth_id).await {
+    let cfg = match s
+        .store
+        .local()
+        .get_auth_config(flow.project_id, flow.auth_id)
+        .await
+    {
         Ok(c) => c,
         Err(StoreError::NotFound(_)) => {
             return problem(
@@ -245,7 +250,7 @@ async fn callback(State(s): State<AppState>, Query(q): Query<CallbackQuery>) -> 
         connected_at: Utc::now(),
         connected_by: flow.by,
     };
-    if let Err(e) = s.store.put_oauth_token(cfg.id, &token).await {
+    if let Err(e) = s.store.local().put_oauth_token(cfg.id, &token).await {
         tracing::error!(error = %e, "storing oauth tokens");
         return problem(
             StatusCode::INTERNAL_SERVER_ERROR,

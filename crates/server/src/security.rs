@@ -159,7 +159,7 @@ async fn mcp_access(state: &AppState, mut req: Request, next: Next) -> Response 
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
         .map(str::to_owned);
-    let project = match state.store.get_project_by_slug(&slug).await {
+    let project = match state.store.local().get_project_by_slug(&slug).await {
         Ok(p) => Some(p),
         Err(forge_store::StoreError::NotFound(_)) => None,
         Err(e) => {

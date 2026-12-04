@@ -91,7 +91,7 @@ async fn open_store(common: &mcp_forge::config::CommonArgs) -> anyhow::Result<St
 }
 
 async fn export(args: ExportArgs) -> anyhow::Result<()> {
-    let store = open_store(&args.common).await?;
+    let store = open_store(&args.common).await?.local();
     let project = store
         .get_project_by_slug(&args.project)
         .await
@@ -129,7 +129,7 @@ async fn import(args: ImportArgs) -> anyhow::Result<()> {
         }
     };
     let bundle = mcp_forge::bundle::parse_bundle(&text).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let store = open_store(&args.common).await?;
+    let store = open_store(&args.common).await?.local();
     let project = match store.get_project_by_slug(&args.project).await {
         Ok(p) => p,
         Err(forge_store::StoreError::NotFound(_)) => {

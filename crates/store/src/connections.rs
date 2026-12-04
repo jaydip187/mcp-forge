@@ -1,9 +1,10 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{AccessMode, ColumnMask, DbConnection, DbConnectionInput, Driver, SecretRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 /// Everything but identity, driver and DSN ref, kept as one JSON column.
 #[derive(Serialize, Deserialize)]
@@ -121,7 +122,7 @@ where
     Ok(())
 }
 
-impl Store {
+impl TenantStore {
     pub async fn create_connection(
         &self,
         project_id: Uuid,
@@ -130,7 +131,7 @@ impl Store {
         input.validate()?;
         self.ensure_project(project_id).await?;
         let c = new_connection(project_id, input);
-        insert_connection(&self.pool, &c).await?;
+        insert_connection(&self.store.pool, &c).await?;
         Ok(c)
     }
 
@@ -143,7 +144,7 @@ impl Store {
             "SELECT {COLUMNS} FROM db_connections WHERE project_id = ? ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(DbConnection::try_from)
@@ -160,7 +161,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("connection"))?
         .try_into()
@@ -208,7 +209,7 @@ impl Store {
         .bind(c.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, name_taken(&c.name)))?;
         Ok(c)
@@ -218,7 +219,7 @@ impl Store {
         let users: Vec<(String,)> =
             sqlx::query_as("SELECT name FROM tools WHERE connection_ref = ? ORDER BY name")
                 .bind(id.to_string())
-                .fetch_all(&self.pool)
+                .fetch_all(&self.store.pool)
                 .await?;
         Ok(users.into_iter().map(|(n,)| n).collect())
     }
@@ -235,7 +236,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM db_connections WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await
             .map_err(|e| match &e {
                 sqlx::Error::Database(db) if db.is_foreign_key_violation() => {

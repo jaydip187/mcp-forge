@@ -149,7 +149,7 @@ async fn resolve_inputs(
     base_url: Option<String>,
     auth_ref: Option<String>,
 ) -> Result<Inputs, ApiError> {
-    let spec = s.store.get_spec(project_id, spec_id).await?;
+    let spec = s.store.local().get_spec(project_id, spec_id).await?;
     let (content, source_url, fetched) = match (content, url) {
         (Some(c), _) if !c.trim().is_empty() => (c, None, false),
         // A GraphQL schema is fetched by introspecting the endpoint again,
@@ -170,7 +170,7 @@ async fn resolve_inputs(
         ),
         // Neither: re-run against the stored spec (e.g. to change base URL or auth).
         _ => (
-            s.store.get_spec_raw(project_id, spec_id).await?,
+            s.store.local().get_spec_raw(project_id, spec_id).await?,
             spec.source_url.clone(),
             false,
         ),
@@ -211,7 +211,7 @@ async fn other_tool_names(
     project_id: Uuid,
     spec_id: Uuid,
 ) -> Result<(Vec<ToolDef>, HashSet<String>), ApiError> {
-    let all = s.store.list_tools(project_id).await?;
+    let all = s.store.local().list_tools(project_id).await?;
     let (mine, others): (Vec<_>, Vec<_>) = all
         .into_iter()
         .partition(|t| t.source.spec_id() == Some(spec_id));
@@ -371,6 +371,7 @@ async fn commit(
     };
     let (record, result) = s
         .store
+        .local()
         .apply_reimport(project_id, spec_id, &spec, &updates, &inserts, &req.remove)
         .await?;
     s.changes.notify(project_id);

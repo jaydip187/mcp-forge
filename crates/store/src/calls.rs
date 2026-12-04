@@ -1,3 +1,4 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Duration, Utc};
 use forge_core::{ApprovalDecision, ApprovalRecord, CallEntry, CallStatus, MAX_CALLS_PER_PROJECT};
 use sqlx::QueryBuilder;
@@ -89,6 +90,22 @@ const COLUMNS: &str = "id, project_id, ts, tool_id, tool_name, origin, client, a
                        approval_wait_ms, api_key, parent_id";
 
 impl Store {
+    /// Applies every project's `call_log_days` (0 clears its log) and the
+    /// per-project cap.
+    pub async fn prune_call_logs(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
+        let mut gone = 0;
+        let local = self.local();
+        for p in local.list_projects().await? {
+            let before = now - Duration::days(i64::from(p.settings.call_log_days));
+            gone += local
+                .prune_calls(p.id, before, MAX_CALLS_PER_PROJECT)
+                .await?;
+        }
+        Ok(gone)
+    }
+}
+
+impl TenantStore {
     pub async fn append_call(&self, e: &CallEntry) -> Result<(), StoreError> {
         sqlx::query(&format!(
             "INSERT INTO call_log ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -115,7 +132,7 @@ impl Store {
         )
         .bind(&e.api_key)
         .bind(e.parent_id.map(|i| i.to_string()))
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await?;
         Ok(())
     }
@@ -150,7 +167,7 @@ impl Store {
         q.push(" ORDER BY ts DESC, id LIMIT ")
             .push_bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)));
         q.build_query_as::<CallRow>()
-            .fetch_all(&self.pool)
+            .fetch_all(&self.store.pool)
             .await?
             .into_iter()
             .map(CallEntry::try_from)
@@ -163,7 +180,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("call"))?
         .try_into()
@@ -183,7 +200,7 @@ impl Store {
         .bind(project_id.to_string())
         .bind(since)
         .bind(i64::from(MAX_CALLS_PER_PROJECT))
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?)
     }
 
@@ -199,7 +216,7 @@ impl Store {
         let old = sqlx::query("DELETE FROM call_log WHERE project_id = ? AND ts < ?")
             .bind(&pid)
             .bind(before)
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?
             .rows_affected();
         let over = sqlx::query(
@@ -209,22 +226,9 @@ impl Store {
         .bind(&pid)
         .bind(&pid)
         .bind(i64::from(keep))
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await?
         .rows_affected();
         Ok(old + over)
-    }
-
-    /// Applies every project's `call_log_days` (0 clears its log) and the
-    /// per-project cap.
-    pub async fn prune_call_logs(&self, now: DateTime<Utc>) -> Result<u64, StoreError> {
-        let mut gone = 0;
-        for p in self.list_projects().await? {
-            let before = now - Duration::days(i64::from(p.settings.call_log_days));
-            gone += self
-                .prune_calls(p.id, before, MAX_CALLS_PER_PROJECT)
-                .await?;
-        }
-        Ok(gone)
     }
 }

@@ -44,6 +44,7 @@ async fn stdio_lists_calls_and_sees_external_edits() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store::open(tmp.path()).await.unwrap();
     let project = store
+        .local()
         .create_project(&ProjectInput {
             name: "Demo".into(),
             slug: None,
@@ -51,6 +52,7 @@ async fn stdio_lists_calls_and_sees_external_edits() {
         .await
         .unwrap();
     store
+        .local()
         .create_tool(project.id, &tool("ping", &upstream.uri()))
         .await
         .unwrap();
@@ -84,6 +86,7 @@ async fn stdio_lists_calls_and_sees_external_edits() {
 
     // An edit from another process (here: this test's own store handle).
     store
+        .local()
         .create_tool(project.id, &tool("ping2", &upstream.uri()))
         .await
         .unwrap();

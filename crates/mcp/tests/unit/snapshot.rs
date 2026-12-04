@@ -2,8 +2,8 @@ use super::*;
 use forge_core::{ProjectInput, ToolInput};
 use serde_json::json;
 
-async fn project() -> (Store, Uuid) {
-    let store = Store::open_in_memory().await.unwrap();
+async fn project() -> (TenantStore, Uuid) {
+    let store = forge_store::Store::open_in_memory().await.unwrap().local();
     let p = store
         .create_project(&ProjectInput {
             name: "Shop".into(),

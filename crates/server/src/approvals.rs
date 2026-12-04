@@ -43,7 +43,7 @@ async fn list(
         return Ok(Json(vec![]));
     }
     let user = user.map(|Extension(u)| u);
-    let projects = s.store.list_projects().await?;
+    let projects = s.store.local().list_projects().await?;
     let mut out = vec![];
     for p in pending {
         let Some(project) = projects.iter().find(|x| x.id == p.project_id) else {

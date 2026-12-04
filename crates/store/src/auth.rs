@@ -1,8 +1,9 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{AuthConfig, AuthConfigInput, SecretRef};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct AuthRow {
@@ -37,7 +38,7 @@ fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
     move || format!("an auth config named `{name}` already exists in this project")
 }
 
-impl Store {
+impl TenantStore {
     pub async fn create_auth_config(
         &self,
         project_id: Uuid,
@@ -66,7 +67,7 @@ impl Store {
         .bind(cfg.secret_ref.as_str())
         .bind(cfg.created_at)
         .bind(cfg.updated_at)
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, name_taken(&cfg.name)))?;
         Ok(cfg)
@@ -78,7 +79,7 @@ impl Store {
             "SELECT {COLUMNS} FROM auth_configs WHERE project_id = ? ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(AuthConfig::try_from)
@@ -95,7 +96,7 @@ impl Store {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.store.pool)
         .await?
         .ok_or(StoreError::NotFound("auth config"))?
         .try_into()
@@ -125,7 +126,7 @@ impl Store {
         .bind(cfg.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, name_taken(&cfg.name)))?;
         if reconnect {
@@ -139,7 +140,7 @@ impl Store {
         let users: Vec<(String,)> =
             sqlx::query_as("SELECT name FROM tools WHERE auth_ref = ? ORDER BY name")
                 .bind(id.to_string())
-                .fetch_all(&self.pool)
+                .fetch_all(&self.store.pool)
                 .await?;
         if !users.is_empty() {
             let names: Vec<String> = users.into_iter().map(|(n,)| n).collect();
@@ -151,7 +152,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM auth_configs WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await
             .map_err(|e| match &e {
                 // A tool grabbed the config between the check and the delete.

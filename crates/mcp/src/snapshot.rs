@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use forge_core::{DbConnection, ProjectSettings, ToolDef};
-use forge_store::{Store, StoreError};
+use forge_store::{StoreError, TenantStore};
 use uuid::Uuid;
 
 /// How long a snapshot is used before its fingerprint is checked again.
@@ -74,7 +74,7 @@ impl Snapshots {
     /// sessions missing at once both load, and the later one is kept.
     pub async fn get(
         &self,
-        store: &Store,
+        store: &TenantStore,
         project_id: Uuid,
     ) -> Result<Arc<ProjectSnapshot>, StoreError> {
         let (cached, generation) = {

@@ -162,5 +162,5 @@ async fn people(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> Result<Json<Vec<ProjectPerson>>, ApiError> {
-    Ok(Json(s.store.project_people(project_id).await?))
+    Ok(Json(s.store.local().project_people(project_id).await?))
 }

@@ -1,3 +1,4 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Duration, Utc};
 use forge_core::{is_valid_name, ValidationErrors, MAX_NAME_LEN};
 use ring::digest::{digest, SHA256};
@@ -152,6 +153,37 @@ const COLUMNS: &str =
     "id, project_id, name, prefix, tools, expires_at, created_at, created_by, last_used_at";
 
 impl Store {
+    /// The key `secret` belongs to, if any (expired keys included: the
+    /// caller decides). Records the use.
+    pub async fn find_api_key(&self, secret: &str) -> Result<Option<ApiKey>, StoreError> {
+        if !secret.starts_with(KEY_PREFIX) {
+            return Ok(None);
+        }
+        let row = sqlx::query_as::<_, KeyRow>(&format!(
+            "SELECT {COLUMNS} FROM api_keys WHERE key_hash = ?"
+        ))
+        .bind(key_hash(secret))
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(key) = row.map(ApiKey::try_from).transpose()? else {
+            return Ok(None);
+        };
+        let ts = now();
+        if key
+            .last_used_at
+            .is_none_or(|t| ts - t > Duration::seconds(TOUCH_SECS))
+        {
+            sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
+                .bind(ts)
+                .bind(key.id.to_string())
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(Some(key))
+    }
+}
+
+impl TenantStore {
     /// Creates a key; the returned string is the key itself, shown once.
     pub async fn create_api_key(
         &self,
@@ -187,7 +219,7 @@ impl Store {
         .bind(&key.created_by)
         .bind(key.last_used_at)
         .bind(key_hash(&secret))
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| {
             on_unique(e, || {
@@ -206,7 +238,7 @@ impl Store {
             "SELECT {COLUMNS} FROM api_keys WHERE project_id = ? ORDER BY name COLLATE NOCASE"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(ApiKey::try_from)
@@ -217,40 +249,11 @@ impl Store {
         let done = sqlx::query("DELETE FROM api_keys WHERE project_id = ? AND id = ?")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("access key"));
         }
         Ok(())
-    }
-
-    /// The key `secret` belongs to, if any (expired keys included: the
-    /// caller decides). Records the use.
-    pub async fn find_api_key(&self, secret: &str) -> Result<Option<ApiKey>, StoreError> {
-        if !secret.starts_with(KEY_PREFIX) {
-            return Ok(None);
-        }
-        let row = sqlx::query_as::<_, KeyRow>(&format!(
-            "SELECT {COLUMNS} FROM api_keys WHERE key_hash = ?"
-        ))
-        .bind(key_hash(secret))
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some(key) = row.map(ApiKey::try_from).transpose()? else {
-            return Ok(None);
-        };
-        let ts = now();
-        if key
-            .last_used_at
-            .is_none_or(|t| ts - t > Duration::seconds(TOUCH_SECS))
-        {
-            sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
-                .bind(ts)
-                .bind(key.id.to_string())
-                .execute(&self.pool)
-                .await?;
-        }
-        Ok(Some(key))
     }
 }

@@ -58,14 +58,14 @@ async fn list_resources(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<ResourceDef>>> {
-    Ok(Json(s.store.list_resources(project_id).await?))
+    Ok(Json(s.store.local().list_resources(project_id).await?))
 }
 
 async fn get_resource(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<ResourceDef>> {
-    Ok(Json(s.store.get_resource(project_id, id).await?))
+    Ok(Json(s.store.local().get_resource(project_id, id).await?))
 }
 
 async fn create_resource(
@@ -73,7 +73,7 @@ async fn create_resource(
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<(StatusCode, Json<ResourceDef>)> {
-    let r = s.store.create_resource(project_id, &input).await?;
+    let r = s.store.local().create_resource(project_id, &input).await?;
     s.changes.notify(project_id);
     Ok((StatusCode::CREATED, Json(r)))
 }
@@ -86,7 +86,7 @@ async fn check_resource(
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<StatusCode> {
     let mut errs = input.validate().err().unwrap_or_default();
-    let taken = s.store.list_resources(project_id).await?;
+    let taken = s.store.local().list_resources(project_id).await?;
     if taken
         .iter()
         .any(|r| r.name == input.name && Some(r.id) != q.id)
@@ -107,7 +107,11 @@ async fn update_resource(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<Json<ResourceDef>> {
-    let r = s.store.update_resource(project_id, id, &input).await?;
+    let r = s
+        .store
+        .local()
+        .update_resource(project_id, id, &input)
+        .await?;
     s.changes.notify(project_id);
     Ok(Json(r))
 }
@@ -116,7 +120,7 @@ async fn delete_resource(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_resource(project_id, id).await?;
+    s.store.local().delete_resource(project_id, id).await?;
     s.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -125,14 +129,14 @@ async fn list_prompts(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<PromptDef>>> {
-    Ok(Json(s.store.list_prompts(project_id).await?))
+    Ok(Json(s.store.local().list_prompts(project_id).await?))
 }
 
 async fn get_prompt(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<PromptDef>> {
-    Ok(Json(s.store.get_prompt(project_id, id).await?))
+    Ok(Json(s.store.local().get_prompt(project_id, id).await?))
 }
 
 async fn create_prompt(
@@ -140,7 +144,7 @@ async fn create_prompt(
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<(StatusCode, Json<PromptDef>)> {
-    let p = s.store.create_prompt(project_id, &input).await?;
+    let p = s.store.local().create_prompt(project_id, &input).await?;
     s.changes.notify(project_id);
     Ok((StatusCode::CREATED, Json(p)))
 }
@@ -153,7 +157,7 @@ async fn check_prompt(
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<StatusCode> {
     let mut errs = input.validate().err().unwrap_or_default();
-    let taken = s.store.list_prompts(project_id).await?;
+    let taken = s.store.local().list_prompts(project_id).await?;
     if taken
         .iter()
         .any(|p| p.name == input.name && Some(p.id) != q.id)
@@ -174,7 +178,11 @@ async fn update_prompt(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<Json<PromptDef>> {
-    let p = s.store.update_prompt(project_id, id, &input).await?;
+    let p = s
+        .store
+        .local()
+        .update_prompt(project_id, id, &input)
+        .await?;
     s.changes.notify(project_id);
     Ok(Json(p))
 }
@@ -183,7 +191,7 @@ async fn delete_prompt(
     State(s): State<AppState>,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.delete_prompt(project_id, id).await?;
+    s.store.local().delete_prompt(project_id, id).await?;
     s.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -200,7 +208,7 @@ async fn render_prompt(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<RenderRequest>,
 ) -> ApiResult<Json<Value>> {
-    let p = s.store.get_prompt(project_id, id).await?;
+    let p = s.store.local().get_prompt(project_id, id).await?;
     Ok(Json(match p.render(&req.arguments) {
         Ok(text) => json!({ "text": text }),
         Err(e) => json!({ "error": e }),
@@ -212,8 +220,8 @@ async fn mcp_resources(
     State(s): State<AppState>,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let settings = s.store.get_project(project_id).await?.settings;
-    let items = forge_mcp::context::list_resources(&s.store, project_id, &settings).await?;
+    let settings = s.store.local().get_project(project_id).await?.settings;
+    let items = forge_mcp::context::list_resources(&s.store.local(), project_id, &settings).await?;
     Ok(Json(serde_json::to_value(items).unwrap_or(Value::Null)))
 }
 
@@ -228,9 +236,15 @@ async fn read_mcp_resource(
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<ReadQuery>,
 ) -> ApiResult<Json<Value>> {
-    let settings = s.store.get_project(project_id).await?.settings;
-    match forge_mcp::context::read_resource(&s.store, &s.exec, project_id, &settings, &q.uri)
-        .await?
+    let settings = s.store.local().get_project(project_id).await?.settings;
+    match forge_mcp::context::read_resource(
+        &s.store.local(),
+        &s.exec,
+        project_id,
+        &settings,
+        &q.uri,
+    )
+    .await?
     {
         forge_mcp::context::Read::Found { text, mime } => Ok(Json(
             json!({ "uri": q.uri, "mime_type": mime, "text": text }),

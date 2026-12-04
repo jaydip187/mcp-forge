@@ -240,6 +240,7 @@ async fn connect_then_refresh_on_401() {
     assert!(run["agent_view"].to_string().contains("alice"), "{run}");
     let stored = h
         .store
+        .local()
         .get_oauth_token(auth_id.parse().unwrap())
         .await
         .unwrap()

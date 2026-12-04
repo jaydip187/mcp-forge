@@ -61,6 +61,7 @@ async fn list_calls(
     };
     Ok(Json(
         s.store
+            .local()
             .list_calls(project_id, &filter, q.limit.unwrap_or(100))
             .await?,
     ))
@@ -70,7 +71,7 @@ async fn get_call(
     State(s): State<AppState>,
     ApiPath((project_id, call_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<CallEntry>, ApiError> {
-    Ok(Json(s.store.get_call(project_id, call_id).await?))
+    Ok(Json(s.store.local().get_call(project_id, call_id).await?))
 }
 
 #[derive(Deserialize)]
@@ -168,7 +169,11 @@ async fn summary(
         })?,
     };
     let now = Utc::now();
-    let stats = s.store.call_stats(project_id, window.start(now)).await?;
+    let stats = s
+        .store
+        .local()
+        .call_stats(project_id, window.start(now))
+        .await?;
     Ok(Json(summarize(window, now, &stats)))
 }
 

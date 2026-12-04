@@ -44,27 +44,35 @@ fn assert_conflict<T: std::fmt::Debug>(r: Result<T, StoreError>) {
 #[tokio::test]
 async fn project_crud() {
     let s = store().await;
-    let p = s.create_project(&project("Demo API")).await.unwrap();
+    let p = s
+        .local()
+        .create_project(&project("Demo API"))
+        .await
+        .unwrap();
     assert_eq!(p.slug, "demo-api");
-    assert_eq!(s.get_project(p.id).await.unwrap(), p);
-    assert_eq!(s.get_project_by_slug("demo-api").await.unwrap(), p);
-    assert_eq!(s.list_projects().await.unwrap(), vec![p.clone()]);
+    assert_eq!(s.local().get_project(p.id).await.unwrap(), p);
+    assert_eq!(s.local().get_project_by_slug("demo-api").await.unwrap(), p);
+    assert_eq!(s.local().list_projects().await.unwrap(), vec![p.clone()]);
 
     // Rename without slug keeps the slug.
-    let renamed = s.update_project(p.id, &project("Renamed")).await.unwrap();
+    let renamed = s
+        .local()
+        .update_project(p.id, &project("Renamed"))
+        .await
+        .unwrap();
     assert_eq!(
         (renamed.name.as_str(), renamed.slug.as_str()),
         ("Renamed", "demo-api")
     );
     assert_eq!(renamed.created_at, p.created_at);
 
-    s.delete_project(p.id).await.unwrap();
+    s.local().delete_project(p.id).await.unwrap();
     assert!(matches!(
-        s.get_project(p.id).await,
+        s.local().get_project(p.id).await,
         Err(StoreError::NotFound("project"))
     ));
     assert!(matches!(
-        s.delete_project(p.id).await,
+        s.local().delete_project(p.id).await,
         Err(StoreError::NotFound(_))
     ));
 }
@@ -72,44 +80,48 @@ async fn project_crud() {
 #[tokio::test]
 async fn project_slug_unique() {
     let s = store().await;
-    s.create_project(&project("Demo")).await.unwrap();
-    assert_conflict(s.create_project(&project("demo")).await);
-    let other = s.create_project(&project("Other")).await.unwrap();
+    s.local().create_project(&project("Demo")).await.unwrap();
+    assert_conflict(s.local().create_project(&project("demo")).await);
+    let other = s.local().create_project(&project("Other")).await.unwrap();
     let clash = ProjectInput {
         name: "Other".into(),
         slug: Some("demo".into()),
     };
-    assert_conflict(s.update_project(other.id, &clash).await);
+    assert_conflict(s.local().update_project(other.id, &clash).await);
 }
 
 #[tokio::test]
 async fn project_validation_error() {
     let s = store().await;
-    let r = s.create_project(&project("")).await;
+    let r = s.local().create_project(&project("")).await;
     assert!(matches!(r, Err(StoreError::Validation(e)) if e.has("name")));
 }
 
 #[tokio::test]
 async fn tool_crud_round_trip() {
     let s = store().await;
-    let p = s.create_project(&project("Demo")).await.unwrap();
-    let t = s.create_tool(p.id, &tool("get_user", None)).await.unwrap();
+    let p = s.local().create_project(&project("Demo")).await.unwrap();
+    let t = s
+        .local()
+        .create_tool(p.id, &tool("get_user", None))
+        .await
+        .unwrap();
     assert_eq!(t.source, Source::Manual);
     assert!(t.enabled);
-    assert_eq!(s.get_tool(p.id, t.id).await.unwrap(), t);
-    assert_eq!(s.list_tools(p.id).await.unwrap(), vec![t.clone()]);
+    assert_eq!(s.local().get_tool(p.id, t.id).await.unwrap(), t);
+    assert_eq!(s.local().list_tools(p.id).await.unwrap(), vec![t.clone()]);
 
     let mut edit = tool("get_user_v2", None);
     edit.enabled = false;
-    let u = s.update_tool(p.id, t.id, &edit).await.unwrap();
+    let u = s.local().update_tool(p.id, t.id, &edit).await.unwrap();
     assert_eq!(u.name, "get_user_v2");
     assert!(!u.enabled);
     assert_eq!(u.created_at, t.created_at);
-    assert_eq!(s.get_tool(p.id, t.id).await.unwrap(), u);
+    assert_eq!(s.local().get_tool(p.id, t.id).await.unwrap(), u);
 
-    s.delete_tool(p.id, t.id).await.unwrap();
+    s.local().delete_tool(p.id, t.id).await.unwrap();
     assert!(matches!(
-        s.get_tool(p.id, t.id).await,
+        s.local().get_tool(p.id, t.id).await,
         Err(StoreError::NotFound("tool"))
     ));
 }
@@ -117,85 +129,135 @@ async fn tool_crud_round_trip() {
 #[tokio::test]
 async fn tool_names_unique_per_project_only() {
     let s = store().await;
-    let a = s.create_project(&project("A")).await.unwrap();
-    let b = s.create_project(&project("B")).await.unwrap();
-    s.create_tool(a.id, &tool("get_user", None)).await.unwrap();
-    assert_conflict(s.create_tool(a.id, &tool("get_user", None)).await);
-    s.create_tool(b.id, &tool("get_user", None)).await.unwrap();
+    let a = s.local().create_project(&project("A")).await.unwrap();
+    let b = s.local().create_project(&project("B")).await.unwrap();
+    s.local()
+        .create_tool(a.id, &tool("get_user", None))
+        .await
+        .unwrap();
+    assert_conflict(s.local().create_tool(a.id, &tool("get_user", None)).await);
+    s.local()
+        .create_tool(b.id, &tool("get_user", None))
+        .await
+        .unwrap();
 
-    let other = s.create_tool(a.id, &tool("other", None)).await.unwrap();
-    assert_conflict(s.update_tool(a.id, other.id, &tool("get_user", None)).await);
+    let other = s
+        .local()
+        .create_tool(a.id, &tool("other", None))
+        .await
+        .unwrap();
+    assert_conflict(
+        s.local()
+            .update_tool(a.id, other.id, &tool("get_user", None))
+            .await,
+    );
 }
 
 #[tokio::test]
 async fn tool_scoped_to_project() {
     let s = store().await;
-    let a = s.create_project(&project("A")).await.unwrap();
-    let b = s.create_project(&project("B")).await.unwrap();
-    let t = s.create_tool(a.id, &tool("get_user", None)).await.unwrap();
+    let a = s.local().create_project(&project("A")).await.unwrap();
+    let b = s.local().create_project(&project("B")).await.unwrap();
+    let t = s
+        .local()
+        .create_tool(a.id, &tool("get_user", None))
+        .await
+        .unwrap();
     assert!(matches!(
-        s.get_tool(b.id, t.id).await,
+        s.local().get_tool(b.id, t.id).await,
         Err(StoreError::NotFound(_))
     ));
     assert!(matches!(
-        s.delete_tool(b.id, t.id).await,
+        s.local().delete_tool(b.id, t.id).await,
         Err(StoreError::NotFound(_))
     ));
-    let missing = s.create_tool(Uuid::new_v4(), &tool("x", None)).await;
+    let missing = s
+        .local()
+        .create_tool(Uuid::new_v4(), &tool("x", None))
+        .await;
     assert!(matches!(missing, Err(StoreError::NotFound("project"))));
 }
 
 #[tokio::test]
 async fn auth_crud_and_reference_rules() {
     let s = store().await;
-    let a = s.create_project(&project("A")).await.unwrap();
-    let b = s.create_project(&project("B")).await.unwrap();
-    let cfg = s.create_auth_config(a.id, &auth("token")).await.unwrap();
-    assert_eq!(s.get_auth_config(a.id, cfg.id).await.unwrap(), cfg);
-    assert_eq!(s.list_auth_configs(a.id).await.unwrap(), vec![cfg.clone()]);
-    assert_conflict(s.create_auth_config(a.id, &auth("token")).await);
+    let a = s.local().create_project(&project("A")).await.unwrap();
+    let b = s.local().create_project(&project("B")).await.unwrap();
+    let cfg = s
+        .local()
+        .create_auth_config(a.id, &auth("token"))
+        .await
+        .unwrap();
+    assert_eq!(s.local().get_auth_config(a.id, cfg.id).await.unwrap(), cfg);
+    assert_eq!(
+        s.local().list_auth_configs(a.id).await.unwrap(),
+        vec![cfg.clone()]
+    );
+    assert_conflict(s.local().create_auth_config(a.id, &auth("token")).await);
 
     // Tools may only reference auth configs in their own project.
-    let cross = s.create_tool(b.id, &tool("t", Some(cfg.id))).await;
+    let cross = s.local().create_tool(b.id, &tool("t", Some(cfg.id))).await;
     assert!(matches!(cross, Err(StoreError::Validation(e)) if e.has("kind.auth_ref")));
 
-    let t = s.create_tool(a.id, &tool("t", Some(cfg.id))).await.unwrap();
+    let t = s
+        .local()
+        .create_tool(a.id, &tool("t", Some(cfg.id)))
+        .await
+        .unwrap();
     let ToolKind::Http(h) = &t.kind else {
         panic!("expected an HTTP tool")
     };
     assert_eq!(h.auth_ref, Some(cfg.id));
 
     // In use → cannot delete; after unlinking → can.
-    let r = s.delete_auth_config(a.id, cfg.id).await;
+    let r = s.local().delete_auth_config(a.id, cfg.id).await;
     assert!(
         matches!(&r, Err(StoreError::Conflict(m)) if m.contains("t")),
         "{r:?}"
     );
-    s.update_tool(a.id, t.id, &tool("t", None)).await.unwrap();
-    s.delete_auth_config(a.id, cfg.id).await.unwrap();
-    assert!(s.list_auth_configs(a.id).await.unwrap().is_empty());
+    s.local()
+        .update_tool(a.id, t.id, &tool("t", None))
+        .await
+        .unwrap();
+    s.local().delete_auth_config(a.id, cfg.id).await.unwrap();
+    assert!(s.local().list_auth_configs(a.id).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn auth_update() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    let cfg = s.create_auth_config(p.id, &auth("token")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    let cfg = s
+        .local()
+        .create_auth_config(p.id, &auth("token"))
+        .await
+        .unwrap();
     let mut input = auth("renamed");
     input.secret_ref = forge_core::SecretRef::parse("keyring:gh").unwrap();
-    let u = s.update_auth_config(p.id, cfg.id, &input).await.unwrap();
+    let u = s
+        .local()
+        .update_auth_config(p.id, cfg.id, &input)
+        .await
+        .unwrap();
     assert_eq!(u.name, "renamed");
     assert_eq!(u.secret_ref.as_str(), "keyring:gh");
-    assert_eq!(s.get_auth_config(p.id, cfg.id).await.unwrap(), u);
+    assert_eq!(s.local().get_auth_config(p.id, cfg.id).await.unwrap(), u);
 }
 
 #[tokio::test]
 async fn project_delete_cascades() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    let cfg = s.create_auth_config(p.id, &auth("token")).await.unwrap();
-    s.create_tool(p.id, &tool("t", Some(cfg.id))).await.unwrap();
-    s.delete_project(p.id).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    let cfg = s
+        .local()
+        .create_auth_config(p.id, &auth("token"))
+        .await
+        .unwrap();
+    s.local()
+        .create_tool(p.id, &tool("t", Some(cfg.id)))
+        .await
+        .unwrap();
+    s.local().delete_project(p.id).await.unwrap();
 
     let counts: (i64, i64) =
         sqlx::query_as("SELECT (SELECT COUNT(*) FROM tools), (SELECT COUNT(*) FROM auth_configs)")
@@ -208,8 +270,8 @@ async fn project_delete_cascades() {
 #[tokio::test]
 async fn stored_json_is_ir_shaped() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    s.create_tool(p.id, &tool("t", None)).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    s.local().create_tool(p.id, &tool("t", None)).await.unwrap();
     let (kind, source): (String, String) = sqlx::query_as("SELECT kind, source FROM tools")
         .fetch_one(s.pool())
         .await
@@ -223,29 +285,32 @@ async fn stored_json_is_ir_shaped() {
 #[tokio::test]
 async fn lookup_by_name_and_fingerprint() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    let empty = s.project_fingerprint(p.id).await.unwrap();
-    let t = s.create_tool(p.id, &tool("t", None)).await.unwrap();
-    assert_eq!(s.get_tool_by_name(p.id, "t").await.unwrap(), t);
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    let empty = s.local().project_fingerprint(p.id).await.unwrap();
+    let t = s.local().create_tool(p.id, &tool("t", None)).await.unwrap();
+    assert_eq!(s.local().get_tool_by_name(p.id, "t").await.unwrap(), t);
     assert!(matches!(
-        s.get_tool_by_name(p.id, "nope").await,
+        s.local().get_tool_by_name(p.id, "nope").await,
         Err(StoreError::NotFound(_))
     ));
 
-    let one = s.project_fingerprint(p.id).await.unwrap();
+    let one = s.local().project_fingerprint(p.id).await.unwrap();
     assert_ne!(one, empty);
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    s.update_tool(p.id, t.id, &tool("t", None)).await.unwrap();
-    let edited = s.project_fingerprint(p.id).await.unwrap();
+    s.local()
+        .update_tool(p.id, t.id, &tool("t", None))
+        .await
+        .unwrap();
+    let edited = s.local().project_fingerprint(p.id).await.unwrap();
     assert_ne!(edited, one);
-    s.delete_tool(p.id, t.id).await.unwrap();
-    assert_eq!(s.project_fingerprint(p.id).await.unwrap(), empty);
+    s.local().delete_tool(p.id, t.id).await.unwrap();
+    assert_eq!(s.local().project_fingerprint(p.id).await.unwrap(), empty);
 }
 
 #[tokio::test]
 async fn import_tools_is_atomic_and_tags_source() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let spec = forge_store::NewSpec {
         kind: "openapi3".into(),
         title: "Pets".into(),
@@ -256,6 +321,7 @@ async fn import_tools_is_atomic_and_tags_source() {
         options: json!({ "base_url": "https://x.io" }),
     };
     let (rec, tools) = s
+        .local()
         .import_tools(
             p.id,
             &spec,
@@ -274,14 +340,18 @@ async fn import_tools_is_atomic_and_tags_source() {
             op_id: "getA".into()
         }
     );
-    assert_eq!(s.list_specs(p.id).await.unwrap(), vec![rec.clone()]);
-    assert_eq!(s.get_spec_raw(p.id, rec.id).await.unwrap(), spec.raw);
-    let mut names = s.tool_names(p.id).await.unwrap();
+    assert_eq!(s.local().list_specs(p.id).await.unwrap(), vec![rec.clone()]);
+    assert_eq!(
+        s.local().get_spec_raw(p.id, rec.id).await.unwrap(),
+        spec.raw
+    );
+    let mut names = s.local().tool_names(p.id).await.unwrap();
     names.sort();
     assert_eq!(names, ["a", "b"]);
 
     // A clash in the batch rolls back everything, including the spec row.
     let r = s
+        .local()
         .import_tools(
             p.id,
             &spec,
@@ -292,13 +362,14 @@ async fn import_tools_is_atomic_and_tags_source() {
         )
         .await;
     assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
-    assert_eq!(s.list_specs(p.id).await.unwrap().len(), 1);
-    assert_eq!(s.tool_names(p.id).await.unwrap().len(), 2);
+    assert_eq!(s.local().list_specs(p.id).await.unwrap().len(), 1);
+    assert_eq!(s.local().tool_names(p.id).await.unwrap().len(), 2);
 
     // Invalid tool → validation error naming its index.
     let mut bad = tool("ok", None);
     bad.name = "bad name".into();
     let r = s
+        .local()
         .import_tools(
             p.id,
             &spec,
@@ -323,8 +394,9 @@ fn spec_for_tests() -> forge_store::NewSpec {
 #[tokio::test]
 async fn edits_to_imported_tools_become_overrides() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let (_, tools) = s
+        .local()
         .import_tools(p.id, &spec_for_tests(), &[(tool("t", None), "op".into())])
         .await
         .unwrap();
@@ -334,18 +406,26 @@ async fn edits_to_imported_tools_become_overrides() {
     let mut edit = t.input();
     edit.description = "mine".into();
     edit.enabled = false;
-    let u = s.update_tool(p.id, t.id, &edit).await.unwrap();
+    let u = s.local().update_tool(p.id, t.id, &edit).await.unwrap();
     let fields: Vec<_> = u.overrides.fields.iter().map(String::as_str).collect();
     assert_eq!(fields, ["description", "enabled"]);
-    assert_eq!(s.get_tool(p.id, t.id).await.unwrap().overrides, u.overrides);
+    assert_eq!(
+        s.local().get_tool(p.id, t.id).await.unwrap().overrides,
+        u.overrides
+    );
 
     // Saving again without changes doesn't add anything; manual tools never track.
-    let again = s.update_tool(p.id, t.id, &edit).await.unwrap();
+    let again = s.local().update_tool(p.id, t.id, &edit).await.unwrap();
     assert_eq!(again.overrides, u.overrides);
-    let m = s.create_tool(p.id, &tool("manual", None)).await.unwrap();
+    let m = s
+        .local()
+        .create_tool(p.id, &tool("manual", None))
+        .await
+        .unwrap();
     let mut medit = m.input();
     medit.description = "x".into();
     assert!(s
+        .local()
         .update_tool(p.id, m.id, &medit)
         .await
         .unwrap()
@@ -354,6 +434,7 @@ async fn edits_to_imported_tools_become_overrides() {
         .is_empty());
 
     let reset = s
+        .local()
         .reset_overrides(p.id, t.id, Some(&["enabled".to_owned()]))
         .await
         .unwrap();
@@ -362,15 +443,16 @@ async fn edits_to_imported_tools_become_overrides() {
         ["description"]
     );
     assert_eq!(reset.description, "mine", "reset keeps current values");
-    let all = s.reset_overrides(p.id, t.id, None).await.unwrap();
+    let all = s.local().reset_overrides(p.id, t.id, None).await.unwrap();
     assert!(all.overrides.fields.is_empty());
 }
 
 #[tokio::test]
 async fn apply_reimport_updates_inserts_deletes_atomically() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let (spec, tools) = s
+        .local()
         .import_tools(
             p.id,
             &spec_for_tests(),
@@ -381,7 +463,7 @@ async fn apply_reimport_updates_inserts_deletes_atomically() {
     let (a, b) = (&tools[0], &tools[1]);
     let mut edit = a.input();
     edit.description = "mine".into();
-    s.update_tool(p.id, a.id, &edit).await.unwrap();
+    s.local().update_tool(p.id, a.id, &edit).await.unwrap();
 
     let mut v2 = spec_for_tests();
     v2.raw = "v2".into();
@@ -393,6 +475,7 @@ async fn apply_reimport_updates_inserts_deletes_atomically() {
     };
     h.timeout_ms = 1234;
     let (rec, res) = s
+        .local()
         .apply_reimport(
             p.id,
             spec.id,
@@ -405,10 +488,10 @@ async fn apply_reimport_updates_inserts_deletes_atomically() {
         .unwrap();
     assert_eq!(rec.version, "2");
     assert!(rec.updated_at.is_some());
-    assert_eq!(s.get_spec_raw(p.id, spec.id).await.unwrap(), "v2");
+    assert_eq!(s.local().get_spec_raw(p.id, spec.id).await.unwrap(), "v2");
     assert_eq!(res.deleted, [b.id]);
     assert_eq!(res.created[0].source.spec_id(), Some(spec.id));
-    let a2 = s.get_tool(p.id, a.id).await.unwrap();
+    let a2 = s.local().get_tool(p.id, a.id).await.unwrap();
     let ToolKind::Http(h) = &a2.kind else {
         panic!("expected an HTTP tool")
     };
@@ -426,6 +509,7 @@ async fn apply_reimport_updates_inserts_deletes_atomically() {
     let mut clash = tool("c", None);
     clash.description = "dup".into();
     let r = s
+        .local()
         .apply_reimport(
             p.id,
             spec.id,
@@ -437,11 +521,14 @@ async fn apply_reimport_updates_inserts_deletes_atomically() {
         .await;
     assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
     assert!(
-        s.get_tool(p.id, a.id).await.is_ok(),
+        s.local().get_tool(p.id, a.id).await.is_ok(),
         "delete was rolled back"
     );
-    assert_eq!(s.get_spec_raw(p.id, spec.id).await.unwrap(), "v2");
-    assert_eq!(s.tools_for_spec(p.id, spec.id).await.unwrap().len(), 2);
+    assert_eq!(s.local().get_spec_raw(p.id, spec.id).await.unwrap(), "v2");
+    assert_eq!(
+        s.local().tools_for_spec(p.id, spec.id).await.unwrap().len(),
+        2
+    );
 }
 
 fn bt(input: ToolInput, auth: Option<&str>) -> forge_store::BundleTool {
@@ -456,7 +543,7 @@ fn bt(input: ToolInput, auth: Option<&str>) -> forge_store::BundleTool {
 async fn import_bundle_policies() {
     use forge_store::ConflictPolicy;
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let auths = vec![auth("token")];
     let tools = vec![
         bt(tool("a", None), Some("token")),
@@ -464,27 +551,30 @@ async fn import_bundle_policies() {
     ];
 
     let r = s
+        .local()
         .import_bundle(p.id, &auths, &[], &tools, ConflictPolicy::Fail)
         .await
         .unwrap();
     assert_eq!(r.auth_created, ["token"]);
     assert_eq!(r.tools_created, ["a", "b"]);
-    let a = s.get_tool_by_name(p.id, "a").await.unwrap();
+    let a = s.local().get_tool_by_name(p.id, "a").await.unwrap();
     let ToolKind::Http(h) = &a.kind else {
         panic!("expected an HTTP tool")
     };
     assert_eq!(
         h.auth_ref,
-        Some(s.list_auth_configs(p.id).await.unwrap()[0].id)
+        Some(s.local().list_auth_configs(p.id).await.unwrap()[0].id)
     );
     assert_eq!(a.source, Source::Manual);
 
     // Same bundle again: identical auth is kept, tools conflict.
     let r = s
+        .local()
         .import_bundle(p.id, &auths, &[], &tools, ConflictPolicy::Fail)
         .await;
     assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
     let r = s
+        .local()
         .import_bundle(p.id, &auths, &[], &tools, ConflictPolicy::Skip)
         .await
         .unwrap();
@@ -493,6 +583,7 @@ async fn import_bundle_policies() {
     let mut changed = tool("a", None);
     changed.description = "replaced".into();
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[],
@@ -507,12 +598,17 @@ async fn import_bundle_policies() {
         (vec!["a".to_owned()], vec!["c".to_owned()])
     );
     assert_eq!(
-        s.get_tool_by_name(p.id, "a").await.unwrap().description,
+        s.local()
+            .get_tool_by_name(p.id, "a")
+            .await
+            .unwrap()
+            .description,
         "replaced"
     );
 
     // Unknown auth name → validation error, nothing written.
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[],
@@ -522,12 +618,13 @@ async fn import_bundle_policies() {
         )
         .await;
     assert!(matches!(r, Err(StoreError::Validation(e)) if e.has("tools[0].auth")));
-    assert!(s.get_tool_by_name(p.id, "d").await.is_err());
+    assert!(s.local().get_tool_by_name(p.id, "d").await.is_err());
 
     // A conflict partway through rolls back earlier inserts.
     let mut other = auth("other");
     other.secret_ref = forge_core::SecretRef::parse("env:OTHER").unwrap();
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[other],
@@ -537,8 +634,8 @@ async fn import_bundle_policies() {
         )
         .await;
     assert!(matches!(r, Err(StoreError::Conflict(_))));
-    assert!(s.get_tool_by_name(p.id, "e").await.is_err());
-    assert_eq!(s.list_auth_configs(p.id).await.unwrap().len(), 1);
+    assert!(s.local().get_tool_by_name(p.id, "e").await.is_err());
+    assert_eq!(s.local().list_auth_configs(p.id).await.unwrap().len(), 1);
 }
 
 fn conn(name: &str, driver: &str) -> forge_core::DbConnectionInput {
@@ -558,20 +655,25 @@ fn sql_tool(name: &str, connection_id: Uuid) -> ToolInput {
 #[tokio::test]
 async fn connection_crud_and_reference_rules() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    let other = s.create_project(&project("B")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    let other = s.local().create_project(&project("B")).await.unwrap();
     let c = s
+        .local()
         .create_connection(p.id, &conn("shop", "postgres"))
         .await
         .unwrap();
     assert_eq!(
-        s.list_connections(p.id).await.unwrap(),
+        s.local().list_connections(p.id).await.unwrap(),
         std::slice::from_ref(&c)
     );
-    assert_eq!(s.get_connection(p.id, c.id).await.unwrap(), c);
-    assert_conflict(s.create_connection(p.id, &conn("shop", "mysql")).await);
+    assert_eq!(s.local().get_connection(p.id, c.id).await.unwrap(), c);
+    assert_conflict(
+        s.local()
+            .create_connection(p.id, &conn("shop", "mysql"))
+            .await,
+    );
     assert!(matches!(
-        s.get_connection(other.id, c.id).await,
+        s.local().get_connection(other.id, c.id).await,
         Err(StoreError::NotFound(_))
     ));
 
@@ -579,53 +681,72 @@ async fn connection_crud_and_reference_rules() {
     let mut input = conn("shop", "postgres");
     input.row_limit = 5;
     input.column_masks = vec![forge_core::ColumnMask::parse("users.email").unwrap()];
-    let c2 = s.update_connection(p.id, c.id, &input).await.unwrap();
-    assert_eq!(s.get_connection(p.id, c.id).await.unwrap(), c2);
+    let c2 = s
+        .local()
+        .update_connection(p.id, c.id, &input)
+        .await
+        .unwrap();
+    assert_eq!(s.local().get_connection(p.id, c.id).await.unwrap(), c2);
     assert_eq!(c2.row_limit, 5);
 
     // Tools must use a connection from their own project.
     let foreign = s
+        .local()
         .create_connection(other.id, &conn("x", "sqlite"))
         .await
         .unwrap();
-    let r = s.create_tool(p.id, &sql_tool("q", foreign.id)).await;
+    let r = s
+        .local()
+        .create_tool(p.id, &sql_tool("q", foreign.id))
+        .await;
     assert!(matches!(r, Err(StoreError::Validation(e)) if e.has("kind.connection_id")));
-    let t = s.create_tool(p.id, &sql_tool("q", c.id)).await.unwrap();
+    let t = s
+        .local()
+        .create_tool(p.id, &sql_tool("q", c.id))
+        .await
+        .unwrap();
     assert_eq!(t.kind.connection_ref(), Some(c.id));
 
     // In use: no delete, no driver change; other edits are fine.
-    assert_conflict(s.delete_connection(p.id, c.id).await);
+    assert_conflict(s.local().delete_connection(p.id, c.id).await);
     assert_conflict(
-        s.update_connection(p.id, c.id, &conn("shop", "mysql"))
+        s.local()
+            .update_connection(p.id, c.id, &conn("shop", "mysql"))
             .await,
     );
-    s.delete_tool(p.id, t.id).await.unwrap();
-    s.update_connection(p.id, c.id, &conn("shop", "mysql"))
+    s.local().delete_tool(p.id, t.id).await.unwrap();
+    s.local()
+        .update_connection(p.id, c.id, &conn("shop", "mysql"))
         .await
         .unwrap();
-    s.delete_connection(p.id, c.id).await.unwrap();
-    assert!(s.list_connections(p.id).await.unwrap().is_empty());
+    s.local().delete_connection(p.id, c.id).await.unwrap();
+    assert!(s.local().list_connections(p.id).await.unwrap().is_empty());
 
     // Project delete cascades through SQL tools and connections.
     let c = s
+        .local()
         .create_connection(p.id, &conn("shop", "sqlite"))
         .await
         .unwrap();
-    s.create_tool(p.id, &sql_tool("q", c.id)).await.unwrap();
-    s.delete_project(p.id).await.unwrap();
+    s.local()
+        .create_tool(p.id, &sql_tool("q", c.id))
+        .await
+        .unwrap();
+    s.local().delete_project(p.id).await.unwrap();
 }
 
 #[tokio::test]
 async fn bundle_imports_connections_and_sql_tools() {
     use forge_store::{BundleTool, ConflictPolicy};
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let tools = vec![BundleTool {
         input: sql_tool("q", Uuid::nil()),
         auth: None,
         connection: Some("shop".into()),
     }];
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[],
@@ -636,12 +757,13 @@ async fn bundle_imports_connections_and_sql_tools() {
         .await
         .unwrap();
     assert_eq!(r.connections_created, ["shop"]);
-    let c = &s.list_connections(p.id).await.unwrap()[0];
-    let t = s.get_tool_by_name(p.id, "q").await.unwrap();
+    let c = &s.local().list_connections(p.id).await.unwrap()[0];
+    let t = s.local().get_tool_by_name(p.id, "q").await.unwrap();
     assert_eq!(t.kind.connection_ref(), Some(c.id));
 
     // Identical connection is kept; a SQL tool without a connection name fails.
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[],
@@ -653,6 +775,7 @@ async fn bundle_imports_connections_and_sql_tools() {
         .unwrap();
     assert_eq!(r.connections_kept, ["shop"]);
     let r = s
+        .local()
         .import_bundle(
             p.id,
             &[],
@@ -672,40 +795,45 @@ async fn bundle_imports_connections_and_sql_tools() {
 async fn audit_log_append_and_page() {
     use forge_core::{AuditEntry, AuditOutcome};
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
     let base = chrono::Utc::now();
     for i in 0..3 {
-        s.append_audit(&AuditEntry {
-            id: Uuid::new_v4(),
-            project_id: p.id,
-            ts: base + chrono::Duration::seconds(i),
-            tool_id: None,
-            tool_name: format!("t{i}"),
-            connection_id: None,
-            connection_name: "shop".into(),
-            origin: "mcp".into(),
-            statement_class: "write".into(),
-            sql: "UPDATE t SET a = ? WHERE id = ?".into(),
-            params: vec![json!(i), json!("x")],
-            rows_affected: Some(i as u64),
-            outcome: if i == 2 {
-                AuditOutcome::RolledBack
-            } else {
-                AuditOutcome::Committed
-            },
-            error: None,
-        })
-        .await
-        .unwrap();
+        s.local()
+            .append_audit(&AuditEntry {
+                id: Uuid::new_v4(),
+                project_id: p.id,
+                ts: base + chrono::Duration::seconds(i),
+                tool_id: None,
+                tool_name: format!("t{i}"),
+                connection_id: None,
+                connection_name: "shop".into(),
+                origin: "mcp".into(),
+                statement_class: "write".into(),
+                sql: "UPDATE t SET a = ? WHERE id = ?".into(),
+                params: vec![json!(i), json!("x")],
+                rows_affected: Some(i as u64),
+                outcome: if i == 2 {
+                    AuditOutcome::RolledBack
+                } else {
+                    AuditOutcome::Committed
+                },
+                error: None,
+            })
+            .await
+            .unwrap();
     }
-    let all = s.list_audit(p.id, 100, None).await.unwrap();
+    let all = s.local().list_audit(p.id, 100, None).await.unwrap();
     let names: Vec<_> = all.iter().map(|e| e.tool_name.as_str()).collect();
     assert_eq!(names, ["t2", "t1", "t0"], "newest first");
     assert_eq!(all[0].outcome, AuditOutcome::RolledBack);
     assert_eq!(all[0].params, [json!(2), json!("x")]);
-    let page = s.list_audit(p.id, 1, Some(all[0].ts)).await.unwrap();
+    let page = s
+        .local()
+        .list_audit(p.id, 1, Some(all[0].ts))
+        .await
+        .unwrap();
     assert_eq!(page[0].tool_name, "t1");
-    s.delete_project(p.id).await.unwrap();
+    s.local().delete_project(p.id).await.unwrap();
 }
 
 #[tokio::test]
@@ -863,7 +991,7 @@ async fn call_log_lists_filters_and_prunes() {
     use forge_core::CallStatus;
     use forge_store::CallFilter;
     let s = store().await;
-    let p = s.create_project(&project("Calls")).await.unwrap();
+    let p = s.local().create_project(&project("Calls")).await.unwrap();
     let t = Utc::now().trunc_subsecs(3);
     let a = call(p.id, t - Duration::days(40), "get_repo", CallStatus::Ok);
     let b = call(
@@ -880,10 +1008,11 @@ async fn call_log_lists_filters_and_prunes() {
     );
     c.origin = "console".into();
     for e in [&a, &b, &c] {
-        s.append_call(e).await.unwrap();
+        s.local().append_call(e).await.unwrap();
     }
 
     let all = s
+        .local()
         .list_calls(p.id, &CallFilter::default(), 100)
         .await
         .unwrap();
@@ -894,7 +1023,7 @@ async fn call_log_lists_filters_and_prunes() {
     );
     let f = |filter: CallFilter| {
         let s = s.clone();
-        async move { s.list_calls(p.id, &filter, 100).await.unwrap() }
+        async move { s.local().list_calls(p.id, &filter, 100).await.unwrap() }
     };
     assert_eq!(
         f(CallFilter {
@@ -930,16 +1059,23 @@ async fn call_log_lists_filters_and_prunes() {
         [b.clone(), a.clone()]
     );
     assert_eq!(
-        s.list_calls(p.id, &CallFilter::default(), 1).await.unwrap(),
+        s.local()
+            .list_calls(p.id, &CallFilter::default(), 1)
+            .await
+            .unwrap(),
         std::slice::from_ref(&c)
     );
-    assert_eq!(s.get_call(p.id, b.id).await.unwrap(), b);
+    assert_eq!(s.local().get_call(p.id, b.id).await.unwrap(), b);
     assert!(matches!(
-        s.get_call(p.id, Uuid::new_v4()).await,
+        s.local().get_call(p.id, Uuid::new_v4()).await,
         Err(StoreError::NotFound(_))
     ));
 
-    let stats = s.call_stats(p.id, t - Duration::hours(1)).await.unwrap();
+    let stats = s
+        .local()
+        .call_stats(p.id, t - Duration::hours(1))
+        .await
+        .unwrap();
     assert_eq!(
         stats
             .iter()
@@ -951,20 +1087,26 @@ async fn call_log_lists_filters_and_prunes() {
     // Default retention is 30 days; the cap keeps the newest.
     assert_eq!(s.prune_call_logs(t).await.unwrap(), 1);
     assert_eq!(
-        s.prune_calls(p.id, t - Duration::days(1), 1).await.unwrap(),
+        s.local()
+            .prune_calls(p.id, t - Duration::days(1), 1)
+            .await
+            .unwrap(),
         1
     );
     assert_eq!(
-        s.list_calls(p.id, &CallFilter::default(), 100)
+        s.local()
+            .list_calls(p.id, &CallFilter::default(), 100)
             .await
             .unwrap(),
         [c]
     );
 
     // Deleting the project drops its calls.
-    s.delete_project(p.id).await.unwrap();
+    s.local().delete_project(p.id).await.unwrap();
     assert!(matches!(
-        s.list_calls(p.id, &CallFilter::default(), 100).await,
+        s.local()
+            .list_calls(p.id, &CallFilter::default(), 100)
+            .await,
         Err(StoreError::NotFound(_))
     ));
 }
@@ -974,7 +1116,7 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
     use chrono::{SubsecRound, Utc};
     use forge_store::OAuthToken;
     let s = store().await;
-    let p = s.create_project(&project("OAuth")).await.unwrap();
+    let p = s.local().create_project(&project("OAuth")).await.unwrap();
     let mut input: AuthConfigInput = serde_json::from_value(json!({
         "name": "google",
         "kind": {
@@ -987,8 +1129,8 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
         "secret_ref": "env:GOOGLE_SECRET"
     }))
     .unwrap();
-    let cfg = s.create_auth_config(p.id, &input).await.unwrap();
-    assert!(s.get_oauth_token(cfg.id).await.unwrap().is_none());
+    let cfg = s.local().create_auth_config(p.id, &input).await.unwrap();
+    assert!(s.local().get_oauth_token(cfg.id).await.unwrap().is_none());
 
     let t = Utc::now().trunc_subsecs(3);
     let token = OAuthToken {
@@ -999,9 +1141,9 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
         connected_at: t,
         connected_by: Some("alice".into()),
     };
-    s.put_oauth_token(cfg.id, &token).await.unwrap();
+    s.local().put_oauth_token(cfg.id, &token).await.unwrap();
     assert_eq!(
-        s.get_oauth_token(cfg.id).await.unwrap(),
+        s.local().get_oauth_token(cfg.id).await.unwrap(),
         Some(token.clone())
     );
 
@@ -1015,7 +1157,7 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
     .unwrap();
     assert!(!access.contains("secret-access") && !refresh.contains("secret-refresh"));
 
-    let status = s.list_oauth_status(p.id).await.unwrap();
+    let status = s.local().list_oauth_status(p.id).await.unwrap();
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].auth_config_id, cfg.id);
     assert!(status[0].can_refresh);
@@ -1023,8 +1165,11 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
 
     // Renaming keeps the connection; changing the endpoints drops it.
     input.name = "google2".into();
-    s.update_auth_config(p.id, cfg.id, &input).await.unwrap();
-    assert!(s.get_oauth_token(cfg.id).await.unwrap().is_some());
+    s.local()
+        .update_auth_config(p.id, cfg.id, &input)
+        .await
+        .unwrap();
+    assert!(s.local().get_oauth_token(cfg.id).await.unwrap().is_some());
     input.kind = serde_json::from_value(json!({
         "type": "oauth2_authorization_code",
         "auth_url": "https://accounts.example.com/o/auth",
@@ -1032,13 +1177,16 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
         "client_id": "another-client"
     }))
     .unwrap();
-    s.update_auth_config(p.id, cfg.id, &input).await.unwrap();
-    assert!(s.get_oauth_token(cfg.id).await.unwrap().is_none());
+    s.local()
+        .update_auth_config(p.id, cfg.id, &input)
+        .await
+        .unwrap();
+    assert!(s.local().get_oauth_token(cfg.id).await.unwrap().is_none());
 
-    s.put_oauth_token(cfg.id, &token).await.unwrap();
-    s.delete_auth_config(p.id, cfg.id).await.unwrap();
+    s.local().put_oauth_token(cfg.id, &token).await.unwrap();
+    s.local().delete_auth_config(p.id, cfg.id).await.unwrap();
     assert!(
-        s.get_oauth_token(cfg.id).await.unwrap().is_none(),
+        s.local().get_oauth_token(cfg.id).await.unwrap().is_none(),
         "cascade"
     );
 }
@@ -1047,13 +1195,17 @@ async fn oauth_tokens_are_encrypted_and_follow_their_config() {
 async fn api_keys_are_hashed_and_scoped() {
     use forge_store::{key_hash, ApiKeyInput};
     let s = store().await;
-    let p = s.create_project(&project("Keys")).await.unwrap();
+    let p = s.local().create_project(&project("Keys")).await.unwrap();
     let input = ApiKeyInput {
         name: "ci".into(),
         tools: Some(vec!["read_a".into()]),
         expires_at: None,
     };
-    let (key, secret) = s.create_api_key(p.id, &input, Some("alice")).await.unwrap();
+    let (key, secret) = s
+        .local()
+        .create_api_key(p.id, &input, Some("alice"))
+        .await
+        .unwrap();
     assert!(secret.starts_with("mcpf_") && secret.len() == 5 + 43);
     assert!(secret.starts_with(&key.prefix));
     assert!(key.allows("read_a") && !key.allows("read_b"));
@@ -1071,18 +1223,19 @@ async fn api_keys_are_hashed_and_scoped() {
     assert!(s.find_api_key("mcpf_nope").await.unwrap().is_none());
     assert!(s.find_api_key("not-a-key").await.unwrap().is_none());
     assert!(
-        s.list_api_keys(p.id).await.unwrap()[0]
+        s.local().list_api_keys(p.id).await.unwrap()[0]
             .last_used_at
             .is_some(),
         "use recorded"
     );
 
     assert!(matches!(
-        s.create_api_key(p.id, &input, None).await,
+        s.local().create_api_key(p.id, &input, None).await,
         Err(StoreError::Conflict(_))
     ));
     let soon = chrono::Utc::now() + chrono::Duration::hours(1);
     let (exp, _) = s
+        .local()
         .create_api_key(
             p.id,
             &ApiKeyInput {
@@ -1097,41 +1250,47 @@ async fn api_keys_are_hashed_and_scoped() {
     assert!(!exp.expired(chrono::Utc::now()) && exp.expired(soon));
     assert!(exp.allows("anything"));
 
-    s.delete_api_key(p.id, key.id).await.unwrap();
+    s.local().delete_api_key(p.id, key.id).await.unwrap();
     assert!(s.find_api_key(&secret).await.unwrap().is_none());
     assert!(matches!(
-        s.delete_api_key(p.id, key.id).await,
+        s.local().delete_api_key(p.id, key.id).await,
         Err(StoreError::NotFound(_))
     ));
-    s.delete_project(p.id).await.unwrap();
+    s.local().delete_project(p.id).await.unwrap();
 }
 
 #[tokio::test]
 async fn project_fingerprint_tracks_everything_agents_see() {
     let s = store().await;
-    let p = s.create_project(&project("A")).await.unwrap();
-    let other = s.create_project(&project("B")).await.unwrap();
-    let a = s.create_auth_config(p.id, &auth("a")).await.unwrap();
+    let p = s.local().create_project(&project("A")).await.unwrap();
+    let other = s.local().create_project(&project("B")).await.unwrap();
+    let a = s
+        .local()
+        .create_auth_config(p.id, &auth("a"))
+        .await
+        .unwrap();
     let c = s
+        .local()
         .create_connection(p.id, &conn("db", "postgres"))
         .await
         .unwrap();
     let pr = s
+        .local()
         .create_prompt(
             p.id,
             &serde_json::from_value(json!({ "name": "pr", "template": "hi" })).unwrap(),
         )
         .await
         .unwrap();
-    let mut fp = s.project_fingerprint(p.id).await.unwrap();
+    let mut fp = s.local().project_fingerprint(p.id).await.unwrap();
     assert_eq!(
-        s.project_fingerprint(p.id).await.unwrap(),
+        s.local().project_fingerprint(p.id).await.unwrap(),
         fp,
         "stable without writes"
     );
 
     async fn bumped(s: &Store, id: Uuid, prev: &mut String, what: &str) {
-        let now = s.project_fingerprint(id).await.unwrap();
+        let now = s.local().project_fingerprint(id).await.unwrap();
         assert_ne!(&now, prev, "{what} should change the fingerprint");
         *prev = now;
     }
@@ -1142,32 +1301,49 @@ async fn project_fingerprint_tracks_everything_agents_see() {
         read_only: true,
         ..Default::default()
     };
-    s.update_project_settings(p.id, &st).await.unwrap();
+    s.local().update_project_settings(p.id, &st).await.unwrap();
     bumped(&s, p.id, &mut fp, "update_project_settings").await;
     tick().await;
-    s.create_tool(p.id, &tool("t", None)).await.unwrap();
+    s.local().create_tool(p.id, &tool("t", None)).await.unwrap();
     bumped(&s, p.id, &mut fp, "create_tool").await;
     tick().await;
-    s.update_auth_config(p.id, a.id, &auth("a2")).await.unwrap();
+    s.local()
+        .update_auth_config(p.id, a.id, &auth("a2"))
+        .await
+        .unwrap();
     bumped(&s, p.id, &mut fp, "update_auth_config").await;
     tick().await;
-    s.update_connection(p.id, c.id, &conn("db2", "postgres"))
+    s.local()
+        .update_connection(p.id, c.id, &conn("db2", "postgres"))
         .await
         .unwrap();
     bumped(&s, p.id, &mut fp, "update_connection").await;
     tick().await;
-    s.create_resource(
-        p.id,
-        &serde_json::from_value(json!({ "name": "r", "content": "x" })).unwrap(),
-    )
-    .await
-    .unwrap();
+    s.local()
+        .create_resource(
+            p.id,
+            &serde_json::from_value(json!({ "name": "r", "content": "x" })).unwrap(),
+        )
+        .await
+        .unwrap();
     bumped(&s, p.id, &mut fp, "create_resource").await;
     tick().await;
-    s.delete_prompt(p.id, pr.id).await.unwrap();
+    s.local().delete_prompt(p.id, pr.id).await.unwrap();
     bumped(&s, p.id, &mut fp, "delete_prompt").await;
 
     // Another project's writes leave this one alone.
-    s.create_tool(other.id, &tool("t", None)).await.unwrap();
-    assert_eq!(s.project_fingerprint(p.id).await.unwrap(), fp);
+    s.local()
+        .create_tool(other.id, &tool("t", None))
+        .await
+        .unwrap();
+    assert_eq!(s.local().project_fingerprint(p.id).await.unwrap(), fp);
+}
+
+#[tokio::test]
+async fn local_scope_round_trip() {
+    let s = store().await;
+    let local = s.local();
+    assert_eq!(local.tenant(), forge_core::TenantId::LOCAL);
+    let p = local.create_project(&project("A")).await.unwrap();
+    assert_eq!(s.local().get_project(p.id).await.unwrap(), p);
 }

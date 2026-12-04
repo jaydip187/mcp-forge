@@ -1,8 +1,9 @@
+use crate::tenant::TenantStore;
 use chrono::{DateTime, Utc};
 use forge_core::{Project, ProjectInput, ProjectSettings};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, Store, StoreError};
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct ProjectRow {
@@ -34,7 +35,7 @@ fn slug_taken(slug: &str) -> impl FnOnce() -> String + '_ {
     move || format!("a project with slug `{slug}` already exists")
 }
 
-impl Store {
+impl TenantStore {
     pub async fn create_project(&self, input: &ProjectInput) -> Result<Project, StoreError> {
         let (name, slug) = input.validate()?;
         let ts = now();
@@ -55,7 +56,7 @@ impl Store {
         .bind(to_json(&project.settings))
         .bind(project.created_at)
         .bind(project.updated_at)
-        .execute(&self.pool)
+        .execute(&self.store.pool)
         .await
         .map_err(|e| on_unique(e, slug_taken(&project.slug)))?;
         Ok(project)
@@ -65,7 +66,7 @@ impl Store {
         sqlx::query_as::<_, ProjectRow>(&format!(
             "SELECT {COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, slug"
         ))
-        .fetch_all(&self.pool)
+        .fetch_all(&self.store.pool)
         .await?
         .into_iter()
         .map(Project::try_from)
@@ -75,7 +76,7 @@ impl Store {
     pub async fn get_project(&self, id: Uuid) -> Result<Project, StoreError> {
         sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE id = ?"))
             .bind(id.to_string())
-            .fetch_optional(&self.pool)
+            .fetch_optional(&self.store.pool)
             .await?
             .ok_or(StoreError::NotFound("project"))?
             .try_into()
@@ -84,7 +85,7 @@ impl Store {
     pub async fn get_project_by_slug(&self, slug: &str) -> Result<Project, StoreError> {
         sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE slug = ?"))
             .bind(slug)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&self.store.pool)
             .await?
             .ok_or(StoreError::NotFound("project"))?
             .try_into()
@@ -111,7 +112,7 @@ impl Store {
             .bind(&project.slug)
             .bind(project.updated_at)
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await
             .map_err(|e| on_unique(e, slug_taken(&project.slug)))?;
         Ok(project)
@@ -131,7 +132,7 @@ impl Store {
             .bind(to_json(&project.settings))
             .bind(project.updated_at)
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         Ok(project)
     }
@@ -153,7 +154,7 @@ impl Store {
                         ORDER BY 1)), '')",
         )
         .bind(project_id.to_string())
-        .fetch_one(&self.pool)
+        .fetch_one(&self.store.pool)
         .await?;
         Ok(fp)
     }
@@ -162,7 +163,7 @@ impl Store {
     pub async fn delete_project(&self, id: Uuid) -> Result<(), StoreError> {
         let done = sqlx::query("DELETE FROM projects WHERE id = ?")
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(&self.store.pool)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("project"));
@@ -173,7 +174,7 @@ impl Store {
     pub(crate) async fn ensure_project(&self, id: Uuid) -> Result<(), StoreError> {
         let found: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM projects WHERE id = ?")
             .bind(id.to_string())
-            .fetch_optional(&self.pool)
+            .fetch_optional(&self.store.pool)
             .await?;
         found.map(|_| ()).ok_or(StoreError::NotFound("project"))
     }

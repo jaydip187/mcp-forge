@@ -6,7 +6,7 @@ use chrono::Utc;
 use forge_core::{AuthConfig, AuthKind, HttpSpec};
 use forge_exec_http::oauth::usable;
 use forge_exec_http::{ExecError, HttpExecutor, HttpOutcome};
-use forge_store::{OAuthToken, Store};
+use forge_store::{OAuthToken, TenantStore};
 use serde_json::{Map, Value};
 
 fn store_error(e: forge_store::StoreError) -> ExecError {
@@ -17,7 +17,7 @@ fn store_error(e: forge_store::StoreError) -> ExecError {
 /// An access token for `cfg`. With `stale` (a token the upstream rejected),
 /// a fresh one is fetched unless someone already did.
 pub async fn access_token(
-    store: &Store,
+    store: &TenantStore,
     http: &HttpExecutor,
     cfg: &AuthConfig,
     stale: Option<&str>,
@@ -46,7 +46,7 @@ pub async fn access_token(
 }
 
 async fn stored_or_refreshed(
-    store: &Store,
+    store: &TenantStore,
     http: &HttpExecutor,
     cfg: &AuthConfig,
     stale: Option<&str>,
@@ -96,7 +96,7 @@ async fn stored_or_refreshed(
 
 /// Executes with an OAuth token; a 401 gets one retry after fetching a fresh token.
 pub async fn execute(
-    store: &Store,
+    store: &TenantStore,
     http: &HttpExecutor,
     spec: &HttpSpec,
     cfg: &AuthConfig,

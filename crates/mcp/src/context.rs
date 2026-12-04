@@ -10,7 +10,7 @@ use forge_core::{
     DbConnection, NosqlSpec, ProjectSettings, SqlMode, SqlSpec, ToolDef, ToolKind, DESCRIBE_TARGET,
     LIST_TARGETS, RESOURCE_URI_PREFIX,
 };
-use forge_store::{Store, StoreError};
+use forge_store::{StoreError, TenantStore};
 use rmcp::model::{Prompt, PromptArgument, Resource};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
@@ -53,7 +53,7 @@ fn spec_mime(raw: &str) -> &'static str {
 }
 
 pub async fn list_resources(
-    store: &Store,
+    store: &TenantStore,
     project_id: Uuid,
     settings: &ProjectSettings,
 ) -> Result<Vec<Resource>, StoreError> {
@@ -107,7 +107,7 @@ pub enum Read {
 }
 
 pub async fn read_resource(
-    store: &Store,
+    store: &TenantStore,
     exec: &Executors,
     project_id: Uuid,
     settings: &ProjectSettings,
@@ -284,7 +284,10 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
     md
 }
 
-pub async fn list_prompts(store: &Store, project_id: Uuid) -> Result<Vec<Prompt>, StoreError> {
+pub async fn list_prompts(
+    store: &TenantStore,
+    project_id: Uuid,
+) -> Result<Vec<Prompt>, StoreError> {
     Ok(store
         .list_prompts(project_id)
         .await?
