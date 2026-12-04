@@ -1,0 +1,534 @@
+//! `/operator/v1`: what the hosting operator (a billing system, a script)
+//! uses to manage tenants. Every request needs the bootstrap token or an
+//! operator token with the route's scope.
+
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
+use axum::http::{header::AUTHORIZATION, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
+use forge_store::{
+    is_valid_secret_name, ApiKeyInput, CallFilter, NewTenant, StoreError, TenantPatch,
+    OPERATOR_SCOPES,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use super::{error, HostedState};
+
+/// Largest secret value accepted.
+pub const MAX_SECRET_BYTES: usize = 16 * 1024;
+
+const OPENAPI: &str = include_str!("openapi.json");
+
+pub fn router() -> Router<HostedState> {
+    Router::new()
+        .route("/openapi.json", get(openapi))
+        .route("/tokens", post(create_token))
+        .route("/tenants", post(create_tenant).get(list_tenants))
+        .route(
+            "/tenants/{tenant}",
+            get(get_tenant).patch(patch_tenant).delete(delete_tenant),
+        )
+        .route("/tenants/{tenant}/suspend", post(suspend))
+        .route("/tenants/{tenant}/resume", post(resume))
+        .route("/tenants/{tenant}/secrets", get(list_secrets))
+        .route("/tenants/{tenant}/secrets/{name}", put(put_secret))
+        .route(
+            "/tenants/{tenant}/projects/{project}/keys",
+            post(create_key),
+        )
+        .route("/tenants/{tenant}/keys/{id}", delete(delete_key))
+        .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
+        .route("/tenants/{tenant}/calls", get(list_calls))
+}
+
+/// An operator API failure, in the API's error shape.
+pub enum OpError {
+    Unauthorized,
+    Forbidden(&'static str),
+    BadRequest(String),
+    Store(StoreError),
+    Internal(String),
+}
+
+impl From<StoreError> for OpError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+impl From<ValidationErrors> for OpError {
+    fn from(e: ValidationErrors) -> Self {
+        Self::Store(StoreError::Validation(e))
+    }
+}
+
+impl IntoResponse for OpError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Unauthorized => error(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "send an operator token as `Authorization: Bearer …`",
+            ),
+            Self::Forbidden(scope) => error(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                format!("this token lacks the `{scope}` scope"),
+            ),
+            Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
+            Self::Store(StoreError::NotFound(what)) => error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                format!("{what} not found"),
+            ),
+            Self::Store(StoreError::Conflict(m)) => error(StatusCode::CONFLICT, "conflict", m),
+            Self::Store(StoreError::Validation(errs)) => {
+                let mut r = error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "validation",
+                    errs.to_string(),
+                );
+                *r.body_mut() = axum::body::Body::from(
+                    json!({ "error": {
+                        "code": "validation",
+                        "message": errs.to_string(),
+                        "type": "https://mcp-forge.dev/errors/validation",
+                        "fields": errs.errors,
+                    } })
+                    .to_string(),
+                );
+                r
+            }
+            Self::Store(e) => {
+                tracing::error!(error = %e, "operator API");
+                internal()
+            }
+            Self::Internal(m) => {
+                tracing::error!(error = %m, "operator API");
+                internal()
+            }
+        }
+    }
+}
+
+fn internal() -> Response {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "internal error; see server logs",
+    )
+}
+
+type OpResult<T> = Result<T, OpError>;
+
+/// Who is calling: the bootstrap token (every scope) or an operator token.
+pub struct Operator {
+    /// `bootstrap` or the token's name (recorded as the creator).
+    pub name: String,
+    scopes: Option<Vec<String>>,
+}
+
+impl Operator {
+    fn need(&self, scope: &'static str) -> OpResult<()> {
+        match &self.scopes {
+            None => Ok(()),
+            Some(s) if s.iter().any(|x| x == scope) => Ok(()),
+            Some(_) => Err(OpError::Forbidden(scope)),
+        }
+    }
+
+    fn creator(&self) -> String {
+        format!("operator:{}", self.name)
+    }
+}
+
+impl FromRequestParts<HostedState> for Operator {
+    type Rejection = OpError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &HostedState) -> OpResult<Self> {
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .ok_or(OpError::Unauthorized)?;
+        if let Some(boot) = &state.cfg.bootstrap_token {
+            if same_secret(boot.as_bytes(), token.as_bytes()) {
+                return Ok(Self {
+                    name: "bootstrap".into(),
+                    scopes: None,
+                });
+            }
+        }
+        match state.store.operator().find_operator_token(token).await? {
+            Some(t) => Ok(Self {
+                name: t.name,
+                scopes: Some(t.scopes),
+            }),
+            None => Err(OpError::Unauthorized),
+        }
+    }
+}
+
+/// Compares without stopping at the first difference.
+fn same_secret(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// `{tenant}` is a slug or an id.
+async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
+    let op = state.store.operator();
+    Ok(match key.parse::<Uuid>() {
+        Ok(id) => op.get_tenant(TenantId(id)).await?,
+        Err(_) => op.tenant_by_slug(key).await?,
+    })
+}
+
+async fn openapi(_op: Operator) -> Response {
+    ([("content-type", "application/json")], OPENAPI).into_response()
+}
+
+#[derive(Deserialize)]
+struct TokenBody {
+    name: String,
+    scopes: Vec<String>,
+    #[serde(default)]
+    expires_at: Option<DateTime<Utc>>,
+}
+
+async fn create_token(
+    op: Operator,
+    State(s): State<HostedState>,
+    Json(b): Json<TokenBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("tokens:write")?;
+    // A token can't grant scopes its creator lacks.
+    for sc in &b.scopes {
+        if let Some(scope) = OPERATOR_SCOPES.iter().find(|x| *x == sc) {
+            op.need(scope)?;
+        }
+    }
+    let scopes: Vec<&str> = b.scopes.iter().map(String::as_str).collect();
+    let (t, token) = s
+        .store
+        .operator()
+        .create_operator_token(&b.name, &scopes, b.expires_at)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": t.id, "name": t.name, "scopes": t.scopes,
+            "expires_at": t.expires_at, "token": token,
+        })),
+    ))
+}
+
+#[derive(Deserialize)]
+struct CreateTenant {
+    slug: String,
+    name: String,
+    #[serde(default)]
+    external_ref: Option<String>,
+    #[serde(default)]
+    policy: Option<TenantPolicy>,
+}
+
+async fn create_tenant(
+    op: Operator,
+    State(s): State<HostedState>,
+    Json(b): Json<CreateTenant>,
+) -> OpResult<(StatusCode, Json<Tenant>)> {
+    op.need("tenants:write")?;
+    forge_core::validate_tenant_slug(&b.slug)?;
+    let (wrapped, kek) = s.deks.new_wrapped_key().await.map_err(OpError::Internal)?;
+    let t = s
+        .store
+        .operator()
+        .create_tenant(
+            &NewTenant {
+                slug: b.slug,
+                name: b.name,
+                external_ref: b.external_ref,
+                policy: b.policy.unwrap_or_default(),
+            },
+            &wrapped,
+            &kek,
+        )
+        .await?;
+    tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
+    Ok((StatusCode::CREATED, Json(t)))
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    after: Option<String>,
+    limit: Option<u32>,
+}
+
+async fn list_tenants(
+    op: Operator,
+    State(s): State<HostedState>,
+    Query(q): Query<ListQuery>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let (items, next) = s
+        .store
+        .operator()
+        .list_tenants(q.after.as_deref().filter(|a| !a.is_empty()), limit)
+        .await?;
+    Ok(Json(json!({ "items": items, "next": next })))
+}
+
+async fn get_tenant(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Tenant>> {
+    op.need("tenants:read")?;
+    Ok(Json(tenant(&s, &t).await?))
+}
+
+/// Recursive JSON merge patch (RFC 7386).
+fn merge(target: &mut Value, patch: &Value) {
+    match (target, patch) {
+        (Value::Object(t), Value::Object(p)) => {
+            for (k, v) in p {
+                if v.is_null() {
+                    t.remove(k);
+                } else {
+                    merge(t.entry(k.clone()).or_insert(Value::Null), v);
+                }
+            }
+        }
+        (t, p) => *t = p.clone(),
+    }
+}
+
+async fn patch_tenant(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(key): Path<String>,
+    Json(b): Json<Value>,
+) -> OpResult<Json<Tenant>> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &key).await?;
+    let obj = b
+        .as_object()
+        .ok_or_else(|| OpError::BadRequest("the body must be a JSON object".into()))?;
+    let mut patch = TenantPatch::default();
+    if let Some(n) = obj.get("name") {
+        patch.name = Some(
+            n.as_str()
+                .ok_or_else(|| OpError::BadRequest("name must be a string".into()))?
+                .to_owned(),
+        );
+    }
+    if let Some(r) = obj.get("external_ref") {
+        patch.external_ref = Some(match r {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            _ => {
+                return Err(OpError::BadRequest(
+                    "external_ref must be a string or null".into(),
+                ))
+            }
+        });
+    }
+    if let Some(p) = obj.get("policy") {
+        // Fields left out keep their current values.
+        let mut current =
+            serde_json::to_value(&t.policy).map_err(|e| OpError::Internal(e.to_string()))?;
+        merge(&mut current, p);
+        let policy: TenantPolicy = serde_json::from_value(current)
+            .map_err(|e| OpError::from(ValidationErrors::single("policy", e.to_string())))?;
+        patch.policy = Some(policy);
+    }
+    let t = s.store.operator().update_tenant(t.id, &patch).await?;
+    Ok(Json(t))
+}
+
+async fn set_status(s: &HostedState, key: &str, status: TenantStatus) -> OpResult<Tenant> {
+    let t = tenant(s, key).await?;
+    let t = s.store.operator().set_status(t.id, status).await?;
+    if status != TenantStatus::Active {
+        s.mcp.close_tenant(t.id);
+    }
+    Ok(t)
+}
+
+async fn suspend(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Tenant>> {
+    op.need("tenants:write")?;
+    let t = set_status(&s, &t, TenantStatus::Suspended).await?;
+    tracing::info!(tenant = %t.slug, by = %op.name, "tenant suspended");
+    Ok(Json(t))
+}
+
+async fn resume(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Tenant>> {
+    op.need("tenants:write")?;
+    let t = set_status(&s, &t, TenantStatus::Active).await?;
+    tracing::info!(tenant = %t.slug, by = %op.name, "tenant resumed");
+    Ok(Json(t))
+}
+
+async fn delete_tenant(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<(StatusCode, Json<Tenant>)> {
+    op.need("tenants:write")?;
+    let t = set_status(&s, &t, TenantStatus::Deleting).await?;
+    tracing::info!(tenant = %t.slug, by = %op.name, "tenant marked for deletion");
+    Ok((StatusCode::ACCEPTED, Json(t)))
+}
+
+#[derive(Deserialize)]
+struct SecretBody {
+    value: String,
+}
+
+async fn put_secret(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, name)): Path<(String, String)>,
+    Json(b): Json<SecretBody>,
+) -> OpResult<Json<Value>> {
+    op.need("secrets:write")?;
+    let t = tenant(&s, &t).await?;
+    let mut errs = ValidationErrors::default();
+    if !is_valid_secret_name(&name) {
+        errs.push(
+            "name",
+            "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
+        );
+    }
+    if b.value.is_empty() || b.value.len() > MAX_SECRET_BYTES {
+        errs.push("value", format!("must be 1 to {MAX_SECRET_BYTES} bytes"));
+    }
+    errs.into_result()?;
+    let version = s
+        .secrets
+        .put(t.id, &name, &b.value, Some(&op.creator()))
+        .await
+        .map_err(OpError::Internal)?;
+    // Tools using it must pick up the new value.
+    for p in s.store.tenant(t.id).list_projects().await? {
+        s.changes.notify(p.id);
+    }
+    tracing::info!(tenant = %t.slug, secret = %name, version, by = %op.name, "secret set");
+    Ok(Json(json!({ "name": name, "version": version })))
+}
+
+async fn list_secrets(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let t = tenant(&s, &t).await?;
+    Ok(Json(json!(s.store.tenant(t.id).list_secrets().await?)))
+}
+
+async fn create_key(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, project)): Path<(String, String)>,
+    Json(b): Json<ApiKeyInput>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("keys:write")?;
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let p = ts.get_project_by_slug(&project).await?;
+    let (key, secret) = ts.create_api_key(p.id, &b, Some(&op.creator())).await?;
+    let mut v = json!(key);
+    v["key"] = json!(secret);
+    Ok((StatusCode::CREATED, Json(v)))
+}
+
+async fn delete_key(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, id)): Path<(String, Uuid)>,
+) -> OpResult<StatusCode> {
+    op.need("keys:write")?;
+    let t = tenant(&s, &t).await?;
+    s.store.tenant(t.id).delete_api_key_by_id(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mcp_endpoints(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let t = tenant(&s, &t).await?;
+    let origin = format!("{}://{}.{}", s.cfg.public_scheme, t.slug, s.cfg.base_domain);
+    let list: Vec<Value> = s
+        .store
+        .tenant(t.id)
+        .list_projects()
+        .await?
+        .into_iter()
+        .map(|p| json!({ "project": p.slug, "url": format!("{origin}/mcp/{}", p.slug) }))
+        .collect();
+    Ok(Json(json!(list)))
+}
+
+#[derive(Deserialize)]
+struct CallsQuery {
+    project: String,
+    limit: Option<u32>,
+    tool: Option<String>,
+    status: Option<String>,
+    origin: Option<String>,
+    since: Option<DateTime<Utc>>,
+    before: Option<DateTime<Utc>>,
+}
+
+async fn list_calls(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    Query(q): Query<CallsQuery>,
+) -> OpResult<Json<Value>> {
+    op.need("calls:read")?;
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let p = ts.get_project_by_slug(&q.project).await?;
+    let status = match q.status.as_deref().filter(|v| !v.is_empty()) {
+        None => None,
+        Some(v) => Some(CallStatus::parse(v).ok_or_else(|| {
+            OpError::BadRequest(format!(
+                "status must be ok, error or unknown_tool (got {v:?})"
+            ))
+        })?),
+    };
+    let nonempty = |v: Option<String>| v.filter(|v| !v.is_empty());
+    let filter = CallFilter {
+        tool: nonempty(q.tool),
+        status,
+        origin: nonempty(q.origin),
+        since: q.since,
+        before: q.before,
+    };
+    let calls = ts
+        .list_calls(p.id, &filter, q.limit.unwrap_or(100).min(500))
+        .await?;
+    Ok(Json(json!(calls)))
+}

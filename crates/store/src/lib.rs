@@ -158,7 +158,7 @@ pub use operator::{
 #[cfg(feature = "pg")]
 pub use pg::PgRoles;
 #[cfg(feature = "pg")]
-pub use secrets::{SecretInfo, SecretRow};
+pub use secrets::{is_valid_secret_name, SecretInfo, SecretRow};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 pub use tenant::TenantStore;
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};

@@ -2,7 +2,7 @@
 //! sealing and opening happen in forge-hosted with the tenant's data key.
 
 use chrono::{DateTime, Utc};
-use forge_core::{is_valid_name, ValidationErrors};
+use forge_core::ValidationErrors;
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -40,6 +40,14 @@ pub struct SecretInfo {
     pub used_by: Vec<String>,
 }
 
+/// `[A-Za-z0-9_.-]{1,64}`
+pub fn is_valid_secret_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
 /// `kind`/`settings` JSON mentions the reference as a JSON string.
 fn quoted(name: &str) -> String {
     format!("\"sealed:{name}\"")
@@ -67,10 +75,12 @@ impl TenantStore {
         seal: impl FnOnce(Uuid, i32) -> Vec<u8>,
         created_by: Option<&str>,
     ) -> Result<i32, StoreError> {
-        if !is_valid_name(name) {
-            return Err(
-                ValidationErrors::single("name", "must be letters, digits, `_` or `-`").into(),
-            );
+        if !is_valid_secret_name(name) {
+            return Err(ValidationErrors::single(
+                "name",
+                "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
+            )
+            .into());
         }
         let mut tx = self.secrets_tx().await?;
         let (current,): (i64,) =

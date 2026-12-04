@@ -3,6 +3,7 @@
 //! no web UI, `/api` or OAuth endpoints.
 
 pub mod mcp;
+pub mod operator_api;
 pub mod resolve;
 pub mod startup;
 
@@ -101,6 +102,7 @@ pub fn router(state: HostedState) -> Router {
         .route("/livez", get(livez))
         .route("/mcp/{slug}", any(mcp::handle_subdomain))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
+        .nest("/operator/v1", operator_api::router())
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -110,7 +112,11 @@ pub fn router(state: HostedState) -> Router {
 pub(crate) fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
     (
         status,
-        Json(json!({ "error": { "code": code, "message": message.into() } })),
+        Json(json!({ "error": {
+            "code": code,
+            "message": message.into(),
+            "type": format!("https://mcp-forge.dev/errors/{code}"),
+        } })),
     )
         .into_response()
 }

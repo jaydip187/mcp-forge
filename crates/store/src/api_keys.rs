@@ -261,4 +261,20 @@ impl TenantStore {
         }
         Ok(())
     }
+
+    /// Deletes a key of this tenant by id alone (the operator API names
+    /// keys without their project).
+    pub async fn delete_api_key_by_id(&self, id: Uuid) -> Result<(), StoreError> {
+        let done = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM api_keys WHERE id = $1"
+        )
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        if done == 0 {
+            return Err(StoreError::NotFound("access key"));
+        }
+        Ok(())
+    }
 }
