@@ -16,6 +16,7 @@ mod lint_api;
 pub mod login;
 mod mcp_http;
 pub mod oauth;
+mod oauth_core;
 pub mod permissions;
 mod reimport;
 pub mod security;
