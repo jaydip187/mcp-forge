@@ -62,6 +62,9 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_PUBLIC_SCHEME` | `https` (default) or `http`, for the URLs mcp-forge shows |
 | `MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` | at least 32 characters; use it to create scoped operator tokens, then remove it |
 | `MCP_FORGE_PURGE_GRACE_DAYS` | days a deleted tenant is kept before it is purged (default 30) |
+| `MCP_FORGE_OIDC_ISSUER` | your identity provider's issuer URL, for signing people in (optional; see [Sign-in and OAuth](#sign-in-and-oauth)) |
+| `MCP_FORGE_OIDC_CLIENT_ID`, `MCP_FORGE_OIDC_CLIENT_SECRET` | the client mcp-forge signs in as; all three OIDC settings go together |
+| `MCP_FORGE_OIDC_SCOPES` | scopes to ask for (default `openid email profile`) |
 
 Put TLS in front of it (a load balancer or reverse proxy). To try it on one machine, use
 [`deploy/compose.hosted.yml`](compose.hosted.yml): Postgres plus mcp-forge with path
@@ -248,8 +251,60 @@ short by a restart resume when the server starts. `GET /templates/{template}/rol
 latest version, how many instances are on each version, and whether a rollout is running.
 Agents connected to an updated project get `notifications/tools/list_changed`.
 
+## Sign-in and OAuth
+
+People connect MCP clients such as Claude to their tenant with OAuth instead of an access key.
+Each tenant's site is its own OAuth authorization server: a client that gets a 401 from
+`https://acme.mcp.example.com/mcp/crm` finds the tenant's metadata from the
+`WWW-Authenticate` header, registers itself, and sends the person to sign in and approve it.
+With path routing the issuer is `https://mcp.example.com/t/acme`.
+
+**Your identity provider.** Register one OIDC client (authorization code with PKCE, a client
+secret) with a single redirect URI, `https://mcp.example.com/auth/oidc/callback` on the base
+domain, and set the three `MCP_FORGE_OIDC_*` variables. mcp-forge accepts ID tokens signed
+with RS256 or ES256. After sign-in the browser is handed to the tenant's site with a one-time
+code; the session cookie belongs to that site only (`__Host-forge_session`, or
+`forge_session` scoped to `/t/acme` with path routing). Sessions end after 12 hours idle or
+7 days.
+
+**Members.** Only members of a tenant can sign in to it. Add them by email (linked the first
+time they sign in with that email, verified by the provider; case doesn't matter) or by the
+provider's subject:
+
+```sh
+curl -X POST "$API/tenants/acme/members" -H "Authorization: Bearer $OP"   -H 'content-type: application/json'   -d '{"email": "alice@acme.com", "role": "member", "projects": ["crm"]}'
+```
+
+`role` is `admin` or `member`; `projects` limits which MCP servers a member may connect apps
+to (leave it out for all). Narrowing a member's projects revokes their apps on the others;
+removing a member ends their sessions and revokes every app they connected
+(`PATCH`/`DELETE /tenants/{tenant}/members/{id}`).
+
+**Embed links.** If people are already signed in to your own app, skip the identity provider:
+`POST /tenants/{tenant}/embed-sessions` with their `subject` (and `email`, `name`, `role` to
+create or update their membership) returns a one-time `url` that signs them in, valid for
+`ttl_secs` (default 120, at most 300). `return_to` is a path on the tenant's site to land on.
+
+**What people do.** In Claude, add a custom connector with the MCP URL
+(`https://acme.mcp.example.com/mcp/crm`). Claude opens the sign-in page; after signing in
+they see which app wants access, where it sends them back, the MCP server and who they are
+signed in as, and choose Allow or Deny. The app then calls tools as them, while they remain a
+member who may use that MCP server. Access tokens last an hour and refresh for 30 days.
+
+**Connected apps.** `GET /tenants/{tenant}/grants` lists them (app, MCP server, who approved
+it, last used); `DELETE /tenants/{tenant}/grants/{id}` disconnects one. A tenant can limit the
+redirect hosts clients may register with its policy, for example
+`"policy": {"oauth": {"redirect_hosts": ["claude.ai"]}}`. Client registration is rate limited
+(10 a minute per address, 100 an hour per tenant).
+
+**Audit log.** `GET /audit?tenant=acme` (scope `audit:read`) lists every change made through
+the operator API (who, which route, which tenant, never the request body) and every approval
+or denial on a consent page, newest first.
+
+New operator scopes: `members:write`, `grants:write`, `audit:read`.
+
 ## Not in this preview
 
-OAuth sign-in for upstream APIs (authorization code), a tenant portal and OIDC sign-in (so
-tenants can't yet edit their own instances), staged or canary template rollouts, Redis fan-out
-and running more than one node.
+OAuth sign-in for upstream APIs (authorization code), a tenant portal (members can sign in and
+connect apps, but can't yet edit their own instances), staged or canary template rollouts,
+Redis fan-out and running more than one node.

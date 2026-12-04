@@ -37,7 +37,7 @@ impl Hosted {
         Self::start_with(db, false, Some(idp)).await
     }
 
-    async fn start_with(
+    pub async fn start_with(
         db: &str,
         open_egress: bool,
         idp: Option<&mock_idp::MockIdp>,

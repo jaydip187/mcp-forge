@@ -66,7 +66,15 @@ async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<Vec<Uuid>> {
 }
 
 /// A member as the API shows it: projects by slug.
-async fn member_json(ts: &TenantStore, m: &Member) -> OpResult<Value> {
+/// A member as the API shows it. Someone added by an embed link has no
+/// email or subject of their own: those come from who signed in.
+async fn member_json(s: &HostedState, ts: &TenantStore, m: &Member) -> OpResult<Value> {
+    let (mut email, mut subject) = (m.email.clone(), m.subject.clone());
+    if let (Some(id), true) = (m.identity_id, email.is_none() || subject.is_none()) {
+        let who = s.store.operator().get_identity(id).await?;
+        email = email.or(who.email);
+        subject = subject.or(Some(who.subject));
+    }
     let projects = match &m.projects {
         None => Value::Null,
         Some(ids) => {
@@ -79,8 +87,8 @@ async fn member_json(ts: &TenantStore, m: &Member) -> OpResult<Value> {
     };
     Ok(json!({
         "id": m.id,
-        "email": m.email,
-        "subject": m.subject,
+        "email": email,
+        "subject": subject,
         "role": m.role,
         "projects": projects,
         "signed_in": m.identity_id.is_some(),
@@ -97,7 +105,7 @@ async fn list_members(
     let ts = s.store.tenant(tenant(&s, &t).await?.id);
     let mut out = Vec::new();
     for m in ts.list_members().await? {
-        out.push(member_json(&ts, &m).await?);
+        out.push(member_json(&s, &ts, &m).await?);
     }
     Ok(Json(json!(out)))
 }
@@ -133,7 +141,7 @@ async fn add_member(
             &op.creator(),
         )
         .await?;
-    Ok((StatusCode::CREATED, Json(member_json(&ts, &m).await?)))
+    Ok((StatusCode::CREATED, Json(member_json(&s, &ts, &m).await?)))
 }
 
 #[derive(Deserialize)]
@@ -178,7 +186,7 @@ async fn update_member(
             },
         )
         .await?;
-    Ok(Json(member_json(&ts, &m).await?))
+    Ok(Json(member_json(&s, &ts, &m).await?))
 }
 
 async fn remove_member(

@@ -47,6 +47,11 @@ services:
       MCP_FORGE_PUBLIC_SCHEME: http
       MCP_FORGE_KMS: local:/run/secrets/kek.hex
       MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN: ${MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN:?set a bootstrap token}
+      # To sign people in, register http://localhost:7410/auth/oidc/callback with your
+      # identity provider and set all three:
+      # MCP_FORGE_OIDC_ISSUER: https://idp.example.com
+      # MCP_FORGE_OIDC_CLIENT_ID: mcp-forge
+      # MCP_FORGE_OIDC_CLIENT_SECRET: ${MCP_FORGE_OIDC_CLIENT_SECRET}
     volumes:
       - ./kek.hex:/run/secrets/kek.hex:ro
     depends_on:
