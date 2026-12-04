@@ -50,6 +50,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/keys/{id}", delete(delete_key))
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
+        .merge(super::templates::api::router())
 }
 
 /// An operator API failure, in the API's error shape.
@@ -61,6 +62,26 @@ pub enum OpError {
     Policy(Vec<forge_hosted::policy::PolicyError>),
     Store(StoreError),
     Internal(String),
+}
+
+impl OpError {
+    /// What an update report records about the failure (no internals).
+    pub(crate) fn describe(&self) -> Value {
+        match self {
+            Self::Policy(errs) => json!({
+                "error": "the template isn't allowed for this workspace",
+                "fields": errs,
+            }),
+            Self::Store(StoreError::Validation(v)) => {
+                json!({ "error": v.to_string(), "fields": v.errors })
+            }
+            Self::Store(StoreError::Conflict(m)) | Self::BadRequest(m) => json!({ "error": m }),
+            Self::Store(StoreError::NotFound(what)) => {
+                json!({ "error": format!("{what} not found") })
+            }
+            _ => json!({ "error": "internal error; see server logs" }),
+        }
+    }
 }
 
 impl From<StoreError> for OpError {
@@ -142,7 +163,7 @@ fn internal() -> Response {
     )
 }
 
-type OpResult<T> = Result<T, OpError>;
+pub(crate) type OpResult<T> = Result<T, OpError>;
 
 /// Who is calling: the bootstrap token (every scope) or an operator token.
 pub struct Operator {
@@ -152,7 +173,7 @@ pub struct Operator {
 }
 
 impl Operator {
-    fn need(&self, scope: &'static str) -> OpResult<()> {
+    pub(crate) fn need(&self, scope: &'static str) -> OpResult<()> {
         match &self.scopes {
             None => Ok(()),
             Some(s) if s.iter().any(|x| x == scope) => Ok(()),
@@ -160,7 +181,7 @@ impl Operator {
         }
     }
 
-    fn creator(&self) -> String {
+    pub(crate) fn creator(&self) -> String {
         format!("operator:{}", self.name)
     }
 }
@@ -200,7 +221,7 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// `{tenant}` is a slug or an id.
-async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
+pub(crate) async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
     let op = state.store.operator();
     Ok(match key.parse::<Uuid>() {
         Ok(id) => op.get_tenant(TenantId(id)).await?,
@@ -550,14 +571,38 @@ async fn list_calls(
     Ok(Json(json!(calls)))
 }
 
+/// The same shape checks as the project API, per bundle tool.
+pub(crate) fn shape_check(bundle: &crate::bundle::Bundle) -> OpResult<()> {
+    for (i, tool) in bundle.tools.iter().enumerate() {
+        if let Err(crate::api::ApiError::Store(StoreError::Validation(mut v))) =
+            crate::api::check_shape(&tool.input)
+        {
+            for f in &mut v.errors {
+                f.field = format!("tools[{i}].{}", f.field);
+            }
+            return Err(v.into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
-struct ImportBody {
-    slug: String,
-    name: String,
+pub(crate) struct ImportBody {
+    pub slug: String,
+    pub name: String,
     /// The bundle file's text (YAML or JSON).
-    bundle: String,
+    bundle: Option<String>,
     #[serde(default)]
     conflict: forge_store::ConflictPolicy,
+    /// Instead of `bundle`: the template (id or slug) to instantiate.
+    pub template: Option<String>,
+    /// The template version; the latest published one when absent.
+    pub version: Option<i32>,
+    #[serde(default)]
+    pub variables: std::collections::BTreeMap<String, String>,
+    pub rollout: Option<forge_core::Rollout>,
+    #[serde(default)]
+    pub keep_removed: bool,
 }
 
 #[derive(Deserialize)]
@@ -577,18 +622,20 @@ async fn import_project(
     op.need("tenants:write")?;
     let dry_run = q.dry_run.unwrap_or(true);
     let t = tenant(&s, &t).await?;
-    let ts = s.store.tenant(t.id);
-    let mut bundle = crate::bundle::parse_bundle(&b.bundle)?;
-    for (i, tool) in bundle.tools.iter().enumerate() {
-        if let Err(crate::api::ApiError::Store(StoreError::Validation(mut v))) =
-            crate::api::check_shape(&tool.input)
-        {
-            for f in &mut v.errors {
-                f.field = format!("tools[{i}].{}", f.field);
-            }
-            return Err(v.into());
+    let bundle_text = match (&b.bundle, &b.template) {
+        (Some(text), None) => text.clone(),
+        (None, Some(_)) => {
+            return super::templates::api::instantiate(&op, &s, &t, &b, dry_run).await;
         }
-    }
+        _ => {
+            return Err(OpError::BadRequest(
+                "send either `bundle` or `template`".into(),
+            ))
+        }
+    };
+    let ts = s.store.tenant(t.id);
+    let mut bundle = crate::bundle::parse_bundle(&bundle_text)?;
+    shape_check(&bundle)?;
     let set: std::collections::BTreeSet<String> = ts
         .list_secrets()
         .await?
@@ -646,27 +693,73 @@ async fn import_project(
     ))
 }
 
-#[derive(Deserialize)]
-struct ToolPatch {
-    enabled: bool,
-}
-
-/// Turns a tool on or off (tools whose secret wasn't set are imported off).
+/// Changes a tool's `enabled`, `description`, `tags`, `response_shape` or
+/// `require_approval`. On a tool from a template, only the fields its
+/// template lets the instance change.
 async fn patch_tool(
     op: Operator,
     State(s): State<HostedState>,
     Path((t, project, tool)): Path<(String, String, String)>,
-    Json(b): Json<ToolPatch>,
+    Json(b): Json<Value>,
 ) -> OpResult<Json<Value>> {
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
     let def = ts.get_tool_by_name(p.id, &tool).await?;
+    let Some(fields) = b.as_object() else {
+        return Err(OpError::BadRequest("send a JSON object".into()));
+    };
+    let allowed = match def.source.template_key() {
+        Some((_, key)) => {
+            Some(super::templates::api::overridable(&s, &ts, p.id, key, &def.kind).await?)
+        }
+        None => None,
+    };
     let mut input = def.input();
-    input.enabled = b.enabled;
+    let mut errs = ValidationErrors::default();
+    for (k, v) in fields {
+        const KNOWN: [&str; 5] = [
+            "enabled",
+            "description",
+            "tags",
+            "response_shape",
+            "require_approval",
+        ];
+        if !KNOWN.contains(&k.as_str()) {
+            errs.push(k, "can't be changed here");
+            continue;
+        }
+        if allowed.as_ref().is_some_and(|a| !a.contains(k)) {
+            errs.push(k, format!("{k} is set by the template"));
+            continue;
+        }
+        let bad = |errs: &mut ValidationErrors, what: &str| errs.push(k, format!("must be {what}"));
+        match (k.as_str(), v) {
+            ("enabled", Value::Bool(x)) => input.enabled = *x,
+            ("require_approval", Value::Bool(x)) => input.require_approval = *x,
+            ("enabled" | "require_approval", _) => bad(&mut errs, "true or false"),
+            ("description", Value::String(x)) => input.description = x.clone(),
+            ("description", _) => bad(&mut errs, "a string"),
+            ("response_shape", Value::Null) => input.response_shape = None,
+            ("response_shape", Value::String(x)) => input.response_shape = Some(x.clone()),
+            ("response_shape", _) => bad(&mut errs, "a string or null"),
+            (_, v) => match serde_json::from_value::<Vec<String>>(v.clone()) {
+                Ok(tags) => input.tags = tags,
+                Err(_) => bad(&mut errs, "a list of strings"),
+            },
+        }
+    }
+    errs.into_result()?;
     let def = ts.update_tool(p.id, def.id, &input).await?;
     s.changes.notify(p.id);
     tracing::info!(tenant = %t.slug, project = %p.slug, tool = %def.name, enabled = def.enabled, by = %op.name, "tool changed");
-    Ok(Json(json!({ "name": def.name, "enabled": def.enabled })))
+    Ok(Json(json!({
+        "name": def.name,
+        "enabled": def.enabled,
+        "description": def.description,
+        "tags": def.tags,
+        "response_shape": def.response_shape,
+        "require_approval": def.require_approval,
+    })))
 }

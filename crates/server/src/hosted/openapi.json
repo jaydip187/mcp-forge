@@ -784,7 +784,7 @@
     },
     "/operator/v1/tenants/{tenant}/projects": {
       "post": {
-        "summary": "Create or update a project from a bundle, under the tenant's policy. Dry run unless dry_run=false",
+        "summary": "Create or update a project from a bundle, or create one from a published template version, under the tenant's policy. Dry run unless dry_run=false",
         "x-scope": "tenants:write",
         "security": [
           {
@@ -818,8 +818,7 @@
                 "type": "object",
                 "required": [
                   "slug",
-                  "name",
-                  "bundle"
+                  "name"
                 ],
                 "properties": {
                   "slug": {
@@ -839,15 +838,42 @@
                       "skip",
                       "replace"
                     ]
+                  },
+                  "template": {
+                    "type": "string",
+                    "description": "Template slug or id, instead of bundle"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "description": "Template version (published); the latest when absent"
+                  },
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "rollout": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "auto"
+                    ],
+                    "description": "Overrides the template's rollout for this instance"
+                  },
+                  "keep_removed": {
+                    "type": "boolean",
+                    "description": "Disable, instead of delete, tools a later version removes"
                   }
-                }
+                },
+                "description": "Send either `bundle` or `template`"
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Dry run, or an existing project updated: {project, report, policy, dry_run}"
+            "description": "Dry run, or an existing project updated: {project, report, policy, dry_run} (from a template also {instance})"
           },
           "201": {
             "description": "Project created"
@@ -872,7 +898,7 @@
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}": {
       "patch": {
-        "summary": "Turn a tool on or off (tools whose secret wasn't set are imported off)",
+        "summary": "Change a tool's enabled, description, tags, response_shape or require_approval. On a tool from a template, only the fields the template lets instances change (422 otherwise)",
         "x-scope": "tenants:write",
         "security": [
           {
@@ -911,11 +937,26 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "enabled"
-                ],
                 "properties": {
                   "enabled": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "response_shape": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "require_approval": {
                     "type": "boolean"
                   }
                 }
@@ -925,7 +966,7 @@
         },
         "responses": {
           "200": {
-            "description": "{name, enabled}"
+            "description": "{name, enabled, description, tags, response_shape, require_approval}"
           },
           "401": {
             "$ref": "#/components/responses/Error"
@@ -937,6 +978,559 @@
             "$ref": "#/components/responses/Error"
           },
           "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates": {
+      "post": {
+        "summary": "Create a template",
+        "x-scope": "templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "rollout": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "auto"
+                    ],
+                    "default": "manual"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The template"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "get": {
+        "summary": "List templates",
+        "x-scope": "templates:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "[template]"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates/{template}": {
+      "get": {
+        "summary": "Get a template",
+        "x-scope": "templates:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The template"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates/{template}/versions": {
+      "post": {
+        "summary": "Add a draft version. The document is a version 2 bundle file with variables, secrets and overridable; it must pass the publish checks",
+        "x-scope": "templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document"
+                ],
+                "properties": {
+                  "document": {
+                    "type": "string",
+                    "description": "The template file (YAML or JSON)"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "changelog": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The draft version"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "get": {
+        "summary": "List versions, newest first (without documents)",
+        "x-scope": "templates:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "[version]"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates/{template}/versions/{version}": {
+      "get": {
+        "summary": "Get a version with its document",
+        "x-scope": "templates:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a draft (published versions stay)",
+        "x-scope": "templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates/{template}/versions/{version}/publish": {
+      "post": {
+        "summary": "Publish a draft; instances following auto rollout are updated in the background",
+        "x-scope": "templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published version"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/update": {
+      "post": {
+        "summary": "Move a template instance to a version (the latest published by default; an older one rolls back). Keeps the edits the version allows; the attempt is recorded",
+        "x-scope": "tenants:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to_version": {
+                    "type": "integer"
+                  },
+                  "dry_run": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{from, to, report, policy, dry_run}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/instance": {
+      "patch": {
+        "summary": "Change a template instance's variables (applied at once), rollout (manual, auto, or template to follow the template) or keep_removed",
+        "x-scope": "tenants:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project slug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "rollout": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "auto",
+                      "template"
+                    ]
+                  },
+                  "keep_removed": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{instance, report}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/updates": {
+      "get": {
+        "summary": "A template instance's update history, newest first",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project slug"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "[{id, instance_id, from_version, to_version, ok, report, by, at}]"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }

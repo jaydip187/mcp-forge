@@ -549,6 +549,35 @@ async fn openapi_document_lists_every_route() {
             "patch",
             "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}",
         ),
+        ("post", "/operator/v1/templates"),
+        ("get", "/operator/v1/templates"),
+        ("get", "/operator/v1/templates/{template}"),
+        ("post", "/operator/v1/templates/{template}/versions"),
+        ("get", "/operator/v1/templates/{template}/versions"),
+        (
+            "get",
+            "/operator/v1/templates/{template}/versions/{version}",
+        ),
+        (
+            "delete",
+            "/operator/v1/templates/{template}/versions/{version}",
+        ),
+        (
+            "post",
+            "/operator/v1/templates/{template}/versions/{version}/publish",
+        ),
+        (
+            "post",
+            "/operator/v1/tenants/{tenant}/projects/{project}/update",
+        ),
+        (
+            "patch",
+            "/operator/v1/tenants/{tenant}/projects/{project}/instance",
+        ),
+        (
+            "get",
+            "/operator/v1/tenants/{tenant}/projects/{project}/updates",
+        ),
     ] {
         assert!(
             paths.get(path).and_then(|p| p.get(method)).is_some(),
