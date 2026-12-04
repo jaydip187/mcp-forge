@@ -56,11 +56,12 @@ impl SqlExecutor {
     }
 
     async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
-        let secrets = self.secrets.clone();
-        let r = conn.dsn_ref.clone();
-        tokio::task::spawn_blocking(move || secrets.resolve(&r))
+        let ctx = forge_core::SecretCtx {
+            project_id: conn.project_id,
+        };
+        self.secrets
+            .resolve(&ctx, &conn.dsn_ref)
             .await
-            .map_err(|e| SqlError::Config(format!("secret lookup failed: {e}")))?
             .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))
     }
 

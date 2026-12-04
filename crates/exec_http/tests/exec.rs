@@ -452,3 +452,36 @@ async fn blocking_policy_refuses_private_token_endpoint() {
         other => panic!("unexpected {other:?}"),
     }
 }
+
+/// Records which project each lookup was for.
+#[derive(Default)]
+struct RecordingResolver(std::sync::Mutex<Vec<uuid::Uuid>>);
+
+impl forge_core::SecretResolver for RecordingResolver {
+    fn resolve<'a>(
+        &'a self,
+        ctx: &'a forge_core::SecretCtx,
+        _r: &'a forge_core::SecretRef,
+    ) -> forge_core::SecretFuture<'a> {
+        self.0.lock().unwrap().push(ctx.project_id);
+        Box::pin(async { Ok("tok".to_owned()) })
+    }
+}
+
+#[tokio::test]
+async fn resolver_receives_project_context() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(header("Authorization", "Bearer tok"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let rec = Arc::new(RecordingResolver::default());
+    let cfg = auth_config(json!({ "type": "bearer" }), "env:T");
+    HttpExecutor::new(rec.clone())
+        .execute(&ping_spec(&server.uri()), Some(&cfg), &Map::new())
+        .await
+        .unwrap();
+    assert_eq!(*rec.0.lock().unwrap(), vec![cfg.project_id]);
+}

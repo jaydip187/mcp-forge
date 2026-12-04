@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use forge_core::{SecretRef, SecretResolver};
+use forge_core::{SecretCtx, SecretFuture, SecretRef, SecretResolver};
 
 /// Keyring service name under which `keyring:NAME` secrets are stored.
 pub const KEYRING_SERVICE: &str = "mcp-forge";
@@ -10,21 +10,31 @@ pub const KEYRING_SERVICE: &str = "mcp-forge";
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DefaultSecretResolver;
 
+/// Doesn't use the project: self-hosted secrets are the operator's.
 impl SecretResolver for DefaultSecretResolver {
-    fn resolve(&self, r: &SecretRef) -> Result<String, String> {
-        match r.scheme() {
-            "env" => std::env::var(r.name())
-                .map_err(|_| format!("environment variable `{}` is not set", r.name())),
-            "keyring" => keyring::Entry::new(KEYRING_SERVICE, r.name())
-                .and_then(|e| e.get_password())
-                .map_err(|e| {
-                    format!(
-                        "keyring entry `{}` (service `{KEYRING_SERVICE}`) is unavailable: {e}",
-                        r.name()
-                    )
-                }),
-            other => Err(format!("unsupported secret scheme `{other}`")),
-        }
+    fn resolve<'a>(&'a self, _ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a> {
+        Box::pin(async move {
+            match r.scheme() {
+                "env" => std::env::var(r.name())
+                    .map_err(|_| format!("environment variable `{}` is not set", r.name())),
+                "keyring" => {
+                    // The OS keyring blocks; keep it off the runtime.
+                    let name = r.name().to_owned();
+                    tokio::task::spawn_blocking(move || {
+                        keyring::Entry::new(KEYRING_SERVICE, &name)
+                            .and_then(|e| e.get_password())
+                            .map_err(|e| {
+                                format!(
+                                    "keyring entry `{name}` (service `{KEYRING_SERVICE}`) is unavailable: {e}"
+                                )
+                            })
+                    })
+                    .await
+                    .map_err(|e| format!("secret lookup panicked: {e}"))?
+                }
+                other => Err(format!("unsupported secret scheme `{other}`")),
+            }
+        })
     }
 }
 
@@ -40,10 +50,12 @@ impl MapSecretResolver {
 }
 
 impl SecretResolver for MapSecretResolver {
-    fn resolve(&self, r: &SecretRef) -> Result<String, String> {
-        self.0
+    fn resolve<'a>(&'a self, _ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a> {
+        let v = self
+            .0
             .get(r.as_str())
             .cloned()
-            .ok_or_else(|| format!("secret `{r}` is not set"))
+            .ok_or_else(|| format!("secret `{r}` is not set"));
+        Box::pin(std::future::ready(v))
     }
 }

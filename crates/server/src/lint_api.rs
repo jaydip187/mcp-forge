@@ -182,10 +182,10 @@ async fn improve_tool(
     };
     let r = SecretRef::parse(&key_ref)
         .map_err(|e| ApiError::BadRequest(format!("bad key reference: {e}")))?;
-    let secrets = s.secrets.clone();
-    let key = tokio::task::spawn_blocking(move || secrets.resolve(&r))
+    let key = s
+        .secrets
+        .resolve(&forge_core::SecretCtx { project_id }, &r)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("secret lookup failed: {e}")))?
         .map_err(|e| ApiError::BadRequest(format!("the Anthropic key isn't available: {e}")))?;
     let avg = average_chars(&s, project_id).await?;
     let findings = lint_tool(&tool, avg.get(&tool.name).copied()).findings;

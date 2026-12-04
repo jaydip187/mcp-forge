@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use forge_core::{
     ApiKeyLocation, ArgTarget, AuthConfig, AuthKind, HttpMethod, HttpSpec, ParamLocation,
-    SecretResolver, ValidationErrors,
+    SecretCtx, SecretResolver, ValidationErrors,
 };
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION};
 use reqwest::Url;
@@ -375,12 +375,14 @@ impl HttpExecutor {
     }
 
     async fn resolve_secret(&self, cfg: &AuthConfig) -> Result<String, ExecError> {
-        let resolver = self.secrets.clone();
-        let r = cfg.secret_ref.clone();
-        let name = cfg.name.clone();
-        let value = tokio::task::spawn_blocking(move || resolver.resolve(&r))
+        let name = &cfg.name;
+        let ctx = SecretCtx {
+            project_id: cfg.project_id,
+        };
+        let value = self
+            .secrets
+            .resolve(&ctx, &cfg.secret_ref)
             .await
-            .map_err(|e| ExecError::Config(format!("secret lookup panicked: {e}")))?
             .map_err(|e| ExecError::Config(format!("auth config `{name}`: {e}")))?;
         if value.is_empty() {
             return Err(ExecError::Config(format!(

@@ -13,11 +13,17 @@ use uuid::Uuid;
 pub struct Secrets(pub HashMap<String, String>);
 
 impl SecretResolver for Secrets {
-    fn resolve(&self, r: &SecretRef) -> Result<String, String> {
-        self.0
-            .get(r.name())
-            .cloned()
-            .ok_or_else(|| format!("secret `{r}` is not set"))
+    fn resolve<'a>(
+        &'a self,
+        _ctx: &'a forge_core::SecretCtx,
+        r: &'a SecretRef,
+    ) -> forge_core::SecretFuture<'a> {
+        Box::pin(std::future::ready(
+            self.0
+                .get(r.name())
+                .cloned()
+                .ok_or_else(|| format!("secret `{r}` is not set")),
+        ))
     }
 }
 

@@ -44,10 +44,22 @@ impl SecretRef {
 
 /// Turns a [`SecretRef`] into the secret value at call time.
 ///
-/// Implementations may block (e.g. OS keyring); callers run them off the async runtime.
-/// Error messages must never contain the secret value.
+/// Resolution is async; an implementation that blocks (the OS keyring) moves
+/// that work off the runtime itself. Error messages must never contain the
+/// secret value.
 pub trait SecretResolver: Send + Sync {
-    fn resolve(&self, r: &SecretRef) -> Result<String, String>;
+    fn resolve<'a>(&'a self, ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a>;
+}
+
+/// What a resolver returns (the same shape as `futures::future::BoxFuture`).
+pub type SecretFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>>;
+
+/// Who a secret is being resolved for. Only the project: a hosted resolver
+/// looks the tenant up from the project, which callers can't forge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecretCtx {
+    pub project_id: uuid::Uuid,
 }
 
 impl fmt::Display for SecretRef {
