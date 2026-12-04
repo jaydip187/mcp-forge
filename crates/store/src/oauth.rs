@@ -52,7 +52,7 @@ impl TenantStore {
     pub async fn get_oauth_token(&self, auth_id: Uuid) -> Result<Option<OAuthToken>, StoreError> {
         let row = sqlx::query_as::<_, TokenRow>(
             "SELECT access_token, refresh_token, expires_at, scope, connected_at, connected_by \
-             FROM oauth_tokens WHERE auth_config_id = ?",
+             FROM oauth_tokens WHERE auth_config_id = $1",
         )
         .bind(auth_id.to_string())
         .fetch_optional(&self.store.pool)
@@ -78,7 +78,7 @@ impl TenantStore {
     pub async fn put_oauth_token(&self, auth_id: Uuid, t: &OAuthToken) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO oauth_tokens (auth_config_id, access_token, refresh_token, expires_at, scope, \
-             connected_at, connected_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+             connected_at, connected_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
              ON CONFLICT (auth_config_id) DO UPDATE SET access_token = excluded.access_token, \
              refresh_token = excluded.refresh_token, expires_at = excluded.expires_at, \
              scope = excluded.scope, connected_at = excluded.connected_at, \
@@ -98,7 +98,7 @@ impl TenantStore {
     }
 
     pub async fn delete_oauth_token(&self, auth_id: Uuid) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = ?")
+        sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = $1")
             .bind(auth_id.to_string())
             .execute(&self.store.pool)
             .await?;
@@ -115,7 +115,7 @@ impl TenantStore {
             "SELECT t.auth_config_id, t.connected_at, t.connected_by, t.expires_at, t.scope, \
              t.refresh_token IS NOT NULL AS has_refresh \
              FROM oauth_tokens t JOIN auth_configs a ON a.id = t.auth_config_id \
-             WHERE a.project_id = ? ORDER BY a.name",
+             WHERE a.project_id = $1 ORDER BY a.name",
         )
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)

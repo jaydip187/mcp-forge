@@ -118,7 +118,7 @@ impl TenantStore {
                 Some(_) if policy == ConflictPolicy::Skip => report.auth_kept.push(a.name.clone()),
                 Some(cur) => {
                     sqlx::query(
-                        "UPDATE auth_configs SET kind = ?, secret_ref = ?, updated_at = ? WHERE id = ?",
+                        "UPDATE auth_configs SET kind = $1, secret_ref = $2, updated_at = $3 WHERE id = $4",
                     )
                     .bind(to_json(&a.kind))
                     .bind(a.secret_ref.as_str())
@@ -128,7 +128,7 @@ impl TenantStore {
                     .await?;
                     if cur.kind != a.kind {
                         // Tokens belong to the old endpoints/client.
-                        sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = ?")
+                        sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = $1")
                             .bind(cur.id.to_string())
                             .execute(&mut *tx)
                             .await?;
@@ -140,7 +140,7 @@ impl TenantStore {
                     let ts = now();
                     sqlx::query(
                         "INSERT INTO auth_configs (id, project_id, name, kind, secret_ref, created_at, updated_at) \
-                         VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         VALUES ($1, $2, $3, $4, $5, $6, $7)",
                     )
                     .bind(id.to_string())
                     .bind(project_id.to_string())
@@ -183,7 +183,7 @@ impl TenantStore {
                     let mut updated = new_connection(project_id, c);
                     updated.id = cur.id;
                     updated.created_at = cur.created_at;
-                    sqlx::query("DELETE FROM db_connections WHERE id = ?")
+                    sqlx::query("DELETE FROM db_connections WHERE id = $1")
                         .bind(cur.id.to_string())
                         .execute(&mut *tx)
                         .await?;

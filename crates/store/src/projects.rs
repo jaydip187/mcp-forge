@@ -48,7 +48,7 @@ impl TenantStore {
             updated_at: ts,
         };
         sqlx::query(
-            "INSERT INTO projects (id, name, slug, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO projects (id, name, slug, settings, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(project.id.to_string())
         .bind(&project.name)
@@ -64,7 +64,7 @@ impl TenantStore {
 
     pub async fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
         sqlx::query_as::<_, ProjectRow>(&format!(
-            "SELECT {COLUMNS} FROM projects ORDER BY name COLLATE NOCASE, slug"
+            "SELECT {COLUMNS} FROM projects ORDER BY lower(name), slug"
         ))
         .fetch_all(&self.store.pool)
         .await?
@@ -74,7 +74,7 @@ impl TenantStore {
     }
 
     pub async fn get_project(&self, id: Uuid) -> Result<Project, StoreError> {
-        sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE id = ?"))
+        sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE id = $1"))
             .bind(id.to_string())
             .fetch_optional(&self.store.pool)
             .await?
@@ -83,7 +83,7 @@ impl TenantStore {
     }
 
     pub async fn get_project_by_slug(&self, slug: &str) -> Result<Project, StoreError> {
-        sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE slug = ?"))
+        sqlx::query_as::<_, ProjectRow>(&format!("SELECT {COLUMNS} FROM projects WHERE slug = $1"))
             .bind(slug)
             .fetch_optional(&self.store.pool)
             .await?
@@ -107,7 +107,7 @@ impl TenantStore {
         project.name = name;
         project.slug = slug;
         project.updated_at = now();
-        sqlx::query("UPDATE projects SET name = ?, slug = ?, updated_at = ? WHERE id = ?")
+        sqlx::query("UPDATE projects SET name = $1, slug = $2, updated_at = $3 WHERE id = $4")
             .bind(&project.name)
             .bind(&project.slug)
             .bind(project.updated_at)
@@ -128,7 +128,7 @@ impl TenantStore {
         let mut project = self.get_project(id).await?;
         project.settings = settings.clone();
         project.updated_at = now();
-        sqlx::query("UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?")
+        sqlx::query("UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3")
             .bind(to_json(&project.settings))
             .bind(project.updated_at)
             .bind(id.to_string())
@@ -143,14 +143,14 @@ impl TenantStore {
     /// poll: one indexed query.
     pub async fn project_fingerprint(&self, project_id: Uuid) -> Result<String, StoreError> {
         let (fp,): (String,) = sqlx::query_as(
-            "SELECT COALESCE((SELECT updated_at FROM projects WHERE id = ?1), '') || '|' ||
+            "SELECT COALESCE((SELECT updated_at FROM projects WHERE id = $1), '') || '|' ||
                     COALESCE((SELECT GROUP_CONCAT(k, ',') FROM (
-                        SELECT 't' || id || ':' || updated_at AS k FROM tools WHERE project_id = ?1
-                        UNION ALL SELECT 'a' || id || ':' || updated_at FROM auth_configs WHERE project_id = ?1
-                        UNION ALL SELECT 'c' || id || ':' || updated_at FROM db_connections WHERE project_id = ?1
-                        UNION ALL SELECT 'r' || id || ':' || updated_at FROM resources WHERE project_id = ?1
-                        UNION ALL SELECT 'p' || id || ':' || updated_at FROM prompts WHERE project_id = ?1
-                        UNION ALL SELECT 's' || id || ':' || COALESCE(updated_at, created_at) FROM specs WHERE project_id = ?1
+                        SELECT 't' || id || ':' || updated_at AS k FROM tools WHERE project_id = $1
+                        UNION ALL SELECT 'a' || id || ':' || updated_at FROM auth_configs WHERE project_id = $1
+                        UNION ALL SELECT 'c' || id || ':' || updated_at FROM db_connections WHERE project_id = $1
+                        UNION ALL SELECT 'r' || id || ':' || updated_at FROM resources WHERE project_id = $1
+                        UNION ALL SELECT 'p' || id || ':' || updated_at FROM prompts WHERE project_id = $1
+                        UNION ALL SELECT 's' || id || ':' || COALESCE(updated_at, created_at) FROM specs WHERE project_id = $1
                         ORDER BY 1)), '')",
         )
         .bind(project_id.to_string())
@@ -161,7 +161,7 @@ impl TenantStore {
 
     /// Deletes the project and, by cascade, its tools and auth configs.
     pub async fn delete_project(&self, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM projects WHERE id = ?")
+        let done = sqlx::query("DELETE FROM projects WHERE id = $1")
             .bind(id.to_string())
             .execute(&self.store.pool)
             .await?;
@@ -172,7 +172,7 @@ impl TenantStore {
     }
 
     pub(crate) async fn ensure_project(&self, id: Uuid) -> Result<(), StoreError> {
-        let found: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM projects WHERE id = ?")
+        let found: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM projects WHERE id = $1")
             .bind(id.to_string())
             .fetch_optional(&self.store.pool)
             .await?;

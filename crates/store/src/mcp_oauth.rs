@@ -124,7 +124,7 @@ impl Store {
             .await?;
         if count >= MAX_CLIENTS {
             sqlx::query(
-                "DELETE FROM oauth_clients WHERE created_at < ? AND client_id NOT IN \
+                "DELETE FROM oauth_clients WHERE created_at < $1 AND client_id NOT IN \
                  (SELECT client_id FROM oauth_grants)",
             )
             .bind(ts - Duration::days(1))
@@ -149,7 +149,7 @@ impl Store {
         let secret = (auth_method != "none").then(|| random_secret(SECRET_PREFIX));
         sqlx::query(
             "INSERT INTO oauth_clients (client_id, secret_hash, name, redirect_uris, auth_method, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(&client.client_id)
         .bind(secret.as_deref().map(key_hash))
@@ -169,7 +169,7 @@ impl Store {
     ) -> Result<Option<(OAuthClient, Option<String>)>, StoreError> {
         sqlx::query_as::<_, ClientRow>(
             "SELECT client_id, secret_hash, name, redirect_uris, auth_method, created_at \
-             FROM oauth_clients WHERE client_id = ?",
+             FROM oauth_clients WHERE client_id = $1",
         )
         .bind(client_id)
         .fetch_optional(&self.pool)
@@ -196,7 +196,7 @@ impl Store {
             return Ok(None);
         }
         let Some(g) = self
-            .grant_where("g.access_hash = ?", &key_hash(token))
+            .grant_where("g.access_hash = $1", &key_hash(token))
             .await?
         else {
             return Ok(None);
@@ -208,7 +208,7 @@ impl Store {
         if g.last_used_at
             .is_none_or(|t| ts - t > Duration::seconds(TOUCH_SECS))
         {
-            sqlx::query("UPDATE oauth_grants SET last_used_at = ? WHERE id = ?")
+            sqlx::query("UPDATE oauth_grants SET last_used_at = $1 WHERE id = $2")
                 .bind(ts)
                 .bind(g.id.to_string())
                 .execute(&self.pool)
@@ -227,7 +227,7 @@ impl Store {
         refresh_ttl: Duration,
     ) -> Result<Option<IssuedTokens>, StoreError> {
         let Some(g) = self
-            .grant_where("g.refresh_hash = ?", &key_hash(refresh_token))
+            .grant_where("g.refresh_hash = $1", &key_hash(refresh_token))
             .await?
         else {
             return Ok(None);
@@ -239,8 +239,8 @@ impl Store {
         let access = random_secret(ACCESS_PREFIX);
         let refresh = random_secret(REFRESH_PREFIX);
         let done = sqlx::query(
-            "UPDATE oauth_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, \
-             refresh_expires_at = ?, last_used_at = ? WHERE id = ? AND refresh_hash = ?",
+            "UPDATE oauth_grants SET access_hash = $1, access_expires_at = $2, refresh_hash = $3, \
+             refresh_expires_at = $4, last_used_at = $5 WHERE id = $6 AND refresh_hash = $7",
         )
         .bind(key_hash(&access))
         .bind(ts + access_ttl)
@@ -257,7 +257,7 @@ impl Store {
         }
         Ok(Some(IssuedTokens {
             grant: self
-                .grant_where("g.id = ?", &g.id.to_string())
+                .grant_where("g.id = $1", &g.id.to_string())
                 .await?
                 .ok_or(StoreError::NotFound("grant"))?,
             access_token: access,
@@ -270,7 +270,7 @@ impl Store {
     pub async fn revoke_oauth_token(&self, token: &str) -> Result<bool, StoreError> {
         let h = key_hash(token);
         let done =
-            sqlx::query("DELETE FROM oauth_grants WHERE access_hash = ? OR refresh_hash = ?")
+            sqlx::query("DELETE FROM oauth_grants WHERE access_hash = $1 OR refresh_hash = $2")
                 .bind(&h)
                 .bind(&h)
                 .execute(&self.pool)
@@ -296,7 +296,7 @@ impl TenantStore {
         sqlx::query(
             "INSERT INTO oauth_grants (id, client_id, project_id, approved_by, access_hash, \
              access_expires_at, refresh_hash, refresh_expires_at, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(id.to_string())
         .bind(client_id)
@@ -312,7 +312,7 @@ impl TenantStore {
         Ok(IssuedTokens {
             grant: self
                 .store
-                .grant_where("g.id = ?", &id.to_string())
+                .grant_where("g.id = $1", &id.to_string())
                 .await?
                 .ok_or(StoreError::NotFound("grant"))?,
             access_token: access,
@@ -324,7 +324,7 @@ impl TenantStore {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, GrantRow>(&format!(
             "SELECT {GRANT_COLUMNS} FROM oauth_grants g JOIN oauth_clients c ON c.client_id = g.client_id \
-             WHERE g.project_id = ? ORDER BY g.created_at DESC"
+             WHERE g.project_id = $1 ORDER BY g.created_at DESC"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -335,7 +335,7 @@ impl TenantStore {
     }
 
     pub async fn delete_oauth_grant(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM oauth_grants WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM oauth_grants WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

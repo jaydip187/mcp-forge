@@ -106,7 +106,7 @@ where
 {
     sqlx::query(
         "INSERT INTO db_connections (id, project_id, name, driver, dsn_ref, settings, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(c.id.to_string())
     .bind(c.project_id.to_string())
@@ -141,7 +141,7 @@ impl TenantStore {
     ) -> Result<Vec<DbConnection>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, ConnRow>(&format!(
-            "SELECT {COLUMNS} FROM db_connections WHERE project_id = ? ORDER BY name"
+            "SELECT {COLUMNS} FROM db_connections WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -157,7 +157,7 @@ impl TenantStore {
         id: Uuid,
     ) -> Result<DbConnection, StoreError> {
         sqlx::query_as::<_, ConnRow>(&format!(
-            "SELECT {COLUMNS} FROM db_connections WHERE project_id = ? AND id = ?"
+            "SELECT {COLUMNS} FROM db_connections WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -199,8 +199,8 @@ impl TenantStore {
         c.file_allowlist = input.file_allowlist.clone();
         c.updated_at = now();
         sqlx::query(
-            "UPDATE db_connections SET name = ?, driver = ?, dsn_ref = ?, settings = ?, updated_at = ? \
-             WHERE project_id = ? AND id = ?",
+            "UPDATE db_connections SET name = $1, driver = $2, dsn_ref = $3, settings = $4, updated_at = $5 \
+             WHERE project_id = $6 AND id = $7",
         )
         .bind(&c.name)
         .bind(c.driver.as_str())
@@ -217,7 +217,7 @@ impl TenantStore {
 
     async fn connection_users(&self, id: Uuid) -> Result<Vec<String>, StoreError> {
         let users: Vec<(String,)> =
-            sqlx::query_as("SELECT name FROM tools WHERE connection_ref = ? ORDER BY name")
+            sqlx::query_as("SELECT name FROM tools WHERE connection_ref = $1 ORDER BY name")
                 .bind(id.to_string())
                 .fetch_all(&self.store.pool)
                 .await?;
@@ -233,7 +233,7 @@ impl TenantStore {
                 users.join(", ")
             )));
         }
-        let done = sqlx::query("DELETE FROM db_connections WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM db_connections WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

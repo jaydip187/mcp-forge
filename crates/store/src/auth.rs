@@ -58,7 +58,7 @@ impl TenantStore {
         };
         sqlx::query(
             "INSERT INTO auth_configs (id, project_id, name, kind, secret_ref, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(cfg.id.to_string())
         .bind(project_id.to_string())
@@ -76,7 +76,7 @@ impl TenantStore {
     pub async fn list_auth_configs(&self, project_id: Uuid) -> Result<Vec<AuthConfig>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, AuthRow>(&format!(
-            "SELECT {COLUMNS} FROM auth_configs WHERE project_id = ? ORDER BY name"
+            "SELECT {COLUMNS} FROM auth_configs WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -92,7 +92,7 @@ impl TenantStore {
         id: Uuid,
     ) -> Result<AuthConfig, StoreError> {
         sqlx::query_as::<_, AuthRow>(&format!(
-            "SELECT {COLUMNS} FROM auth_configs WHERE project_id = ? AND id = ?"
+            "SELECT {COLUMNS} FROM auth_configs WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -117,8 +117,8 @@ impl TenantStore {
         cfg.secret_ref = input.secret_ref.clone();
         cfg.updated_at = now();
         sqlx::query(
-            "UPDATE auth_configs SET name = ?, kind = ?, secret_ref = ?, updated_at = ? \
-             WHERE project_id = ? AND id = ?",
+            "UPDATE auth_configs SET name = $1, kind = $2, secret_ref = $3, updated_at = $4 \
+             WHERE project_id = $5 AND id = $6",
         )
         .bind(&cfg.name)
         .bind(to_json(&cfg.kind))
@@ -138,7 +138,7 @@ impl TenantStore {
     /// Fails with `Conflict` while any tool still references the config.
     pub async fn delete_auth_config(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
         let users: Vec<(String,)> =
-            sqlx::query_as("SELECT name FROM tools WHERE auth_ref = ? ORDER BY name")
+            sqlx::query_as("SELECT name FROM tools WHERE auth_ref = $1 ORDER BY name")
                 .bind(id.to_string())
                 .fetch_all(&self.store.pool)
                 .await?;
@@ -149,7 +149,7 @@ impl TenantStore {
                 names.join(", ")
             )));
         }
-        let done = sqlx::query("DELETE FROM auth_configs WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM auth_configs WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

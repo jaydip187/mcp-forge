@@ -86,9 +86,9 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
     sqlx::query(
-        "UPDATE tools SET name = ?, description = ?, kind = ?, auth_ref = ?, connection_ref = ?, enabled = ?, 
-         tags = ?, source = ?, overrides = ?, response_shape = ?, require_approval = ?, updated_at = ? 
-         WHERE project_id = ? AND id = ?",
+        "UPDATE tools SET name = $1, description = $2, kind = $3, auth_ref = $4, connection_ref = $5, enabled = $6, 
+         tags = $7, source = $8, overrides = $9, response_shape = $10, require_approval = $11, updated_at = $12 
+         WHERE project_id = $13 AND id = $14",
     )
     .bind(&tool.name)
     .bind(&tool.description)
@@ -115,7 +115,7 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
     sqlx::query(
-        "INSERT INTO tools (id, project_id, name, description, kind, auth_ref, connection_ref,          enabled, tags, source, overrides, response_shape, require_approval, created_at, updated_at)          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tools (id, project_id, name, description, kind, auth_ref, connection_ref,          enabled, tags, source, overrides, response_shape, require_approval, created_at, updated_at)          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(tool.id.to_string())
     .bind(tool.project_id.to_string())
@@ -156,7 +156,7 @@ impl TenantStore {
     pub async fn list_tools(&self, project_id: Uuid) -> Result<Vec<ToolDef>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, ToolRow>(&format!(
-            "SELECT {COLUMNS} FROM tools WHERE project_id = ? ORDER BY name"
+            "SELECT {COLUMNS} FROM tools WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -168,7 +168,7 @@ impl TenantStore {
 
     pub async fn get_tool(&self, project_id: Uuid, id: Uuid) -> Result<ToolDef, StoreError> {
         sqlx::query_as::<_, ToolRow>(&format!(
-            "SELECT {COLUMNS} FROM tools WHERE project_id = ? AND id = ?"
+            "SELECT {COLUMNS} FROM tools WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -184,7 +184,7 @@ impl TenantStore {
         name: &str,
     ) -> Result<ToolDef, StoreError> {
         sqlx::query_as::<_, ToolRow>(&format!(
-            "SELECT {COLUMNS} FROM tools WHERE project_id = ? AND name = ?"
+            "SELECT {COLUMNS} FROM tools WHERE project_id = $1 AND name = $2"
         ))
         .bind(project_id.to_string())
         .bind(name)
@@ -246,7 +246,7 @@ impl TenantStore {
     }
 
     pub async fn delete_tool(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM tools WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM tools WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

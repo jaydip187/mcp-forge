@@ -160,7 +160,7 @@ impl Store {
             return Ok(None);
         }
         let row = sqlx::query_as::<_, KeyRow>(&format!(
-            "SELECT {COLUMNS} FROM api_keys WHERE key_hash = ?"
+            "SELECT {COLUMNS} FROM api_keys WHERE key_hash = $1"
         ))
         .bind(key_hash(secret))
         .fetch_optional(&self.pool)
@@ -173,7 +173,7 @@ impl Store {
             .last_used_at
             .is_none_or(|t| ts - t > Duration::seconds(TOUCH_SECS))
         {
-            sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
+            sqlx::query("UPDATE api_keys SET last_used_at = $1 WHERE id = $2")
                 .bind(ts)
                 .bind(key.id.to_string())
                 .execute(&self.pool)
@@ -207,7 +207,7 @@ impl TenantStore {
             last_used_at: None,
         };
         sqlx::query(&format!(
-            "INSERT INTO api_keys ({COLUMNS}, key_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO api_keys ({COLUMNS}, key_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
         ))
         .bind(key.id.to_string())
         .bind(project_id.to_string())
@@ -235,7 +235,7 @@ impl TenantStore {
     pub async fn list_api_keys(&self, project_id: Uuid) -> Result<Vec<ApiKey>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, KeyRow>(&format!(
-            "SELECT {COLUMNS} FROM api_keys WHERE project_id = ? ORDER BY name COLLATE NOCASE"
+            "SELECT {COLUMNS} FROM api_keys WHERE project_id = $1 ORDER BY lower(name)"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -246,7 +246,7 @@ impl TenantStore {
     }
 
     pub async fn delete_api_key(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM api_keys WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM api_keys WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

@@ -77,7 +77,7 @@ impl TenantStore {
     pub async fn list_resources(&self, project_id: Uuid) -> Result<Vec<ResourceDef>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, ResourceRow>(&format!(
-            "SELECT {RESOURCE_COLUMNS} FROM resources WHERE project_id = ? ORDER BY name"
+            "SELECT {RESOURCE_COLUMNS} FROM resources WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -93,7 +93,7 @@ impl TenantStore {
         id: Uuid,
     ) -> Result<ResourceDef, StoreError> {
         sqlx::query_as::<_, ResourceRow>(&format!(
-            "SELECT {RESOURCE_COLUMNS} FROM resources WHERE project_id = ? AND id = ?"
+            "SELECT {RESOURCE_COLUMNS} FROM resources WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -123,7 +123,7 @@ impl TenantStore {
         };
         sqlx::query(
             "INSERT INTO resources (id, project_id, name, description, mime_type, content, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(r.id.to_string())
         .bind(project_id.to_string())
@@ -153,8 +153,8 @@ impl TenantStore {
         r.content = input.content.clone();
         r.updated_at = now();
         sqlx::query(
-            "UPDATE resources SET name = ?, description = ?, mime_type = ?, content = ?, updated_at = ? \
-             WHERE project_id = ? AND id = ?",
+            "UPDATE resources SET name = $1, description = $2, mime_type = $3, content = $4, updated_at = $5 \
+             WHERE project_id = $6 AND id = $7",
         )
         .bind(&r.name)
         .bind(&r.description)
@@ -170,7 +170,7 @@ impl TenantStore {
     }
 
     pub async fn delete_resource(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM resources WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM resources WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)
@@ -184,7 +184,7 @@ impl TenantStore {
     pub async fn list_prompts(&self, project_id: Uuid) -> Result<Vec<PromptDef>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, PromptRow>(&format!(
-            "SELECT {PROMPT_COLUMNS} FROM prompts WHERE project_id = ? ORDER BY name"
+            "SELECT {PROMPT_COLUMNS} FROM prompts WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -196,7 +196,7 @@ impl TenantStore {
 
     pub async fn get_prompt(&self, project_id: Uuid, id: Uuid) -> Result<PromptDef, StoreError> {
         sqlx::query_as::<_, PromptRow>(&format!(
-            "SELECT {PROMPT_COLUMNS} FROM prompts WHERE project_id = ? AND id = ?"
+            "SELECT {PROMPT_COLUMNS} FROM prompts WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -226,7 +226,7 @@ impl TenantStore {
         };
         sqlx::query(
             "INSERT INTO prompts (id, project_id, name, description, arguments, template, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(p.id.to_string())
         .bind(project_id.to_string())
@@ -256,8 +256,8 @@ impl TenantStore {
         p.template = input.template.clone();
         p.updated_at = now();
         sqlx::query(
-            "UPDATE prompts SET name = ?, description = ?, arguments = ?, template = ?, updated_at = ? \
-             WHERE project_id = ? AND id = ?",
+            "UPDATE prompts SET name = $1, description = $2, arguments = $3, template = $4, updated_at = $5 \
+             WHERE project_id = $6 AND id = $7",
         )
         .bind(&p.name)
         .bind(&p.description)
@@ -273,7 +273,7 @@ impl TenantStore {
     }
 
     pub async fn delete_prompt(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM prompts WHERE project_id = ? AND id = ?")
+        let done = sqlx::query("DELETE FROM prompts WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
             .execute(&self.store.pool)

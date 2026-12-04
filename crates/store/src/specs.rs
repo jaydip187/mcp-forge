@@ -115,7 +115,7 @@ impl TenantStore {
         let mut tx = self.store.pool.begin().await?;
         sqlx::query(
             "INSERT INTO specs (id, project_id, kind, title, version, source_url, filename, raw, options, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(record.id.to_string())
         .bind(project_id.to_string())
@@ -183,8 +183,8 @@ impl TenantStore {
 
         let mut tx = self.store.pool.begin().await?;
         sqlx::query(
-            "UPDATE specs SET kind = ?, title = ?, version = ?, source_url = ?, filename = ?, raw = ?, \
-             options = ?, updated_at = ? WHERE project_id = ? AND id = ?",
+            "UPDATE specs SET kind = $1, title = $2, version = $3, source_url = $4, filename = $5, raw = $6, \
+             options = $7, updated_at = $8 WHERE project_id = $9 AND id = $10",
         )
         .bind(&record.kind)
         .bind(&record.title)
@@ -202,7 +202,7 @@ impl TenantStore {
         let mut result = ReimportResult::default();
         for id in deletes {
             let done = sqlx::query(
-                "DELETE FROM tools WHERE project_id = ? AND id = ? AND json_extract(source, '$.spec_id') = ?",
+                "DELETE FROM tools WHERE project_id = $1 AND id = $2 AND json_extract(source, '$.spec_id') = $3",
             )
             .bind(project_id.to_string())
             .bind(id.to_string())
@@ -235,7 +235,7 @@ impl TenantStore {
     pub async fn list_specs(&self, project_id: Uuid) -> Result<Vec<SpecRecord>, StoreError> {
         self.ensure_project(project_id).await?;
         sqlx::query_as::<_, SpecRow>(&format!(
-            "SELECT {COLUMNS} FROM specs WHERE project_id = ? ORDER BY created_at DESC"
+            "SELECT {COLUMNS} FROM specs WHERE project_id = $1 ORDER BY created_at DESC"
         ))
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)
@@ -247,7 +247,7 @@ impl TenantStore {
 
     pub async fn get_spec(&self, project_id: Uuid, id: Uuid) -> Result<SpecRecord, StoreError> {
         sqlx::query_as::<_, SpecRow>(&format!(
-            "SELECT {COLUMNS} FROM specs WHERE project_id = ? AND id = ?"
+            "SELECT {COLUMNS} FROM specs WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -260,7 +260,7 @@ impl TenantStore {
     /// The raw text of a stored spec.
     pub async fn get_spec_raw(&self, project_id: Uuid, id: Uuid) -> Result<String, StoreError> {
         let row: Option<(String,)> =
-            sqlx::query_as("SELECT raw FROM specs WHERE project_id = ? AND id = ?")
+            sqlx::query_as("SELECT raw FROM specs WHERE project_id = $1 AND id = $2")
                 .bind(project_id.to_string())
                 .bind(id.to_string())
                 .fetch_optional(&self.store.pool)
@@ -284,7 +284,7 @@ impl TenantStore {
 
     /// Names of all tools in the project, for picking non-clashing import names.
     pub async fn tool_names(&self, project_id: Uuid) -> Result<Vec<String>, StoreError> {
-        let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM tools WHERE project_id = ?")
+        let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM tools WHERE project_id = $1")
             .bind(project_id.to_string())
             .fetch_all(&self.store.pool)
             .await?;

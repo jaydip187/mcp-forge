@@ -108,7 +108,7 @@ impl Store {
 impl TenantStore {
     pub async fn append_call(&self, e: &CallEntry) -> Result<(), StoreError> {
         sqlx::query(&format!(
-            "INSERT INTO call_log ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO call_log ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"
         ))
         .bind(e.id.to_string())
         .bind(e.project_id.to_string())
@@ -176,7 +176,7 @@ impl TenantStore {
 
     pub async fn get_call(&self, project_id: Uuid, id: Uuid) -> Result<CallEntry, StoreError> {
         sqlx::query_as::<_, CallRow>(&format!(
-            "SELECT {COLUMNS} FROM call_log WHERE project_id = ? AND id = ?"
+            "SELECT {COLUMNS} FROM call_log WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
@@ -195,7 +195,7 @@ impl TenantStore {
         self.ensure_project(project_id).await?;
         Ok(sqlx::query_as::<_, CallStat>(
             "SELECT ts, tool_name, status, duration_ms FROM call_log \
-             WHERE project_id = ? AND ts >= ? ORDER BY ts LIMIT ?",
+             WHERE project_id = $1 AND ts >= $2 ORDER BY ts LIMIT $3",
         )
         .bind(project_id.to_string())
         .bind(since)
@@ -213,15 +213,15 @@ impl TenantStore {
         keep: u32,
     ) -> Result<u64, StoreError> {
         let pid = project_id.to_string();
-        let old = sqlx::query("DELETE FROM call_log WHERE project_id = ? AND ts < ?")
+        let old = sqlx::query("DELETE FROM call_log WHERE project_id = $1 AND ts < $2")
             .bind(&pid)
             .bind(before)
             .execute(&self.store.pool)
             .await?
             .rows_affected();
         let over = sqlx::query(
-            "DELETE FROM call_log WHERE project_id = ? AND id NOT IN \
-             (SELECT id FROM call_log WHERE project_id = ? ORDER BY ts DESC, id LIMIT ?)",
+            "DELETE FROM call_log WHERE project_id = $1 AND id NOT IN \
+             (SELECT id FROM call_log WHERE project_id = $2 ORDER BY ts DESC, id LIMIT $3)",
         )
         .bind(&pid)
         .bind(&pid)

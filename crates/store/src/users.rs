@@ -122,7 +122,7 @@ impl Store {
 
     pub async fn list_users(&self) -> Result<Vec<User>, StoreError> {
         sqlx::query_as::<_, UserRow>(
-            "SELECT id, username, role, created_at FROM users ORDER BY username COLLATE NOCASE",
+            "SELECT id, username, role, created_at FROM users ORDER BY lower(username)",
         )
         .fetch_all(&self.pool)
         .await?
@@ -156,7 +156,7 @@ impl Store {
         };
         sqlx::query(
             "INSERT INTO users (id, username, password_hash, created_at, password_changed_at, role) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(user.id.to_string())
         .bind(&user.username)
@@ -176,7 +176,7 @@ impl Store {
         username: &str,
     ) -> Result<Option<(User, String)>, StoreError> {
         let row: Option<(String, String, String, DateTime<Utc>, String)> = sqlx::query_as(
-            "SELECT id, username, role, created_at, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, role, created_at, password_hash FROM users WHERE username = $1",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -196,7 +196,7 @@ impl Store {
     }
 
     pub async fn password_hash(&self, user_id: Uuid) -> Result<String, StoreError> {
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
             .bind(user_id.to_string())
             .fetch_optional(&self.pool)
             .await?
@@ -212,17 +212,18 @@ impl Store {
         keep: Option<&str>,
     ) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await?;
-        let done =
-            sqlx::query("UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?")
-                .bind(password_hash)
-                .bind(now())
-                .bind(user_id.to_string())
-                .execute(&mut *tx)
-                .await?;
+        let done = sqlx::query(
+            "UPDATE users SET password_hash = $1, password_changed_at = $2 WHERE id = $3",
+        )
+        .bind(password_hash)
+        .bind(now())
+        .bind(user_id.to_string())
+        .execute(&mut *tx)
+        .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("user"));
         }
-        sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?")
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash IS NOT $2")
             .bind(user_id.to_string())
             .bind(keep)
             .execute(&mut *tx)
@@ -234,7 +235,7 @@ impl Store {
     /// Deletes the user; their sessions go with them. The last admin can't go.
     pub async fn delete_user(&self, username: &str) -> Result<(), StoreError> {
         let target = sqlx::query_as::<_, UserRow>(
-            "SELECT id, username, role, created_at FROM users WHERE username = ?",
+            "SELECT id, username, role, created_at FROM users WHERE username = $1",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -247,7 +248,7 @@ impl Store {
                 "can't remove the last admin; make someone else admin first".into(),
             ));
         }
-        let done = sqlx::query("DELETE FROM users WHERE username = ?")
+        let done = sqlx::query("DELETE FROM users WHERE username = $1")
             .bind(username)
             .execute(&self.pool)
             .await?;
@@ -260,7 +261,7 @@ impl Store {
     pub async fn create_session(&self, token_hash: &str, user_id: Uuid) -> Result<(), StoreError> {
         let ts = now();
         sqlx::query(
-            "INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES ($1, $2, $3, $4)",
         )
         .bind(token_hash)
         .bind(user_id.to_string())
@@ -274,7 +275,7 @@ impl Store {
     pub async fn find_session(&self, token_hash: &str) -> Result<Option<Session>, StoreError> {
         let row = sqlx::query_as::<_, SessionRow>(
             "SELECT u.id, u.username, u.role, u.created_at AS user_created_at, s.created_at, s.last_seen_at \
-             FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+             FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
         )
         .bind(token_hash)
         .fetch_optional(&self.pool)
@@ -299,7 +300,7 @@ impl Store {
         token_hash: &str,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        sqlx::query("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?")
+        sqlx::query("UPDATE sessions SET last_seen_at = $1 WHERE token_hash = $2")
             .bind(at)
             .bind(token_hash)
             .execute(&self.pool)
@@ -308,7 +309,7 @@ impl Store {
     }
 
     pub async fn delete_session(&self, token_hash: &str) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
             .bind(token_hash)
             .execute(&self.pool)
             .await?;
@@ -321,7 +322,7 @@ impl Store {
         created_before: DateTime<Utc>,
         seen_before: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
-        let done = sqlx::query("DELETE FROM sessions WHERE created_at < ? OR last_seen_at < ?")
+        let done = sqlx::query("DELETE FROM sessions WHERE created_at < $1 OR last_seen_at < $2")
             .bind(created_before)
             .bind(seen_before)
             .execute(&self.pool)
@@ -361,7 +362,7 @@ impl From<BackoffRow> for Backoff {
 impl Store {
     pub async fn get_backoff(&self, key: &str) -> Result<Option<Backoff>, StoreError> {
         let row = sqlx::query_as::<_, BackoffRow>(
-            "SELECT key, failures, last_failure_at, locked_until FROM login_backoff WHERE key = ?",
+            "SELECT key, failures, last_failure_at, locked_until FROM login_backoff WHERE key = $1",
         )
         .bind(key)
         .fetch_optional(&self.pool)
@@ -372,7 +373,7 @@ impl Store {
     pub async fn put_backoff(&self, b: &Backoff) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO login_backoff (key, failures, last_failure_at, locked_until) \
-             VALUES (?, ?, ?, ?) \
+             VALUES ($1, $2, $3, $4) \
              ON CONFLICT (key) DO UPDATE SET failures = excluded.failures, \
              last_failure_at = excluded.last_failure_at, locked_until = excluded.locked_until",
         )
@@ -386,7 +387,7 @@ impl Store {
     }
 
     pub async fn delete_backoff(&self, key: &str) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM login_backoff WHERE key = ?")
+        sqlx::query("DELETE FROM login_backoff WHERE key = $1")
             .bind(key)
             .execute(&self.pool)
             .await?;
@@ -401,8 +402,8 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<u64, StoreError> {
         let done = sqlx::query(
-            "DELETE FROM login_backoff WHERE last_failure_at < ? \
-             AND (locked_until IS NULL OR locked_until < ?)",
+            "DELETE FROM login_backoff WHERE last_failure_at < $1 \
+             AND (locked_until IS NULL OR locked_until < $2)",
         )
         .bind(before)
         .bind(now)
@@ -423,7 +424,7 @@ impl Store {
 
     pub async fn get_user(&self, id: Uuid) -> Result<User, StoreError> {
         sqlx::query_as::<_, UserRow>(
-            "SELECT id, username, role, created_at FROM users WHERE id = ?",
+            "SELECT id, username, role, created_at FROM users WHERE id = $1",
         )
         .bind(id.to_string())
         .fetch_optional(&self.pool)
@@ -440,7 +441,7 @@ impl Store {
                 "can't demote the last admin; make someone else admin first".into(),
             ));
         }
-        sqlx::query("UPDATE users SET role = ? WHERE id = ?")
+        sqlx::query("UPDATE users SET role = $1 WHERE id = $2")
             .bind(role.as_str())
             .bind(id.to_string())
             .execute(&self.pool)
@@ -460,7 +461,7 @@ impl Store {
         match access {
             Some(a) => {
                 sqlx::query(
-                    "INSERT INTO project_access (user_id, project_id, level) VALUES (?, ?, ?) \
+                    "INSERT INTO project_access (user_id, project_id, level) VALUES ($1, $2, $3) \
                      ON CONFLICT (user_id, project_id) DO UPDATE SET level = excluded.level",
                 )
                 .bind(user_id.to_string())
@@ -470,7 +471,7 @@ impl Store {
                 .await?;
             }
             None => {
-                sqlx::query("DELETE FROM project_access WHERE user_id = ? AND project_id = ?")
+                sqlx::query("DELETE FROM project_access WHERE user_id = $1 AND project_id = $2")
                     .bind(user_id.to_string())
                     .bind(project_id.to_string())
                     .execute(&self.pool)
@@ -483,7 +484,7 @@ impl Store {
     /// Every project a member has access to.
     pub async fn user_access(&self, user_id: Uuid) -> Result<Vec<(Uuid, Access)>, StoreError> {
         let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT project_id, level FROM project_access WHERE user_id = ?")
+            sqlx::query_as("SELECT project_id, level FROM project_access WHERE user_id = $1")
                 .bind(user_id.to_string())
                 .fetch_all(&self.pool)
                 .await?;
@@ -501,7 +502,7 @@ impl TenantStore {
         project_id: Uuid,
     ) -> Result<Option<Access>, StoreError> {
         let level: Option<String> = sqlx::query_scalar(
-            "SELECT level FROM project_access WHERE user_id = ? AND project_id = ?",
+            "SELECT level FROM project_access WHERE user_id = $1 AND project_id = $2",
         )
         .bind(user_id.to_string())
         .bind(project_id.to_string())
@@ -521,8 +522,8 @@ impl TenantStore {
         }
         sqlx::query_as::<_, PersonRow>(
             "SELECT u.id, u.username, u.role, u.created_at, a.level FROM users u \
-             LEFT JOIN project_access a ON a.user_id = u.id AND a.project_id = ? \
-             WHERE u.role = 'admin' OR a.level IS NOT NULL ORDER BY u.username COLLATE NOCASE",
+             LEFT JOIN project_access a ON a.user_id = u.id AND a.project_id = $1 \
+             WHERE u.role = 'admin' OR a.level IS NOT NULL ORDER BY lower(u.username)",
         )
         .bind(project_id.to_string())
         .fetch_all(&self.store.pool)

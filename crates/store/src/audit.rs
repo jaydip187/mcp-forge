@@ -54,7 +54,7 @@ impl TenantStore {
         sqlx::query(
             "INSERT INTO audit_log (id, project_id, ts, tool_id, tool_name, connection_id, connection_name, \
              origin, statement_class, sql, params, rows_affected, outcome, error) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(e.id.to_string())
         .bind(e.project_id.to_string())
@@ -87,7 +87,7 @@ impl TenantStore {
         sqlx::query_as::<_, AuditRow>(
             "SELECT id, project_id, ts, tool_id, tool_name, connection_id, connection_name, origin, \
              statement_class, sql, params, rows_affected, outcome, error FROM audit_log \
-             WHERE project_id = ? AND (? IS NULL OR ts < ?) ORDER BY ts DESC, id LIMIT ?",
+             WHERE project_id = $1 AND ($2 IS NULL OR ts < $3) ORDER BY ts DESC, id LIMIT $4",
         )
         .bind(project_id.to_string())
         .bind(before)
