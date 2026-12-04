@@ -187,3 +187,96 @@ pub fn validate_tenant_slug(slug: &str) -> Result<(), ValidationErrors> {
 #[cfg(test)]
 #[path = "../tests/unit/hosted.rs"]
 mod tests;
+
+/// How a template's new versions reach its instances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rollout {
+    /// The operator updates each instance.
+    #[default]
+    Manual,
+    /// Publishing updates every instance in the background.
+    Auto,
+}
+
+impl Rollout {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Rollout::Manual => "manual",
+            Rollout::Auto => "auto",
+        }
+    }
+}
+
+impl FromStr for Rollout {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "manual" => Ok(Rollout::Manual),
+            "auto" => Ok(Rollout::Auto),
+            other => Err(format!("unknown rollout `{other}`")),
+        }
+    }
+}
+
+/// An operator template (hosted mode).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Template {
+    pub id: uuid::Uuid,
+    pub slug: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub rollout: Rollout,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionStatus {
+    Draft,
+    Published,
+}
+
+/// One numbered version of a template; `document` is left out of listings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateVersion {
+    pub template_id: uuid::Uuid,
+    pub version: i32,
+    pub status: VersionStatus,
+    pub label: Option<String>,
+    pub changelog: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub published_at: Option<DateTime<Utc>>,
+}
+
+/// A tenant project made from a template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Instance {
+    pub id: uuid::Uuid,
+    pub tenant_id: TenantId,
+    pub project_id: uuid::Uuid,
+    pub template_id: uuid::Uuid,
+    pub version: i32,
+    pub variables: std::collections::BTreeMap<String, String>,
+    /// `None` follows the template's setting.
+    pub rollout: Option<Rollout>,
+    pub keep_removed: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// One attempt to move an instance to a version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InstanceUpdate {
+    pub id: uuid::Uuid,
+    pub instance_id: uuid::Uuid,
+    pub from_version: Option<i32>,
+    pub to_version: i32,
+    pub ok: bool,
+    pub report: serde_json::Value,
+    pub by: String,
+    pub at: DateTime<Utc>,
+}

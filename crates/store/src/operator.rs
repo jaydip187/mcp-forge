@@ -25,6 +25,8 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "keys:write",
     "calls:read",
     "tokens:write",
+    "templates:read",
+    "templates:write",
 ];
 const SHOWN_CHARS: usize = 14;
 
@@ -165,7 +167,7 @@ impl Store {
 }
 
 impl OperatorStore {
-    fn pool(&self) -> &sqlx::PgPool {
+    pub(crate) fn pool(&self) -> &sqlx::PgPool {
         self.store
             .operator_pool()
             .expect("OperatorStore exists only on hosted stores")
