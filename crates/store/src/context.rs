@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
-struct ResourceRow {
+pub(crate) struct ResourceRow {
     id: String,
     project_id: String,
     name: String,
@@ -36,7 +36,7 @@ impl TryFrom<ResourceRow> for ResourceDef {
 }
 
 #[derive(sqlx::FromRow)]
-struct PromptRow {
+pub(crate) struct PromptRow {
     id: String,
     project_id: String,
     name: String,
@@ -64,9 +64,9 @@ impl TryFrom<PromptRow> for PromptDef {
     }
 }
 
-const RESOURCE_COLUMNS: &str =
+pub(crate) const RESOURCE_COLUMNS: &str =
     "id, project_id, name, description, mime_type, content, created_at, updated_at";
-const PROMPT_COLUMNS: &str =
+pub(crate) const PROMPT_COLUMNS: &str =
     "id, project_id, name, description, arguments, template, created_at, updated_at";
 
 fn taken<'a>(kind: &'static str, name: &'a str) -> impl FnOnce() -> String + 'a {

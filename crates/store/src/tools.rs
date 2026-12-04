@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{from_json, now, parse_id, StoreError};
 
 #[derive(sqlx::FromRow)]
-struct ToolRow {
+pub(crate) struct ToolRow {
     id: String,
     project_id: String,
     name: String,
@@ -43,7 +43,8 @@ impl TryFrom<ToolRow> for ToolDef {
     }
 }
 
-const COLUMNS: &str = "id, project_id, name, description, kind, enabled, tags, source, overrides, \
+pub(crate) const COLUMNS: &str =
+    "id, project_id, name, description, kind, enabled, tags, source, overrides, \
                        response_shape, require_approval, created_at, updated_at";
 
 pub(crate) fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {

@@ -36,7 +36,7 @@ impl From<&DbConnection> for ConnSettings {
 }
 
 #[derive(sqlx::FromRow)]
-struct ConnRow {
+pub(crate) struct ConnRow {
     id: String,
     project_id: String,
     name: String,
@@ -73,7 +73,8 @@ impl TryFrom<ConnRow> for DbConnection {
     }
 }
 
-const COLUMNS: &str = "id, project_id, name, driver, dsn_ref, settings, created_at, updated_at";
+pub(crate) const COLUMNS: &str =
+    "id, project_id, name, driver, dsn_ref, settings, created_at, updated_at";
 
 pub(crate) fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
     move || format!("a connection named `{name}` already exists in this project")

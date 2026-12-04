@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 #[derive(sqlx::FromRow)]
-struct AuthRow {
+pub(crate) struct AuthRow {
     id: String,
     project_id: String,
     name: String,
@@ -32,7 +32,7 @@ impl TryFrom<AuthRow> for AuthConfig {
     }
 }
 
-const COLUMNS: &str = "id, project_id, name, kind, secret_ref, created_at, updated_at";
+pub(crate) const COLUMNS: &str = "id, project_id, name, kind, secret_ref, created_at, updated_at";
 
 fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
     move || format!("an auth config named `{name}` already exists in this project")
