@@ -9,13 +9,19 @@
 
 use std::collections::HashMap;
 
-use forge_core::{AuthConfigInput, DbConnectionInput, ToolInput, ToolKind, ValidationErrors};
+use forge_core::{
+    AuthConfigInput, DbConnectionInput, PromptInput, ResourceInput, ToolInput, ToolKind,
+    ValidationErrors,
+};
 use forge_store::{BundleTool, StoreError, TenantStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-pub const BUNDLE_VERSION: u32 = 1;
+/// The newest file version this build reads and writes. Version 1 files
+/// (no resources or prompts) are still read, and still written when a
+/// project has neither.
+pub const BUNDLE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BundleProject {
@@ -34,6 +40,17 @@ struct BundleFile {
     db_connections: Vec<DbConnectionInput>,
     #[serde(default)]
     tools: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    resources: Vec<ResourceInput>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prompts: Vec<PromptInput>,
+    /// Template sections: refused in a plain bundle.
+    #[serde(default, skip_serializing)]
+    variables: Option<Value>,
+    #[serde(default, skip_serializing)]
+    secrets: Option<Value>,
+    #[serde(default, skip_serializing)]
+    overridable: Option<Value>,
 }
 
 /// A parsed, validated-for-shape bundle.
@@ -44,6 +61,8 @@ pub struct Bundle {
     pub db_connections: Vec<DbConnectionInput>,
     /// Each tool with the names of its auth config / connection.
     pub tools: Vec<BundleTool>,
+    pub resources: Vec<ResourceInput>,
+    pub prompts: Vec<PromptInput>,
 }
 
 /// Serializes a project to YAML.
@@ -80,8 +99,35 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             v
         })
         .collect();
+    let resources: Vec<ResourceInput> = store
+        .list_resources(project_id)
+        .await?
+        .into_iter()
+        .map(|r| ResourceInput {
+            name: r.name,
+            description: r.description,
+            mime_type: r.mime_type,
+            content: r.content,
+        })
+        .collect();
+    let prompts: Vec<PromptInput> = store
+        .list_prompts(project_id)
+        .await?
+        .into_iter()
+        .map(|p| PromptInput {
+            name: p.name,
+            description: p.description,
+            arguments: p.arguments,
+            template: p.template,
+        })
+        .collect();
     let file = BundleFile {
-        version: BUNDLE_VERSION,
+        // Version 1 readers can still take a file without the v2 sections.
+        version: if resources.is_empty() && prompts.is_empty() {
+            1
+        } else {
+            BUNDLE_VERSION
+        },
         project: Some(BundleProject {
             name: project.name,
             slug: project.slug,
@@ -96,6 +142,11 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             .collect(),
         db_connections: conns.iter().map(|c| c.input()).collect(),
         tools,
+        resources,
+        prompts,
+        variables: None,
+        secrets: None,
+        overridable: None,
     };
     let yaml = serde_yaml_ng::to_string(&file).expect("bundle serializes");
     Ok(format!(
@@ -167,16 +218,37 @@ fn tidy(tool: &mut Value) {
 pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
     let file: BundleFile = serde_yaml_ng::from_str(text)
         .map_err(|e| ValidationErrors::single("content", format!("not a valid tools file: {e}")))?;
-    if file.version != BUNDLE_VERSION {
+    if !(1..=BUNDLE_VERSION).contains(&file.version) {
         return Err(ValidationErrors::single(
             "version",
             format!(
-                "unsupported version {}; this mcp-forge reads version {BUNDLE_VERSION}",
+                "unsupported version {}; this mcp-forge reads versions 1 to {BUNDLE_VERSION}",
                 file.version
             ),
         ));
     }
+    let v2 = file.version >= 2;
     let mut errs = ValidationErrors::default();
+    for (section, present) in [
+        ("variables", file.variables.is_some()),
+        ("secrets", file.secrets.is_some()),
+        ("overridable", file.overridable.is_some()),
+    ] {
+        if present {
+            errs.push(
+                section,
+                "only templates have variables, secrets or overridable",
+            );
+        }
+    }
+    if !v2 {
+        if !file.resources.is_empty() {
+            errs.push("resources", "resources need `version: 2`");
+        }
+        if !file.prompts.is_empty() {
+            errs.push("prompts", "prompts need `version: 2`");
+        }
+    }
     let mut tools = Vec::with_capacity(file.tools.len());
     for (i, mut raw) in file.tools.into_iter().enumerate() {
         let auth = match raw.as_object_mut().and_then(|o| o.remove("auth")) {
@@ -189,6 +261,38 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
                 );
                 None
             }
+        };
+        let key = match raw.as_object_mut().and_then(|o| o.remove("key")) {
+            None | Some(Value::Null) => None,
+            Some(_) if !v2 => {
+                errs.push(format!("tools[{i}].key"), "tool keys need `version: 2`");
+                None
+            }
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(s),
+            Some(_) => {
+                errs.push(format!("tools[{i}].key"), "must be a non-empty string");
+                None
+            }
+        };
+        let overridable = match raw.as_object_mut().and_then(|o| o.remove("overridable")) {
+            None | Some(Value::Null) => None,
+            Some(_) if !v2 => {
+                errs.push(
+                    format!("tools[{i}].overridable"),
+                    "overridable needs `version: 2`",
+                );
+                None
+            }
+            Some(v) => match serde_json::from_value::<Vec<String>>(v) {
+                Ok(list) => Some(list),
+                Err(_) => {
+                    errs.push(
+                        format!("tools[{i}].overridable"),
+                        "must be a list of field names",
+                    );
+                    None
+                }
+            },
         };
         let connection = match raw.as_object_mut().and_then(|o| o.remove("connection")) {
             None | Some(Value::Null) => None,
@@ -235,6 +339,8 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
                 input,
                 auth,
                 connection,
+                key,
+                overridable,
             }),
             Err(e) => errs.push(format!("tools[{i}]"), e.to_string()),
         }
@@ -245,7 +351,22 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
         auth_configs: file.auth_configs,
         db_connections: file.db_connections,
         tools,
+        resources: file.resources,
+        prompts: file.prompts,
     })
+}
+
+impl Bundle {
+    /// The parts the store imports.
+    pub fn parts(&self) -> forge_store::BundleParts<'_> {
+        forge_store::BundleParts {
+            auths: &self.auth_configs,
+            conns: &self.db_connections,
+            tools: &self.tools,
+            resources: &self.resources,
+            prompts: &self.prompts,
+        }
+    }
 }
 
 /// Connections with `full_access` only import with explicit confirmation.

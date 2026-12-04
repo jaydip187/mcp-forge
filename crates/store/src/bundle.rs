@@ -4,7 +4,9 @@
 use crate::tenant::TenantStore;
 use std::collections::HashMap;
 
-use forge_core::{AuthConfigInput, DbConnectionInput, ToolInput, ValidationErrors};
+use forge_core::{
+    AuthConfigInput, DbConnectionInput, PromptInput, ResourceInput, ToolInput, ValidationErrors,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -38,6 +40,24 @@ pub struct BundleReport {
     pub tools_created: Vec<String>,
     pub tools_updated: Vec<String>,
     pub tools_skipped: Vec<String>,
+    pub resources_created: Vec<String>,
+    pub resources_updated: Vec<String>,
+    /// Existing resources kept (identical, or skipped by policy).
+    pub resources_kept: Vec<String>,
+    pub prompts_created: Vec<String>,
+    pub prompts_updated: Vec<String>,
+    /// Existing prompts kept (identical, or skipped by policy).
+    pub prompts_kept: Vec<String>,
+}
+
+/// Everything a bundle imports, by reference.
+#[derive(Debug, Clone, Copy)]
+pub struct BundleParts<'a> {
+    pub auths: &'a [AuthConfigInput],
+    pub conns: &'a [DbConnectionInput],
+    pub tools: &'a [BundleTool],
+    pub resources: &'a [ResourceInput],
+    pub prompts: &'a [PromptInput],
 }
 
 /// A bundle tool with its references by name.
@@ -48,6 +68,11 @@ pub struct BundleTool {
     pub auth: Option<String>,
     /// DB connection name (SQL tools).
     pub connection: Option<String>,
+    /// Stable identity across template versions (version 2 bundles);
+    /// `None` means the tool name.
+    pub key: Option<String>,
+    /// Fields an instance may change (templates only).
+    pub overridable: Option<Vec<String>>,
 }
 
 impl TenantStore {
@@ -77,6 +102,33 @@ impl TenantStore {
         policy: ConflictPolicy,
         dry_run: bool,
     ) -> Result<BundleReport, StoreError> {
+        let parts = BundleParts {
+            auths,
+            conns,
+            tools,
+            resources: &[],
+            prompts: &[],
+        };
+        self.import_bundle_parts(project_id, &parts, policy, dry_run)
+            .await
+    }
+
+    /// Imports every part of a bundle in one transaction; with `dry_run`
+    /// the work and report are rolled back.
+    pub async fn import_bundle_parts(
+        &self,
+        project_id: Uuid,
+        parts: &BundleParts<'_>,
+        policy: ConflictPolicy,
+        dry_run: bool,
+    ) -> Result<BundleReport, StoreError> {
+        let BundleParts {
+            auths,
+            conns,
+            tools,
+            resources,
+            prompts,
+        } = *parts;
         self.ensure_project(project_id).await?;
         let mut errs = ValidationErrors::default();
         for (i, a) in auths.iter().enumerate() {
@@ -110,6 +162,33 @@ impl TenantStore {
             .await?
             .into_iter()
             .map(|t| (t.name.clone(), t))
+            .collect();
+
+        for (i, r) in resources.iter().enumerate() {
+            if let Err(e) = r.validate() {
+                for f in e.errors {
+                    errs.push(format!("resources[{i}].{}", f.field), f.message);
+                }
+            }
+        }
+        for (i, p) in prompts.iter().enumerate() {
+            if let Err(e) = p.validate() {
+                for f in e.errors {
+                    errs.push(format!("prompts[{i}].{}", f.field), f.message);
+                }
+            }
+        }
+        let existing_resources: HashMap<String, _> = self
+            .list_resources(project_id)
+            .await?
+            .into_iter()
+            .map(|r| (r.name.clone(), r))
+            .collect();
+        let existing_prompts: HashMap<String, _> = self
+            .list_prompts(project_id)
+            .await?
+            .into_iter()
+            .map(|p| (p.name.clone(), p))
             .collect();
 
         let mut report = BundleReport::default();
@@ -278,6 +357,112 @@ impl TenantStore {
                         let tool = new_tool_def(project_id, &t, forge_core::Source::Manual);
                         insert_tool!(&mut *tx, &tool);
                         report.tools_created.push(t.name.clone());
+                    }
+                }
+            }
+            let ts = now();
+            for r in resources {
+                match existing_resources.get(&r.name) {
+                    Some(cur)
+                        if cur.description == r.description
+                            && cur.mime_type == r.mime_type
+                            && cur.content == r.content =>
+                    {
+                        report.resources_kept.push(r.name.clone())
+                    }
+                    Some(_) if policy == ConflictPolicy::Fail => {
+                        return Err(StoreError::Conflict(format!(
+                            "a resource named `{}` already exists with different content",
+                            r.name
+                        )));
+                    }
+                    Some(_) if policy == ConflictPolicy::Skip => {
+                        report.resources_kept.push(r.name.clone())
+                    }
+                    Some(cur) => {
+                        sqlx::query(
+                            "UPDATE resources SET description = $1, mime_type = $2, content = $3, updated_at = $4 \
+                             WHERE project_id = $5 AND id = $6",
+                        )
+                        .bind(&r.description)
+                        .bind(&r.mime_type)
+                        .bind(&r.content)
+                        .bind(ts)
+                        .bind(project_id.to_string())
+                        .bind(cur.id.to_string())
+                        .execute(&mut *tx)
+                        .await?;
+                        report.resources_updated.push(r.name.clone());
+                    }
+                    None => {
+                        sqlx::query(
+                            "INSERT INTO resources (id, project_id, name, description, mime_type, content, created_at, updated_at) \
+                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                        )
+                        .bind(Uuid::new_v4().to_string())
+                        .bind(project_id.to_string())
+                        .bind(&r.name)
+                        .bind(&r.description)
+                        .bind(&r.mime_type)
+                        .bind(&r.content)
+                        .bind(ts)
+                        .bind(ts)
+                        .execute(&mut *tx)
+                        .await?;
+                        report.resources_created.push(r.name.clone());
+                    }
+                }
+            }
+            for p in prompts {
+                let args = to_json(&p.arguments);
+                match existing_prompts.get(&p.name) {
+                    Some(cur)
+                        if cur.description == p.description
+                            && cur.arguments == p.arguments
+                            && cur.template == p.template =>
+                    {
+                        report.prompts_kept.push(p.name.clone())
+                    }
+                    Some(_) if policy == ConflictPolicy::Fail => {
+                        return Err(StoreError::Conflict(format!(
+                            "a prompt named `{}` already exists with different content",
+                            p.name
+                        )));
+                    }
+                    Some(_) if policy == ConflictPolicy::Skip => {
+                        report.prompts_kept.push(p.name.clone())
+                    }
+                    Some(cur) => {
+                        sqlx::query(
+                            "UPDATE prompts SET description = $1, arguments = $2, template = $3, updated_at = $4 \
+                             WHERE project_id = $5 AND id = $6",
+                        )
+                        .bind(&p.description)
+                        .bind(&args)
+                        .bind(&p.template)
+                        .bind(ts)
+                        .bind(project_id.to_string())
+                        .bind(cur.id.to_string())
+                        .execute(&mut *tx)
+                        .await?;
+                        report.prompts_updated.push(p.name.clone());
+                    }
+                    None => {
+                        sqlx::query(
+                            "INSERT INTO prompts (id, project_id, name, description, arguments, template, created_at, updated_at) \
+                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                        )
+                        .bind(Uuid::new_v4().to_string())
+                        .bind(project_id.to_string())
+                        .bind(&p.name)
+                        .bind(&p.description)
+                        .bind(&args)
+                        .bind(&p.template)
+                        .bind(ts)
+                        .bind(ts)
+                        .execute(&mut *tx)
+                        .await?;
+                        report.prompts_created.push(p.name.clone());
                     }
                 }
             }

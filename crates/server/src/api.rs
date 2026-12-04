@@ -1041,13 +1041,7 @@ async fn import_bundle(
     let report = s
         .store
         .local()
-        .import_bundle(
-            project_id,
-            &bundle.auth_configs,
-            &bundle.db_connections,
-            &bundle.tools,
-            req.on_conflict,
-        )
+        .import_bundle_parts(project_id, &bundle.parts(), req.on_conflict, false)
         .await?;
     s.changes.notify(project_id);
     Ok(Json(report))

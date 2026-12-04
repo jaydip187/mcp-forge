@@ -147,7 +147,7 @@ mod users;
 
 pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
 pub use audit::MAX_AUDIT_PAGE;
-pub use bundle::{BundleReport, BundleTool, ConflictPolicy};
+pub use bundle::{BundleParts, BundleReport, BundleTool, ConflictPolicy};
 pub use calls::{CallFilter, CallStat, MAX_CALL_PAGE};
 pub use mcp_oauth::{IssuedTokens, OAuthClient, OAuthGrant, ACCESS_PREFIX, REFRESH_PREFIX};
 pub use oauth::{OAuthStatus, OAuthToken};

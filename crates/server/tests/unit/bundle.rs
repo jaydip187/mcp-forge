@@ -32,3 +32,50 @@ fn nosql_tool_connection_by_name() {
     .unwrap();
     assert_eq!(b.tools[0].connection.as_deref(), Some("docs"));
 }
+
+#[test]
+fn v2_reads_resources_prompts_and_keys() {
+    let b = parse_bundle(
+        "version: 2
+resources:
+- name: guide
+  content: '# Be brief'
+prompts:
+- name: greet
+  template: 'Hi {{who}}'
+  arguments: [{name: who, required: true}]
+tools:
+- name: list_items
+  key: list
+  overridable: [description]
+  kind: {type: http, method: GET, base_url: 'https://x.io', path_template: /}
+",
+    )
+    .unwrap();
+    assert_eq!(b.resources[0].name, "guide");
+    assert_eq!(b.prompts[0].template, "Hi {{who}}");
+    assert_eq!(b.tools[0].key.as_deref(), Some("list"));
+    assert_eq!(
+        b.tools[0].overridable.as_deref(),
+        Some(&["description".to_owned()][..])
+    );
+}
+
+#[test]
+fn v1_rejects_v2_fields() {
+    let e = parse_bundle("version: 1\nresources:\n- name: g\n  content: x\n").unwrap_err();
+    assert!(e.has("resources"), "{e}");
+    let e = parse_bundle(
+        "version: 1\ntools:\n- name: t\n  key: k\n  kind: {type: http, method: GET, base_url: 'https://x.io', path_template: /}\n",
+    )
+    .unwrap_err();
+    assert!(e.has("tools[0].key"), "{e}");
+}
+
+#[test]
+fn plain_bundle_rejects_template_sections() {
+    for section in ["variables", "secrets", "overridable"] {
+        let e = parse_bundle(&format!("version: 2\n{section}: {{}}\n")).unwrap_err();
+        assert!(e.has(section), "{section}: {e}");
+    }
+}

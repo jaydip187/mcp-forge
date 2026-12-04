@@ -536,6 +536,8 @@ fn bt(input: ToolInput, auth: Option<&str>) -> forge_store::BundleTool {
         input,
         auth: auth.map(str::to_owned),
         connection: None,
+        key: None,
+        overridable: None,
     }
 }
 
@@ -744,6 +746,8 @@ async fn bundle_imports_connections_and_sql_tools() {
         input: sql_tool("q", Uuid::nil()),
         auth: None,
         connection: Some("shop".into()),
+        key: None,
+        overridable: None,
     }];
     let r = s
         .local()
@@ -784,6 +788,8 @@ async fn bundle_imports_connections_and_sql_tools() {
                 input: sql_tool("q2", Uuid::nil()),
                 auth: None,
                 connection: None,
+                key: None,
+                overridable: None,
             }],
             ConflictPolicy::Fail,
         )

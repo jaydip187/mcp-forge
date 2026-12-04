@@ -185,16 +185,10 @@ async fn import(args: ImportArgs) -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("{e} (pass --confirm-full-access to allow it)"))?;
     mcp_forge::bundle::check_sql_tools(&store, project.id, &bundle).await?;
     let r = store
-        .import_bundle(
-            project.id,
-            &bundle.auth_configs,
-            &bundle.db_connections,
-            &bundle.tools,
-            policy,
-        )
+        .import_bundle_parts(project.id, &bundle.parts(), policy, false)
         .await?;
     eprintln!(
-        "Imported into `{}`: tools {} created, {} updated, {} skipped; auth configs {} created, {} updated, {} kept; connections {} created, {} updated, {} kept",
+        "Imported into `{}`: tools {} created, {} updated, {} skipped; auth configs {} created, {} updated, {} kept; connections {} created, {} updated, {} kept; resources {} created, {} updated, {} kept; prompts {} created, {} updated, {} kept",
         project.slug,
         r.tools_created.len(),
         r.tools_updated.len(),
@@ -204,7 +198,13 @@ async fn import(args: ImportArgs) -> anyhow::Result<()> {
         r.auth_kept.len(),
         r.connections_created.len(),
         r.connections_updated.len(),
-        r.connections_kept.len()
+        r.connections_kept.len(),
+        r.resources_created.len(),
+        r.resources_updated.len(),
+        r.resources_kept.len(),
+        r.prompts_created.len(),
+        r.prompts_updated.len(),
+        r.prompts_kept.len()
     );
     Ok(())
 }

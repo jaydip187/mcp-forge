@@ -617,15 +617,8 @@ async fn import_project(
     };
     let result = async {
         crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
-        ts.import_bundle_checked(
-            project.id,
-            &bundle.auth_configs,
-            &bundle.db_connections,
-            &bundle.tools,
-            b.conflict,
-            dry_run,
-        )
-        .await
+        ts.import_bundle_parts(project.id, &bundle.parts(), b.conflict, dry_run)
+            .await
     }
     .await;
     // A dry run (or a failed import) leaves no new project behind.

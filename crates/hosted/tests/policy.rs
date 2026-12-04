@@ -30,6 +30,8 @@ fn http_tool(name: &str, base: &str, auth: Option<&str>) -> BundleTool {
         .unwrap(),
         auth: auth.map(str::to_owned),
         connection: None,
+        key: None,
+        overridable: None,
     }
 }
 
@@ -42,6 +44,8 @@ fn sql_tool(name: &str, mode: Value, connection: &str) -> BundleTool {
         .unwrap(),
         auth: None,
         connection: Some(connection.to_owned()),
+        key: None,
+        overridable: None,
     }
 }
 
