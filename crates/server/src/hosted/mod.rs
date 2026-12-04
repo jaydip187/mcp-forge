@@ -8,6 +8,7 @@ pub mod oauth;
 pub mod operator_api;
 pub(crate) mod pages;
 pub mod people_api;
+pub mod portal_api;
 pub mod resolve;
 pub mod signin;
 pub mod startup;
@@ -135,6 +136,7 @@ pub struct HostedState {
 /// Everything hosted mode serves; any other path is 404.
 pub fn router(state: HostedState) -> Router {
     let audit = axum::middleware::from_fn_with_state(state.clone(), people_api::audit_layer);
+    let audit_portal = axum::middleware::from_fn_with_state(state.clone(), portal_api::audit_layer);
     Router::new()
         .route("/healthz", get(healthz))
         .route("/livez", get(livez))
@@ -143,6 +145,7 @@ pub fn router(state: HostedState) -> Router {
         .nest("/operator/v1", operator_api::router().route_layer(audit))
         .merge(signin::router())
         .merge(oauth::router())
+        .merge(portal_api::router().route_layer(audit_portal))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

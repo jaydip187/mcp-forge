@@ -1,0 +1,305 @@
+//! The tenant portal API (`{site}/portal/api`): signed in with the 3a
+//! session cookie, writes need the session's CSRF token, members see only
+//! what they may use.
+#![cfg(feature = "hosted")]
+
+mod hosted_common;
+
+use hosted_common::browser::Browser;
+use hosted_common::{Hosted, BASE};
+use reqwest::Method;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+const TEMPLATE: &str = r#"version: 2
+variables:
+  api: { type: url, description: "The customer's API root" }
+secrets:
+  key: { description: "The customer's API key" }
+overridable: [description, enabled]
+auth_configs:
+- name: crm
+  kind: { type: api_key, location: header, name: x-api-key }
+  secret_ref: "{{secret.key}}"
+tools:
+- name: list_items
+  key: list
+  description: List items
+  auth: crm
+  kind: { type: http, method: GET, base_url: "{{var.api}}", path_template: /items }
+"#;
+
+fn uniq(p: &str) -> String {
+    format!("{p}{}", &Uuid::new_v4().simple().to_string()[..8])
+}
+
+struct World {
+    h: Hosted,
+    t: String,
+}
+
+/// A tenant with `crm` (from a template, its tool waiting for the `key`
+/// secret) and `billing` (a plain bundle).
+async fn world() -> Option<World> {
+    let h = Hosted::start(env!("CARGO_CRATE_NAME"), false).await?;
+    let t = uniq("t");
+    let tpl = uniq("tpl");
+    h.ok(
+        Method::POST,
+        "/templates",
+        json!({ "slug": tpl, "name": "CRM" }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/templates/{tpl}/versions"),
+        json!({ "document": TEMPLATE }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/templates/{tpl}/versions/1/publish"),
+        Value::Null,
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": t, "name": format!("Acme {t}") }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "crm", "name": "CRM", "template": tpl,
+                "variables": { "api": "https://api.example.com" } }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "billing", "name": "Billing", "bundle": json!({ "version": 1 }).to_string() }),
+    )
+    .await;
+    Some(World { h, t })
+}
+
+impl World {
+    fn api(&self, path: &str) -> String {
+        format!("https://{}.{BASE}/portal/api{path}", self.t)
+    }
+
+    /// A browser signed in through an embed link.
+    async fn person(&self, role: &str) -> (Browser, String, String) {
+        let subject = uniq("sub");
+        let email = format!("{subject}@acme.test");
+        let link = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/embed-sessions", self.t),
+                json!({ "subject": subject, "email": email, "role": role }),
+            )
+            .await;
+        let b = Browser::new(&self.h, &[&self.t]);
+        let landed = b.follow(link["url"].as_str().unwrap()).await;
+        assert!(landed.status < 400, "{}", landed.body);
+        let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
+        assert_eq!(s, 200, "{session}");
+        let csrf = session["csrf"].as_str().unwrap().to_owned();
+        (b, csrf, email)
+    }
+
+    async fn member_id(&self, email: &str) -> String {
+        let list = self
+            .h
+            .ok(
+                Method::GET,
+                &format!("/tenants/{}/members", self.t),
+                Value::Null,
+            )
+            .await;
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["email"] == json!(email))
+            .unwrap_or_else(|| panic!("{email} not in {list}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+}
+
+#[tokio::test]
+async fn session_shows_person_and_role() {
+    let Some(w) = world().await else { return };
+    let (b, _, email) = w.person("admin").await;
+    let (s, v) = b.api(Method::GET, &w.api("/session"), None, None).await;
+    assert_eq!(s, 200);
+    assert_eq!(v["tenant"]["slug"], json!(w.t));
+    assert_eq!(v["tenant"]["name"], json!(format!("Acme {}", w.t)));
+    assert_eq!(v["person"]["email"], json!(email));
+    assert_eq!(v["role"], "admin");
+    assert!(v["csrf"].as_str().is_some_and(|c| c.len() >= 20));
+}
+
+#[tokio::test]
+async fn signed_out_gets_login_url() {
+    let Some(w) = world().await else { return };
+    let b = Browser::new(&w.h, &[&w.t]);
+    let (s, v) = b.api(Method::GET, &w.api("/projects"), None, None).await;
+    assert_eq!(s, 401, "{v}");
+    assert_eq!(v["error"]["code"], "signed_out");
+    assert!(
+        v["error"]["login"]
+            .as_str()
+            .is_some_and(|l| l.starts_with("/auth/login?next=")),
+        "{v}"
+    );
+    // Nothing on the bare base domain.
+    let (s, _) = b
+        .api(
+            Method::GET,
+            &format!("https://{BASE}/portal/api/session"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn member_sees_only_reach() {
+    let Some(w) = world().await else { return };
+    let (b, _, email) = w.person("member").await;
+    let id = w.member_id(&email).await;
+    w.h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/members/{id}", w.t),
+        json!({ "projects": ["crm"] }),
+    )
+    .await;
+    let (s, v) = b.api(Method::GET, &w.api("/projects"), None, None).await;
+    assert_eq!(s, 200, "{v}");
+    let slugs: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["slug"].as_str().unwrap())
+        .collect();
+    assert_eq!(slugs, ["crm"]);
+    let (s, _) = b
+        .api(Method::GET, &w.api("/projects/billing"), None, None)
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = b
+        .api(Method::GET, &w.api("/projects/crm"), None, None)
+        .await;
+    assert_eq!(s, 200);
+
+    // An admin sees both.
+    let (a, _, _) = w.person("admin").await;
+    let (_, v) = a.api(Method::GET, &w.api("/projects"), None, None).await;
+    assert_eq!(v.as_array().unwrap().len(), 2, "{v}");
+}
+
+#[tokio::test]
+async fn project_detail_lists_tools_and_missing_secrets() {
+    let Some(w) = world().await else { return };
+    let (b, _, _) = w.person("admin").await;
+    let (s, v) = b
+        .api(Method::GET, &w.api("/projects/crm"), None, None)
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["slug"], "crm");
+    assert_eq!(
+        v["mcp_url"],
+        json!(format!("https://{}.{BASE}/mcp/crm", w.t))
+    );
+    assert_eq!(v["template"]["version"], 1);
+    let tool = &v["tools"][0];
+    assert_eq!(tool["name"], "list_items");
+    assert_eq!(tool["enabled"], false);
+    assert_eq!(tool["needs_setup"], true);
+    assert_eq!(tool["overridable"], json!(["description", "enabled"]));
+    assert_eq!(
+        v["secrets"],
+        json!([{ "name": "key", "description": "The customer's API key", "set": false }])
+    );
+    // The list says the same in short.
+    let (_, list) = b.api(Method::GET, &w.api("/projects"), None, None).await;
+    let crm = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["slug"] == "crm")
+        .unwrap();
+    assert_eq!(crm["needs_setup"], 1);
+    assert_eq!(crm["missing_secrets"], json!(["key"]));
+    assert_eq!(crm["tools"], 1);
+}
+
+#[tokio::test]
+async fn writes_need_csrf() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, _) = w.person("admin").await;
+    let url = w.api("/projects/crm/tools/list_items");
+    let body = json!({ "description": "Our items" });
+    let (s, v) = b.api(Method::PATCH, &url, Some(body.clone()), None).await;
+    assert_eq!((s, v["error"]["code"].clone()), (403, json!("csrf")), "{v}");
+    let (s, _) = b
+        .api(Method::PATCH, &url, Some(body.clone()), Some("wrong"))
+        .await;
+    assert_eq!(s, 403);
+    let (s, v) = b.api(Method::PATCH, &url, Some(body), Some(&csrf)).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["description"], "Our items");
+    // Members can't change tools at all.
+    let (m, mcsrf, _) = w.person("member").await;
+    let (s, v) = m
+        .api(
+            Method::PATCH,
+            &url,
+            Some(json!({ "enabled": true })),
+            Some(&mcsrf),
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["code"].clone()),
+        (403, json!("forbidden")),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn path_session_cant_reach_other_tenant() {
+    let Some(w) = world().await else { return };
+    let other = uniq("g");
+    w.h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": other, "name": other }),
+    )
+    .await;
+    let link =
+        w.h.ok(
+            Method::POST,
+            &format!("/tenants/{}/embed-sessions", w.t),
+            json!({ "subject": uniq("s"), "role": "admin" }),
+        )
+        .await;
+    let path_link = link["url"].as_str().unwrap().replace(
+        &format!("https://{}.{BASE}", w.t),
+        &format!("https://{BASE}/t/{}", w.t),
+    );
+    let b = Browser::new(&w.h, &[]);
+    b.follow(&path_link).await;
+    let mine = format!("https://{BASE}/t/{}/portal/api/session", w.t);
+    assert_eq!(b.api(Method::GET, &mine, None, None).await.0, 200);
+    let token = b
+        .cookie(BASE, "forge_session")
+        .expect("a path session cookie");
+    b.plant(BASE, &format!("/t/{other}"), "forge_session", &token);
+    let theirs = format!("https://{BASE}/t/{other}/portal/api/session");
+    assert_eq!(b.api(Method::GET, &theirs, None, None).await.0, 401);
+}

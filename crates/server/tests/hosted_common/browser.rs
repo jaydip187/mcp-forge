@@ -179,6 +179,35 @@ impl Browser {
         }
     }
 
+    /// A JSON request with this browser's cookies (and `X-CSRF-Token` when
+    /// `csrf` is given): status and parsed body (`Null` if not JSON).
+    pub async fn api(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<serde_json::Value>,
+        csrf: Option<&str>,
+    ) -> (u16, serde_json::Value) {
+        let u = url::Url::parse(url).unwrap();
+        let mut req = self.client.request(method, self.wire(&u));
+        if let Some(c) = self.cookie_header(&u) {
+            req = req.header(COOKIE, c);
+        }
+        if let Some(c) = csrf {
+            req = req.header("x-csrf-token", c);
+        }
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let r = req.send().await.unwrap();
+        let status = r.status().as_u16();
+        let text = r.text().await.unwrap_or_default();
+        (
+            status,
+            serde_json::from_str(&text).unwrap_or(serde_json::Value::Null),
+        )
+    }
+
     pub async fn get(&self, url: &str) -> Page {
         self.send(Method::GET, url, None).await
     }

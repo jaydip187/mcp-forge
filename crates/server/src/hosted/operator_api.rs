@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
 use forge_store::{
-    is_valid_secret_name, ApiKeyInput, CallFilter, NewTenant, StoreError, TenantPatch,
+    is_valid_secret_name, ApiKeyInput, CallFilter, NewTenant, StoreError, TenantPatch, TenantStore,
     OPERATOR_SCOPES,
 };
 use serde::Deserialize;
@@ -715,13 +715,28 @@ async fn patch_tool(
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
-    let def = ts.get_tool_by_name(p.id, &tool).await?;
+    Ok(Json(
+        patch_tool_core(&s, &ts, &p, &tool, &b, &op.creator()).await?,
+    ))
+}
+
+/// Changes what may be changed of a tool (operator API and portal): the
+/// fields the template allows, for template tools.
+pub(crate) async fn patch_tool_core(
+    s: &HostedState,
+    ts: &TenantStore,
+    p: &forge_core::Project,
+    tool: &str,
+    b: &Value,
+    by: &str,
+) -> OpResult<Value> {
+    let def = ts.get_tool_by_name(p.id, tool).await?;
     let Some(fields) = b.as_object() else {
         return Err(OpError::BadRequest("send a JSON object".into()));
     };
     let allowed = match def.source.template_key() {
         Some((_, key)) => {
-            Some(super::templates::api::overridable(&s, &ts, p.id, key, &def.kind).await?)
+            Some(super::templates::api::overridable(s, ts, p.id, key, &def.kind).await?)
         }
         None => None,
     };
@@ -762,13 +777,13 @@ async fn patch_tool(
     errs.into_result()?;
     let def = ts.update_tool(p.id, def.id, &input).await?;
     s.changes.notify(p.id);
-    tracing::info!(tenant = %t.slug, project = %p.slug, tool = %def.name, enabled = def.enabled, by = %op.name, "tool changed");
-    Ok(Json(json!({
+    tracing::info!(project = %p.slug, tool = %def.name, enabled = def.enabled, by = %by, "tool changed");
+    Ok(json!({
         "name": def.name,
         "enabled": def.enabled,
         "description": def.description,
         "tags": def.tags,
         "response_shape": def.response_shape,
         "require_approval": def.require_approval,
-    })))
+    }))
 }
