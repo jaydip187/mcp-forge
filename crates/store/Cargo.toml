@@ -15,6 +15,11 @@ sqlx.workspace = true
 ring.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+tokio = { workspace = true, optional = true }
+
+[features]
+# Postgres backend for hosted mode.
+pg = ["sqlx/postgres", "dep:tokio"]
 
 [dev-dependencies]
 tempfile.workspace = true

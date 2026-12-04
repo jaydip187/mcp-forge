@@ -51,7 +51,8 @@ pub const MAX_AUDIT_PAGE: u32 = 500;
 
 impl TenantStore {
     pub async fn append_audit(&self, e: &AuditEntry) -> Result<(), StoreError> {
-        sqlx::query(
+        with_db!(self, |conn| {
+            sqlx::query(
             "INSERT INTO audit_log (id, project_id, ts, tool_id, tool_name, connection_id, connection_name, \
              origin, statement_class, sql, params, rows_affected, outcome, error) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
@@ -70,8 +71,9 @@ impl TenantStore {
         .bind(e.rows_affected.map(|n| n as i64))
         .bind(e.outcome.as_str())
         .bind(&e.error)
-        .execute(&self.store.pool)
-        .await?;
+        .execute(&mut *conn)
+        .await?.rows_affected()
+        });
         Ok(())
     }
 
@@ -84,7 +86,8 @@ impl TenantStore {
     ) -> Result<Vec<AuditEntry>, StoreError> {
         self.ensure_project(project_id).await?;
         let limit = limit.clamp(1, MAX_AUDIT_PAGE);
-        sqlx::query_as::<_, AuditRow>(
+        with_db!(self, |conn| {
+            sqlx::query_as::<_, AuditRow>(
             "SELECT id, project_id, ts, tool_id, tool_name, connection_id, connection_name, origin, \
              statement_class, sql, params, rows_affected, outcome, error FROM audit_log \
              WHERE project_id = $1 AND ($2 IS NULL OR ts < $3) ORDER BY ts DESC, id LIMIT $4",
@@ -93,10 +96,11 @@ impl TenantStore {
         .bind(before)
         .bind(before)
         .bind(i64::from(limit))
-        .fetch_all(&self.store.pool)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(AuditEntry::try_from)
         .collect()
+        })
     }
 }

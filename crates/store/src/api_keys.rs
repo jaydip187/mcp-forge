@@ -163,7 +163,7 @@ impl Store {
             "SELECT {COLUMNS} FROM api_keys WHERE key_hash = $1"
         ))
         .bind(key_hash(secret))
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("access key lookup")?)
         .await?;
         let Some(key) = row.map(ApiKey::try_from).transpose()? else {
             return Ok(None);
@@ -176,7 +176,7 @@ impl Store {
             sqlx::query("UPDATE api_keys SET last_used_at = $1 WHERE id = $2")
                 .bind(ts)
                 .bind(key.id.to_string())
-                .execute(&self.pool)
+                .execute(self.sqlite("access key lookup")?)
                 .await?;
         }
         Ok(Some(key))
@@ -206,7 +206,8 @@ impl TenantStore {
             created_by: created_by.map(str::to_owned),
             last_used_at: None,
         };
-        sqlx::query(&format!(
+        with_db!(self, |conn| {
+            sqlx::query(&format!(
             "INSERT INTO api_keys ({COLUMNS}, key_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
         ))
         .bind(key.id.to_string())
@@ -219,7 +220,7 @@ impl TenantStore {
         .bind(&key.created_by)
         .bind(key.last_used_at)
         .bind(key_hash(&secret))
-        .execute(&self.store.pool)
+        .execute(&mut *conn)
         .await
         .map_err(|e| {
             on_unique(e, || {
@@ -228,30 +229,34 @@ impl TenantStore {
                     input.name
                 )
             })
-        })?;
+        })?.rows_affected()
+        });
         Ok((key, secret))
     }
 
     pub async fn list_api_keys(&self, project_id: Uuid) -> Result<Vec<ApiKey>, StoreError> {
         self.ensure_project(project_id).await?;
-        sqlx::query_as::<_, KeyRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, KeyRow>(&format!(
             "SELECT {COLUMNS} FROM api_keys WHERE project_id = $1 ORDER BY lower(name)"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(ApiKey::try_from)
-        .collect()
+        .collect())
     }
 
     pub async fn delete_api_key(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM api_keys WHERE project_id = $1 AND id = $2")
-            .bind(project_id.to_string())
-            .bind(id.to_string())
-            .execute(&self.store.pool)
-            .await?;
-        if done.rows_affected() == 0 {
+        let done = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM api_keys WHERE project_id = $1 AND id = $2"
+        )
+        .bind(project_id.to_string())
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        if done == 0 {
             return Err(StoreError::NotFound("access key"));
         }
         Ok(())

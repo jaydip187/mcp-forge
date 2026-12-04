@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use forge_core::{changed_fields, Overrides, Source, ToolDef, ToolInput, ValidationErrors};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
+use crate::{from_json, now, parse_id, StoreError};
 
 #[derive(sqlx::FromRow)]
 struct ToolRow {
@@ -46,7 +46,7 @@ impl TryFrom<ToolRow> for ToolDef {
 const COLUMNS: &str = "id, project_id, name, description, kind, enabled, tags, source, overrides, \
                        response_shape, require_approval, created_at, updated_at";
 
-fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
+pub(crate) fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
     move || format!("a tool named `{name}` already exists in this project")
 }
 
@@ -80,64 +80,6 @@ pub(crate) fn apply_input(tool: &mut ToolDef, input: &ToolInput) {
     tool.updated_at = now();
 }
 
-/// Writes every mutable column of an existing tool.
-pub(crate) async fn write_tool<'e, E>(exec: E, tool: &ToolDef) -> Result<(), StoreError>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
-{
-    sqlx::query(
-        "UPDATE tools SET name = $1, description = $2, kind = $3, auth_ref = $4, connection_ref = $5, enabled = $6, 
-         tags = $7, source = $8, overrides = $9, response_shape = $10, require_approval = $11, updated_at = $12 
-         WHERE project_id = $13 AND id = $14",
-    )
-    .bind(&tool.name)
-    .bind(&tool.description)
-    .bind(to_json(&tool.kind))
-    .bind(tool.kind.auth_ref().map(|id| id.to_string()))
-    .bind(tool.kind.connection_ref().map(|id| id.to_string()))
-    .bind(tool.enabled)
-    .bind(to_json(&tool.tags))
-    .bind(to_json(&tool.source))
-    .bind(to_json(&tool.overrides))
-    .bind(&tool.response_shape)
-    .bind(tool.require_approval)
-    .bind(tool.updated_at)
-    .bind(tool.project_id.to_string())
-    .bind(tool.id.to_string())
-    .execute(exec)
-    .await
-    .map_err(|e| on_unique(e, name_taken(&tool.name)))?;
-    Ok(())
-}
-
-pub(crate) async fn insert_tool<'e, E>(exec: E, tool: &ToolDef) -> Result<(), StoreError>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
-{
-    sqlx::query(
-        "INSERT INTO tools (id, project_id, name, description, kind, auth_ref, connection_ref,          enabled, tags, source, overrides, response_shape, require_approval, created_at, updated_at)          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
-    )
-    .bind(tool.id.to_string())
-    .bind(tool.project_id.to_string())
-    .bind(&tool.name)
-    .bind(&tool.description)
-    .bind(to_json(&tool.kind))
-    .bind(tool.kind.auth_ref().map(|id| id.to_string()))
-    .bind(tool.kind.connection_ref().map(|id| id.to_string()))
-    .bind(tool.enabled)
-    .bind(to_json(&tool.tags))
-    .bind(to_json(&tool.source))
-    .bind(to_json(&tool.overrides))
-    .bind(&tool.response_shape)
-    .bind(tool.require_approval)
-    .bind(tool.created_at)
-    .bind(tool.updated_at)
-    .execute(exec)
-    .await
-    .map_err(|e| on_unique(e, name_taken(&tool.name)))?;
-    Ok(())
-}
-
 impl TenantStore {
     /// Creates a manual tool. Importers will set other sources (Stage 4+).
     pub async fn create_tool(
@@ -149,33 +91,33 @@ impl TenantStore {
         self.ensure_project(project_id).await?;
         self.check_auth_ref(project_id, input).await?;
         let tool = new_tool_def(project_id, input, Source::Manual);
-        insert_tool(&self.store.pool, &tool).await?;
+        with_db!(self, |conn| insert_tool!(&mut *conn, &tool));
         Ok(tool)
     }
 
     pub async fn list_tools(&self, project_id: Uuid) -> Result<Vec<ToolDef>, StoreError> {
         self.ensure_project(project_id).await?;
-        sqlx::query_as::<_, ToolRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, ToolRow>(&format!(
             "SELECT {COLUMNS} FROM tools WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(ToolDef::try_from)
-        .collect()
+        .collect())
     }
 
     pub async fn get_tool(&self, project_id: Uuid, id: Uuid) -> Result<ToolDef, StoreError> {
-        sqlx::query_as::<_, ToolRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, ToolRow>(&format!(
             "SELECT {COLUMNS} FROM tools WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("tool"))?
-        .try_into()
+        .try_into())
     }
 
     pub async fn get_tool_by_name(
@@ -183,15 +125,15 @@ impl TenantStore {
         project_id: Uuid,
         name: &str,
     ) -> Result<ToolDef, StoreError> {
-        sqlx::query_as::<_, ToolRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, ToolRow>(&format!(
             "SELECT {COLUMNS} FROM tools WHERE project_id = $1 AND name = $2"
         ))
         .bind(project_id.to_string())
         .bind(name)
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("tool"))?
-        .try_into()
+        .try_into())
     }
 
     /// Replaces the user-editable fields; `source` and `created_at` are kept.
@@ -219,7 +161,7 @@ impl TenantStore {
             }
         }
         apply_input(&mut tool, input);
-        write_tool(&self.store.pool, &tool).await?;
+        with_db!(self, |conn| write_tool!(&mut *conn, &tool));
         Ok(tool)
     }
 
@@ -241,17 +183,20 @@ impl TenantStore {
             }
         }
         tool.updated_at = now();
-        write_tool(&self.store.pool, &tool).await?;
+        with_db!(self, |conn| write_tool!(&mut *conn, &tool));
         Ok(tool)
     }
 
     pub async fn delete_tool(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let done = sqlx::query("DELETE FROM tools WHERE project_id = $1 AND id = $2")
-            .bind(project_id.to_string())
-            .bind(id.to_string())
-            .execute(&self.store.pool)
-            .await?;
-        if done.rows_affected() == 0 {
+        let done = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM tools WHERE project_id = $1 AND id = $2"
+        )
+        .bind(project_id.to_string())
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        if done == 0 {
             return Err(StoreError::NotFound("tool"));
         }
         Ok(())

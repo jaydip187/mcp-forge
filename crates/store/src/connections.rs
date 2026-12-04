@@ -8,7 +8,7 @@ use crate::{from_json, now, on_unique, parse_id, to_json, StoreError};
 
 /// Everything but identity, driver and DSN ref, kept as one JSON column.
 #[derive(Serialize, Deserialize)]
-struct ConnSettings {
+pub(crate) struct ConnSettings {
     access_mode: AccessMode,
     row_limit: u32,
     timeout_ms: u32,
@@ -75,7 +75,7 @@ impl TryFrom<ConnRow> for DbConnection {
 
 const COLUMNS: &str = "id, project_id, name, driver, dsn_ref, settings, created_at, updated_at";
 
-fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
+pub(crate) fn name_taken(name: &str) -> impl FnOnce() -> String + '_ {
     move || format!("a connection named `{name}` already exists in this project")
 }
 
@@ -100,28 +100,6 @@ pub(crate) fn new_connection(project_id: Uuid, input: &DbConnectionInput) -> DbC
     }
 }
 
-pub(crate) async fn insert_connection<'e, E>(exec: E, c: &DbConnection) -> Result<(), StoreError>
-where
-    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
-{
-    sqlx::query(
-        "INSERT INTO db_connections (id, project_id, name, driver, dsn_ref, settings, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-    )
-    .bind(c.id.to_string())
-    .bind(c.project_id.to_string())
-    .bind(&c.name)
-    .bind(c.driver.as_str())
-    .bind(c.dsn_ref.as_str())
-    .bind(to_json(&ConnSettings::from(c)))
-    .bind(c.created_at)
-    .bind(c.updated_at)
-    .execute(exec)
-    .await
-    .map_err(|e| on_unique(e, name_taken(&c.name)))?;
-    Ok(())
-}
-
 impl TenantStore {
     pub async fn create_connection(
         &self,
@@ -131,7 +109,7 @@ impl TenantStore {
         input.validate()?;
         self.ensure_project(project_id).await?;
         let c = new_connection(project_id, input);
-        insert_connection(&self.store.pool, &c).await?;
+        with_db!(self, |conn| insert_connection!(&mut *conn, &c));
         Ok(c)
     }
 
@@ -140,15 +118,15 @@ impl TenantStore {
         project_id: Uuid,
     ) -> Result<Vec<DbConnection>, StoreError> {
         self.ensure_project(project_id).await?;
-        sqlx::query_as::<_, ConnRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, ConnRow>(&format!(
             "SELECT {COLUMNS} FROM db_connections WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(DbConnection::try_from)
-        .collect()
+        .collect())
     }
 
     pub async fn get_connection(
@@ -156,15 +134,15 @@ impl TenantStore {
         project_id: Uuid,
         id: Uuid,
     ) -> Result<DbConnection, StoreError> {
-        sqlx::query_as::<_, ConnRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, ConnRow>(&format!(
             "SELECT {COLUMNS} FROM db_connections WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("connection"))?
-        .try_into()
+        .try_into())
     }
 
     /// Replaces a connection. Changing the driver is refused while SQL tools
@@ -198,7 +176,8 @@ impl TenantStore {
         c.column_masks = input.column_masks.clone();
         c.file_allowlist = input.file_allowlist.clone();
         c.updated_at = now();
-        sqlx::query(
+        with_db!(self, |conn| {
+            sqlx::query(
             "UPDATE db_connections SET name = $1, driver = $2, dsn_ref = $3, settings = $4, updated_at = $5 \
              WHERE project_id = $6 AND id = $7",
         )
@@ -209,18 +188,20 @@ impl TenantStore {
         .bind(c.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.store.pool)
+        .execute(&mut *conn)
         .await
-        .map_err(|e| on_unique(e, name_taken(&c.name)))?;
+        .map_err(|e| on_unique(e, name_taken(&c.name)))?.rows_affected()
+        });
         Ok(c)
     }
 
     async fn connection_users(&self, id: Uuid) -> Result<Vec<String>, StoreError> {
-        let users: Vec<(String,)> =
-            sqlx::query_as("SELECT name FROM tools WHERE connection_ref = $1 ORDER BY name")
-                .bind(id.to_string())
-                .fetch_all(&self.store.pool)
-                .await?;
+        let users: Vec<(String,)> = with_db!(self, |conn| sqlx::query_as(
+            "SELECT name FROM tools WHERE connection_ref = $1 ORDER BY name"
+        )
+        .bind(id.to_string())
+        .fetch_all(&mut *conn)
+        .await?);
         Ok(users.into_iter().map(|(n,)| n).collect())
     }
 
@@ -233,18 +214,21 @@ impl TenantStore {
                 users.join(", ")
             )));
         }
-        let done = sqlx::query("DELETE FROM db_connections WHERE project_id = $1 AND id = $2")
-            .bind(project_id.to_string())
-            .bind(id.to_string())
-            .execute(&self.store.pool)
-            .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
-                    StoreError::Conflict("connection is used by tools".into())
-                }
-                _ => StoreError::Db(e),
-            })?;
-        if done.rows_affected() == 0 {
+        let done = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM db_connections WHERE project_id = $1 AND id = $2"
+        )
+        .bind(project_id.to_string())
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+                StoreError::Conflict("connection is used by tools".into())
+            }
+            _ => StoreError::Db(e),
+        })?
+        .rows_affected());
+        if done == 0 {
             return Err(StoreError::NotFound("connection"));
         }
         Ok(())

@@ -55,7 +55,7 @@ impl TenantStore {
              FROM oauth_tokens WHERE auth_config_id = $1",
         )
         .bind(auth_id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(self.store.sqlite("upstream OAuth connections")?)
         .await?;
         row.map(|r| {
             Ok(OAuthToken {
@@ -92,7 +92,7 @@ impl TenantStore {
         .bind(t.connected_at)
         .bind(&t.connected_by)
         .bind(now())
-        .execute(&self.store.pool)
+        .execute(self.store.sqlite("upstream OAuth connections")?)
         .await?;
         Ok(())
     }
@@ -100,7 +100,7 @@ impl TenantStore {
     pub async fn delete_oauth_token(&self, auth_id: Uuid) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = $1")
             .bind(auth_id.to_string())
-            .execute(&self.store.pool)
+            .execute(self.store.sqlite("upstream OAuth connections")?)
             .await?;
         Ok(())
     }
@@ -118,7 +118,7 @@ impl TenantStore {
              WHERE a.project_id = $1 ORDER BY a.name",
         )
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(self.store.sqlite("upstream OAuth connections")?)
         .await?
         .into_iter()
         .map(|r| {

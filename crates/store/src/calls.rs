@@ -107,7 +107,8 @@ impl Store {
 
 impl TenantStore {
     pub async fn append_call(&self, e: &CallEntry) -> Result<(), StoreError> {
-        sqlx::query(&format!(
+        with_db!(self, |conn| {
+            sqlx::query(&format!(
             "INSERT INTO call_log ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"
         ))
         .bind(e.id.to_string())
@@ -132,8 +133,9 @@ impl TenantStore {
         )
         .bind(&e.api_key)
         .bind(e.parent_id.map(|i| i.to_string()))
-        .execute(&self.store.pool)
-        .await?;
+        .execute(&mut *conn)
+        .await?.rows_affected()
+        });
         Ok(())
     }
 
@@ -145,45 +147,47 @@ impl TenantStore {
         limit: u32,
     ) -> Result<Vec<CallEntry>, StoreError> {
         self.ensure_project(project_id).await?;
-        let mut q = QueryBuilder::new(format!(
-            "SELECT {COLUMNS} FROM call_log WHERE project_id = "
-        ));
-        q.push_bind(project_id.to_string());
-        if let Some(t) = &filter.tool {
-            q.push(" AND tool_name = ").push_bind(t.clone());
-        }
-        if let Some(s) = filter.status {
-            q.push(" AND status = ").push_bind(s.as_str());
-        }
-        if let Some(o) = &filter.origin {
-            q.push(" AND origin = ").push_bind(o.clone());
-        }
-        if let Some(t) = filter.since {
-            q.push(" AND ts >= ").push_bind(t);
-        }
-        if let Some(t) = filter.before {
-            q.push(" AND ts < ").push_bind(t);
-        }
-        q.push(" ORDER BY ts DESC, id LIMIT ")
-            .push_bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)));
-        q.build_query_as::<CallRow>()
-            .fetch_all(&self.store.pool)
-            .await?
-            .into_iter()
-            .map(CallEntry::try_from)
-            .collect()
+        with_db!(self, |conn| {
+            let mut q = QueryBuilder::new(format!(
+                "SELECT {COLUMNS} FROM call_log WHERE project_id = "
+            ));
+            q.push_bind(project_id.to_string());
+            if let Some(t) = &filter.tool {
+                q.push(" AND tool_name = ").push_bind(t.clone());
+            }
+            if let Some(s) = filter.status {
+                q.push(" AND status = ").push_bind(s.as_str());
+            }
+            if let Some(o) = &filter.origin {
+                q.push(" AND origin = ").push_bind(o.clone());
+            }
+            if let Some(t) = filter.since {
+                q.push(" AND ts >= ").push_bind(t);
+            }
+            if let Some(t) = filter.before {
+                q.push(" AND ts < ").push_bind(t);
+            }
+            q.push(" ORDER BY ts DESC, id LIMIT ")
+                .push_bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)));
+            q.build_query_as::<CallRow>()
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .map(CallEntry::try_from)
+                .collect()
+        })
     }
 
     pub async fn get_call(&self, project_id: Uuid, id: Uuid) -> Result<CallEntry, StoreError> {
-        sqlx::query_as::<_, CallRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, CallRow>(&format!(
             "SELECT {COLUMNS} FROM call_log WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("call"))?
-        .try_into()
+        .try_into())
     }
 
     /// Calls since `since`, oldest first, for the summary.
@@ -193,15 +197,15 @@ impl TenantStore {
         since: DateTime<Utc>,
     ) -> Result<Vec<CallStat>, StoreError> {
         self.ensure_project(project_id).await?;
-        Ok(sqlx::query_as::<_, CallStat>(
+        Ok(with_db!(self, |conn| sqlx::query_as::<_, CallStat>(
             "SELECT ts, tool_name, status, duration_ms FROM call_log \
              WHERE project_id = $1 AND ts >= $2 ORDER BY ts LIMIT $3",
         )
         .bind(project_id.to_string())
         .bind(since)
         .bind(i64::from(MAX_CALLS_PER_PROJECT))
-        .fetch_all(&self.store.pool)
-        .await?)
+        .fetch_all(&mut *conn)
+        .await?))
     }
 
     /// Drops a project's calls older than `before`, then the oldest beyond
@@ -213,22 +217,24 @@ impl TenantStore {
         keep: u32,
     ) -> Result<u64, StoreError> {
         let pid = project_id.to_string();
-        let old = sqlx::query("DELETE FROM call_log WHERE project_id = $1 AND ts < $2")
-            .bind(&pid)
-            .bind(before)
-            .execute(&self.store.pool)
-            .await?
-            .rows_affected();
-        let over = sqlx::query(
+        let old = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM call_log WHERE project_id = $1 AND ts < $2"
+        )
+        .bind(&pid)
+        .bind(before)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        let over = with_db!(self, |conn| sqlx::query(
             "DELETE FROM call_log WHERE project_id = $1 AND id NOT IN \
              (SELECT id FROM call_log WHERE project_id = $2 ORDER BY ts DESC, id LIMIT $3)",
         )
         .bind(&pid)
         .bind(&pid)
         .bind(i64::from(keep))
-        .execute(&self.store.pool)
+        .execute(&mut *conn)
         .await?
-        .rows_affected();
+        .rows_affected());
         Ok(old + over)
     }
 }

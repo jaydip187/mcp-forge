@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::tools::{apply_input, insert_tool, new_tool_def, write_tool};
+use crate::tools::{apply_input, new_tool_def};
 use crate::{from_json, now, parse_id, to_json, StoreError};
 
 /// An API description to store alongside the tools imported from it.
@@ -112,7 +112,7 @@ impl TenantStore {
             created_at: now(),
             updated_at: None,
         };
-        let mut tx = self.store.pool.begin().await?;
+        let mut tx = self.store.sqlite("specs")?.begin().await?;
         sqlx::query(
             "INSERT INTO specs (id, project_id, kind, title, version, source_url, filename, raw, options, created_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
@@ -137,7 +137,7 @@ impl TenantStore {
                 input,
                 source_for(&spec.kind, record.id, op_id.clone()),
             );
-            insert_tool(&mut *tx, &tool).await?;
+            insert_tool!(&mut *tx, &tool);
             created.push(tool);
         }
         tx.commit().await?;
@@ -181,7 +181,7 @@ impl TenantStore {
         record.options = spec.options.clone();
         record.updated_at = Some(now());
 
-        let mut tx = self.store.pool.begin().await?;
+        let mut tx = self.store.sqlite("specs")?.begin().await?;
         sqlx::query(
             "UPDATE specs SET kind = $1, title = $2, version = $3, source_url = $4, filename = $5, raw = $6, \
              options = $7, updated_at = $8 WHERE project_id = $9 AND id = $10",
@@ -216,7 +216,7 @@ impl TenantStore {
         for (mut tool, (_, input, op_id)) in current.into_iter().zip(updates) {
             apply_input(&mut tool, input);
             tool.source = source_for(&spec.kind, spec_id, op_id.clone());
-            write_tool(&mut *tx, &tool).await?;
+            write_tool!(&mut *tx, &tool);
             result.updated.push(tool);
         }
         for (input, op_id) in inserts {
@@ -225,7 +225,7 @@ impl TenantStore {
                 input,
                 source_for(&spec.kind, spec_id, op_id.clone()),
             );
-            insert_tool(&mut *tx, &tool).await?;
+            insert_tool!(&mut *tx, &tool);
             result.created.push(tool);
         }
         tx.commit().await?;
@@ -238,7 +238,7 @@ impl TenantStore {
             "SELECT {COLUMNS} FROM specs WHERE project_id = $1 ORDER BY created_at DESC"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(self.store.sqlite("specs")?)
         .await?
         .into_iter()
         .map(SpecRecord::try_from)
@@ -251,7 +251,7 @@ impl TenantStore {
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(self.store.sqlite("specs")?)
         .await?
         .ok_or(StoreError::NotFound("spec"))?
         .try_into()
@@ -263,7 +263,7 @@ impl TenantStore {
             sqlx::query_as("SELECT raw FROM specs WHERE project_id = $1 AND id = $2")
                 .bind(project_id.to_string())
                 .bind(id.to_string())
-                .fetch_optional(&self.store.pool)
+                .fetch_optional(self.store.sqlite("specs")?)
                 .await?;
         row.map(|(r,)| r).ok_or(StoreError::NotFound("spec"))
     }
@@ -286,7 +286,7 @@ impl TenantStore {
     pub async fn tool_names(&self, project_id: Uuid) -> Result<Vec<String>, StoreError> {
         let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM tools WHERE project_id = $1")
             .bind(project_id.to_string())
-            .fetch_all(&self.store.pool)
+            .fetch_all(self.store.sqlite("specs")?)
             .await?;
         Ok(rows.into_iter().map(|(n,)| n).collect())
     }

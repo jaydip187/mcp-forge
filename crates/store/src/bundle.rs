@@ -8,8 +8,8 @@ use forge_core::{AuthConfigInput, DbConnectionInput, ToolInput, ValidationErrors
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::connections::{insert_connection, new_connection};
-use crate::tools::{apply_input, insert_tool, new_tool_def, write_tool};
+use crate::connections::new_connection;
+use crate::tools::{apply_input, new_tool_def};
 use crate::{now, to_json, StoreError};
 
 /// What to do when an item with the same name already exists.
@@ -102,22 +102,23 @@ impl TenantStore {
             .iter()
             .map(|(n, a)| (n.clone(), a.id))
             .collect();
-        let mut tx = self.store.pool.begin().await?;
-
-        for a in auths {
-            match existing_auth.get(&a.name) {
-                Some(cur) if cur.kind == a.kind && cur.secret_ref == a.secret_ref => {
-                    report.auth_kept.push(a.name.clone());
-                }
-                Some(_) if policy == ConflictPolicy::Fail => {
-                    return Err(StoreError::Conflict(format!(
-                        "an auth config named `{}` already exists with different settings",
-                        a.name
-                    )));
-                }
-                Some(_) if policy == ConflictPolicy::Skip => report.auth_kept.push(a.name.clone()),
-                Some(cur) => {
-                    sqlx::query(
+        with_db!(self, |tx| {
+            for a in auths {
+                match existing_auth.get(&a.name) {
+                    Some(cur) if cur.kind == a.kind && cur.secret_ref == a.secret_ref => {
+                        report.auth_kept.push(a.name.clone());
+                    }
+                    Some(_) if policy == ConflictPolicy::Fail => {
+                        return Err(StoreError::Conflict(format!(
+                            "an auth config named `{}` already exists with different settings",
+                            a.name
+                        )));
+                    }
+                    Some(_) if policy == ConflictPolicy::Skip => {
+                        report.auth_kept.push(a.name.clone())
+                    }
+                    Some(cur) => {
+                        sqlx::query(
                         "UPDATE auth_configs SET kind = $1, secret_ref = $2, updated_at = $3 WHERE id = $4",
                     )
                     .bind(to_json(&a.kind))
@@ -126,19 +127,19 @@ impl TenantStore {
                     .bind(cur.id.to_string())
                     .execute(&mut *tx)
                     .await?;
-                    if cur.kind != a.kind {
-                        // Tokens belong to the old endpoints/client.
-                        sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = $1")
-                            .bind(cur.id.to_string())
-                            .execute(&mut *tx)
-                            .await?;
+                        if cur.kind != a.kind {
+                            // Tokens belong to the old endpoints/client.
+                            sqlx::query("DELETE FROM oauth_tokens WHERE auth_config_id = $1")
+                                .bind(cur.id.to_string())
+                                .execute(&mut *tx)
+                                .await?;
+                        }
+                        report.auth_updated.push(a.name.clone());
                     }
-                    report.auth_updated.push(a.name.clone());
-                }
-                None => {
-                    let id = Uuid::new_v4();
-                    let ts = now();
-                    sqlx::query(
+                    None => {
+                        let id = Uuid::new_v4();
+                        let ts = now();
+                        sqlx::query(
                         "INSERT INTO auth_configs (id, project_id, name, kind, secret_ref, created_at, updated_at) \
                          VALUES ($1, $2, $3, $4, $5, $6, $7)",
                     )
@@ -151,119 +152,121 @@ impl TenantStore {
                     .bind(ts)
                     .execute(&mut *tx)
                     .await?;
-                    auth_ids.insert(a.name.clone(), id);
-                    report.auth_created.push(a.name.clone());
+                        auth_ids.insert(a.name.clone(), id);
+                        report.auth_created.push(a.name.clone());
+                    }
                 }
             }
-        }
 
-        let mut conn_ids: HashMap<String, Uuid> = existing_conns
-            .iter()
-            .map(|(n, c)| (n.clone(), c.id))
-            .collect();
-        for c in conns {
-            match existing_conns.get(&c.name) {
-                Some(cur) if &cur.input() == c => report.connections_kept.push(c.name.clone()),
-                Some(_) if policy == ConflictPolicy::Fail => {
-                    return Err(StoreError::Conflict(format!(
-                        "a connection named `{}` already exists with different settings",
-                        c.name
-                    )));
-                }
-                Some(_) if policy == ConflictPolicy::Skip => {
-                    report.connections_kept.push(c.name.clone())
-                }
-                Some(cur) => {
-                    if cur.driver != c.driver {
+            let mut conn_ids: HashMap<String, Uuid> = existing_conns
+                .iter()
+                .map(|(n, c)| (n.clone(), c.id))
+                .collect();
+            for c in conns {
+                match existing_conns.get(&c.name) {
+                    Some(cur) if &cur.input() == c => report.connections_kept.push(c.name.clone()),
+                    Some(_) if policy == ConflictPolicy::Fail => {
                         return Err(StoreError::Conflict(format!(
-                            "connection `{}` exists with a different driver",
+                            "a connection named `{}` already exists with different settings",
                             c.name
                         )));
                     }
-                    let mut updated = new_connection(project_id, c);
-                    updated.id = cur.id;
-                    updated.created_at = cur.created_at;
-                    sqlx::query("DELETE FROM db_connections WHERE id = $1")
-                        .bind(cur.id.to_string())
-                        .execute(&mut *tx)
-                        .await?;
-                    insert_connection(&mut *tx, &updated).await?;
-                    report.connections_updated.push(c.name.clone());
-                }
-                None => {
-                    let created = new_connection(project_id, c);
-                    insert_connection(&mut *tx, &created).await?;
-                    conn_ids.insert(c.name.clone(), created.id);
-                    report.connections_created.push(c.name.clone());
-                }
-            }
-        }
-
-        let mut resolved = Vec::with_capacity(tools.len());
-        for (i, bt) in tools.iter().enumerate() {
-            let mut t = bt.input.clone();
-            let auth_ref = match &bt.auth {
-                None => None,
-                Some(name) => match auth_ids.get(name) {
-                    Some(id) => Some(*id),
-                    None => {
-                        errs.push(
-                            format!("tools[{i}].auth"),
-                            format!("no auth config named `{name}`"),
-                        );
-                        None
+                    Some(_) if policy == ConflictPolicy::Skip => {
+                        report.connections_kept.push(c.name.clone())
                     }
-                },
-            };
-            t.kind.set_auth_ref(auth_ref);
-            if t.kind.connection_ref().is_some() {
-                match bt.connection.as_ref().and_then(|n| conn_ids.get(n)) {
-                    Some(id) => t.kind.set_connection_ref(*id),
-                    None => errs.push(
-                        format!("tools[{i}].connection"),
-                        match &bt.connection {
-                            Some(n) => format!("no connection named `{n}`"),
-                            None => "database tools need `connection: <connection name>`".into(),
-                        },
-                    ),
+                    Some(cur) => {
+                        if cur.driver != c.driver {
+                            return Err(StoreError::Conflict(format!(
+                                "connection `{}` exists with a different driver",
+                                c.name
+                            )));
+                        }
+                        let mut updated = new_connection(project_id, c);
+                        updated.id = cur.id;
+                        updated.created_at = cur.created_at;
+                        sqlx::query("DELETE FROM db_connections WHERE id = $1")
+                            .bind(cur.id.to_string())
+                            .execute(&mut *tx)
+                            .await?;
+                        insert_connection!(&mut *tx, &updated);
+                        report.connections_updated.push(c.name.clone());
+                    }
+                    None => {
+                        let created = new_connection(project_id, c);
+                        insert_connection!(&mut *tx, &created);
+                        conn_ids.insert(c.name.clone(), created.id);
+                        report.connections_created.push(c.name.clone());
+                    }
                 }
             }
-            if let Err(e) = t.validate() {
-                for f in e.errors {
-                    errs.push(format!("tools[{i}].{}", f.field), f.message);
-                }
-            }
-            resolved.push(t);
-        }
-        if !errs.is_empty() {
-            return Err(errs.into());
-        }
 
-        for t in resolved {
-            match existing_tools.get(&t.name) {
-                Some(_) if policy == ConflictPolicy::Fail => {
-                    return Err(StoreError::Conflict(format!(
-                        "a tool named `{}` already exists in this project",
-                        t.name
-                    )));
+            let mut resolved = Vec::with_capacity(tools.len());
+            for (i, bt) in tools.iter().enumerate() {
+                let mut t = bt.input.clone();
+                let auth_ref = match &bt.auth {
+                    None => None,
+                    Some(name) => match auth_ids.get(name) {
+                        Some(id) => Some(*id),
+                        None => {
+                            errs.push(
+                                format!("tools[{i}].auth"),
+                                format!("no auth config named `{name}`"),
+                            );
+                            None
+                        }
+                    },
+                };
+                t.kind.set_auth_ref(auth_ref);
+                if t.kind.connection_ref().is_some() {
+                    match bt.connection.as_ref().and_then(|n| conn_ids.get(n)) {
+                        Some(id) => t.kind.set_connection_ref(*id),
+                        None => errs.push(
+                            format!("tools[{i}].connection"),
+                            match &bt.connection {
+                                Some(n) => format!("no connection named `{n}`"),
+                                None => {
+                                    "database tools need `connection: <connection name>`".into()
+                                }
+                            },
+                        ),
+                    }
                 }
-                Some(_) if policy == ConflictPolicy::Skip => {
-                    report.tools_skipped.push(t.name.clone())
+                if let Err(e) = t.validate() {
+                    for f in e.errors {
+                        errs.push(format!("tools[{i}].{}", f.field), f.message);
+                    }
                 }
-                Some(cur) => {
-                    let mut cur = cur.clone();
-                    apply_input(&mut cur, &t);
-                    write_tool(&mut *tx, &cur).await?;
-                    report.tools_updated.push(t.name.clone());
-                }
-                None => {
-                    let tool = new_tool_def(project_id, &t, forge_core::Source::Manual);
-                    insert_tool(&mut *tx, &tool).await?;
-                    report.tools_created.push(t.name.clone());
+                resolved.push(t);
+            }
+            if !errs.is_empty() {
+                return Err(errs.into());
+            }
+
+            for t in resolved {
+                match existing_tools.get(&t.name) {
+                    Some(_) if policy == ConflictPolicy::Fail => {
+                        return Err(StoreError::Conflict(format!(
+                            "a tool named `{}` already exists in this project",
+                            t.name
+                        )));
+                    }
+                    Some(_) if policy == ConflictPolicy::Skip => {
+                        report.tools_skipped.push(t.name.clone())
+                    }
+                    Some(cur) => {
+                        let mut cur = cur.clone();
+                        apply_input(&mut cur, &t);
+                        write_tool!(&mut *tx, &cur);
+                        report.tools_updated.push(t.name.clone());
+                    }
+                    None => {
+                        let tool = new_tool_def(project_id, &t, forge_core::Source::Manual);
+                        insert_tool!(&mut *tx, &tool);
+                        report.tools_created.push(t.name.clone());
+                    }
                 }
             }
-        }
-        tx.commit().await?;
-        Ok(report)
+            Ok(report)
+        })
     }
 }

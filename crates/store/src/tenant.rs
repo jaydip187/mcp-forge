@@ -13,7 +13,7 @@ use crate::Store;
 #[derive(Clone, Debug)]
 pub struct TenantStore {
     pub(crate) store: Store,
-    tenant: TenantId,
+    pub(crate) tenant: TenantId,
 }
 
 impl TenantStore {
@@ -24,10 +24,26 @@ impl TenantStore {
 
 impl Store {
     /// The handle for the single tenant of a self-hosted install.
+    ///
+    /// # Panics
+    /// On a hosted store: every request there must name its tenant.
     pub fn local(&self) -> TenantStore {
+        assert!(!self.is_hosted(), "Store::local on a hosted store");
         TenantStore {
             store: self.clone(),
             tenant: TenantId::LOCAL,
+        }
+    }
+
+    /// The handle for one tenant of a hosted store.
+    ///
+    /// # Panics
+    /// On a self-hosted store, which has only [`Store::local`].
+    pub fn tenant(&self, tenant: TenantId) -> TenantStore {
+        assert!(self.is_hosted(), "Store::tenant on a self-hosted store");
+        TenantStore {
+            store: self.clone(),
+            tenant,
         }
     }
 }

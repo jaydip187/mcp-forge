@@ -115,7 +115,7 @@ struct SessionRow {
 impl Store {
     pub async fn count_users(&self) -> Result<i64, StoreError> {
         let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-            .fetch_one(&self.pool)
+            .fetch_one(self.sqlite("accounts")?)
             .await?;
         Ok(n)
     }
@@ -124,7 +124,7 @@ impl Store {
         sqlx::query_as::<_, UserRow>(
             "SELECT id, username, role, created_at FROM users ORDER BY lower(username)",
         )
-        .fetch_all(&self.pool)
+        .fetch_all(self.sqlite("accounts")?)
         .await?
         .into_iter()
         .map(User::try_from)
@@ -164,7 +164,7 @@ impl Store {
         .bind(user.created_at)
         .bind(user.created_at)
         .bind(role.as_str())
-        .execute(&self.pool)
+        .execute(self.sqlite("accounts")?)
         .await
         .map_err(|e| on_unique(e, || format!("user `{username}` already exists")))?;
         Ok(user)
@@ -179,7 +179,7 @@ impl Store {
             "SELECT id, username, role, created_at, password_hash FROM users WHERE username = $1",
         )
         .bind(username)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("accounts")?)
         .await?;
         row.map(|(id, username, role, created_at, hash)| {
             Ok((
@@ -198,7 +198,7 @@ impl Store {
     pub async fn password_hash(&self, user_id: Uuid) -> Result<String, StoreError> {
         sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
             .bind(user_id.to_string())
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.sqlite("accounts")?)
             .await?
             .ok_or(StoreError::NotFound("user"))
     }
@@ -211,7 +211,7 @@ impl Store {
         password_hash: &str,
         keep: Option<&str>,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.sqlite("accounts")?.begin().await?;
         let done = sqlx::query(
             "UPDATE users SET password_hash = $1, password_changed_at = $2 WHERE id = $3",
         )
@@ -238,7 +238,7 @@ impl Store {
             "SELECT id, username, role, created_at FROM users WHERE username = $1",
         )
         .bind(username)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("accounts")?)
         .await?
         .map(User::try_from)
         .transpose()?
@@ -250,7 +250,7 @@ impl Store {
         }
         let done = sqlx::query("DELETE FROM users WHERE username = $1")
             .bind(username)
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("user"));
@@ -267,7 +267,7 @@ impl Store {
         .bind(user_id.to_string())
         .bind(ts)
         .bind(ts)
-        .execute(&self.pool)
+        .execute(self.sqlite("accounts")?)
         .await?;
         Ok(())
     }
@@ -278,7 +278,7 @@ impl Store {
              FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
         )
         .bind(token_hash)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("accounts")?)
         .await?;
         row.map(|r| {
             Ok(Session {
@@ -303,7 +303,7 @@ impl Store {
         sqlx::query("UPDATE sessions SET last_seen_at = $1 WHERE token_hash = $2")
             .bind(at)
             .bind(token_hash)
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         Ok(())
     }
@@ -311,7 +311,7 @@ impl Store {
     pub async fn delete_session(&self, token_hash: &str) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
             .bind(token_hash)
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         Ok(())
     }
@@ -325,7 +325,7 @@ impl Store {
         let done = sqlx::query("DELETE FROM sessions WHERE created_at < $1 OR last_seen_at < $2")
             .bind(created_before)
             .bind(seen_before)
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         Ok(done.rows_affected())
     }
@@ -365,7 +365,7 @@ impl Store {
             "SELECT key, failures, last_failure_at, locked_until FROM login_backoff WHERE key = $1",
         )
         .bind(key)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("accounts")?)
         .await?;
         Ok(row.map(Backoff::from))
     }
@@ -381,7 +381,7 @@ impl Store {
         .bind(i64::from(b.failures))
         .bind(b.last_failure_at)
         .bind(b.locked_until)
-        .execute(&self.pool)
+        .execute(self.sqlite("accounts")?)
         .await?;
         Ok(())
     }
@@ -389,7 +389,7 @@ impl Store {
     pub async fn delete_backoff(&self, key: &str) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM login_backoff WHERE key = $1")
             .bind(key)
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         Ok(())
     }
@@ -407,7 +407,7 @@ impl Store {
         )
         .bind(before)
         .bind(now)
-        .execute(&self.pool)
+        .execute(self.sqlite("accounts")?)
         .await?;
         Ok(done.rows_affected())
     }
@@ -417,7 +417,7 @@ impl Store {
     pub async fn count_admins(&self) -> Result<i64, StoreError> {
         Ok(
             sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-                .fetch_one(&self.pool)
+                .fetch_one(self.sqlite("accounts")?)
                 .await?,
         )
     }
@@ -427,7 +427,7 @@ impl Store {
             "SELECT id, username, role, created_at FROM users WHERE id = $1",
         )
         .bind(id.to_string())
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("accounts")?)
         .await?
         .ok_or(StoreError::NotFound("user"))?
         .try_into()
@@ -444,7 +444,7 @@ impl Store {
         sqlx::query("UPDATE users SET role = $1 WHERE id = $2")
             .bind(role.as_str())
             .bind(id.to_string())
-            .execute(&self.pool)
+            .execute(self.sqlite("accounts")?)
             .await?;
         Ok(User { role, ..user })
     }
@@ -467,14 +467,14 @@ impl Store {
                 .bind(user_id.to_string())
                 .bind(project_id.to_string())
                 .bind(a.as_str())
-                .execute(&self.pool)
+                .execute(self.sqlite("accounts")?)
                 .await?;
             }
             None => {
                 sqlx::query("DELETE FROM project_access WHERE user_id = $1 AND project_id = $2")
                     .bind(user_id.to_string())
                     .bind(project_id.to_string())
-                    .execute(&self.pool)
+                    .execute(self.sqlite("accounts")?)
                     .await?;
             }
         }
@@ -486,7 +486,7 @@ impl Store {
         let rows: Vec<(String, String)> =
             sqlx::query_as("SELECT project_id, level FROM project_access WHERE user_id = $1")
                 .bind(user_id.to_string())
-                .fetch_all(&self.pool)
+                .fetch_all(self.sqlite("accounts")?)
                 .await?;
         rows.into_iter()
             .map(|(p, l)| Ok((parse_id(&p)?, Access::parse(&l)?)))
@@ -506,7 +506,7 @@ impl TenantStore {
         )
         .bind(user_id.to_string())
         .bind(project_id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(self.store.sqlite("accounts")?)
         .await?;
         level.as_deref().map(Access::parse).transpose()
     }
@@ -526,7 +526,7 @@ impl TenantStore {
              WHERE u.role = 'admin' OR a.level IS NOT NULL ORDER BY lower(u.username)",
         )
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(self.store.sqlite("accounts")?)
         .await?
         .into_iter()
         .map(|r| {

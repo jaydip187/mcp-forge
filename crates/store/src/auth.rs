@@ -56,7 +56,8 @@ impl TenantStore {
             created_at: ts,
             updated_at: ts,
         };
-        sqlx::query(
+        with_db!(self, |conn| {
+            sqlx::query(
             "INSERT INTO auth_configs (id, project_id, name, kind, secret_ref, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
@@ -67,23 +68,24 @@ impl TenantStore {
         .bind(cfg.secret_ref.as_str())
         .bind(cfg.created_at)
         .bind(cfg.updated_at)
-        .execute(&self.store.pool)
+        .execute(&mut *conn)
         .await
-        .map_err(|e| on_unique(e, name_taken(&cfg.name)))?;
+        .map_err(|e| on_unique(e, name_taken(&cfg.name)))?.rows_affected()
+        });
         Ok(cfg)
     }
 
     pub async fn list_auth_configs(&self, project_id: Uuid) -> Result<Vec<AuthConfig>, StoreError> {
         self.ensure_project(project_id).await?;
-        sqlx::query_as::<_, AuthRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, AuthRow>(&format!(
             "SELECT {COLUMNS} FROM auth_configs WHERE project_id = $1 ORDER BY name"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(AuthConfig::try_from)
-        .collect()
+        .collect())
     }
 
     pub async fn get_auth_config(
@@ -91,15 +93,15 @@ impl TenantStore {
         project_id: Uuid,
         id: Uuid,
     ) -> Result<AuthConfig, StoreError> {
-        sqlx::query_as::<_, AuthRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, AuthRow>(&format!(
             "SELECT {COLUMNS} FROM auth_configs WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(&self.store.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("auth config"))?
-        .try_into()
+        .try_into())
     }
 
     pub async fn update_auth_config(
@@ -116,7 +118,7 @@ impl TenantStore {
         cfg.kind = input.kind.clone();
         cfg.secret_ref = input.secret_ref.clone();
         cfg.updated_at = now();
-        sqlx::query(
+        with_db!(self, |conn| sqlx::query(
             "UPDATE auth_configs SET name = $1, kind = $2, secret_ref = $3, updated_at = $4 \
              WHERE project_id = $5 AND id = $6",
         )
@@ -126,9 +128,10 @@ impl TenantStore {
         .bind(cfg.updated_at)
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .execute(&self.store.pool)
+        .execute(&mut *conn)
         .await
-        .map_err(|e| on_unique(e, name_taken(&cfg.name)))?;
+        .map_err(|e| on_unique(e, name_taken(&cfg.name)))?
+        .rows_affected());
         if reconnect {
             self.delete_oauth_token(id).await?;
         }
@@ -137,11 +140,12 @@ impl TenantStore {
 
     /// Fails with `Conflict` while any tool still references the config.
     pub async fn delete_auth_config(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {
-        let users: Vec<(String,)> =
-            sqlx::query_as("SELECT name FROM tools WHERE auth_ref = $1 ORDER BY name")
-                .bind(id.to_string())
-                .fetch_all(&self.store.pool)
-                .await?;
+        let users: Vec<(String,)> = with_db!(self, |conn| sqlx::query_as(
+            "SELECT name FROM tools WHERE auth_ref = $1 ORDER BY name"
+        )
+        .bind(id.to_string())
+        .fetch_all(&mut *conn)
+        .await?);
         if !users.is_empty() {
             let names: Vec<String> = users.into_iter().map(|(n,)| n).collect();
             return Err(StoreError::Conflict(format!(
@@ -149,19 +153,22 @@ impl TenantStore {
                 names.join(", ")
             )));
         }
-        let done = sqlx::query("DELETE FROM auth_configs WHERE project_id = $1 AND id = $2")
-            .bind(project_id.to_string())
-            .bind(id.to_string())
-            .execute(&self.store.pool)
-            .await
-            .map_err(|e| match &e {
-                // A tool grabbed the config between the check and the delete.
-                sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
-                    StoreError::Conflict("auth config is used by tools".into())
-                }
-                _ => StoreError::Db(e),
-            })?;
-        if done.rows_affected() == 0 {
+        let done = with_db!(self, |conn| sqlx::query(
+            "DELETE FROM auth_configs WHERE project_id = $1 AND id = $2"
+        )
+        .bind(project_id.to_string())
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| match &e {
+            // A tool grabbed the config between the check and the delete.
+            sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+                StoreError::Conflict("auth config is used by tools".into())
+            }
+            _ => StoreError::Db(e),
+        })?
+        .rows_affected());
+        if done == 0 {
             return Err(StoreError::NotFound("auth config"));
         }
         Ok(())

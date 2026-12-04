@@ -120,7 +120,7 @@ impl Store {
     ) -> Result<(OAuthClient, Option<String>), StoreError> {
         let ts = now();
         let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM oauth_clients")
-            .fetch_one(&self.pool)
+            .fetch_one(self.sqlite("MCP OAuth grants")?)
             .await?;
         if count >= MAX_CLIENTS {
             sqlx::query(
@@ -128,10 +128,10 @@ impl Store {
                  (SELECT client_id FROM oauth_grants)",
             )
             .bind(ts - Duration::days(1))
-            .execute(&self.pool)
+            .execute(self.sqlite("MCP OAuth grants")?)
             .await?;
             let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM oauth_clients")
-                .fetch_one(&self.pool)
+                .fetch_one(self.sqlite("MCP OAuth grants")?)
                 .await?;
             if count >= MAX_CLIENTS {
                 return Err(StoreError::Conflict(
@@ -157,7 +157,7 @@ impl Store {
         .bind(to_json(&client.redirect_uris))
         .bind(&client.auth_method)
         .bind(client.created_at)
-        .execute(&self.pool)
+        .execute(self.sqlite("MCP OAuth grants")?)
         .await?;
         Ok((client, secret))
     }
@@ -172,7 +172,7 @@ impl Store {
              FROM oauth_clients WHERE client_id = $1",
         )
         .bind(client_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("MCP OAuth grants")?)
         .await?
         .map(ClientRow::into_client)
         .transpose()
@@ -184,7 +184,7 @@ impl Store {
              WHERE {cond}"
         ))
         .bind(value)
-        .fetch_optional(&self.pool)
+        .fetch_optional(self.sqlite("MCP OAuth grants")?)
         .await?
         .map(OAuthGrant::try_from)
         .transpose()
@@ -211,7 +211,7 @@ impl Store {
             sqlx::query("UPDATE oauth_grants SET last_used_at = $1 WHERE id = $2")
                 .bind(ts)
                 .bind(g.id.to_string())
-                .execute(&self.pool)
+                .execute(self.sqlite("MCP OAuth grants")?)
                 .await?;
         }
         Ok(Some(g))
@@ -249,7 +249,7 @@ impl Store {
         .bind(ts)
         .bind(g.id.to_string())
         .bind(key_hash(refresh_token))
-        .execute(&self.pool)
+        .execute(self.sqlite("MCP OAuth grants")?)
         .await?;
         if done.rows_affected() == 0 {
             // Someone else used this refresh token at the same moment.
@@ -273,7 +273,7 @@ impl Store {
             sqlx::query("DELETE FROM oauth_grants WHERE access_hash = $1 OR refresh_hash = $2")
                 .bind(&h)
                 .bind(&h)
-                .execute(&self.pool)
+                .execute(self.sqlite("MCP OAuth grants")?)
                 .await?;
         Ok(done.rows_affected() > 0)
     }
@@ -307,7 +307,7 @@ impl TenantStore {
         .bind(key_hash(&refresh))
         .bind(ts + refresh_ttl)
         .bind(ts)
-        .execute(&self.store.pool)
+        .execute(self.store.sqlite("MCP OAuth grants")?)
         .await?;
         Ok(IssuedTokens {
             grant: self
@@ -327,7 +327,7 @@ impl TenantStore {
              WHERE g.project_id = $1 ORDER BY g.created_at DESC"
         ))
         .bind(project_id.to_string())
-        .fetch_all(&self.store.pool)
+        .fetch_all(self.store.sqlite("MCP OAuth grants")?)
         .await?
         .into_iter()
         .map(OAuthGrant::try_from)
@@ -338,7 +338,7 @@ impl TenantStore {
         let done = sqlx::query("DELETE FROM oauth_grants WHERE project_id = $1 AND id = $2")
             .bind(project_id.to_string())
             .bind(id.to_string())
-            .execute(&self.store.pool)
+            .execute(self.store.sqlite("MCP OAuth grants")?)
             .await?;
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound("connected app"));
