@@ -36,6 +36,7 @@ impl Harness {
             public_scheme: "https".into(),
             bootstrap_token: Some(BOOT.into()),
             purge_grace_days: 30,
+            ..Default::default()
         };
         let state = startup::prepare(&args).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -551,6 +552,14 @@ async fn openapi_document_lists_every_route() {
         ),
         ("post", "/operator/v1/templates"),
         ("get", "/operator/v1/templates/{template}/rollout"),
+        ("get", "/operator/v1/tenants/{tenant}/members"),
+        ("post", "/operator/v1/tenants/{tenant}/members"),
+        ("patch", "/operator/v1/tenants/{tenant}/members/{id}"),
+        ("delete", "/operator/v1/tenants/{tenant}/members/{id}"),
+        ("get", "/operator/v1/tenants/{tenant}/grants"),
+        ("delete", "/operator/v1/tenants/{tenant}/grants/{id}"),
+        ("post", "/operator/v1/tenants/{tenant}/embed-sessions"),
+        ("get", "/operator/v1/audit"),
         ("get", "/operator/v1/templates"),
         ("get", "/operator/v1/templates/{template}"),
         ("post", "/operator/v1/templates/{template}/versions"),

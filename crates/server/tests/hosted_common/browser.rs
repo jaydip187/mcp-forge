@@ -1,0 +1,188 @@
+//! A browser for sign-in flows: follows redirects across the hosted
+//! server's hosts (which it reaches over plain HTTP whatever the URL says),
+//! the mock IdP and back, keeping cookies per host and path.
+
+use std::sync::Mutex;
+
+use reqwest::header::{COOKIE, LOCATION, SET_COOKIE};
+use reqwest::Method;
+
+use super::{Hosted, BASE};
+
+pub struct Page {
+    pub status: u16,
+    /// Where the page was served from (as the server named it).
+    pub url: url::Url,
+    pub body: String,
+    pub location: Option<String>,
+}
+
+struct Cookie {
+    host: String,
+    path: String,
+    name: String,
+    value: String,
+}
+
+pub struct Browser {
+    client: reqwest::Client,
+    port: u16,
+    jar: Mutex<Vec<Cookie>>,
+    /// Every Set-Cookie header seen, in order.
+    pub set_cookies: Mutex<Vec<String>>,
+}
+
+impl Browser {
+    /// Reaches `BASE` and `{tenant}.BASE` for each of `tenants`.
+    pub fn new(h: &Hosted, tenants: &[&str]) -> Self {
+        let mut b = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve(BASE, h.addr);
+        for t in tenants {
+            b = b.resolve(&format!("{t}.{BASE}"), h.addr);
+        }
+        Self {
+            client: b.build().unwrap(),
+            port: h.addr.port(),
+            jar: Mutex::default(),
+            set_cookies: Mutex::default(),
+        }
+    }
+
+    fn ours(host: &str) -> bool {
+        host == BASE || host.ends_with(&format!(".{BASE}"))
+    }
+
+    /// The URL actually requested: ours over http on the test port.
+    fn wire(&self, u: &url::Url) -> String {
+        let mut w = u.clone();
+        if w.host_str().is_some_and(Self::ours) {
+            w.set_scheme("http").unwrap();
+            w.set_port(Some(self.port)).unwrap();
+        }
+        w.to_string()
+    }
+
+    fn cookie_header(&self, u: &url::Url) -> Option<String> {
+        let host = u.host_str()?;
+        let jar = self.jar.lock().unwrap();
+        let v: Vec<String> = jar
+            .iter()
+            .filter(|c| c.host == host && u.path().starts_with(&c.path))
+            .map(|c| format!("{}={}", c.name, c.value))
+            .collect();
+        (!v.is_empty()).then(|| v.join("; "))
+    }
+
+    fn keep(&self, u: &url::Url, header: &str) {
+        self.set_cookies.lock().unwrap().push(header.to_owned());
+        let mut parts = header.split(';').map(str::trim);
+        let Some((name, value)) = parts.next().and_then(|nv| nv.split_once('=')) else {
+            return;
+        };
+        let mut path = "/".to_owned();
+        let mut gone = value.is_empty();
+        for a in parts {
+            let lower = a.to_ascii_lowercase();
+            if let Some(p) = lower.strip_prefix("path=") {
+                path = a[5..5 + p.len()].to_owned();
+            }
+            if lower == "max-age=0" {
+                gone = true;
+            }
+        }
+        let host = u.host_str().unwrap_or_default().to_owned();
+        let mut jar = self.jar.lock().unwrap();
+        jar.retain(|c| !(c.host == host && c.path == path && c.name == name));
+        if !gone {
+            jar.push(Cookie {
+                host,
+                path,
+                name: name.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+    }
+
+    /// Sends a cookie as if this browser had received it (to try one
+    /// somewhere it doesn't belong).
+    pub fn plant(&self, host: &str, path: &str, name: &str, value: &str) {
+        self.jar.lock().unwrap().push(Cookie {
+            host: host.into(),
+            path: path.into(),
+            name: name.into(),
+            value: value.into(),
+        });
+    }
+
+    /// The value of the cookie `name` this browser holds for `host`.
+    pub fn cookie(&self, host: &str, name: &str) -> Option<String> {
+        self.jar
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.host == host && c.name == name)
+            .map(|c| c.value.clone())
+    }
+
+    /// One request, no redirects followed.
+    pub async fn send(&self, method: Method, url: &str, form: Option<&[(&str, &str)]>) -> Page {
+        let u = url::Url::parse(url).unwrap();
+        let mut req = self.client.request(method, self.wire(&u));
+        if let Some(c) = self.cookie_header(&u) {
+            req = req.header(COOKIE, c);
+        }
+        if let Some(f) = form {
+            let body = url::form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(f.iter())
+                .finish();
+            req = req
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    "application/x-www-form-urlencoded",
+                )
+                .body(body);
+        }
+        let r = req.send().await.unwrap();
+        for h in r.headers().get_all(SET_COOKIE) {
+            self.keep(&u, h.to_str().unwrap());
+        }
+        let location = r
+            .headers()
+            .get(LOCATION)
+            .map(|l| u.join(l.to_str().unwrap()).unwrap().to_string());
+        Page {
+            status: r.status().as_u16(),
+            url: u,
+            location,
+            body: r.text().await.unwrap_or_default(),
+        }
+    }
+
+    pub async fn get(&self, url: &str) -> Page {
+        self.send(Method::GET, url, None).await
+    }
+
+    /// GET `url` and follow redirects until a page that isn't one, or until
+    /// `stop` says to stop before requesting a URL (returned as `location`).
+    pub async fn follow_until(&self, url: &str, stop: impl Fn(&url::Url) -> bool) -> Page {
+        let mut next = url.to_owned();
+        for _ in 0..15 {
+            let p = self.get(&next).await;
+            match &p.location {
+                Some(l) if (300..400).contains(&p.status) => {
+                    if stop(&url::Url::parse(l).unwrap()) {
+                        return p;
+                    }
+                    next = l.clone();
+                }
+                _ => return p,
+            }
+        }
+        panic!("too many redirects from {url}");
+    }
+
+    pub async fn follow(&self, url: &str) -> Page {
+        self.follow_until(url, |_| false).await
+    }
+}

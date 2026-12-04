@@ -1,6 +1,9 @@
 //! A hosted server on the Postgres test database, driven over HTTP only.
 #![allow(dead_code)]
 
+pub mod browser;
+pub mod mock_idp;
+
 use std::net::SocketAddr;
 
 use mcp_forge::hosted::{router, startup, HostedArgs, HostedState};
@@ -26,6 +29,19 @@ impl Hosted {
     /// tools may reach loopback (for a local mock upstream); otherwise the
     /// hosted egress guard is the real one.
     pub async fn start(db: &str, open_egress: bool) -> Option<Self> {
+        Self::start_with(db, open_egress, None).await
+    }
+
+    /// [`start`](Self::start) signing people in at `idp`.
+    pub async fn start_oidc(db: &str, idp: &mock_idp::MockIdp) -> Option<Self> {
+        Self::start_with(db, false, Some(idp)).await
+    }
+
+    async fn start_with(
+        db: &str,
+        open_egress: bool,
+        idp: Option<&mock_idp::MockIdp>,
+    ) -> Option<Self> {
         forge_store::pg_test::store(db).await?;
         let kek = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(kek.path(), "5e".repeat(32)).unwrap();
@@ -37,6 +53,10 @@ impl Hosted {
             public_scheme: "https".into(),
             bootstrap_token: Some(BOOT.into()),
             purge_grace_days: 30,
+            oidc_issuer: idp.map(|i| i.issuer()),
+            oidc_client_id: idp.map(|_| mock_idp::CLIENT_ID.into()),
+            oidc_client_secret: idp.map(|_| mock_idp::CLIENT_SECRET.into()),
+            oidc_scopes: None,
         };
         let mut state = startup::prepare(&args).await.unwrap();
         if open_egress {

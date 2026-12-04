@@ -51,6 +51,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::templates::api::router())
+        .merge(super::people_api::router())
 }
 
 /// An operator API failure, in the API's error shape.
@@ -197,21 +198,29 @@ impl FromRequestParts<HostedState> for Operator {
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(str::trim)
             .ok_or(OpError::Unauthorized)?;
-        if let Some(boot) = &state.cfg.bootstrap_token {
-            if same_secret(boot.as_bytes(), token.as_bytes()) {
-                return Ok(Self {
-                    name: "bootstrap".into(),
-                    scopes: None,
-                });
+        let op = 'found: {
+            if let Some(boot) = &state.cfg.bootstrap_token {
+                if same_secret(boot.as_bytes(), token.as_bytes()) {
+                    break 'found Self {
+                        name: "bootstrap".into(),
+                        scopes: None,
+                    };
+                }
+            }
+            match state.store.operator().find_operator_token(token).await? {
+                Some(t) => Self {
+                    name: t.name,
+                    scopes: Some(t.scopes),
+                },
+                None => return Err(OpError::Unauthorized),
+            }
+        };
+        if let Some(actor) = parts.extensions.get::<super::people_api::AuditActor>() {
+            if let Ok(mut a) = actor.0.lock() {
+                *a = Some(op.creator());
             }
         }
-        match state.store.operator().find_operator_token(token).await? {
-            Some(t) => Ok(Self {
-                name: t.name,
-                scopes: Some(t.scopes),
-            }),
-            None => Err(OpError::Unauthorized),
-        }
+        Ok(op)
     }
 }
 

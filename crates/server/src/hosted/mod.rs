@@ -1,11 +1,14 @@
 //! Hosted mode (`serve --mode hosted`): many tenants on one Postgres
-//! database. Headless in Phase 1: MCP endpoints and the operator API only,
-//! no web UI, `/api` or OAuth endpoints.
+//! database. No web UI yet: MCP endpoints, the operator API, sign-in and
+//! the per-tenant OAuth server, with small server-rendered pages.
 
 pub mod limits;
 pub mod mcp;
 pub mod operator_api;
+pub(crate) mod pages;
+pub mod people_api;
 pub mod resolve;
+pub mod signin;
 pub mod startup;
 pub mod templates;
 
@@ -57,6 +60,22 @@ pub struct HostedArgs {
     /// Days a deleted tenant's data is kept before it is purged.
     #[arg(long, env = "MCP_FORGE_PURGE_GRACE_DAYS", default_value_t = 30)]
     pub purge_grace_days: u32,
+    /// The operator's OpenID Connect provider, for signing people in.
+    #[arg(long, env = "MCP_FORGE_OIDC_ISSUER")]
+    pub oidc_issuer: Option<String>,
+    #[arg(long, env = "MCP_FORGE_OIDC_CLIENT_ID")]
+    pub oidc_client_id: Option<String>,
+    /// Environment only: flags show up in process lists.
+    #[arg(
+        long,
+        env = "MCP_FORGE_OIDC_CLIENT_SECRET",
+        hide = true,
+        hide_env_values = true
+    )]
+    pub oidc_client_secret: Option<String>,
+    /// Scopes asked for at sign-in (default `openid email profile`).
+    #[arg(long, env = "MCP_FORGE_OIDC_SCOPES")]
+    pub oidc_scopes: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -99,19 +118,55 @@ pub struct HostedState {
     pub limits: Arc<forge_hosted::limits::TenantLimits>,
     /// Template rollouts in progress.
     pub rollouts: Arc<templates::rollout::Rollouts>,
+    /// The operator's identity provider; without it only embed links sign
+    /// people in.
+    pub oidc: Option<Arc<signin::Oidc>>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
 pub fn router(state: HostedState) -> Router {
+    let audit = axum::middleware::from_fn_with_state(state.clone(), people_api::audit_layer);
     Router::new()
         .route("/healthz", get(healthz))
         .route("/livez", get(livez))
         .route("/mcp/{slug}", any(mcp::handle_subdomain))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
-        .nest("/operator/v1", operator_api::router())
+        .nest("/operator/v1", operator_api::router().route_layer(audit))
+        .merge(signin::router())
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// The tenant's public origin with subdomain routing.
+pub fn public_origin(cfg: &HostedConfig, tenant_slug: &str) -> String {
+    format!("{}://{tenant_slug}.{}", cfg.public_scheme, cfg.base_domain)
+}
+
+/// The tenant's public origin with path routing (`/t/{tenant}` on the base domain).
+pub fn path_origin(cfg: &HostedConfig, tenant_slug: &str) -> String {
+    format!(
+        "{}://{}/t/{tenant_slug}",
+        cfg.public_scheme, cfg.base_domain
+    )
+}
+
+/// `p` when it is a path on this host: one leading `/`, not `//` or `/\`
+/// (also once percent-decoded), no control characters. Anything else
+/// could send the browser to another site.
+pub fn safe_path(p: &str) -> Option<&str> {
+    let decoded: String =
+        url::form_urlencoded::parse(format!("x={}", p.replace('+', "%2B")).as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())?;
+    let ok = |s: &str| {
+        s.starts_with('/')
+            && !s.starts_with("//")
+            && !s.starts_with("/\\")
+            && !s.chars().any(|c| c.is_control())
+            && s.len() <= 2048
+    };
+    (ok(p) && ok(&decoded)).then_some(p)
 }
 
 /// A JSON error body in the shape the rest of the API uses.
@@ -166,6 +221,9 @@ fn spawn_purger(state: &HostedState) {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(tenants = n, "purged deleted tenants"),
                 Err(e) => tracing::error!(error = %e, "could not purge deleted tenants"),
+            }
+            if let Err(e) = op.purge_expired_people().await {
+                tracing::error!(error = %e, "could not purge expired sessions and sign-ins");
             }
             tokio::select! {
                 () = stop.cancelled() => break,

@@ -24,6 +24,7 @@ async fn args() -> Option<(HostedArgs, tempfile::NamedTempFile)> {
             public_scheme: "https".into(),
             bootstrap_token: None,
             purge_grace_days: 30,
+            ..Default::default()
         },
         kek,
     ))

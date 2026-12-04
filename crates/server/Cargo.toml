@@ -57,6 +57,8 @@ wiremock.workspace = true
 tempfile.workspace = true
 sqlx.workspace = true
 tower = { version = "0.5", features = ["util"] }
+ring.workspace = true
+base64 = "0.22"
 
 # Released with cargo-dist even though it isn't published to crates.io.
 [package.metadata.dist]

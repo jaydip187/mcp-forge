@@ -71,6 +71,7 @@ impl Harness {
             public_scheme: "http".into(),
             bootstrap_token: None,
             purge_grace_days: 30,
+            ..Default::default()
         };
         let mut state = startup::prepare(&args).await.unwrap();
         if open_egress {

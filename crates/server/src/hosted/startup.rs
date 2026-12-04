@@ -112,7 +112,24 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         store.clone(),
         limits.clone(),
     ));
+    let oidc = match (&args.oidc_issuer, &args.oidc_client_id, &args.oidc_client_secret) {
+        (None, None, None) => None,
+        (Some(i), Some(c), Some(sec)) => Some(Arc::new(
+            super::signin::Oidc::discover(
+                i,
+                c,
+                sec,
+                args.oidc_scopes.as_deref().unwrap_or("openid email profile"),
+            )
+            .await
+            .context("setting up OIDC sign-in (MCP_FORGE_OIDC_ISSUER)")?,
+        )),
+        _ => bail!(
+            "OIDC sign-in needs MCP_FORGE_OIDC_ISSUER, MCP_FORGE_OIDC_CLIENT_ID and              MCP_FORGE_OIDC_CLIENT_SECRET together"
+        ),
+    };
     Ok(HostedState {
+        oidc,
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
         store,
