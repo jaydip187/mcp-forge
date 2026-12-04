@@ -49,6 +49,7 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         public_scheme: args.public_scheme.clone(),
         bootstrap_token: args.bootstrap_token.clone(),
         purge_grace: Duration::from_secs(u64::from(args.purge_grace_days) * 86_400),
+        trusted_proxies: args.trusted_proxies.clone(),
     })
 }
 
@@ -125,7 +126,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
             .context("setting up OIDC sign-in (MCP_FORGE_OIDC_ISSUER)")?,
         )),
         _ => bail!(
-            "OIDC sign-in needs MCP_FORGE_OIDC_ISSUER, MCP_FORGE_OIDC_CLIENT_ID and              MCP_FORGE_OIDC_CLIENT_SECRET together"
+            "OIDC sign-in needs MCP_FORGE_OIDC_ISSUER, MCP_FORGE_OIDC_CLIENT_ID and MCP_FORGE_OIDC_CLIENT_SECRET together"
         ),
     };
     Ok(HostedState {

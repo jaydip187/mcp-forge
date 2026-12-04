@@ -272,13 +272,15 @@ impl TenantStore {
     }
 
     /// The membership for a signed-in identity: by link, else by IdP
-    /// subject (when the identity is from `issuer_for_subject`), else by
-    /// email, only when the provider verified it. A match is linked.
+    /// subject (only when the identity is from `subject_issuer`, the
+    /// operator's IdP; embed identities never match subject rows), else by
+    /// `verified_email`, the email this sign-in's provider verified. A
+    /// match is linked.
     pub async fn member_for_identity(
         &self,
         identity: &Identity,
-        issuer_for_subject: &str,
-        email_verified: bool,
+        subject_issuer: Option<&str>,
+        verified_email: Option<&str>,
     ) -> Result<Option<Member>, StoreError> {
         let mut tx = self.pg_tx().await?;
         let id = identity.id.to_string();
@@ -287,7 +289,7 @@ impl TenantStore {
             return Ok(Some(m));
         }
         let mut found = None;
-        if identity.issuer == issuer_for_subject {
+        if subject_issuer == Some(identity.issuer.as_str()) {
             found = member_where(
                 &mut tx,
                 "subject = $1 AND identity_id IS NULL",
@@ -295,8 +297,8 @@ impl TenantStore {
             )
             .await?;
         }
-        if found.is_none() && email_verified {
-            if let Some(email) = &identity.email {
+        if found.is_none() {
+            if let Some(email) = verified_email {
                 found = member_where(
                     &mut tx,
                     "lower(email) = lower($1) AND identity_id IS NULL",

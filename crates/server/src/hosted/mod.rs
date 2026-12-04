@@ -77,6 +77,10 @@ pub struct HostedArgs {
     /// Scopes asked for at sign-in (default `openid email profile`).
     #[arg(long, env = "MCP_FORGE_OIDC_SCOPES")]
     pub oidc_scopes: Option<String>,
+    /// Proxies in front of mcp-forge whose `X-Forwarded-For` is believed
+    /// (comma-separated addresses), for per-client rate limits.
+    #[arg(long, env = "MCP_FORGE_TRUSTED_PROXIES", value_delimiter = ',')]
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 /// Validated hosted settings.
@@ -87,6 +91,7 @@ pub struct HostedConfig {
     pub public_scheme: String,
     pub bootstrap_token: Option<String>,
     pub purge_grace: Duration,
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -99,6 +104,7 @@ impl std::fmt::Debug for HostedConfig {
                 &self.bootstrap_token.as_ref().map(|_| "<set>"),
             )
             .field("purge_grace", &self.purge_grace)
+            .field("trusted_proxies", &self.trusted_proxies)
             .finish()
     }
 }

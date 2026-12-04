@@ -65,6 +65,7 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_OIDC_ISSUER` | your identity provider's issuer URL, for signing people in (optional; see [Sign-in and OAuth](#sign-in-and-oauth)) |
 | `MCP_FORGE_OIDC_CLIENT_ID`, `MCP_FORGE_OIDC_CLIENT_SECRET` | the client mcp-forge signs in as; all three OIDC settings go together |
 | `MCP_FORGE_OIDC_SCOPES` | scopes to ask for (default `openid email profile`) |
+| `MCP_FORGE_TRUSTED_PROXIES` | comma-separated addresses of your load balancer or proxy; their `X-Forwarded-For` names the client for per-client rate limits |
 
 Put TLS in front of it (a load balancer or reverse proxy). To try it on one machine, use
 [`deploy/compose.hosted.yml`](compose.hosted.yml): Postgres plus mcp-forge with path
@@ -295,7 +296,8 @@ member who may use that MCP server. Access tokens last an hour and refresh for 3
 it, last used); `DELETE /tenants/{tenant}/grants/{id}` disconnects one. A tenant can limit the
 redirect hosts clients may register with its policy, for example
 `"policy": {"oauth": {"redirect_hosts": ["claude.ai"]}}`. Client registration is rate limited
-(10 a minute per address, 100 an hour per tenant).
+(10 a minute per address, 100 an hour per tenant); behind a proxy, set
+`MCP_FORGE_TRUSTED_PROXIES` so addresses are the clients', not the proxy's.
 
 **Audit log.** `GET /audit?tenant=acme` (scope `audit:read`) lists every change made through
 the operator API (who, which route, which tenant, never the request body) and every approval

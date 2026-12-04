@@ -191,13 +191,10 @@ impl TenantStore {
         };
         let secret = (auth_method != "none").then(|| random_secret(SECRET_PREFIX));
         with_db!(self, |conn| {
-            sqlx::query(
-                "DELETE FROM oauth_clients WHERE created_at < $1 AND client_id NOT IN \
-                 (SELECT client_id FROM oauth_grants)",
-            )
-            .bind(ts - Duration::days(1))
-            .execute(&mut *conn)
-            .await?;
+            sqlx::query("DELETE FROM oauth_clients WHERE created_at < $1 AND NOT granted")
+                .bind(ts - Duration::days(1))
+                .execute(&mut *conn)
+                .await?;
             let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM oauth_clients")
                 .fetch_one(&mut *conn)
                 .await?;
@@ -207,8 +204,8 @@ impl TenantStore {
                 ));
             }
             sqlx::query(
-                "INSERT INTO oauth_clients (client_id, secret_hash, name, redirect_uris, auth_method, created_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO oauth_clients (client_id, secret_hash, name, redirect_uris, auth_method, created_at, granted) \
+                 VALUES ($1, $2, $3, $4, $5, $6, FALSE)",
             )
             .bind(&client.client_id)
             .bind(secret.as_deref().map(key_hash))
@@ -339,6 +336,10 @@ impl TenantStore {
         let access = random_secret(ACCESS_PREFIX);
         let refresh = random_secret(REFRESH_PREFIX);
         let grant = with_db!(self, |conn| {
+            sqlx::query("UPDATE oauth_clients SET granted = TRUE WHERE client_id = $1")
+                .bind(client_id)
+                .execute(&mut *conn)
+                .await?;
             sqlx::query(
                 "INSERT INTO oauth_grants (id, client_id, project_id, approved_by, subject, access_hash, \
                  access_expires_at, refresh_hash, refresh_expires_at, created_at) \

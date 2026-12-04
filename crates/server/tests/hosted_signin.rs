@@ -289,3 +289,35 @@ async fn path_routing_session_is_tenant_bound() {
         200
     );
 }
+
+#[tokio::test]
+async fn callback_needs_the_browser_that_started() {
+    let Some((h, idp)) = setup().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let email = format!("{}@acme.test", uniq("mallory"));
+    member(&h, &t, json!({ "email": email, "role": "member" })).await;
+    idp.sign_in_as(&uniq("sub"), Some(&email), true);
+    // The attacker signs in but doesn't finish; the victim gets the link.
+    let attacker = Browser::new(&h, &[&t]);
+    let at_callback = attacker
+        .follow_until(&format!("https://{t}.{BASE}/auth/login"), |u| {
+            u.path() == "/auth/oidc/callback"
+        })
+        .await;
+    let link = at_callback.location.unwrap();
+    let victim = Browser::new(&h, &[&t]);
+    let page = victim.follow(&link).await;
+    assert_eq!(page.status, 400, "{}", page.body);
+    assert!(victim
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_none());
+    // In the browser that started it, the same kind of link works.
+    let b = Browser::new(&h, &[&t]);
+    let page = b.follow(&format!("https://{t}.{BASE}/auth/login")).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(b
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_some());
+}

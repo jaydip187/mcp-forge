@@ -6,7 +6,7 @@
 //! ([`crate::oauth_core`]); pending requests and codes live in Postgres.
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration as StdDuration, Instant};
 
@@ -217,10 +217,12 @@ async fn register(
     State(s): State<HostedState>,
     site: Site,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
+    let client = client_ip(peer.ip(), &headers, &s.cfg.trusted_proxies);
     let keys = [
-        (format!("ip:{}", peer.ip()), REGISTER_PER_IP),
+        (format!("ip:{client}"), REGISTER_PER_IP),
         (format!("tenant:{}", site.tenant.id.0), REGISTER_PER_TENANT),
     ];
     if let Err(wait) = s.register_limits.take(&keys) {
@@ -267,6 +269,26 @@ async fn revoke(
     Form(form): Form<TokenForm>,
 ) -> Response {
     oauth_core::revoke(&s.store.tenant(site.tenant.id), &headers, &form).await
+}
+
+/// The address a request came from: the peer, or, when the peer is a
+/// trusted proxy, the last `X-Forwarded-For` address that isn't one.
+fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpAddr]) -> IpAddr {
+    if !trusted.contains(&peer) {
+        return peer;
+    }
+    let forwarded: Vec<IpAddr> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|a| a.trim().parse().ok())
+        .collect();
+    forwarded
+        .into_iter()
+        .rev()
+        .find(|a| !trusted.contains(a))
+        .unwrap_or(peer)
 }
 
 // ---- authorize and consent -----------------------------------------------------

@@ -129,7 +129,7 @@ async fn members_by_email_or_subject() {
         .await
         .unwrap();
     let m = ts
-        .member_for_identity(&who, ISS, false)
+        .member_for_identity(&who, Some(ISS), None)
         .await
         .unwrap()
         .unwrap();
@@ -139,7 +139,7 @@ async fn members_by_email_or_subject() {
     let other = op.upsert_identity("embed", &sub, None, None).await.unwrap();
     assert_ne!(other.id, who.id);
     assert!(ts
-        .member_for_identity(&other, ISS, false)
+        .member_for_identity(&other, Some(ISS), None)
         .await
         .unwrap()
         .is_none());
@@ -177,22 +177,90 @@ async fn email_links_only_when_verified() {
         .await
         .unwrap();
     assert!(ts
-        .member_for_identity(&id, ISS, false)
+        .member_for_identity(&id, Some(ISS), None)
         .await
         .unwrap()
         .is_none());
     let m = ts
-        .member_for_identity(&id, ISS, true)
+        .member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .unwrap();
     assert_eq!(m.identity_id, Some(id.id));
     // Linked now: found by identity even without the verified flag.
     assert!(ts
-        .member_for_identity(&id, ISS, false)
+        .member_for_identity(&id, Some(ISS), None)
         .await
         .unwrap()
         .is_some());
+}
+
+#[tokio::test]
+async fn subject_rows_are_for_the_idp_only() {
+    let Some(store) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&store).await;
+    let ts = store.tenant(t);
+    let sub = uniq("auth0|");
+    ts.add_member(
+        &NewMember {
+            email: None,
+            subject: Some(sub.clone()),
+            role: MemberRole::Member,
+            projects: None,
+        },
+        "op",
+    )
+    .await
+    .unwrap();
+    // An embed identity with the same subject doesn't take the row.
+    let embed = store
+        .operator()
+        .upsert_identity("embed", &sub, None, None)
+        .await
+        .unwrap();
+    assert!(ts
+        .member_for_identity(&embed, None, None)
+        .await
+        .unwrap()
+        .is_none());
+    // The IdP identity still gets it.
+    let idp = store
+        .operator()
+        .upsert_identity(ISS, &sub, None, None)
+        .await
+        .unwrap();
+    let m = ts
+        .member_for_identity(&idp, Some(ISS), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(m.identity_id, Some(idp.id));
+}
+
+#[tokio::test]
+async fn only_the_verified_email_links() {
+    let Some(store) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&store).await;
+    let ts = store.tenant(t);
+    let email = format!("{}@acme.test", uniq("bo"));
+    ts.add_member(&by_email(&email, MemberRole::Member), "op")
+        .await
+        .unwrap();
+    // The stored email is the member's, but this sign-in verified none.
+    let id = store
+        .operator()
+        .upsert_identity(ISS, &uniq("s"), Some(&email), None)
+        .await
+        .unwrap();
+    assert!(ts
+        .member_for_identity(&id, Some(ISS), None)
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -220,14 +288,14 @@ async fn members_are_tenant_scoped() {
         .unwrap();
     assert!(store
         .tenant(b)
-        .member_for_identity(&id, ISS, true)
+        .member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .is_none());
     // Sessions too: a token made for A isn't valid at B.
     store
         .tenant(a)
-        .member_for_identity(&id, ISS, true)
+        .member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .unwrap();
@@ -254,7 +322,7 @@ async fn removing_a_member_ends_sessions_and_grants() {
         .upsert_identity(ISS, &uniq("s"), Some(&email), None)
         .await
         .unwrap();
-    ts.member_for_identity(&id, ISS, true)
+    ts.member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .unwrap();
@@ -286,7 +354,7 @@ async fn narrowing_projects_revokes_grants() {
         .upsert_identity(ISS, &uniq("s"), Some(&email), None)
         .await
         .unwrap();
-    ts.member_for_identity(&id, ISS, true)
+    ts.member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .unwrap();
@@ -327,7 +395,7 @@ async fn sessions_expire_idle_and_absolute() {
         .upsert_identity(ISS, &uniq("s"), Some(&email), None)
         .await
         .unwrap();
-    ts.member_for_identity(&id, ISS, true)
+    ts.member_for_identity(&id, Some(ISS), id.email.as_deref())
         .await
         .unwrap()
         .unwrap();

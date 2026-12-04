@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use super::resolve::{resolve_tenant, Resolved};
 use super::{error, pages, path_origin, public_origin, safe_path, HostedState};
+use crate::security::constant_time_eq;
 
 /// Issuer recorded for people signed in through an embed link.
 pub const EMBED_ISSUER: &str = "embed";
@@ -373,7 +374,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
             return pages::internal(&site.tenant.name);
         }
     };
-    see_other(&authorize_url(
+    let mut r = see_other(&authorize_url(
         &oidc.authorization_endpoint,
         &oidc.client_id,
         &callback_uri(&s),
@@ -381,7 +382,36 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         &state,
         &nonce,
         &pkce_challenge(&verifier),
+    ));
+    // Binds the state to this browser: the callback only finishes a sign-in
+    // started here, so nobody can sign someone else in as themselves.
+    r.headers_mut().append(
+        SET_COOKIE,
+        login_cookie(&s, site.path_routed, Some(&forge_store::key_hash(&state))),
+    );
+    r
+}
+
+const LOGIN_COOKIE: &str = "forge_login";
+
+/// The cookie that ties a sign-in to the browser that started it, sent only
+/// to the callback on the base domain (`None` clears it).
+fn login_cookie(s: &HostedState, path_routed: bool, value: Option<&str>) -> HeaderValue {
+    // A tenant subdomain sets it for the base domain; a path-routed site
+    // is already on it.
+    let domain = if path_routed {
+        String::new()
+    } else {
+        format!("; Domain={}", s.cfg.base_domain)
+    };
+    let (value, age) = match value {
+        Some(v) => (v, 600),
+        None => ("", 0),
+    };
+    HeaderValue::from_str(&format!(
+        "{LOGIN_COOKIE}={value}; Path=/auth/oidc/callback{domain}; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"
     ))
+    .expect("cookie header is ASCII")
 }
 
 fn callback_uri(s: &HostedState) -> String {
@@ -418,6 +448,12 @@ async fn callback(
     let Some(state) = q.state.as_deref() else {
         return pages::expired(generic);
     };
+    let started_here = cookie(&headers, LOGIN_COOKIE)
+        .is_some_and(|c| constant_time_eq(c.as_bytes(), forge_store::key_hash(state).as_bytes()));
+    if !started_here {
+        tracing::info!("sign-in callback from a browser that didn't start it");
+        return pages::expired(generic);
+    }
     let (tenant_id, data) = match s.store.operator().take_pending_any("login", state).await {
         Ok(Some(v)) => v,
         Ok(None) => return pages::expired(generic),
@@ -484,7 +520,11 @@ async fn callback(
     };
     let ts = s.store.tenant(tenant.id);
     match ts
-        .member_for_identity(&identity, &oidc.issuer, claims.email_verified)
+        .member_for_identity(
+            &identity,
+            Some(&oidc.issuer),
+            claims.email.as_deref().filter(|_| claims.email_verified),
+        )
         .await
     {
         Ok(Some(_)) => {}
@@ -522,7 +562,10 @@ async fn callback(
         Err(_) => return pages::internal(&name),
     };
     u.query_pairs_mut().append_pair("code", &code);
-    see_other(u.as_str())
+    let mut r = see_other(u.as_str());
+    r.headers_mut()
+        .append(SET_COOKIE, login_cookie(&s, path_routed, None));
+    r
 }
 
 /// Starts a session on `site` and sends the browser on.
@@ -635,7 +678,8 @@ async fn embed(State(s): State<HostedState>, site: Site, Query(q): Query<EmbedQu
             .put_identity_member(&identity, role, field("by").unwrap_or("operator:embed"))
             .await
             .map(Some),
-        None => ts.member_for_identity(&identity, EMBED_ISSUER, false).await,
+        // Without a role, only someone this link already made a member.
+        None => ts.member_for_identity(&identity, None, None).await,
     };
     match member {
         Ok(Some(_)) => {}

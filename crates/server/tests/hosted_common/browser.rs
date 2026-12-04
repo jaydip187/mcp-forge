@@ -19,6 +19,8 @@ pub struct Page {
 
 struct Cookie {
     host: String,
+    /// Set with `Domain=`: also sent to its subdomains.
+    domain: bool,
     path: String,
     name: String,
     value: String,
@@ -68,7 +70,10 @@ impl Browser {
         let jar = self.jar.lock().unwrap();
         let v: Vec<String> = jar
             .iter()
-            .filter(|c| c.host == host && u.path().starts_with(&c.path))
+            .filter(|c| {
+                (c.host == host || (c.domain && host.ends_with(&format!(".{}", c.host))))
+                    && u.path().starts_with(&c.path)
+            })
             .map(|c| format!("{}={}", c.name, c.value))
             .collect();
         (!v.is_empty()).then(|| v.join("; "))
@@ -82,8 +87,12 @@ impl Browser {
         };
         let mut path = "/".to_owned();
         let mut gone = value.is_empty();
+        let mut domain = None;
         for a in parts {
             let lower = a.to_ascii_lowercase();
+            if let Some(d) = lower.strip_prefix("domain=") {
+                domain = Some(d.trim_start_matches('.').to_owned());
+            }
             if let Some(p) = lower.strip_prefix("path=") {
                 path = a[5..5 + p.len()].to_owned();
             }
@@ -91,11 +100,21 @@ impl Browser {
                 gone = true;
             }
         }
-        let host = u.host_str().unwrap_or_default().to_owned();
+        let here = u.host_str().unwrap_or_default().to_owned();
+        if let Some(d) = &domain {
+            // A host may only set cookies for itself or a parent domain.
+            assert!(
+                here == *d || here.ends_with(&format!(".{d}")),
+                "{here} set a cookie for {d}"
+            );
+        }
+        let is_domain = domain.is_some();
+        let host = domain.unwrap_or(here);
         let mut jar = self.jar.lock().unwrap();
         jar.retain(|c| !(c.host == host && c.path == path && c.name == name));
         if !gone {
             jar.push(Cookie {
+                domain: is_domain,
                 host,
                 path,
                 name: name.to_owned(),
@@ -108,6 +127,7 @@ impl Browser {
     /// somewhere it doesn't belong).
     pub fn plant(&self, host: &str, path: &str, name: &str, value: &str) {
         self.jar.lock().unwrap().push(Cookie {
+            domain: false,
             host: host.into(),
             path: path.into(),
             name: name.into(),

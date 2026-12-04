@@ -629,3 +629,27 @@ async fn redirect_host_allowlist() {
         json!(["claude.ai"])
     );
 }
+
+#[tokio::test]
+async fn register_limit_is_per_client_behind_a_trusted_proxy() {
+    let Some((h, _)) = setup().await else {
+        return;
+    };
+    // The test harness trusts 127.0.0.1 as a proxy.
+    let o = origin(&tenant(&h).await);
+    let host = url::Url::parse(&o).unwrap().host_str().unwrap().to_owned();
+    let body = json!({ "client_name": "x", "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none" });
+    let reg = |from: &'static str| {
+        h.http(&host)
+            .post(h.url(&host, "/oauth/register"))
+            .header("x-forwarded-for", format!("198.51.100.7, {from}"))
+            .json(&body)
+            .send()
+    };
+    for _ in 0..10 {
+        assert_eq!(reg("203.0.113.1").await.unwrap().status().as_u16(), 201);
+    }
+    assert_eq!(reg("203.0.113.1").await.unwrap().status().as_u16(), 429);
+    // Someone else behind the same proxy isn't held back.
+    assert_eq!(reg("203.0.113.2").await.unwrap().status().as_u16(), 201);
+}

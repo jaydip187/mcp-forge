@@ -184,8 +184,29 @@ async fn grantless_clients_expire() {
     )
     .await
     .unwrap();
+    // Connected once, then disconnected: it may reconnect with its id.
+    let (revoked, _) = ta
+        .register_oauth_client("Revoked", &uris(), "none")
+        .await
+        .unwrap();
+    let g = ta
+        .create_oauth_grant(
+            &revoked.client_id,
+            p,
+            None,
+            None,
+            Duration::hours(1),
+            Duration::days(30),
+        )
+        .await
+        .unwrap();
+    ta.delete_tenant_grant(g.grant.id).await.unwrap();
     sqlx::query("UPDATE oauth_clients SET created_at = now() - interval '25 hours' WHERE client_id = ANY($1)")
-        .bind(vec![idle.client_id.clone(), used.client_id.clone()])
+        .bind(vec![
+            idle.client_id.clone(),
+            used.client_id.clone(),
+            revoked.client_id.clone(),
+        ])
         .execute(pg_test::operator_pool(&store))
         .await
         .unwrap();
@@ -199,6 +220,11 @@ async fn grantless_clients_expire() {
         .is_none());
     assert!(ta
         .get_oauth_client(&used.client_id)
+        .await
+        .unwrap()
+        .is_some());
+    assert!(ta
+        .get_oauth_client(&revoked.client_id)
         .await
         .unwrap()
         .is_some());

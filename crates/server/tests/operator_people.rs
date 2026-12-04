@@ -160,7 +160,7 @@ async fn removing_member_revokes_grants() {
         )
         .await
         .unwrap();
-    ts.member_for_identity(&who, "https://idp.test", true)
+    ts.member_for_identity(&who, Some("https://idp.test"), who.email.as_deref())
         .await
         .unwrap()
         .unwrap();

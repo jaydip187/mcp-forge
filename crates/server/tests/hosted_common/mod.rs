@@ -57,6 +57,7 @@ impl Hosted {
             oidc_client_id: idp.map(|_| mock_idp::CLIENT_ID.into()),
             oidc_client_secret: idp.map(|_| mock_idp::CLIENT_SECRET.into()),
             oidc_scopes: None,
+            trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
         };
         let mut state = startup::prepare(&args).await.unwrap();
         if open_egress {
