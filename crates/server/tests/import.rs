@@ -364,3 +364,32 @@ async fn fetch_spec_blocked_when_private_egress_is_blocked() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.to_string().contains("not allowed"), "{body}");
 }
+
+/// Review fix: spec fetch still follows up to 5 redirects (as before the
+/// egress guard), with the guard off.
+#[tokio::test]
+async fn fetch_spec_follows_five_redirects() {
+    let upstream = MockServer::start().await;
+    for i in 0..5 {
+        Mock::given(method("GET"))
+            .and(path(format!("/r{i}")))
+            .respond_with(
+                ResponseTemplate::new(302).insert_header("Location", format!("/r{}", i + 1)),
+            )
+            .mount(&upstream)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/r5"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(PETSTORE))
+        .mount(&upstream)
+        .await;
+    let h = H::start().await;
+    let (st, body) = h
+        .post(
+            "/import/openapi/preview",
+            json!({ "url": format!("{}/r0", upstream.uri()) }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+}

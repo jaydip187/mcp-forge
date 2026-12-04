@@ -318,7 +318,7 @@ pub(crate) async fn fetch_spec(url: &str, policy: EgressPolicy) -> Result<String
         .map_err(|m| ApiError::BadRequest(format!("Couldn't fetch the spec: {m}")))?;
     tracing::info!(url = %parsed, "fetching spec (user request)");
     let redirects = reqwest::redirect::Policy::custom(move |attempt| {
-        if attempt.previous().len() >= 5 {
+        if attempt.previous().len() > 5 {
             attempt.error("too many redirects")
         } else if let Err(m) = egress::check_url(attempt.url(), policy) {
             attempt.error(m)

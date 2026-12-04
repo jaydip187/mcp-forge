@@ -307,12 +307,12 @@ pub(crate) async fn run(
         Value::String(s) => s.clone(),
         other => other.to_string(),
     };
-    let (text, changed) = shaped_text(&body, Some("application/json"), tool, settings);
+    let a = shaped_text(&body, Some("application/json"), tool, settings);
     Ok(ToolRun {
         outcome: RunOutcome::Chain(trace),
-        is_error: false,
-        shaped: changed.then(|| text.clone()),
-        text,
+        is_error: a.withheld,
+        shaped: a.changed.then(|| a.text.clone()),
+        text: a.text,
     })
 }
 

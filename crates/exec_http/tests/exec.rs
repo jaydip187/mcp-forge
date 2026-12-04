@@ -419,7 +419,11 @@ async fn blocking_policy_refuses_localhost_name() {
         .await
         .unwrap_err();
     match err {
-        ExecError::Request(m) => assert!(m.contains("not allowed"), "{m}"),
+        ExecError::Request(m) => {
+            assert!(m.contains("not allowed"), "{m}");
+            // Names don't reveal what they resolve to (no internal DNS map).
+            assert!(!m.contains("127.0.0.1") && !m.contains("::1"), "{m}");
+        }
         other => panic!("expected a request error, got {other:?}"),
     }
 }

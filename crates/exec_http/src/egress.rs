@@ -114,9 +114,14 @@ impl Resolve for GuardedResolver {
                 .filter(|a| !is_forbidden(a.ip()))
                 .collect();
             if allowed.is_empty() {
-                let msg = match all.first() {
-                    Some(a) => not_allowed(&host, a.ip()),
-                    None => format!("no addresses found for {host}"),
+                // Don't name the addresses: that would let tool editors map
+                // internal DNS.
+                let msg = if all.is_empty() {
+                    format!("no addresses found for {host}")
+                } else {
+                    format!(
+                        "destination not allowed: {host} resolves only to private or internal                          addresses; this server blocks private-network egress"
+                    )
                 };
                 return Err(msg.into());
             }

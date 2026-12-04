@@ -258,7 +258,7 @@ async fn delete_project(
 
 // ---- checks -----------------------------------------------------------------
 //
-// `POST â€¦/check` runs the validation of create without saving anything and
+// `POST …/check` runs the validation of create without saving anything and
 // reports every problem at once (create stops at the first failing check), so
 // the UI can check one step of a form before moving on to the next.
 

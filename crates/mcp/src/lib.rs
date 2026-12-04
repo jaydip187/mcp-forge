@@ -947,21 +947,33 @@ async fn run_graphql(
     })
 }
 
+/// What the agent gets of a successful response.
+struct AgentText {
+    text: String,
+    /// Shaping changed the body (or reported a problem with it).
+    changed: bool,
+    /// Shaping timed out or was overloaded: the body was withheld and the
+    /// call is reported as an error.
+    withheld: bool,
+}
+
 /// jq, null stripping and the size cap, as configured for the project.
-/// Returns the agent text and whether shaping changed it.
 fn shaped_text(
     body: &str,
     content_type: Option<&str>,
     tool: &ToolDef,
     settings: &ProjectSettings,
-) -> (String, bool) {
+) -> AgentText {
     let opts = ShapeOptions {
         strip_nulls: settings.strip_nulls,
         max_chars: settings.max_response_chars as usize,
     };
     let s = shape_body(body, content_type, tool.response_shape.as_deref(), &opts);
-    let changed = s.transformed || s.truncated || s.shape_error.is_some();
-    (s.text, changed)
+    AgentText {
+        changed: s.transformed || s.truncated || s.shape_error.is_some(),
+        withheld: s.withheld,
+        text: s.text,
+    }
 }
 
 fn invalid_args_text(errs: &forge_core::ValidationErrors) -> String {
@@ -983,11 +995,11 @@ impl ToolRun {
         let (is_error, text) = match &outcome {
             Ok(out) => {
                 let body = out.result_json().to_string();
-                let (text, changed) = shaped_text(&body, Some("application/json"), tool, settings);
-                if changed {
-                    shaped = Some(text.clone());
+                let a = shaped_text(&body, Some("application/json"), tool, settings);
+                if a.changed {
+                    shaped = Some(a.text.clone());
                 }
-                (false, text)
+                (a.withheld, a.text)
             }
             Err(SqlError::InvalidArgs(errs)) => (true, invalid_args_text(errs)),
             Err(SqlError::Rejected(m)) => (true, format!("Query rejected: {m}")),
@@ -1023,11 +1035,11 @@ impl ToolRun {
         let (is_error, text) = match &outcome {
             Ok(out) => {
                 let body = out.result_json().to_string();
-                let (text, changed) = shaped_text(&body, Some("application/json"), tool, settings);
-                if changed {
-                    shaped = Some(text.clone());
+                let a = shaped_text(&body, Some("application/json"), tool, settings);
+                if a.changed {
+                    shaped = Some(a.text.clone());
                 }
-                (false, text)
+                (a.withheld, a.text)
             }
             Err(SqlError::InvalidArgs(errs)) => (true, invalid_args_text(errs)),
             Err(SqlError::Rejected(m)) => (true, format!("Request rejected: {m}")),
@@ -1062,9 +1074,9 @@ impl ToolRun {
         let mut shaped = None;
         let (is_error, text) = match &outcome {
             Ok(out) if out.is_success() && !out.body.is_empty() => {
-                let (mut text, changed) =
-                    shaped_text(&out.body, out.content_type.as_deref(), tool, settings);
-                if out.truncated {
+                let a = shaped_text(&out.body, out.content_type.as_deref(), tool, settings);
+                let (mut text, changed) = (a.text, a.changed);
+                if out.truncated && !a.withheld {
                     text.push_str(
                         "\n\n[The upstream body exceeded the download limit and was cut before shaping.]",
                     );
@@ -1072,7 +1084,7 @@ impl ToolRun {
                 if changed {
                     shaped = Some(text.clone());
                 }
-                (false, text)
+                (a.withheld, text)
             }
             Ok(out) => outcome_text(out),
             Err(ExecError::InvalidArgs(errs)) => (true, invalid_args_text(errs)),

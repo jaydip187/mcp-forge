@@ -331,10 +331,11 @@ async fn tool_search_mode() {
     let _ = &h.pid;
 }
 
-/// Stage 30: a runaway shape is stopped after the time limit; the agent gets
-/// the unshaped response with a notice, and other tools keep shaping.
+/// Stage 30 (+ review fix): a runaway shape is stopped after the time limit
+/// and the call is an error with the body withheld (the shape may exist to
+/// hide fields); other tools keep shaping, also after repeated retries.
 #[tokio::test]
-async fn runaway_shape_times_out_and_falls_back() {
+async fn runaway_shape_is_an_error_and_withholds_the_body() {
     let h = H::start().await;
     h.tool(
         "slow_users",
@@ -354,9 +355,16 @@ async fn runaway_shape_times_out_and_falls_back() {
         .unwrap();
     assert!(t.elapsed() < std::time::Duration::from_secs(5));
     let out = text(&r);
-    assert!(out.contains("response_shape not applied"), "{out}");
+    assert_eq!(r.is_error, Some(true), "{out}");
     assert!(out.contains("took longer than 1000 ms"), "{out}");
-    assert!(out.contains("Ada"), "unshaped body follows: {out}");
+    assert!(!out.contains("Ada"), "body withheld: {out}");
+    for _ in 0..4 {
+        let r = client
+            .call_tool(call("slow_users", json!({})))
+            .await
+            .unwrap();
+        assert_eq!(r.is_error, Some(true));
+    }
     let r = client.call_tool(call("user_ids", json!({}))).await.unwrap();
     assert_eq!(text(&r), "[1,2]");
     client.cancel().await.unwrap();
