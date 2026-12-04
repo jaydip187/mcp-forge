@@ -65,6 +65,23 @@ pub struct TenantPolicy {
     pub egress: EgressRule,
     pub capabilities: Capabilities,
     pub limits: Limits,
+    #[serde(skip_serializing_if = "OAuthPolicy::is_default")]
+    pub oauth: OAuthPolicy,
+}
+
+/// How MCP clients may sign in to a tenant.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OAuthPolicy {
+    /// Hosts clients may register redirect URIs on (https only); `None`
+    /// allows any redirect URI the OAuth rules allow.
+    pub redirect_hosts: Option<Vec<String>>,
+}
+
+impl OAuthPolicy {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 impl TenantPolicy {

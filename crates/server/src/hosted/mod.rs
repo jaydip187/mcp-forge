@@ -4,6 +4,7 @@
 
 pub mod limits;
 pub mod mcp;
+pub mod oauth;
 pub mod operator_api;
 pub(crate) mod pages;
 pub mod people_api;
@@ -121,6 +122,8 @@ pub struct HostedState {
     /// The operator's identity provider; without it only embed links sign
     /// people in.
     pub oidc: Option<Arc<signin::Oidc>>,
+    /// `/oauth/register` rate limits.
+    pub register_limits: Arc<oauth::RegisterLimits>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
@@ -133,6 +136,7 @@ pub fn router(state: HostedState) -> Router {
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
         .nest("/operator/v1", operator_api::router().route_layer(audit))
         .merge(signin::router())
+        .merge(oauth::router())
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

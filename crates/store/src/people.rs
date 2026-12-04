@@ -204,6 +204,14 @@ impl TenantStore {
         rows.into_iter().map(Member::try_from).collect()
     }
 
+    /// The membership of a signed-in identity in this tenant, if any.
+    pub async fn member_by_identity(&self, identity: Uuid) -> Result<Option<Member>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let m = member_where(&mut tx, "identity_id = $1", &identity.to_string()).await?;
+        tx.commit().await?;
+        Ok(m)
+    }
+
     pub async fn get_member(&self, id: Uuid) -> Result<Member, StoreError> {
         let mut tx = self.pg_tx().await?;
         let m = member_where(&mut tx, "id = $1", &id.to_string()).await?;

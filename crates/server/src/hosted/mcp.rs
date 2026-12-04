@@ -92,10 +92,14 @@ impl HostedMcp {
     }
 }
 
-fn deny() -> Response {
+/// 401 naming where a client finds out how to sign in (RFC 9728).
+fn deny(metadata: &str) -> Response {
     let mut r = error(StatusCode::UNAUTHORIZED, "unauthorized", BAD_KEY);
-    r.headers_mut()
-        .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    let challenge = format!("Bearer resource_metadata=\"{metadata}\"");
+    r.headers_mut().insert(
+        WWW_AUTHENTICATE,
+        HeaderValue::from_str(&challenge).unwrap_or(HeaderValue::from_static("Bearer")),
+    );
     r
 }
 
@@ -119,7 +123,7 @@ pub async fn handle_subdomain(
     req: Request,
 ) -> Response {
     match resolve(&state, &req) {
-        Resolved::Subdomain(t) => serve(state, &t, &slug, req).await,
+        Resolved::Subdomain(t) => serve(state, &t, &slug, false, req).await,
         _ => not_found(),
     }
 }
@@ -131,7 +135,7 @@ pub async fn handle_path(
     req: Request,
 ) -> Response {
     match resolve(&state, &req) {
-        Resolved::Path(t) if t == tenant => serve(state, &t, &slug, req).await,
+        Resolved::Path(t) if t == tenant => serve(state, &t, &slug, true, req).await,
         _ => not_found(),
     }
 }
@@ -160,11 +164,23 @@ pub(crate) async fn active_tenant(state: &HostedState, slug: &str) -> Result<Ten
     }
 }
 
-async fn serve(state: HostedState, tenant_slug: &str, slug: &str, mut req: Request) -> Response {
+async fn serve(
+    state: HostedState,
+    tenant_slug: &str,
+    slug: &str,
+    path_routed: bool,
+    mut req: Request,
+) -> Response {
     let tenant = match active_tenant(&state, tenant_slug).await {
         Ok(t) => t,
         Err(r) => return r,
     };
+    let origin = if path_routed {
+        super::path_origin(&state.cfg, &tenant.slug)
+    } else {
+        super::public_origin(&state.cfg, &tenant.slug)
+    };
+    let metadata = format!("{origin}/.well-known/oauth-protected-resource/mcp/{slug}");
     let secret = req
         .headers()
         .get(AUTHORIZATION)
@@ -173,19 +189,29 @@ async fn serve(state: HostedState, tenant_slug: &str, slug: &str, mut req: Reque
         .map(str::trim)
         .unwrap_or_default()
         .to_owned();
-    let key = match state.store.operator().resolve_api_key(&secret).await {
-        Ok(Some((t, k))) if t == tenant.id && !k.expired(chrono::Utc::now()) => k,
-        Ok(_) => return deny(),
-        Err(e) => return internal(&e, "looking up access key"),
+    let ts = state.store.tenant(tenant.id);
+    let scope = if secret.starts_with(forge_store::ACCESS_PREFIX) {
+        match oauth_scope(&ts, &secret).await {
+            Ok(Some(s)) => s,
+            Ok(None) => return deny(&metadata),
+            Err(e) => return internal(&e, "looking up OAuth token"),
+        }
+    } else {
+        match state.store.operator().resolve_api_key(&secret).await {
+            Ok(Some((t, k))) if t == tenant.id && !k.expired(chrono::Utc::now()) => (
+                k.project_id,
+                KeyScope {
+                    name: k.name,
+                    tools: k.tools,
+                },
+            ),
+            Ok(_) => return deny(&metadata),
+            Err(e) => return internal(&e, "looking up access key"),
+        }
     };
-    let project = match state
-        .store
-        .tenant(tenant.id)
-        .get_project_by_slug(slug)
-        .await
-    {
-        Ok(p) if p.id == key.project_id => p,
-        Ok(_) | Err(StoreError::NotFound(_)) => return deny(),
+    let project = match ts.get_project_by_slug(slug).await {
+        Ok(p) if p.id == scope.0 => p,
+        Ok(_) | Err(StoreError::NotFound(_)) => return deny(&metadata),
         Err(e) => return internal(&e, "resolving MCP project"),
     };
     // After the key: requests that can't authenticate don't spend the
@@ -207,10 +233,32 @@ async fn serve(state: HostedState, tenant_slug: &str, slug: &str, mut req: Reque
         );
         return r;
     }
-    req.extensions_mut().insert(KeyScope {
-        name: key.name,
-        tools: key.tools,
-    });
+    req.extensions_mut().insert(scope.1);
     let service = state.mcp.get_or_create(&state, tenant.id, project.id);
     service.handle(req).await.map(axum::body::Body::new)
+}
+
+/// The project and scope an OAuth access token grants in this tenant: the
+/// grant must exist here and its person must still be a member who may
+/// use that project.
+async fn oauth_scope(
+    ts: &forge_store::TenantStore,
+    token: &str,
+) -> Result<Option<(uuid::Uuid, KeyScope)>, StoreError> {
+    let Some(g) = ts.find_oauth_access(token).await? else {
+        return Ok(None);
+    };
+    let Some(subject) = g.subject else {
+        return Ok(None);
+    };
+    match ts.member_by_identity(subject).await? {
+        Some(m) if m.can_use(g.project_id) => Ok(Some((
+            g.project_id,
+            KeyScope {
+                name: format!("oauth:{}", g.client_name),
+                tools: None,
+            },
+        ))),
+        _ => Ok(None),
+    }
 }

@@ -130,6 +130,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     };
     Ok(HostedState {
         oidc,
+        register_limits: Arc::default(),
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
         store,
