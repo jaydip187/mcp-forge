@@ -35,6 +35,27 @@ pub enum Command {
     /// Manage accounts for the web UI (works on the data directory directly,
     /// so it also recovers a forgotten password).
     User(UserArgs),
+    /// Create or update the hosted-mode Postgres schema.
+    #[cfg(feature = "hosted")]
+    Migrate(MigrateArgs),
+}
+
+#[cfg(feature = "hosted")]
+#[derive(Debug, Args)]
+pub struct MigrateArgs {
+    /// Postgres URL of the schema owner (not the app or operator role).
+    #[arg(long, env = "MCP_FORGE_MIGRATE_DATABASE_URL", hide_env_values = true)]
+    pub database_url: String,
+}
+
+/// Which product `serve` runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Mode {
+    /// One operator, SQLite data directory, web UI.
+    #[default]
+    SelfHosted,
+    /// Many tenants on Postgres; MCP and operator API only.
+    Hosted,
 }
 
 #[derive(Debug, Args)]
@@ -133,6 +154,13 @@ pub struct ServeArgs {
     pub block_private_egress: bool,
     #[command(flatten)]
     pub common: CommonArgs,
+    /// `hosted` serves many tenants from Postgres (see the hosting guide).
+    #[cfg(feature = "hosted")]
+    #[arg(long, env = "MCP_FORGE_MODE", value_enum, default_value_t = Mode::SelfHosted)]
+    pub mode: Mode,
+    #[cfg(feature = "hosted")]
+    #[command(flatten)]
+    pub hosted: crate::hosted::HostedArgs,
 }
 
 impl ServeArgs {

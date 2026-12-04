@@ -21,6 +21,7 @@ forge-exec-nosql.workspace = true
 forge-importers.workspace = true
 forge-mcp.workspace = true
 forge-store.workspace = true
+forge-hosted = { workspace = true, optional = true }
 anyhow.workspace = true
 argon2.workspace = true
 chrono.workspace = true
@@ -43,6 +44,10 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 url.workspace = true
 
+[features]
+# Multi-tenant hosted mode on Postgres (`serve --mode hosted`).
+hosted = ["forge-store/pg", "dep:forge-hosted", "forge-hosted/pg"]
+
 [dev-dependencies]
 forge-core.workspace = true
 tokio = { workspace = true, features = ["process"] }
@@ -51,6 +56,7 @@ rmcp = { workspace = true, features = ["client", "transport-streamable-http-clie
 wiremock.workspace = true
 tempfile.workspace = true
 sqlx.workspace = true
+tower = { version = "0.5", features = ["util"] }
 
 # Released with cargo-dist even though it isn't published to crates.io.
 [package.metadata.dist]

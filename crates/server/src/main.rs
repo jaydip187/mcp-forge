@@ -22,6 +22,14 @@ async fn main() -> anyhow::Result<()> {
         Command::Export(args) => export(args).await,
         Command::Import(args) => import(args).await,
         Command::User(args) => user(args).await,
+        #[cfg(feature = "hosted")]
+        Command::Migrate(args) => {
+            forge_store::Store::migrate_pg(&args.database_url)
+                .await
+                .context("migrating the hosted database")?;
+            tracing::info!("hosted schema is up to date");
+            Ok(())
+        }
     }
 }
 
@@ -36,6 +44,10 @@ fn init_tracing() {
 }
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    #[cfg(feature = "hosted")]
+    if args.mode == mcp_forge::config::Mode::Hosted {
+        return serve_hosted(args).await;
+    }
     let security = args.security()?;
     let data_dir = args.common.resolve_data_dir()?;
     let store = Store::open(&data_dir)
@@ -66,6 +78,22 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     // Logs the one-time setup code when there is no account yet.
     state.login.setup_code(&state.store).await?;
     mcp_forge::serve(listener, state, shutdown_signal()).await?;
+    tracing::info!("shut down");
+    Ok(())
+}
+
+#[cfg(feature = "hosted")]
+async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
+    let state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
+    let listener = TcpListener::bind(args.bind)
+        .await
+        .with_context(|| format!("binding {}", args.bind))?;
+    tracing::info!(
+        addr = %listener.local_addr()?,
+        base_domain = %state.cfg.base_domain,
+        "mcp-forge (hosted) listening"
+    );
+    mcp_forge::hosted::serve(listener, state, shutdown_signal()).await?;
     tracing::info!("shut down");
     Ok(())
 }

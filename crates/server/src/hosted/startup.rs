@@ -1,0 +1,119 @@
+//! Hosted startup: refuses settings that would be unsafe, then builds the
+//! state.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{bail, Context};
+use forge_hosted::dek::{DekCache, DEK_TTL};
+use forge_hosted::keys::key_provider_from_env;
+use forge_hosted::secrets::SealedSecretResolver;
+use forge_mcp::{ChangeBus, Executors};
+use forge_store::Store;
+use tokio_util::sync::CancellationToken;
+
+use super::{HostedArgs, HostedConfig, HostedState};
+use crate::security::MIN_TOKEN_LEN;
+
+fn required<'a>(v: &'a Option<String>, var: &str, what: &str) -> anyhow::Result<&'a str> {
+    match v.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => Ok(s),
+        _ => bail!("hosted mode needs {var}: {what}"),
+    }
+}
+
+/// Settings that don't need the database.
+pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
+    required(
+        &args.kms,
+        "MCP_FORGE_KMS",
+        "local:/path/to/keyfile or aws-kms:<key arn>",
+    )?;
+    let base = required(
+        &args.base_domain,
+        "MCP_FORGE_BASE_DOMAIN",
+        "the domain tenants are served under",
+    )?
+    .trim_end_matches('.')
+    .to_ascii_lowercase();
+    if base.contains("://") || base.contains('/') || base.contains(':') {
+        bail!("MCP_FORGE_BASE_DOMAIN must be a bare host name, like mcp.example.com");
+    }
+    if let Some(t) = &args.bootstrap_token {
+        if t.len() < MIN_TOKEN_LEN {
+            bail!("MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN must be at least {MIN_TOKEN_LEN} characters");
+        }
+    }
+    Ok(HostedConfig {
+        base_domain: base,
+        public_scheme: args.public_scheme.clone(),
+        bootstrap_token: args.bootstrap_token.clone(),
+        purge_grace: Duration::from_secs(u64::from(args.purge_grace_days) * 86_400),
+    })
+}
+
+/// Checks the database roles and schema.
+pub async fn check(store: &Store) -> anyhow::Result<()> {
+    let roles = store
+        .pg_role_check()
+        .await
+        .context("checking database roles")?;
+    if !roles.migrated {
+        bail!("the database has no mcp-forge schema; run `mcp-forge migrate` first");
+    }
+    if roles.app_bypasses_rls {
+        bail!(
+            "the MCP_FORGE_DATABASE_URL role bypasses row-level security, so tenants wouldn't be \
+             isolated; connect it as a role with NOBYPASSRLS (forge_app)"
+        );
+    }
+    if !roles.operator_bypasses_rls {
+        bail!("the MCP_FORGE_OPERATOR_DATABASE_URL role must have BYPASSRLS (forge_operator)");
+    }
+    Ok(())
+}
+
+/// Validates everything and builds the hosted state.
+pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
+    let cfg = config(args)?;
+    let app_url = required(
+        &args.database_url,
+        "MCP_FORGE_DATABASE_URL",
+        "the app role's Postgres URL",
+    )?;
+    let op_url = required(
+        &args.operator_database_url,
+        "MCP_FORGE_OPERATOR_DATABASE_URL",
+        "the operator role's Postgres URL",
+    )?;
+    let provider = key_provider_from_env(args.kms.as_deref().unwrap_or_default())
+        .map_err(anyhow::Error::msg)?;
+    // Fail now, not on the first secret: wrap and unwrap a throwaway key.
+    let probe = forge_hosted::random_key();
+    let (wrapped, id) = provider
+        .wrap(&probe[..])
+        .await
+        .map_err(|e| anyhow::anyhow!("the key-encryption key doesn't work: {e}"))?;
+    let back = provider
+        .unwrap(&wrapped, &id)
+        .await
+        .map_err(|e| anyhow::anyhow!("the key-encryption key doesn't work: {e}"))?;
+    if back[..] != probe[..] {
+        bail!("the key-encryption key doesn't work: unwrapping gave a different key");
+    }
+    let store = Store::open_pg(app_url, op_url)
+        .await
+        .context("connecting to Postgres")?;
+    check(&store).await?;
+    let deks = Arc::new(DekCache::new(provider, store.operator(), DEK_TTL));
+    let secrets = Arc::new(SealedSecretResolver::new(store.clone(), deks.clone()));
+    Ok(HostedState {
+        exec: Executors::hosted(secrets.clone()),
+        store,
+        changes: ChangeBus::new(),
+        deks,
+        secrets,
+        cfg: Arc::new(cfg),
+        shutdown: CancellationToken::new(),
+    })
+}

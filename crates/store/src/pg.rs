@@ -34,6 +34,14 @@ async fn pool(url: &str, max: u32) -> Result<sqlx::PgPool, StoreError> {
         .await?)
 }
 
+/// What [`Store::pg_role_check`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PgRoles {
+    pub app_bypasses_rls: bool,
+    pub operator_bypasses_rls: bool,
+    pub migrated: bool,
+}
+
 impl Store {
     /// Opens a hosted store: `app_url` connects as `forge_app` (row-level
     /// security applies), `operator_url` as `forge_operator`. Migrations are
@@ -54,6 +62,28 @@ impl Store {
         PG_MIGRATOR.run(&p).await?;
         p.close().await;
         Ok(())
+    }
+
+    /// Whether the app and operator connections' roles bypass row-level
+    /// security (the app's must not; the operator's must), and whether the
+    /// schema is migrated.
+    pub async fn pg_role_check(&self) -> Result<PgRoles, StoreError> {
+        let Db::Pg { app, operator } = &self.db else {
+            return Err(StoreError::Unsupported("the operator store"));
+        };
+        const Q: &str =
+            "SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = current_user";
+        let (app_bypass,): (bool,) = sqlx::query_as(Q).fetch_one(app).await?;
+        let (operator_bypass,): (bool,) = sqlx::query_as(Q).fetch_one(operator).await?;
+        let (migrated,): (bool,) =
+            sqlx::query_as("SELECT to_regclass('public.tenants') IS NOT NULL")
+                .fetch_one(operator)
+                .await?;
+        Ok(PgRoles {
+            app_bypasses_rls: app_bypass,
+            operator_bypasses_rls: operator_bypass,
+            migrated,
+        })
     }
 
     /// The operator-role pool (bypasses row-level security).

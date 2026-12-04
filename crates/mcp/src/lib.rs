@@ -104,6 +104,23 @@ impl Executors {
         }
     }
 
+    /// Executors for hosted mode: private-network egress always blocked and
+    /// file databases (SQLite, DuckDB) refused.
+    pub fn hosted(secrets: Arc<dyn SecretResolver>) -> Self {
+        Self {
+            http: HttpExecutor::with_egress(
+                secrets.clone(),
+                forge_exec_http::egress::EgressPolicy {
+                    block_private: true,
+                },
+            ),
+            sql: SqlExecutor::new(secrets.clone())
+                .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb]),
+            nosql: NosqlExecutor::new(secrets),
+            approvals: approvals::Approvals::default(),
+        }
+    }
+
     /// Sends HTTP tool calls and OAuth token requests under `policy`.
     /// Pending approvals are kept.
     pub fn with_egress(mut self, policy: forge_exec_http::egress::EgressPolicy) -> Self {

@@ -35,6 +35,8 @@ pub struct SqlExecutor {
     /// Keyed by connection and whether the pool may write (SQLite opens the
     /// file differently for writes).
     pools: Arc<Mutex<PoolMap>>,
+    /// Drivers this executor refuses (hosted mode: file databases).
+    forbidden: Arc<[Driver]>,
 }
 
 impl SqlExecutor {
@@ -47,7 +49,15 @@ impl SqlExecutor {
         Self {
             secrets,
             pools: Arc::new(Mutex::new(Lru::new(cap))),
+            forbidden: Arc::new([]),
         }
+    }
+
+    /// Refuses connections with these drivers before anything is resolved
+    /// or opened.
+    pub fn with_forbidden_drivers(mut self, drivers: &[Driver]) -> Self {
+        self.forbidden = drivers.into();
+        self
     }
 
     /// How many pools are cached (for tests).
@@ -56,6 +66,11 @@ impl SqlExecutor {
     }
 
     async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
+        if self.forbidden.contains(&conn.driver) {
+            return Err(SqlError::Config(
+                "this database driver isn't available in hosted mode".into(),
+            ));
+        }
         let ctx = forge_core::SecretCtx {
             project_id: conn.project_id,
         };

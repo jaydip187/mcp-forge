@@ -156,6 +156,8 @@ pub use operator::{
     NewTenant, OperatorStore, OperatorToken, TenantPatch, OPERATOR_SCOPES, OPERATOR_TOKEN_PREFIX,
 };
 #[cfg(feature = "pg")]
+pub use pg::PgRoles;
+#[cfg(feature = "pg")]
 pub use secrets::{SecretInfo, SecretRow};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 pub use tenant::TenantStore;
