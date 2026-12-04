@@ -163,3 +163,130 @@ pub async fn apply_update(
     }
     Ok((inst.version, version.version, result?))
 }
+
+/// Instances an auto rollout updates per batch.
+pub const ROLLOUT_BATCH: usize = 20;
+
+/// Which templates are rolling out; a trigger while one runs asks for one
+/// more pass after it.
+#[derive(Debug, Default)]
+pub struct Rollouts {
+    /// Template id → another pass requested.
+    running: std::sync::Mutex<std::collections::HashMap<Uuid, bool>>,
+}
+
+impl Rollouts {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<Uuid, bool>> {
+        self.running.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// True when the caller should start a run.
+    fn begin(&self, id: Uuid) -> bool {
+        let mut m = self.lock();
+        match m.get_mut(&id) {
+            Some(again) => {
+                *again = true;
+                false
+            }
+            None => {
+                m.insert(id, false);
+                true
+            }
+        }
+    }
+
+    /// True when another pass was asked for while this one ran.
+    fn finish(&self, id: Uuid) -> bool {
+        let mut m = self.lock();
+        if m.get(&id) == Some(&true) {
+            m.insert(id, false);
+            true
+        } else {
+            m.remove(&id);
+            false
+        }
+    }
+
+    pub fn is_running(&self, id: Uuid) -> bool {
+        self.lock().contains_key(&id)
+    }
+}
+
+/// Starts (or queues one more pass of) the rollout of `template_id`'s
+/// latest published version, in the background.
+pub fn trigger(state: &HostedState, template_id: Uuid) {
+    if !state.rollouts.begin(template_id) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = run(&state, template_id).await {
+                tracing::error!(template = %template_id, error = %e, "template rollout failed");
+            }
+            if !state.rollouts.finish(template_id) {
+                break;
+            }
+        }
+    });
+}
+
+/// After a restart: finishes rollouts that were cut short.
+pub fn catch_up(state: &HostedState) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        match state.store.operator().list_templates().await {
+            Ok(list) => {
+                for t in list {
+                    trigger(&state, t.id);
+                }
+            }
+            Err(e) => tracing::error!(error = %e, "could not list templates to resume rollouts"),
+        }
+    });
+}
+
+/// One pass: every instance following auto that is behind the latest
+/// published version is updated, in batches. A failing instance is
+/// recorded (by `apply_update`) and skipped.
+pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreError> {
+    let op = state.store.operator();
+    let Some(latest) = op.latest_published(template_id).await? else {
+        return Ok(());
+    };
+    let behind = op.instances_behind(template_id, latest.version).await?;
+    if behind.is_empty() {
+        return Ok(());
+    }
+    tracing::info!(template = %template_id, version = latest.version, instances = behind.len(), "template rollout started");
+    let (mut ok, mut failed) = (0usize, 0usize);
+    for batch in behind.chunks(ROLLOUT_BATCH) {
+        for (tenant_id, inst) in batch {
+            if state.shutdown.is_cancelled() {
+                return Ok(());
+            }
+            let tenant = match op.get_tenant(*tenant_id).await {
+                Ok(t) if t.status == forge_core::TenantStatus::Active => t,
+                Ok(_) | Err(StoreError::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            match apply_update(
+                state,
+                &tenant,
+                inst.project_id,
+                Some(latest.version),
+                None,
+                "rollout",
+                false,
+            )
+            .await
+            {
+                Ok(_) => ok += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        tokio::task::yield_now().await;
+    }
+    tracing::info!(template = %template_id, version = latest.version, ok, failed, "template rollout finished");
+    Ok(())
+}

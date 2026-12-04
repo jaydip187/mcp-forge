@@ -33,6 +33,7 @@ pub fn router() -> Router<HostedState> {
             "/templates/{template}/versions/{version}/publish",
             post(publish),
         )
+        .route("/templates/{template}/rollout", get(rollout_status))
         .route("/tenants/{tenant}/projects/{project}/update", post(update))
         .route(
             "/tenants/{tenant}/projects/{project}/instance",
@@ -161,7 +162,32 @@ async fn publish(
     let t = store.get_template(&tpl).await?;
     let v = store.publish_version(t.id, n).await?;
     tracing::info!(template = %t.slug, version = n, by = %op.name, "template version published");
+    super::rollout::trigger(&s, t.id);
     Ok(Json(json!(v)))
+}
+
+/// The latest published version, how many instances are on each version,
+/// and whether a rollout is running.
+async fn rollout_status(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(tpl): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("templates:read")?;
+    let store = s.store.operator();
+    let t = store.get_template(&tpl).await?;
+    let latest = store.latest_published(t.id).await?.map(|v| v.version);
+    let counts: BTreeMap<String, i64> = store
+        .instance_counts(t.id)
+        .await?
+        .into_iter()
+        .map(|(v, n)| (v.to_string(), n))
+        .collect();
+    Ok(Json(json!({
+        "latest": latest,
+        "instances": counts,
+        "running": s.rollouts.is_running(t.id),
+    })))
 }
 
 /// `POST /tenants/{t}/projects` with `template`: a new project made from a

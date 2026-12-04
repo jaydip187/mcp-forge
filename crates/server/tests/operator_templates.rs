@@ -340,3 +340,142 @@ async fn scopes_enforced() {
             .await;
     assert_eq!(st, 403);
 }
+
+// ---- Auto rollout ----
+
+/// An auto-rollout template at v1 with an instance per new tenant.
+async fn auto_setup(h: &Hosted, tenants: usize) -> (String, Vec<String>) {
+    let template = slug("tpl");
+    h.ok(
+        Method::POST,
+        "/templates",
+        json!({ "slug": template, "name": "CRM", "rollout": "auto" }),
+    )
+    .await;
+    let v = h
+        .ok(
+            Method::POST,
+            &format!("/templates/{template}/versions"),
+            json!({ "document": doc("v1", false, "[description]") }),
+        )
+        .await;
+    assert_eq!(v["version"], 1);
+    h.ok(
+        Method::POST,
+        &format!("/templates/{template}/versions/1/publish"),
+        Value::Null,
+    )
+    .await;
+    let mut names = Vec::new();
+    for _ in 0..tenants {
+        let tenant = slug("t");
+        h.ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": tenant, "name": "T" }),
+        )
+        .await;
+        h.ok(
+            Method::POST,
+            &format!("/tenants/{tenant}/projects?dry_run=false"),
+            json!({ "slug": "crm", "name": "CRM", "template": template,
+                    "variables": { "api": "https://api.example.com" } }),
+        )
+        .await;
+        names.push(tenant);
+    }
+    (template, names)
+}
+
+async fn publish_v2_and_wait(h: &Hosted, template: &str) -> Value {
+    h.ok(
+        Method::POST,
+        &format!("/templates/{template}/versions"),
+        json!({ "document": doc("v2", true, "[description]") }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/templates/{template}/versions/2/publish"),
+        Value::Null,
+    )
+    .await;
+    for _ in 0..50 {
+        let st = h
+            .ok(
+                Method::GET,
+                &format!("/templates/{template}/rollout"),
+                Value::Null,
+            )
+            .await;
+        if st["running"] == false {
+            return st;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("the rollout didn't finish in 5 s");
+}
+
+async fn last_update(h: &Hosted, tenant: &str) -> Value {
+    h.ok(
+        Method::GET,
+        &format!("/tenants/{tenant}/projects/crm/updates"),
+        Value::Null,
+    )
+    .await[0]
+        .clone()
+}
+
+#[tokio::test]
+async fn rollout_publish_updates_auto_instances() {
+    let Some(h) = Hosted::start(DB, false).await else {
+        return;
+    };
+    let (template, tenants) = auto_setup(&h, 3).await;
+    // The third opts out.
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/projects/crm/instance", tenants[2]),
+        json!({ "rollout": "manual" }),
+    )
+    .await;
+    let st = publish_v2_and_wait(&h, &template).await;
+    assert_eq!(st["latest"], 2);
+    assert_eq!(st["instances"]["2"], 2, "{st}");
+    assert_eq!(st["instances"]["1"], 1, "{st}");
+    for t in &tenants[..2] {
+        let u = last_update(&h, t).await;
+        assert_eq!(
+            (u["to_version"].as_i64(), u["by"].as_str()),
+            (Some(2), Some("rollout")),
+            "{u}"
+        );
+        assert_eq!(u["ok"], true);
+    }
+    assert_eq!(last_update(&h, &tenants[2]).await["to_version"], 1);
+}
+
+#[tokio::test]
+async fn rollout_continues_past_failures() {
+    let Some(h) = Hosted::start(DB, false).await else {
+        return;
+    };
+    let (template, tenants) = auto_setup(&h, 3).await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}", tenants[1]),
+        json!({ "policy": { "egress": { "mode": "allowlist", "hosts": ["only.example.org"] } } }),
+    )
+    .await;
+    let st = publish_v2_and_wait(&h, &template).await;
+    assert_eq!(st["instances"]["2"], 2, "{st}");
+    let bad = last_update(&h, &tenants[1]).await;
+    assert_eq!(
+        (bad["ok"].as_bool(), bad["to_version"].as_i64()),
+        (Some(false), Some(2)),
+        "{bad}"
+    );
+    for t in [&tenants[0], &tenants[2]] {
+        assert_eq!(last_update(&h, t).await["ok"], true);
+    }
+}

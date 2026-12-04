@@ -382,6 +382,22 @@ impl OperatorStore {
     }
 }
 
+impl OperatorStore {
+    /// How many instances (of any tenant) are on each version.
+    pub async fn instance_counts(
+        &self,
+        template_id: Uuid,
+    ) -> Result<BTreeMap<i32, i64>, StoreError> {
+        let rows: Vec<(i32, i64)> = sqlx::query_as(
+            "SELECT version, count(*) FROM template_instances WHERE template_id = $1 GROUP BY version",
+        )
+        .bind(template_id.to_string())
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+}
+
 impl TenantStore {
     pub(crate) async fn pg_tx(&self) -> Result<Transaction<'static, Postgres>, StoreError> {
         let Db::Pg { app, .. } = &self.store.db else {

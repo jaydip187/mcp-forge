@@ -97,6 +97,8 @@ pub struct HostedState {
     pub mcp: Arc<mcp::HostedMcp>,
     /// Request and tool-call rates and concurrency per tenant.
     pub limits: Arc<forge_hosted::limits::TenantLimits>,
+    /// Template rollouts in progress.
+    pub rollouts: Arc<templates::rollout::Rollouts>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
@@ -182,6 +184,7 @@ pub async fn serve(
     let token = state.shutdown.clone();
     let pending = state.exec.approvals.clone();
     spawn_purger(&state);
+    templates::rollout::catch_up(&state);
     let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {

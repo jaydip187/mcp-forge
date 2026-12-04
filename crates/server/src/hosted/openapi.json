@@ -1535,6 +1535,42 @@
           }
         }
       }
+    },
+    "/operator/v1/templates/{template}/rollout": {
+      "get": {
+        "summary": "Rollout status: the latest published version, instances per version, and whether a rollout is running",
+        "x-scope": "templates:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Template slug or id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{latest, instances: {version: count}, running}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {

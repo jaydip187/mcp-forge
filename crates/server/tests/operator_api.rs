@@ -550,6 +550,7 @@ async fn openapi_document_lists_every_route() {
             "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}",
         ),
         ("post", "/operator/v1/templates"),
+        ("get", "/operator/v1/templates/{template}/rollout"),
         ("get", "/operator/v1/templates"),
         ("get", "/operator/v1/templates/{template}"),
         ("post", "/operator/v1/templates/{template}/versions"),

@@ -122,5 +122,6 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         cfg: Arc::new(cfg),
         shutdown: CancellationToken::new(),
         mcp: Arc::default(),
+        rollouts: Arc::default(),
     })
 }
