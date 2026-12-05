@@ -647,10 +647,11 @@ them through the `/operator/v1` API. The operator can define a project once as a
 template and give each tenant its own copy with its own values and secrets; new versions reach
 every copy without losing the edits it is allowed to keep. People sign in through the
 operator's OIDC provider (or a one-time link from the operator's app) and connect MCP clients
-such as Claude to their tenant with OAuth. Self-hosted mode is unchanged.
+such as Claude to their tenant with OAuth. Each tenant gets a web portal for its people and
+secrets, and the operator an optional console. Self-hosted mode is unchanged.
 
 [deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
-setup, the environment variables, an operator quick start, templates, sign-in and OAuth, and what the preview
+setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, and what the preview
 doesn't do yet.
 [`deploy/compose.hosted.yml`](deploy/compose.hosted.yml) runs it on one machine.
 

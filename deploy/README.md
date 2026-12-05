@@ -4,8 +4,8 @@ Hosted mode runs one mcp-forge for many tenants (workspaces) on Postgres. Each t
 projects, tools, sealed secrets, access keys and call log. Row-level security keeps tenants apart
 in the database, and every MCP request and tool call is checked against its tenant.
 
-It is a preview: the operator drives everything through an HTTP API. There is no tenant portal
-yet.
+It is a preview. The operator drives it through an HTTP API or the operator console; each
+tenant's administrators and members use the tenant portal on their own site.
 
 ## What you need
 
@@ -66,6 +66,7 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_OIDC_CLIENT_ID`, `MCP_FORGE_OIDC_CLIENT_SECRET` | the client mcp-forge signs in as; all three OIDC settings go together |
 | `MCP_FORGE_OIDC_SCOPES` | scopes to ask for (default `openid email profile`) |
 | `MCP_FORGE_TRUSTED_PROXIES` | comma-separated addresses of your load balancer or proxy; their `X-Forwarded-For` names the client for per-client rate limits |
+| `MCP_FORGE_UI` | `portal` (default): the tenant portal on each tenant's site; `console+portal`: also the operator console at `{base}/console`; `none`: APIs only |
 
 Put TLS in front of it (a load balancer or reverse proxy). To try it on one machine, use
 [`deploy/compose.hosted.yml`](compose.hosted.yml): Postgres plus mcp-forge with path
@@ -305,8 +306,34 @@ or denial on a consent page, newest first.
 
 New operator scopes: `members:write`, `grants:write`, `audit:read`.
 
+## Tenant portal and operator console
+
+The **tenant portal** is the web page at the root of each tenant's site
+(`https://acme.mcp.example.com/`, or `https://mcp.example.com/t/acme/` with path routing).
+People land there after signing in. Members see the MCP servers they may use, how to add each
+one to Claude, Claude Code, VS Code and other clients, and the apps they've connected, which they
+can disconnect. Administrators also set and replace secrets (values are write-only: never shown
+back), turn tools on and off, add and remove members and limit them to some servers, issue and
+revoke access keys, see every connected app, and read the call log. An administrator can't
+remove or demote themselves, so a tenant always keeps one.
+
+The page talks to `{site}/portal/api`, signed in with the session cookie; every write needs the
+session's CSRF token, and is recorded in the audit log as `portal <METHOD> <route>` by
+`person:<id>`.
+
+The **operator console** is at `https://{base}/console` when `MCP_FORGE_UI=console+portal`. Sign
+in by pasting an operator token; it is kept in the browser tab only (session storage) and
+forgotten when the tab closes or the API refuses it. The console lists tenants (create, suspend,
+resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
+publish, follow the rollout) and the audit log. It uses the same `/operator/v1` API, so the
+token's scopes still apply.
+
+Both are served with a strict content security policy (`default-src 'self'`,
+`frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts and the
+portal never on the base domain; with `MCP_FORGE_UI=none` neither is.
+
 ## Not in this preview
 
-OAuth sign-in for upstream APIs (authorization code), a tenant portal (members can sign in and
-connect apps, but can't yet edit their own instances), staged or canary template rollouts,
-Redis fan-out and running more than one node.
+OAuth sign-in for upstream APIs (authorization code), editing template instances from the portal
+(administrators can set secrets and switch tools, not change variables or overrides), staged or
+canary template rollouts, Redis fan-out and running more than one node.
