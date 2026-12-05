@@ -137,6 +137,9 @@ pub struct Capabilities {
     pub curated_write: bool,
     /// The agent-written SQL exploration tool.
     pub run_sql: bool,
+    /// Tenant admins may build their own HTTP, GraphQL and chain tools (and
+    /// auth configs) from the portal, within the egress policy.
+    pub http_tools: bool,
 }
 
 /// Per-tenant ceilings.

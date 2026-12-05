@@ -134,7 +134,7 @@ Each tenant has a policy (`PATCH /operator/v1/tenants/{t}` with a JSON merge pat
   the driver resolves the name again when it connects, so a name that changes its answer in
   between isn't caught. When you enable `db_connections`, also block private ranges from the
   server at the network level. `mongodb+srv://` isn't accepted; list the hosts instead.
-- **Capabilities:** `db_connections`, `curated_write`, `run_sql`; all off by default. SQLite and
+- **Capabilities:** `db_connections`, `curated_write`, `run_sql`, `http_tools`; all off by default. SQLite and
   DuckDB connections and `full_access` are never allowed.
 - **Limits:** `requests_per_sec` and `burst` (MCP requests; over the limit gets HTTP 429 with
   `Retry-After`), `tool_calls_per_min`, `concurrent_calls`, `max_timeout_ms` and

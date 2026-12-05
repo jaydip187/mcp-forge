@@ -5,6 +5,8 @@ export interface Session {
   csrf: string;
   base: string;
   pages: string[];
+  /** What the provider lets admins build themselves (admins only). */
+  self_service?: { http_tools: boolean; db_connections: boolean } | null;
 }
 
 export interface ProjectSummary {

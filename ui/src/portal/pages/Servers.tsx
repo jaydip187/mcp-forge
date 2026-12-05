@@ -13,12 +13,19 @@ import { href } from "../routes";
 import { connectSnippets } from "../snippets";
 import type { ProjectDetail, ProjectSummary } from "../types";
 import { Loaded } from "./common";
+import { canBuild } from "../selfService";
+import { DeleteServer, ImportBundle, NewServer } from "./SelfService";
 
 export function Servers() {
-  const { data, error } = useLoad<ProjectSummary[]>("/projects");
+  const session = useSession();
+  const { data, error, reload } = useLoad<ProjectSummary[]>("/projects");
   return (
     <>
-      <PageHeader title="MCP servers" description="Open one to connect it to an AI app or choose its tools." />
+      <PageHeader
+        title="MCP servers"
+        description="Open one to connect it to an AI app or choose its tools."
+        actions={canBuild(session) ? <NewServer onCreated={reload} /> : undefined}
+      />
       <Loaded data={data} error={error}>
         {(projects) => (
           <Table>
@@ -75,7 +82,19 @@ export function ServerPage({ slug }: { slug: string }) {
         const missing = p.secrets.filter((x) => !x.set);
         return (
           <>
-            <PageHeader title={p.name} back={{ href: href({ page: "servers" }), label: "MCP servers" }} description={p.template ? `From template ${p.template.slug}, version ${p.template.version}.` : undefined} />
+            <PageHeader
+              title={p.name}
+              back={{ href: href({ page: "servers" }), label: "MCP servers" }}
+              description={p.template ? `From template ${p.template.slug}, version ${p.template.version}.` : undefined}
+              actions={
+                canBuild(s) && !p.template ? (
+                  <>
+                    <ImportBundle slug={p.slug} onImported={reload} />
+                    <DeleteServer slug={p.slug} name={p.name} />
+                  </>
+                ) : undefined
+              }
+            />
             <Card>
               <CardHeader>
                 <CardTitle>Connect</CardTitle>

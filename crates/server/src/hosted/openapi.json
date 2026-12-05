@@ -3017,6 +3017,10 @@
               },
               "run_sql": {
                 "type": "boolean"
+              },
+              "http_tools": {
+                "type": "boolean",
+                "description": "Tenant admins may build their own HTTP, GraphQL and chain tools from the portal"
               }
             }
           },

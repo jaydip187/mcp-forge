@@ -823,6 +823,90 @@ struct ImportQuery {
     dry_run: Option<bool>,
 }
 
+/// Imports `bundle_text` into project `slug` (created when missing) under
+/// the tenant's policy. `self_service` adds the portal's capability gate.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn import_bundle(
+    s: &HostedState,
+    t: &Tenant,
+    slug: &str,
+    name: &str,
+    bundle_text: &str,
+    conflict: forge_store::ConflictPolicy,
+    dry_run: bool,
+    by: &str,
+    self_service: bool,
+) -> OpResult<(StatusCode, Value)> {
+    let ts = s.store.tenant(t.id);
+    let mut bundle = crate::bundle::parse_bundle(bundle_text)?;
+    shape_check(&bundle)?;
+    if self_service {
+        let errs = forge_hosted::policy::check_self_service(
+            &bundle.auth_configs,
+            &bundle.tools,
+            &t.policy.capabilities,
+        );
+        if !errs.is_empty() {
+            return Err(OpError::Policy(errs));
+        }
+    }
+    let set: std::collections::BTreeSet<String> = ts
+        .list_secrets()
+        .await?
+        .into_iter()
+        .map(|x| x.name)
+        .collect();
+    let policy = forge_hosted::policy::check_bundle(
+        &mut bundle.auth_configs,
+        &mut bundle.db_connections,
+        &mut bundle.tools,
+        &t.policy,
+        &set,
+    )
+    .map_err(OpError::Policy)?;
+    let (project, created) = match ts.get_project_by_slug(slug).await {
+        Ok(p) => (p, false),
+        Err(StoreError::NotFound(_)) => (
+            ts.create_project(&forge_core::ProjectInput {
+                name: name.to_owned(),
+                slug: Some(slug.to_owned()),
+            })
+            .await?,
+            true,
+        ),
+        Err(e) => return Err(e.into()),
+    };
+    let result = async {
+        crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
+        ts.import_bundle_parts(project.id, &bundle.parts(), conflict, dry_run)
+            .await
+    }
+    .await;
+    // A dry run (or a failed import) leaves no new project behind.
+    if created && (dry_run || result.is_err()) {
+        ts.delete_project(project.id).await?;
+    }
+    let report = result?;
+    if !dry_run {
+        s.changes.notify(project.id);
+        tracing::info!(tenant = %t.slug, project = %project.slug, by = %by, "bundle imported");
+    }
+    let status = if created && !dry_run {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((
+        status,
+        json!({
+            "project": { "id": project.id, "slug": project.slug, "name": project.name },
+            "report": report,
+            "policy": policy,
+            "dry_run": dry_run,
+        }),
+    ))
+}
+
 /// Creates (or updates) a project from a bundle, under the tenant's policy.
 async fn import_project(
     op: Operator,
@@ -845,64 +929,19 @@ async fn import_project(
             ))
         }
     };
-    let ts = s.store.tenant(t.id);
-    let mut bundle = crate::bundle::parse_bundle(&bundle_text)?;
-    shape_check(&bundle)?;
-    let set: std::collections::BTreeSet<String> = ts
-        .list_secrets()
-        .await?
-        .into_iter()
-        .map(|x| x.name)
-        .collect();
-    let policy = forge_hosted::policy::check_bundle(
-        &mut bundle.auth_configs,
-        &mut bundle.db_connections,
-        &mut bundle.tools,
-        &t.policy,
-        &set,
+    let (status, v) = import_bundle(
+        &s,
+        &t,
+        &b.slug,
+        &b.name,
+        &bundle_text,
+        b.conflict,
+        dry_run,
+        &op.name,
+        false,
     )
-    .map_err(OpError::Policy)?;
-    let (project, created) = match ts.get_project_by_slug(&b.slug).await {
-        Ok(p) => (p, false),
-        Err(StoreError::NotFound(_)) => (
-            ts.create_project(&forge_core::ProjectInput {
-                name: b.name.clone(),
-                slug: Some(b.slug.clone()),
-            })
-            .await?,
-            true,
-        ),
-        Err(e) => return Err(e.into()),
-    };
-    let result = async {
-        crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
-        ts.import_bundle_parts(project.id, &bundle.parts(), b.conflict, dry_run)
-            .await
-    }
-    .await;
-    // A dry run (or a failed import) leaves no new project behind.
-    if created && (dry_run || result.is_err()) {
-        ts.delete_project(project.id).await?;
-    }
-    let report = result?;
-    if !dry_run {
-        s.changes.notify(project.id);
-        tracing::info!(tenant = %t.slug, project = %project.slug, by = %op.name, "bundle imported");
-    }
-    let status = if created && !dry_run {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((
-        status,
-        Json(json!({
-            "project": { "id": project.id, "slug": project.slug, "name": project.name },
-            "report": report,
-            "policy": policy,
-            "dry_run": dry_run,
-        })),
-    ))
+    .await?;
+    Ok((status, Json(v)))
 }
 
 /// Changes a tool's `enabled`, `description`, `tags`, `response_shape` or

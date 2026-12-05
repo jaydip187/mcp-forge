@@ -16,6 +16,7 @@ pub(crate) mod pages;
 pub mod people_api;
 pub mod portal_api;
 pub mod resolve;
+pub mod self_service;
 mod sessions;
 pub mod signin;
 pub mod startup;
@@ -245,6 +246,7 @@ pub fn router(state: HostedState) -> Router {
                 .merge(connections::router())
                 .merge(domains::portal_router())
                 .merge(branding::portal_router())
+                .merge(self_service::router())
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))

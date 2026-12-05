@@ -167,3 +167,37 @@ pub fn check_bundle(
         needs_setup,
     })
 }
+
+/// What a tenant admin's own bundle (portal self-service) may hold beyond
+/// [`check_bundle`]: HTTP, GraphQL and chain tools and auth configs only
+/// with the `http_tools` capability.
+pub fn check_self_service(
+    auths: &[AuthConfigInput],
+    tools: &[BundleTool],
+    caps: &forge_core::Capabilities,
+) -> Vec<PolicyError> {
+    if caps.http_tools {
+        return Vec::new();
+    }
+    let why = "needs the http_tools capability; ask your provider";
+    let mut errs: Vec<PolicyError> = (0..auths.len())
+        .map(|i| PolicyError {
+            path: format!("auth_configs[{i}]"),
+            message: why.into(),
+        })
+        .collect();
+    for (i, t) in tools.iter().enumerate() {
+        if matches!(
+            t.input.kind,
+            forge_core::ToolKind::Http(_)
+                | forge_core::ToolKind::Graphql(_)
+                | forge_core::ToolKind::Chain(_)
+        ) {
+            errs.push(PolicyError {
+                path: format!("tools[{i}]"),
+                message: why.into(),
+            });
+        }
+    }
+    errs
+}

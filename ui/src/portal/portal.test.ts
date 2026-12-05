@@ -164,3 +164,14 @@ describe("branding", () => {
     expect(brandStyle({ primary_color: "red; background:url(x)", accent_color: "#12345" })).toEqual({});
   });
 });
+
+import { canBuild } from "./selfService";
+
+describe("self-service", () => {
+  it("is offered to admins whose provider turned it on", () => {
+    expect(canBuild({ role: "admin", self_service: { http_tools: true, db_connections: false } })).toBe(true);
+    expect(canBuild({ role: "admin", self_service: { http_tools: false, db_connections: true } })).toBe(true);
+    expect(canBuild({ role: "admin", self_service: { http_tools: false, db_connections: false } })).toBe(false);
+    expect(canBuild({ role: "member", self_service: null })).toBe(false);
+  });
+});

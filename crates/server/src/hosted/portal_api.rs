@@ -259,6 +259,7 @@ async fn session(p: Portal) -> Json<Value> {
         "role": p.who.member.role,
         "csrf": p.who.csrf,
         "base": p.site.prefix(),
+        "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
         "pages": if admin {
             json!(["overview", "servers", "connections", "secrets", "members", "keys", "apps", "calls", "domains", "branding"])
         } else {
