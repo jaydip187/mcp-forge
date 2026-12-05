@@ -125,7 +125,7 @@ pub struct HostedArgs {
     /// nodes, each on one node at a time.
     #[arg(long, env = "MCP_FORGE_ROLE", value_enum, default_value_t = Role::All)]
     pub role: Role,
-    /// Where to serve Prometheus `/metrics` (e.g. `0.0.0.0:9090`); off when
+    /// Where to serve Prometheus `/metrics` (e.g. `0.0.0.0:9464`); off when
     /// unset. Never on the public listener.
     #[arg(long, env = "MCP_FORGE_METRICS_BIND")]
     pub metrics_bind: Option<std::net::SocketAddr>,

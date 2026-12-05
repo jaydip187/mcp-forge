@@ -138,6 +138,10 @@ pub fn spawn(state: &HostedState) {
                 if let Err(e) = op.prune_superseded_secrets(replaced_before).await {
                     tracing::error!(error = %e, "could not prune old secret versions");
                 }
+                let sent_before = chrono::Utc::now() - chrono::Duration::days(OUTBOX_KEEP_DAYS);
+                if let Err(e) = op.prune_webhook_outbox(sent_before).await {
+                    tracing::error!(error = %e, "could not prune old webhook deliveries");
+                }
                 if let Err(e) = op.purge_expired_people().await {
                     tracing::error!(error = %e, "could not purge expired sessions and sign-ins");
                 }
@@ -173,27 +177,56 @@ const ANNOUNCE_AFTER: i64 = 5;
 /// still sends the ones it missed.
 const ANNOUNCE_HOURS: i64 = 3;
 
-/// One usage round at `now`: recompute the previous and current hour, then
-/// queue a `usage.hourly` event per tenant for each closed hour (once per
-/// tenant, hour and endpoint).
+/// Days delivered (or given-up) webhook deliveries are kept; longer than
+/// [`CATCH_UP_DAYS`], so a catch-up never sends an event twice.
+const OUTBOX_KEEP_DAYS: i64 = 30;
+
+/// How far back a usage round catches up after the worker was down.
+const CATCH_UP_DAYS: i64 = 7;
+const USAGE_WATERMARK: &str = "usage-rollup";
+
+/// One usage round at `now`: recompute every hour since the last round
+/// (at least the previous and current hour; at most [`CATCH_UP_DAYS`]
+/// back), then queue a `usage.hourly` event per tenant for each closed hour
+/// in that span (once per tenant, hour and endpoint).
 pub async fn usage_pass(state: &HostedState, now: chrono::DateTime<chrono::Utc>) {
     use chrono::{DurationRound, TimeDelta};
     let op = state.store.operator();
     let hour = TimeDelta::hours(1);
-    if let Err(e) = op.rollup_hours(now - hour, now + hour).await {
-        tracing::error!(error = %e, "could not roll up usage");
-        return;
-    }
     let Ok(this_hour) = now.duration_trunc(hour) else {
         return;
     };
-    for back in 1..=ANNOUNCE_HOURS {
-        let h = this_hour - hour * back as i32;
-        if h + hour + TimeDelta::minutes(ANNOUNCE_AFTER) > now {
-            continue;
+    let last = match op.watermark(USAGE_WATERMARK).await {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::error!(error = %e, "could not read the usage watermark");
+            None
         }
-        if let Err(e) = announce_hour(state, h).await {
-            tracing::error!(error = %e, "could not queue usage.hourly events");
+    };
+    let from = last
+        .unwrap_or(this_hour)
+        .min(this_hour - hour)
+        .max(this_hour - TimeDelta::days(CATCH_UP_DAYS));
+    if let Err(e) = op.rollup_hours(from, this_hour + hour).await {
+        tracing::error!(error = %e, "could not roll up usage");
+        return;
+    }
+    let mut ok = true;
+    let mut h = from.min(this_hour - hour * ANNOUNCE_HOURS as i32);
+    while h < this_hour {
+        if h + hour + TimeDelta::minutes(ANNOUNCE_AFTER) <= now {
+            if let Err(e) = announce_hour(state, h).await {
+                tracing::error!(error = %e, "could not queue usage.hourly events");
+                ok = false;
+            }
+        }
+        h += hour;
+    }
+    // Hours before this one are rolled up (and announced); the previous
+    // hour is recomputed every round anyway, for late rows.
+    if ok && last.is_none_or(|l| l < this_hour) {
+        if let Err(e) = op.set_watermark(USAGE_WATERMARK, this_hour).await {
+            tracing::error!(error = %e, "could not save the usage watermark");
         }
     }
 }

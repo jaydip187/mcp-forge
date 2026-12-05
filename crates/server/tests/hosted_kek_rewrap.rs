@@ -21,7 +21,7 @@ fn local(f: &tempfile::NamedTempFile) -> String {
 async fn kek_change_rewraps_tenants() {
     let (a, b) = (kek("a1"), kek("b2"));
     let a_spec = local(&a);
-    let Some(old) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |args| {
+    let Some(old) = Hosted::start_args(env!("CARGO_CRATE_NAME"), true, None, |args| {
         args.kms = Some(a_spec)
     })
     .await
@@ -37,6 +37,15 @@ async fn kek_change_rewraps_tenants() {
         .await;
     let tid = forge_core::TenantId(t["id"].as_str().unwrap().parse().unwrap());
     let key_before = old.state.deks.get(tid).await.unwrap();
+    // A webhook endpoint: its signing secret is wrapped by the KEK too.
+    let hook = old
+        .ok(
+            Method::POST,
+            "/webhooks",
+            json!({ "url": "http://127.0.0.1:9/hook", "events": ["*"] }),
+        )
+        .await;
+    let hook_secret = hook["secret"].as_str().unwrap().to_owned();
 
     // The new KEK, with the old one kept for unwrapping.
     let (b_spec, a_prev) = (local(&b), local(&a));
@@ -49,7 +58,11 @@ async fn kek_change_rewraps_tenants() {
     let (rewrapped, failed) = mcp_forge::hosted::jobs::rewrap_keys(&new.state)
         .await
         .unwrap();
-    assert_eq!((rewrapped, failed), (1, 0));
+    assert_eq!(
+        (rewrapped, failed),
+        (2, 0),
+        "the tenant key and the webhook secret"
+    );
     let (_, kek_id) = new
         .state
         .store
@@ -76,4 +89,21 @@ async fn kek_change_rewraps_tenants() {
     .unwrap();
     let key_after = only_new.state.deks.get(tid).await.unwrap();
     assert_eq!(&key_before[..], &key_after[..]);
+    let secrets = only_new
+        .state
+        .store
+        .operator()
+        .webhook_secrets()
+        .await
+        .unwrap();
+    assert_eq!(secrets.len(), 1);
+    let (_, wrapped, kek_id) = &secrets[0];
+    let plain = only_new
+        .state
+        .deks
+        .provider()
+        .unwrap(wrapped, kek_id)
+        .await
+        .expect("the webhook secret opens with the new KEK alone");
+    assert_eq!(&plain[..], hook_secret.as_bytes());
 }

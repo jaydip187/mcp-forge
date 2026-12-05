@@ -399,7 +399,9 @@ curl -H "Authorization: Bearer $OP" -H "Accept: text/csv" "https://mcp.example.c
 
 `granularity` is `hour` (default) or `day`; the range is at most 400 days (default: the last 24
 hours). JSON is paged: pass `next_cursor` back as `cursor`. An hour's totals are final once the
-hour is a few minutes old; the current hour is partial.
+hour is a few minutes old; the current hour is partial. After the worker was down, its next round
+catches up on the hours it missed (up to 7 days back). `calls` counts every call, including denied
+and rate-limited ones, which are also counted on their own.
 
 ## Webhooks
 
@@ -436,7 +438,8 @@ def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -> bool:
 ```
 
 Any 2xx is success. Anything else, or no answer in 10 seconds, is retried with backoff (30 s,
-doubling, at most 6 h apart) up to 20 times. Redirects are not followed, and endpoint addresses
+doubling, at most 6 h apart) up to 20 times. Delivered and given-up deliveries are deleted after
+30 days. Redirects are not followed, and endpoint addresses
 pass the same egress checks as tools: no private or metadata addresses.
 
 ## Metrics and tracing
@@ -464,13 +467,14 @@ in your tracing backend.
 | `azure-kv:https://<vault>.vault.azure.net/keys/<name>` | `AZURE_ACCESS_TOKEN`, or managed identity |
 
 **Changing the KEK.** Set `MCP_FORGE_KMS` to the new KEK and `MCP_FORGE_KMS_PREVIOUS` to the old one,
-then restart. The worker rewraps every workspace key under the new KEK when it starts (and checks
-daily); once its log says the keys were rewrapped, remove `MCP_FORGE_KMS_PREVIOUS` and retire the
-old KEK. A key rotated inside Vault, Google Cloud KMS or AWS KMS needs no change here.
+then restart. The worker rewraps every workspace key and every webhook signing secret under the
+new KEK when it starts (and checks daily); once its log says the keys were rewrapped, remove
+`MCP_FORGE_KMS_PREVIOUS` and retire the old KEK. A key rotated inside Vault, Google Cloud KMS or AWS KMS needs no change here.
 
 **Rotating a workspace's key.** `POST /operator/v1/tenants/{tenant}/rotate-key` (`tenants:write`)
-gives the workspace a new data key and reseals every stored secret under it. The old key is kept
-as the previous one until the next rotation, so nodes that still had it cached keep working.
+gives the workspace a new data key and reseals every stored secret under it. Other nodes notice
+the next time a secret doesn't open with the key they cached, and read the keys again; secrets are
+always written with the current key.
 
 **Secret versions.** Replacing a secret keeps the value it replaced for 7 days.
 `GET /operator/v1/tenants/{tenant}/secrets/{name}/versions` lists the kept versions (never values),

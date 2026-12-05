@@ -84,6 +84,37 @@ impl OperatorStore {
         .collect()
     }
 
+    /// Every endpoint's wrapped signing secret: (id, wrapped, KEK id).
+    pub async fn webhook_secrets(&self) -> Result<Vec<(String, Vec<u8>, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, secret_wrapped, secret_kek FROM webhook_endpoints ORDER BY created_at",
+        )
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// Replaces an endpoint's wrapped secret if it is still `was`; false
+    /// when it changed meanwhile.
+    pub async fn set_webhook_secret(
+        &self,
+        id: &str,
+        was: &[u8],
+        wrapped: &[u8],
+        kek: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE webhook_endpoints SET secret_wrapped = $3, secret_kek = $4              WHERE id = $1 AND secret_wrapped = $2",
+        )
+        .bind(id)
+        .bind(was)
+        .bind(wrapped)
+        .bind(kek)
+        .execute(self.pool())
+        .await?
+        .rows_affected()
+            == 1)
+    }
+
     pub async fn delete_webhook(&self, id: &str) -> Result<(), StoreError> {
         let n = sqlx::query("DELETE FROM webhook_endpoints WHERE id = $1")
             .bind(id)
@@ -211,5 +242,18 @@ impl OperatorStore {
         .execute(self.pool())
         .await?;
         Ok(())
+    }
+
+    /// Deletes deliveries that were delivered or given up before `before`
+    /// (pending ones stay). Their idempotency keys go with them, so keep
+    /// them longer than any job looks back.
+    pub async fn prune_webhook_outbox(&self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+        Ok(
+            sqlx::query("DELETE FROM webhook_outbox WHERE delivered_at < $1 OR failed_at < $1")
+                .bind(before)
+                .execute(self.pool())
+                .await?
+                .rows_affected(),
+        )
     }
 }

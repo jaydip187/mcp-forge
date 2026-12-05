@@ -54,6 +54,9 @@ impl SealedSecretResolver {
         value: &str,
         created_by: Option<&str>,
     ) -> Result<i32, String> {
+        // Writes always use the current key, never one cached from before a
+        // rotation on another node (writes are rare; one unwrap each).
+        self.deks.forget(tenant);
         let dek = self.deks.get(tenant).await?;
         self.store
             .tenant(tenant)
@@ -95,13 +98,21 @@ impl SealedSecretResolver {
         row: &forge_store::SecretRow,
     ) -> Result<zeroize::Zeroizing<String>, String> {
         let dek = self.deks.get(tenant).await?;
-        match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
-            Ok(v) => Ok(v),
-            Err(e) => match self.deks.previous(tenant).await? {
-                Some(prev) => open(&prev[..], tenant, row.id, row.version, &row.ciphertext)
-                    .map_err(|_| format!("secret {name}: {e}")),
-                None => Err(format!("secret {name}: {e}")),
-            },
+        let first = match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
+            Ok(v) => return Ok(v),
+            Err(e) => e,
+        };
+        // The cached key may predate a rotation on another node: read the
+        // keys again, then try the current key and the previous one.
+        self.deks.forget(tenant);
+        let dek = self.deks.get(tenant).await?;
+        if let Ok(v) = open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
+            return Ok(v);
+        }
+        match self.deks.previous(tenant).await? {
+            Some(prev) => open(&prev[..], tenant, row.id, row.version, &row.ciphertext)
+                .map_err(|_| format!("secret {name}: {first}")),
+            None => Err(format!("secret {name}: {first}")),
         }
     }
 

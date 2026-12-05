@@ -58,7 +58,8 @@ fn init_tracing() {
             Ok((telemetry, layer)) => {
                 registry.with(layer).init();
                 let _ = TELEMETRY.set(telemetry);
-                tracing::info!(endpoint = %base, "exporting traces over OTLP");
+                let endpoint = mcp_forge::hosted::telemetry::shown_endpoint(&base);
+                tracing::info!(%endpoint, "exporting traces over OTLP");
             }
             Err(e) => {
                 registry.init();

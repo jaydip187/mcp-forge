@@ -263,3 +263,27 @@ impl OperatorStore {
             .collect()
     }
 }
+
+impl OperatorStore {
+    /// How far job `name` got, if it ever ran.
+    pub async fn watermark(&self, name: &str) -> Result<Option<DateTime<Utc>>, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT at FROM job_watermarks WHERE name = $1")
+                .bind(name)
+                .fetch_optional(self.pool())
+                .await?,
+        )
+    }
+
+    pub async fn set_watermark(&self, name: &str, at: DateTime<Utc>) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO job_watermarks (name, at) VALUES ($1, $2) \
+             ON CONFLICT (name) DO UPDATE SET at = excluded.at",
+        )
+        .bind(name)
+        .bind(at)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+}

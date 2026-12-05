@@ -38,6 +38,22 @@ fn current_trace_id() -> Option<String> {
 
 /// An exporter to the collector at `base` (traces go to
 /// `{base}/v1/traces`) and the layer feeding it.
+/// The collector as it may be logged: scheme, host and port only, never
+/// credentials, path or query.
+pub fn shown_endpoint(base: &str) -> String {
+    match reqwest::Url::parse(base) {
+        Ok(u) if u.host_str().is_some() => {
+            let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+            format!(
+                "{}://{}{port}",
+                u.scheme(),
+                u.host_str().unwrap_or_default()
+            )
+        }
+        _ => "(invalid URL)".into(),
+    }
+}
+
 pub fn otlp<S>(base: &str) -> anyhow::Result<(Telemetry, OpenTelemetryLayer<S, SdkTracer>)>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
@@ -65,4 +81,22 @@ where
         Telemetry { provider },
         tracing_opentelemetry::layer().with_tracer(tracer),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_endpoint;
+
+    #[test]
+    fn endpoint_is_logged_without_credentials() {
+        assert_eq!(
+            shown_endpoint("https://user:s3cret@otel.example.com:4318/x?token=abc"),
+            "https://otel.example.com:4318"
+        );
+        assert_eq!(
+            shown_endpoint("http://collector:4318"),
+            "http://collector:4318"
+        );
+        assert_eq!(shown_endpoint("not a url s3cret"), "(invalid URL)");
+    }
 }
