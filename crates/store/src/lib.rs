@@ -151,6 +151,8 @@ mod sync;
 mod templates;
 mod tenant;
 mod tools;
+#[cfg(feature = "pg")]
+mod usage;
 mod users;
 
 pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
@@ -177,6 +179,10 @@ pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 #[cfg(feature = "pg")]
 pub use templates::NewTemplate;
 pub use tenant::TenantStore;
+#[cfg(feature = "pg")]
+pub use usage::{
+    Granularity, UsageCursor, UsageQuery, UsageRow, LATENCY_BOUNDS_MS, MAX_USAGE_PAGE,
+};
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};
 
 use std::path::{Path, PathBuf};

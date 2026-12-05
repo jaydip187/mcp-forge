@@ -9,7 +9,7 @@ import { useLoad } from "../context";
 import type { CallEntry, ProjectSummary } from "../types";
 import { Loaded, when } from "./common";
 
-const STATUS = { ok: "OK", error: "Failed", unknown_tool: "Unknown tool" } as const;
+const STATUS: Record<string, string> = { ok: "OK", error: "Failed", unknown_tool: "Unknown tool", not_approved: "Not approved", limited: "Limited" };
 
 export function Calls() {
   const projects = useLoad<ProjectSummary[]>("/projects");
@@ -52,6 +52,8 @@ export function Calls() {
               <SelectItem value="ok">OK</SelectItem>
               <SelectItem value="error">Failed</SelectItem>
               <SelectItem value="unknown_tool">Unknown tool</SelectItem>
+              <SelectItem value="not_approved">Not approved</SelectItem>
+              <SelectItem value="limited">Limited</SelectItem>
             </SelectContent>
           </Select>
         </div>

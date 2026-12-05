@@ -26,6 +26,8 @@ pub enum CallStatus {
     UnknownTool,
     /// The tool needs approval and didn't get it (denied, timed out, cancelled).
     NotApproved,
+    /// The workspace's limits refused the call (rate or calls running).
+    Limited,
 }
 
 /// How an approval request ended.
@@ -77,6 +79,7 @@ impl CallStatus {
             CallStatus::Error => "error",
             CallStatus::UnknownTool => "unknown_tool",
             CallStatus::NotApproved => "not_approved",
+            CallStatus::Limited => "limited",
         }
     }
 
@@ -86,6 +89,7 @@ impl CallStatus {
             "error" => Some(CallStatus::Error),
             "unknown_tool" => Some(CallStatus::UnknownTool),
             "not_approved" => Some(CallStatus::NotApproved),
+            "limited" => Some(CallStatus::Limited),
             _ => None,
         }
     }

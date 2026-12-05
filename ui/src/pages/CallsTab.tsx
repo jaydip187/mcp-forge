@@ -21,6 +21,7 @@ const STATUS: Record<CallStatus, { label: string; variant: "secondary" | "destru
   error: { label: "Error", variant: "destructive" },
   unknown_tool: { label: "Unknown tool", variant: "outline" },
   not_approved: { label: "Not approved", variant: "outline" },
+  limited: { label: "Limited", variant: "outline" },
 };
 
 const DECISION: Record<NonNullable<CallEntry["approval"]>["decision"], string> = {
@@ -378,6 +379,7 @@ function Filters({ filter, setFilter, tools }: { filter: CallFilter; setFilter: 
           <SelectItem value="error">Error</SelectItem>
           <SelectItem value="unknown_tool">Unknown tool</SelectItem>
           <SelectItem value="not_approved">Not approved</SelectItem>
+          <SelectItem value="limited">Limited</SelectItem>
         </SelectContent>
       </Select>
       <Select value={filter.origin ?? ALL} onValueChange={set("origin")}>

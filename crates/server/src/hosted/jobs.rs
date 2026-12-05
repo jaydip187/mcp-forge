@@ -23,8 +23,43 @@ where
     Ok(store.operator().run_locked(name, f).await?.is_some())
 }
 
+/// How often the current and previous hour's usage are recomputed.
+const ROLLUP_EVERY: Duration = Duration::from_secs(300);
+
+/// Recomputes usage for the previous and current hour (late calls for the
+/// previous hour are still picked up). Whether this node ran it.
+pub async fn roll_up_usage(state: &HostedState) -> Result<bool, StoreError> {
+    let op = state.store.operator();
+    run_locked(&state.store, "usage-rollup", || async move {
+        let now = chrono::Utc::now();
+        match op
+            .rollup_hours(
+                now - chrono::Duration::hours(1),
+                now + chrono::Duration::hours(1),
+            )
+            .await
+        {
+            Ok(_) => {}
+            Err(e) => tracing::error!(error = %e, "could not roll up usage"),
+        }
+    })
+    .await
+}
+
 /// Starts the jobs; they stop with the node.
 pub fn spawn(state: &HostedState) {
+    let s = state.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = roll_up_usage(&s).await {
+                tracing::error!(error = %e, "could not take the usage rollup lock");
+            }
+            tokio::select! {
+                () = s.shutdown.cancelled() => break,
+                () = tokio::time::sleep(ROLLUP_EVERY) => {}
+            }
+        }
+    });
     // After a restart: finish rollouts that were cut short.
     let s = state.clone();
     tokio::spawn(async move {

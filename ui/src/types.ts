@@ -560,7 +560,7 @@ export interface AuditEntry {
   error: string | null;
 }
 
-export type CallStatus = "ok" | "error" | "unknown_tool" | "not_approved";
+export type CallStatus = "ok" | "error" | "unknown_tool" | "not_approved" | "limited";
 
 export interface ApprovalRecord {
   decision: "approved" | "denied" | "timed_out" | "cancelled";

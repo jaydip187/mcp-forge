@@ -367,7 +367,7 @@ impl ForgeMcp {
                         origin: caller.origin.to_owned(),
                         client: caller.client.clone(),
                         arguments: logged_arguments(args),
-                        status: CallStatus::Error,
+                        status: CallStatus::Limited,
                         duration_ms: 0,
                         response_chars: text.chars().count() as u64,
                         upstream_status: None,

@@ -446,6 +446,29 @@ async fn tool_rate_is_an_error_result() {
             .starts_with("Rate limit for this workspace reached; retry in "),
         "{out:?}"
     );
+    // Logged as limited (usage counts it as rate_limited), not as an error.
+    let ts = h.state.store.tenant(a.id);
+    let crm = ts
+        .list_projects()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.slug == "crm")
+        .unwrap()
+        .id;
+    let limited = CallFilter {
+        status: Some(forge_core::CallStatus::Limited),
+        ..CallFilter::default()
+    };
+    let mut n = 0;
+    for _ in 0..40 {
+        n = ts.list_calls(crm, &limited, 10).await.unwrap().len();
+        if n > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(n, 1);
 }
 
 #[tokio::test]
