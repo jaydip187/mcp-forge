@@ -36,6 +36,11 @@ Migrations run in a `pre-install,pre-upgrade` hook Job before any node starts.
 
 ## What it sets up
 
+- Custom domains: `customDomains.dohUrl` (the TXT check's resolver) and `customDomains.catchAll`
+  (a host-less ingress rule, so verified tenant domains reach the api). Certificates for them
+  need an on-demand-TLS proxy asking `/internal/domains/allowed`; ingress-nginx can't do that.
+- `userAgent` and `externalAuth.*` set `MCP_FORGE_USER_AGENT` and `MCP_FORGE_EXTERNAL_AS_*`.
+
 - api Deployment (3 replicas, HPA 3–12 on CPU) and worker Deployment (2 replicas); non-root
   (uid 10001), read-only root filesystem, all capabilities dropped; `/healthz` readiness and
   `/livez` liveness.

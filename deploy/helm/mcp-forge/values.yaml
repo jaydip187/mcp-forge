@@ -31,6 +31,27 @@ metrics:
 # With the NetworkPolicy on, add the collector's range to its allowCIDRs and
 # its port to allowPorts.
 otlpEndpoint: ""
+# User-Agent on every upstream request (empty: mcp-forge/<version>).
+userAgent: ""
+# Tenants' own domains. One is served only once its TXT record is verified.
+# Certificates come from an on-demand-TLS proxy (Caddy, Traefik) that asks
+# GET http://<release>.<namespace>.svc/internal/domains/allowed?domain=<name>
+# (200: go ahead, 404: refuse). See deploy/README.md, Custom domains.
+customDomains:
+  # DNS-over-HTTPS JSON resolver for the TXT check (empty: Cloudflare).
+  dohUrl: ""
+  # Adds a host-less ingress rule so any host reaches the api, which serves
+  # only verified domains. Leave off when your TLS proxy routes them itself.
+  catchAll: false
+# Your own authorization server, whose JWTs MCP clients may present
+# (empty issuer: off). See deploy/README.md, External authorization server.
+externalAuth:
+  issuer: ""
+  # Default <issuer>/.well-known/jwks.json.
+  jwksUrl: ""
+  # The claims naming the tenant slug and the email (defaults tenant, email).
+  tenantClaim: ""
+  emailClaim: ""
 # Extra environment for both roles, e.g. RUST_LOG.
 extraEnv: []
 

@@ -252,12 +252,28 @@ variable the version doesn't declare is kept (for a rollback) but not used.
 
 ### Rollout
 
-A template's `rollout` is `manual` (you call `/update` per instance) or `auto`: publishing
+A template's `rollout` is `manual` (you call `/update` per instance), `auto` or `staged`.
+With `auto`, publishing
 updates every instance that follows auto, in the background, 20 at a time. An instance that
 fails is recorded and skipped. Instances can opt in or out of auto on their own. Rollouts cut
 short by a restart resume when the server starts. `GET /templates/{template}/rollout` shows the
 latest version, how many instances are on each version, and whether a rollout is running.
 Agents connected to an updated project get `notifications/tools/list_changed`.
+
+**Staged** rollouts send a new version to some tenants first. Create the template with a stage:
+
+```json
+{ "slug": "crm", "name": "CRM", "rollout": "staged",
+  "stage": { "canaries": ["acme", "globex"], "percent": 10 } }
+```
+
+Publishing updates the canary tenants' instances, plus every tenant whose bucket
+(`sha256(template_id ‖ tenant_id)` mod 100) is under `percent`. The choice is the same on every node
+and run, and raising the percentage keeps everyone already picked. The rest wait until
+`POST /templates/{template}/rollout/promote` (`templates:write`), which sends the latest published
+version to every instance that follows the template. The next version starts with the stage again.
+The rollout status shows `stage`: `canaries`, `percent`, `promoted_version` and `phase` (`canary` or
+`everyone`). The stage is set when the template is created.
 
 ## Sign-in and OAuth
 
@@ -501,7 +517,8 @@ auth_configs:
 Each call carries a fresh ES256 JWT in `X-Forge-Identity` (and the secret as
 `Authorization: Bearer …`). With `header: Authorization` the JWT is the bearer token and the
 secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub` (the person's subject at
-the identity provider), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
+the identity provider; for anyone else, such as people signed in through an embed link,
+`{issuer}|{subject}`, so they can't pass for someone at your IdP), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
 `exp`, `jti`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
 host, cached 5 minutes), checking `iss`, `aud` and `exp`:
 
@@ -551,10 +568,105 @@ allowlist.
 
 The person kinds aren't available self-hosted (there are no people there).
 
+## Custom domains
+
+A tenant can be served on its own host name, such as `mcp.acme.com`, as well as its subdomain.
+Add one through the portal (**Domains**, administrators) or `POST /tenants/{tenant}/domains`
+`{ "domain": "mcp.acme.com" }` (`tenants:write`). Each tenant can have 5. The answer gives two DNS
+records to publish:
+
+- `CNAME mcp.acme.com → {tenant}.{base domain}` (or whatever reaches your ingress);
+- `TXT _mcp-forge.mcp.acme.com = "mcp-forge-verify={token}"`.
+
+`POST …/domains/{domain}/verify` (or **Check now**) looks the TXT record up through
+DNS-over-HTTPS (`MCP_FORGE_DOH_URL`, default Cloudflare's JSON API). Unverified domains are checked
+again every hour, and dropped after 7 days. Several tenants may claim a name, but once one verifies
+it, nobody else can. An unverified domain is never served.
+
+A verified domain serves everything the subdomain does: MCP, the portal, OAuth (its metadata names
+the domain) and sign-in. Sign-in starts on the tenant's subdomain, because only that can set the
+sign-in cookie, and comes back to the domain. Embed links and the MCP URLs the operator API lists
+use the first verified domain. Removing a domain stops it within a minute on every node.
+
+**Certificates.** mcp-forge doesn't issue them. Point an on-demand-TLS proxy at it and let it ask
+`GET /internal/domains/allowed?domain={name}`: 200 for verified domains, the base domain and active
+tenant subdomains, 404 otherwise. With Caddy:
+
+```
+{
+  on_demand_tls {
+    ask http://mcp-forge:7410/internal/domains/allowed
+  }
+}
+https:// {
+  tls { on_demand }
+  reverse_proxy mcp-forge:7410
+}
+```
+
+Traefik's equivalent is an HTTP provider plus its ACME TLS challenge. On Kubernetes, ingress-nginx
+can't issue certificates on demand: put Caddy in front, or issue per-domain certificates yourself.
+`customDomains.catchAll` in the Helm chart routes any host to the api.
+
+## Branding
+
+Each tenant has a product name (at most 60 characters), a primary and an accent colour (`#rrggbb`)
+and a logo (PNG or WebP, at most 256 KiB, recognised by its bytes; SVG is refused). The portal
+recolours itself and shows the logo and name. The sign-in and consent pages show them too, along
+with "Powered by mcp-forge". Only the operator can hide that line.
+
+- Operator: `GET/PUT /tenants/{tenant}/branding`
+  `{ product_name, primary_color, accent_color, hide_powered_by }`;
+  `PUT /tenants/{tenant}/branding/logo` with the image as the body, and `DELETE` to remove it.
+- Portal administrators: **Branding**, or the same routes under `/portal/api/branding`, without
+  `hide_powered_by`.
+- Public, on any tenant host: `GET /api/branding` and `GET /branding/logo`. The logo is served with
+  `X-Content-Type-Options: nosniff` and cached for 5 minutes.
+
+`MCP_FORGE_USER_AGENT` sets the User-Agent on every upstream request. The default is
+`mcp-forge/{version}`.
+
+## Tenant self-service
+
+With the `http_tools` or `db_connections` capability, tenant administrators build their own MCP
+servers in the portal (**MCP servers → New server**, then **Import bundle**), or through
+`POST /portal/api/projects` `{ slug, name }`, `POST /portal/api/projects/{project}/import?dry_run=`
+`{ bundle }` and `DELETE /portal/api/projects/{project}`. Imports are dry runs unless
+`dry_run=false`. They go through the same checks as your own imports: the egress allowlist, the
+allowed drivers (never SQLite or DuckDB), no `full_access`, and `run_sql` only when allowed. Auth
+configs and HTTP, GraphQL and chain tools also need `http_tools`; database connections need
+`db_connections`. Projects made from a template stay yours: importing into one, or deleting it,
+answers 409.
+
+## External authorization server
+
+If you already run an identity provider that issues access tokens, MCP clients can use its tokens
+directly. Set:
+
+| Setting | Default | |
+|---|---|---|
+| `MCP_FORGE_EXTERNAL_AS_ISSUER` | (off) | The tokens' `iss` |
+| `MCP_FORGE_EXTERNAL_AS_JWKS_URL` | `{issuer}/.well-known/jwks.json` | Its signing keys |
+| `MCP_FORGE_EXTERNAL_AS_TENANT_CLAIM` | `tenant` | The claim holding the tenant's slug |
+| `MCP_FORGE_EXTERNAL_AS_EMAIL_CLAIM` | `email` | The claim holding the person's email |
+
+A token is accepted when it is RS256 or ES256 (anything else is refused), comes from the issuer,
+hasn't expired (`exp` is required; `nbf` and `iat` are checked with 60 s of skew), has a `sub`,
+and its `aud` is the MCP server's URL (`https://{tenant host}/mcp/{project}`) or the tenant's
+origin. The tenant claim must also equal the tenant's slug, so a token for one tenant never works
+at another. Anything else gets the usual 401 pointing at the resource metadata, which lists your
+issuer first and the built-in authorization server second.
+
+The person becomes a member on first use, or picks up a pending invite for their email. Their
+calls carry them upstream like any signed-in person, with their bare `sub`. The key set is cached
+for 10 minutes; a token signed with a key it doesn't know triggers at most one fetch a minute. The
+built-in authorization server keeps working alongside.
+
 ## Not in this preview
 
 Editing template instances from the portal
-(administrators can set secrets and switch tools, not change variables or overrides), staged or
-canary template rollouts, approvals answered from another node (an approval is asked in the
+(administrators can set secrets and switch tools, not change variables or overrides), changing a
+staged template's stage after it is created, tenant-created tools inside template-backed projects,
+per-tenant identity providers, approvals answered from another node (an approval is asked in the
 caller's own MCP session), resuming an interrupted stream on another node, usage-based limits or invoices (usage is reported,
 not enforced or billed), and metrics or traces per tenant.

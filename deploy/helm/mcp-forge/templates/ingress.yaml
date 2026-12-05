@@ -36,4 +36,16 @@ spec:
                 port:
                   name: http
     {{- end }}
+    {{- if .Values.customDomains.catchAll }}
+    # Verified custom domains (the api refuses any other host).
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "mcp-forge.fullname" $ }}
+                port:
+                  name: http
+    {{- end }}
 {{- end }}

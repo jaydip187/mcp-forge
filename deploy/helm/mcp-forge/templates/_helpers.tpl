@@ -84,6 +84,32 @@ app.kubernetes.io/component: {{ .role }}
 - name: MCP_FORGE_TRUSTED_PROXIES
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.userAgent }}
+- name: MCP_FORGE_USER_AGENT
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.customDomains.dohUrl }}
+- name: MCP_FORGE_DOH_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.externalAuth }}
+{{- if .issuer }}
+- name: MCP_FORGE_EXTERNAL_AS_ISSUER
+  value: {{ .issuer | quote }}
+{{- with .jwksUrl }}
+- name: MCP_FORGE_EXTERNAL_AS_JWKS_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .tenantClaim }}
+- name: MCP_FORGE_EXTERNAL_AS_TENANT_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- with .emailClaim }}
+- name: MCP_FORGE_EXTERNAL_AS_EMAIL_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}

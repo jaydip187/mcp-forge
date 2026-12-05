@@ -655,11 +655,15 @@ Helm chart and a load generator are included. Operators get hourly usage per ten
 choice of key service (AWS KMS, Vault Transit, Google Cloud KMS, Azure Key Vault) with KEK and
 workspace key rotation. Tools can pass the signed-in person upstream: a signed identity
 assertion verifiable against the server's JWKS, each person's own connected account, or an
-RFC 8693 token exchange. Self-hosted mode is unchanged.
+RFC 8693 token exchange. Tenants can be white-labelled: their own verified domains, product
+name, colours and logo; administrators can build their own MCP servers within the operator's
+policy; template versions can reach canary tenants first; and MCP clients may present tokens
+from the operator's own authorization server. Self-hosted mode is unchanged.
 
 [deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
 setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, running several nodes, usage and
-webhooks, metrics and tracing, keys and rotation, passing the person upstream, and what the preview
+webhooks, metrics and tracing, keys and rotation, passing the person upstream, custom domains, branding, tenant self-service,
+the external authorization server, and what the preview
 doesn't do yet.
 [`deploy/compose.hosted.yml`](deploy/compose.hosted.yml) runs it on one machine.
 
