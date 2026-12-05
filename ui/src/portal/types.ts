@@ -37,7 +37,7 @@ export interface ProjectDetail {
 }
 
 export interface SecretList {
-  secrets: { name: string; version: number; set_at: string; used_by: string[] }[];
+  secrets: { name: string; version: number; set_at: string; restorable_until: string | null; used_by: string[] }[];
   missing: { name: string; projects: string[] }[];
 }
 

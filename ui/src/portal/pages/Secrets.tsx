@@ -14,6 +14,7 @@ import { client, message, useLoad } from "../context";
 import type { SecretList } from "../types";
 import { Loaded, when } from "./common";
 import { ConfirmButton, removalWarning } from "../confirm";
+import { canRestore } from "../secrets";
 
 /** Set or replace one secret. The value is write-only: it is never shown back. */
 function SetSecret({ name, onClose, onSaved }: { name: string | null; onClose: () => void; onSaved: () => void }) {
@@ -61,6 +62,15 @@ function SetSecret({ name, onClose, onSaved }: { name: string | null; onClose: (
 export function Secrets() {
   const { data, error, reload } = useLoad<SecretList>("/secrets");
   const [editing, setEditing] = useState<string | null>(null);
+  async function restore(name: string) {
+    try {
+      const r = await client.send<{ version: number }>("POST", `/secrets/${encodeURIComponent(name)}/restore`);
+      toast.success(`${name} restored (now v${r.version})`);
+      reload();
+    } catch (e) {
+      toast.error(message(e));
+    }
+  }
   async function remove(name: string) {
     try {
       await client.send("DELETE", `/secrets/${encodeURIComponent(name)}`);
@@ -115,6 +125,14 @@ export function Secrets() {
                       <Button size="sm" variant="outline" onClick={() => setEditing(x.name)}>
                         Replace
                       </Button>
+                      {canRestore(x.restorable_until) && (
+                        <ConfirmButton
+                          label="Restore previous"
+                          title={`Restore the previous value of ${x.name}?`}
+                          warning={`The value set before v${x.version} becomes active again for ${x.used_by.join(", ") || "every server"}. The current value is kept as the previous one, so you can switch back.`}
+                          onConfirm={() => restore(x.name)}
+                        />
+                      )}
                       <ConfirmButton
                         label="Remove"
                         title={`Remove ${x.name}?`}

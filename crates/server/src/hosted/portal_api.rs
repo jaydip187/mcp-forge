@@ -13,7 +13,7 @@ use axum::http::Method;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use forge_core::{Project, TenantId, ToolDef};
 use forge_store::{StoreError, TenantStore};
@@ -214,6 +214,14 @@ pub fn router() -> Router<HostedState> {
             .route(
                 &format!("{p}/secrets/{{name}}"),
                 put(put_secret).delete(delete_secret),
+            )
+            .route(
+                &format!("{p}/secrets/{{name}}/versions"),
+                get(secret_versions),
+            )
+            .route(
+                &format!("{p}/secrets/{{name}}/restore"),
+                post(restore_secret),
             )
             .route(
                 &format!("{p}/projects/{{project}}/keys"),
@@ -436,6 +444,7 @@ async fn list_secrets(State(s): State<HostedState>, p: Portal) -> PortalResult<J
                 "name": x.name,
                 "version": x.version,
                 "set_at": x.created_at,
+                "restorable_until": x.restorable_until,
                 "used_by": uses.get(&x.name).map(|u| u.1.clone()).unwrap_or_default(),
             })
         })
@@ -476,6 +485,31 @@ async fn delete_secret(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn secret_versions(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let v =
+        super::operator_api::secret_versions_core(&s, p.site.tenant.id, &param(&params, "name"))
+            .await?;
+    Ok(Json(json!(v)))
+}
+
+async fn restore_secret(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let name = param(&params, "name");
+    let version =
+        super::operator_api::restore_secret_core(&s, p.site.tenant.id, &name, &p.actor()).await?;
+    Ok(Json(json!({ "name": name, "version": version })))
 }
 
 // ---- API keys --------------------------------------------------------------

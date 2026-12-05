@@ -178,7 +178,9 @@ pub use pg::PgRoles;
 #[cfg(feature = "pg")]
 pub use rotation::{SealedRow, TenantKeys};
 #[cfg(feature = "pg")]
-pub use secrets::{is_valid_secret_name, SecretInfo, SecretRow};
+pub use secrets::{
+    is_valid_secret_name, SecretInfo, SecretRow, SecretVersion, SECRET_RESTORE_DAYS,
+};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 #[cfg(feature = "pg")]
 pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};

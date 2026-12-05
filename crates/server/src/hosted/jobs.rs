@@ -133,6 +133,11 @@ pub fn spawn(state: &HostedState) {
                     Ok(n) => tracing::info!(tenants = n, "purged deleted tenants"),
                     Err(e) => tracing::error!(error = %e, "could not purge deleted tenants"),
                 }
+                let replaced_before =
+                    chrono::Utc::now() - chrono::Duration::days(forge_store::SECRET_RESTORE_DAYS);
+                if let Err(e) = op.prune_superseded_secrets(replaced_before).await {
+                    tracing::error!(error = %e, "could not prune old secret versions");
+                }
                 if let Err(e) = op.purge_expired_people().await {
                     tracing::error!(error = %e, "could not purge expired sessions and sign-ins");
                 }

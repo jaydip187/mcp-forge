@@ -177,3 +177,19 @@ impl OperatorStore {
         Ok(())
     }
 }
+
+impl OperatorStore {
+    /// Deletes previous secret versions replaced before `before`.
+    pub async fn prune_superseded_secrets(
+        &self,
+        before: chrono::DateTime<chrono::Utc>,
+    ) -> Result<u64, StoreError> {
+        Ok(sqlx::query(
+            "DELETE FROM tenant_secrets WHERE status = 'previous' AND superseded_at < $1",
+        )
+        .bind(before)
+        .execute(self.pool())
+        .await?
+        .rows_affected())
+    }
+}

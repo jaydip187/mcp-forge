@@ -82,18 +82,46 @@ impl SealedSecretResolver {
             .await
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("secret {name} isn't set"))?;
+        let value = self.open_row(tenant, name, &row).await?;
+        Ok(value.as_str().to_owned())
+    }
+
+    /// Opens a sealed row with the tenant's key, or the key from before its
+    /// last rotation (a node that still had it cached may have sealed it).
+    async fn open_row(
+        &self,
+        tenant: TenantId,
+        name: &str,
+        row: &forge_store::SecretRow,
+    ) -> Result<zeroize::Zeroizing<String>, String> {
         let dek = self.deks.get(tenant).await?;
-        let value = match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
-            Ok(v) => v,
-            // Sealed with the key from before a rotation (by a node that
-            // still had it cached)?
+        match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
+            Ok(v) => Ok(v),
             Err(e) => match self.deks.previous(tenant).await? {
                 Some(prev) => open(&prev[..], tenant, row.id, row.version, &row.ciphertext)
-                    .map_err(|_| format!("secret {name}: {e}"))?,
-                None => return Err(format!("secret {name}: {e}")),
+                    .map_err(|_| format!("secret {name}: {e}")),
+                None => Err(format!("secret {name}: {e}")),
             },
+        }
+    }
+
+    /// Makes the previous version of `name` active again, as a new version
+    /// (the value it replaces becomes the previous one). `None` when no
+    /// previous version is kept.
+    pub async fn restore_previous(
+        &self,
+        tenant: TenantId,
+        name: &str,
+        created_by: Option<&str>,
+    ) -> Result<Option<i32>, String> {
+        let ts = self.store.tenant(tenant);
+        let Some(row) = ts.previous_secret(name).await.map_err(|e| e.to_string())? else {
+            return Ok(None);
         };
-        Ok(value.as_str().to_owned())
+        let value = self.open_row(tenant, name, &row).await?;
+        self.put(tenant, name, value.as_str(), created_by)
+            .await
+            .map(Some)
     }
 }
 

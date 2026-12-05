@@ -36,9 +36,38 @@ pub struct SecretInfo {
     pub name: String,
     pub version: i32,
     pub created_at: DateTime<Utc>,
+    /// Until when the previous version can be restored, if one is kept.
+    pub restorable_until: Option<DateTime<Utc>>,
     /// Auth configs and connections that reference `sealed:{name}`.
     pub used_by: Vec<String>,
 }
+
+/// How long a replaced version can be restored.
+pub const SECRET_RESTORE_DAYS: i64 = 7;
+
+/// One version of a secret, as listed: never its value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SecretVersion {
+    pub version: i32,
+    /// `active` or `previous`.
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub created_by: Option<String>,
+    pub superseded_at: Option<DateTime<Utc>>,
+    /// Until when a previous version can be restored.
+    pub restorable_until: Option<DateTime<Utc>>,
+}
+
+/// version, status, created_at, created_by, superseded_at
+type VersionRow = (
+    i64,
+    String,
+    DateTime<Utc>,
+    Option<String>,
+    Option<DateTime<Utc>>,
+);
+/// name, version, created_at, the previous version's superseded_at
+type ActiveRow = (String, i64, DateTime<Utc>, Option<DateTime<Utc>>);
 
 /// `[A-Za-z0-9_.-]{1,64}`
 pub fn is_valid_secret_name(name: &str) -> bool {
@@ -95,14 +124,15 @@ impl TenantStore {
             .bind(name)
             .execute(&mut *tx)
             .await?;
+        let ts = now();
         sqlx::query(
-            "UPDATE tenant_secrets SET status = 'previous' WHERE name = $1 AND status = 'active'",
+            "UPDATE tenant_secrets SET status = 'previous', superseded_at = $2              WHERE name = $1 AND status = 'active'",
         )
         .bind(name)
+        .bind(ts)
         .execute(&mut *tx)
         .await?;
         let id = Uuid::new_v4();
-        let ts = now();
         sqlx::query(
             "INSERT INTO tenant_secrets (id, name, version, ciphertext, status, created_at, created_by) \
              VALUES ($1, $2, $3, $4, 'active', $5, $6)",
@@ -158,6 +188,57 @@ impl TenantStore {
         .transpose()
     }
 
+    /// The versions of `name` kept, newest first (empty if it isn't set).
+    pub async fn secret_versions(&self, name: &str) -> Result<Vec<SecretVersion>, StoreError> {
+        let mut tx = self.secrets_tx().await?;
+        let rows: Vec<VersionRow> =
+            sqlx::query_as(
+                "SELECT version, status, created_at, created_by, superseded_at FROM tenant_secrets                  WHERE name = $1 ORDER BY version DESC",
+            )
+            .bind(name)
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(version, status, created_at, created_by, superseded_at)| SecretVersion {
+                    version: i32::try_from(version).unwrap_or(i32::MAX),
+                    restorable_until: (status == "previous")
+                        .then(|| {
+                            superseded_at.map(|s| s + chrono::Duration::days(SECRET_RESTORE_DAYS))
+                        })
+                        .flatten(),
+                    status,
+                    created_at,
+                    created_by,
+                    superseded_at,
+                },
+            )
+            .collect())
+    }
+
+    /// The previous version of `name`, still sealed, if one is kept.
+    pub async fn previous_secret(&self, name: &str) -> Result<Option<SecretRow>, StoreError> {
+        let mut tx = self.secrets_tx().await?;
+        let row: Option<(String, i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT id, version, ciphertext FROM tenant_secrets WHERE name = $1 AND status = 'previous'",
+        )
+        .bind(name)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        row.map(|(id, version, ciphertext)| {
+            Ok(SecretRow {
+                id: parse_id(&id)?,
+                version: i32::try_from(version)
+                    .map_err(|_| StoreError::Corrupt("secret version".into()))?,
+                ciphertext,
+            })
+        })
+        .transpose()
+    }
+
     /// Removes every version of secret `name`; `false` if it wasn't set.
     /// Auth configs and connections that use it are touched, like
     /// [`put_secret`](Self::put_secret).
@@ -193,13 +274,13 @@ impl TenantStore {
     /// Every set secret with what uses it, by name.
     pub async fn list_secrets(&self) -> Result<Vec<SecretInfo>, StoreError> {
         let mut tx = self.secrets_tx().await?;
-        let rows: Vec<(String, i64, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT name, version, created_at FROM tenant_secrets WHERE status = 'active' ORDER BY name",
+        let rows: Vec<ActiveRow> = sqlx::query_as(
+            "SELECT a.name, a.version, a.created_at, p.superseded_at FROM tenant_secrets a              LEFT JOIN tenant_secrets p ON p.name = a.name AND p.status = 'previous'              WHERE a.status = 'active' ORDER BY a.name",
         )
         .fetch_all(&mut *tx)
         .await?;
         let mut out = Vec::with_capacity(rows.len());
-        for (name, version, created_at) in rows {
+        for (name, version, created_at, superseded) in rows {
             let used: Vec<(String,)> = sqlx::query_as(
                 "SELECT name FROM auth_configs WHERE secret_ref = $1 OR strpos(kind, $2) > 0 \
                  UNION SELECT name FROM db_connections WHERE dsn_ref = $1 OR strpos(settings, $2) > 0 \
@@ -213,6 +294,8 @@ impl TenantStore {
                 name,
                 version: i32::try_from(version).unwrap_or(i32::MAX),
                 created_at,
+                restorable_until: superseded
+                    .map(|s| s + chrono::Duration::days(SECRET_RESTORE_DAYS)),
                 used_by: used.into_iter().map(|(n,)| n).collect(),
             });
         }

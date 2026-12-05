@@ -39,6 +39,14 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/rotate-key", post(rotate_key))
         .route("/tenants/{tenant}/secrets", get(list_secrets))
         .route(
+            "/tenants/{tenant}/secrets/{name}/versions",
+            get(secret_versions),
+        )
+        .route(
+            "/tenants/{tenant}/secrets/{name}/restore",
+            post(restore_secret),
+        )
+        .route(
             "/tenants/{tenant}/secrets/{name}",
             put(put_secret).delete(delete_secret),
         )
@@ -531,6 +539,75 @@ pub(crate) async fn put_secret_core(
         s.changes.notify(p.id);
     }
     tracing::info!(secret = %name, version, by = %by, "secret set");
+    Ok(version)
+}
+
+async fn secret_versions(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, name)): Path<(String, String)>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let t = tenant(&s, &t).await?;
+    Ok(Json(json!(secret_versions_core(&s, t.id, &name).await?)))
+}
+
+/// The versions of a tenant secret (never values); 404 if it isn't set.
+pub(crate) async fn secret_versions_core(
+    s: &HostedState,
+    tenant: TenantId,
+    name: &str,
+) -> OpResult<Vec<forge_store::SecretVersion>> {
+    let v = s.store.tenant(tenant).secret_versions(name).await?;
+    if v.is_empty() {
+        return Err(OpError::Store(StoreError::NotFound("secret")));
+    }
+    Ok(v)
+}
+
+async fn restore_secret(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, name)): Path<(String, String)>,
+) -> OpResult<Json<Value>> {
+    op.need("secrets:write")?;
+    let t = tenant(&s, &t).await?;
+    let version = restore_secret_core(&s, t.id, &name, &op.creator()).await?;
+    Ok(Json(json!({ "name": name, "version": version })))
+}
+
+/// Makes the previous version of a secret active again (operator API and
+/// portal); 409 when none can be restored.
+pub(crate) async fn restore_secret_core(
+    s: &HostedState,
+    tenant: TenantId,
+    name: &str,
+    by: &str,
+) -> OpResult<i32> {
+    let versions = secret_versions_core(s, tenant, name).await?;
+    let restorable = versions
+        .iter()
+        .any(|v| v.restorable_until.is_some_and(|u| u > Utc::now()));
+    if !restorable {
+        return Err(OpError::Store(StoreError::Conflict(format!(
+            "secret {name} has no previous version to restore (they are kept for {} days)",
+            forge_store::SECRET_RESTORE_DAYS
+        ))));
+    }
+    let version = s
+        .secrets
+        .restore_previous(tenant, name, Some(by))
+        .await
+        .map_err(OpError::Internal)?
+        .ok_or_else(|| {
+            OpError::Store(StoreError::Conflict(format!(
+                "secret {name} has no previous version to restore"
+            )))
+        })?;
+    for p in s.store.tenant(tenant).list_projects().await? {
+        s.changes.notify(p.id);
+    }
+    tracing::info!(secret = %name, version, by = %by, "secret restored to its previous value");
     Ok(version)
 }
 
