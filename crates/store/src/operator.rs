@@ -479,3 +479,71 @@ impl OperatorStore {
         Ok(Some(tok))
     }
 }
+
+/// Holds a job's advisory lock on its own connection. Dropped without
+/// [`release`](Self::release) (a panic), the connection is closed rather
+/// than pooled, which releases the lock.
+struct JobLock {
+    conn: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+    key: i64,
+}
+
+impl JobLock {
+    async fn release(mut self) -> Result<(), StoreError> {
+        let mut conn = self.conn.take().expect("released once");
+        let r: Result<bool, sqlx::Error> = sqlx::query_scalar("SELECT pg_advisory_unlock($1)")
+            .bind(self.key)
+            .fetch_one(&mut *conn)
+            .await;
+        if r.is_err() {
+            // Unknown state: don't pool a connection that may hold the lock.
+            drop(conn.detach());
+        }
+        r.map(|_| ()).map_err(StoreError::from)
+    }
+}
+
+impl Drop for JobLock {
+    fn drop(&mut self) {
+        if let Some(c) = self.conn.take() {
+            drop(c.detach());
+        }
+    }
+}
+
+/// A stable 64-bit key for a job name (FNV-1a), the same on every node.
+fn job_key(name: &str) -> i64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in name.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h as i64
+}
+
+impl OperatorStore {
+    /// Runs `f` if no other node is running job `name` right now
+    /// (`pg_try_advisory_lock`); `None` when another node has it.
+    pub async fn run_locked<F, Fut, T>(&self, name: &str, f: F) -> Result<Option<T>, StoreError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = T>,
+    {
+        let key = job_key(name);
+        let mut conn = self.pool().acquire().await?;
+        let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(key)
+            .fetch_one(&mut *conn)
+            .await?;
+        if !got {
+            return Ok(None);
+        }
+        let lock = JobLock {
+            conn: Some(conn),
+            key,
+        };
+        let out = f().await;
+        lock.release().await?;
+        Ok(Some(out))
+    }
+}

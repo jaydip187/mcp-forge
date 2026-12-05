@@ -52,6 +52,7 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         trusted_proxies: args.trusted_proxies.clone(),
         portal: args.ui != "none",
         console: args.ui == "console+portal",
+        role: args.role,
     })
 }
 

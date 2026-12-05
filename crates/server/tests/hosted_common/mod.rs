@@ -70,6 +70,7 @@ impl Hosted {
             trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
             ui: "console+portal".into(),
             redis_url: None,
+            role: Default::default(),
         };
         let mut args = args;
         change(&mut args);

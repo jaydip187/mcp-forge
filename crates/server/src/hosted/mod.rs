@@ -2,6 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
+pub mod jobs;
 pub mod limits;
 pub mod mcp;
 pub mod oauth;
@@ -33,6 +34,18 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
+
+/// What a node does: serve requests, run background jobs, or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum Role {
+    /// Requests and jobs (one-node deployments).
+    #[default]
+    All,
+    /// Requests only.
+    Api,
+    /// Jobs only; serves just `/healthz` and `/livez`.
+    Worker,
+}
 
 /// Settings only hosted mode reads.
 #[derive(Debug, Clone, Default, Args)]
@@ -97,6 +110,10 @@ pub struct HostedArgs {
     /// fan-out, MCP sessions). Without it each node keeps its own.
     #[arg(long, env = "MCP_FORGE_REDIS_URL", hide_env_values = true)]
     pub redis_url: Option<String>,
+    /// `all` (default), `api` or `worker`. Jobs run on `all` and `worker`
+    /// nodes, each on one node at a time.
+    #[arg(long, env = "MCP_FORGE_ROLE", value_enum, default_value_t = Role::All)]
+    pub role: Role,
 }
 
 /// Validated hosted settings.
@@ -112,6 +129,7 @@ pub struct HostedConfig {
     pub portal: bool,
     /// Serve the operator console on the base domain.
     pub console: bool,
+    pub role: Role,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -127,6 +145,7 @@ impl std::fmt::Debug for HostedConfig {
             .field("trusted_proxies", &self.trusted_proxies)
             .field("portal", &self.portal)
             .field("console", &self.console)
+            .field("role", &self.role)
             .finish()
     }
 }
@@ -160,6 +179,13 @@ pub struct HostedState {
 
 /// Everything hosted mode serves; any other path is 404.
 pub fn router(state: HostedState) -> Router {
+    if state.cfg.role == Role::Worker {
+        return Router::new()
+            .route("/healthz", get(healthz))
+            .route("/livez", get(livez))
+            .fallback(not_found)
+            .with_state(state);
+    }
     let audit = axum::middleware::from_fn_with_state(state.clone(), people_api::audit_layer);
     let audit_portal = axum::middleware::from_fn_with_state(state.clone(), portal_api::audit_layer);
     Router::new()
@@ -250,33 +276,6 @@ async fn healthz(State(state): State<HostedState>) -> Response {
     }
 }
 
-/// How often deleted tenants past their grace period are purged.
-const PURGE_EVERY: Duration = Duration::from_secs(3600);
-
-fn spawn_purger(state: &HostedState) {
-    let (op, grace, stop) = (
-        state.store.operator(),
-        state.cfg.purge_grace,
-        state.shutdown.clone(),
-    );
-    tokio::spawn(async move {
-        loop {
-            match op.purge_deleted(grace).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(tenants = n, "purged deleted tenants"),
-                Err(e) => tracing::error!(error = %e, "could not purge deleted tenants"),
-            }
-            if let Err(e) = op.purge_expired_people().await {
-                tracing::error!(error = %e, "could not purge expired sessions and sign-ins");
-            }
-            tokio::select! {
-                () = stop.cancelled() => break,
-                () = tokio::time::sleep(PURGE_EVERY) => {}
-            }
-        }
-    });
-}
-
 /// Serves hosted mode on `listener` until `shutdown` resolves.
 pub async fn serve(
     listener: TcpListener,
@@ -285,8 +284,9 @@ pub async fn serve(
 ) -> std::io::Result<()> {
     let token = state.shutdown.clone();
     let pending = state.exec.approvals.clone();
-    spawn_purger(&state);
-    templates::rollout::catch_up(&state);
+    if state.cfg.role != Role::Api {
+        jobs::spawn(&state);
+    }
     let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
