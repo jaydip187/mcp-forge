@@ -88,3 +88,26 @@ describe("routes", () => {
     expect(visiblePages(["overview", "servers", "secrets", "members", "keys", "apps", "calls"]).length).toBe(7);
   });
 });
+
+import { projectsValue, removalWarning } from "./confirm";
+
+describe("member project reach", () => {
+  it("is null for every server and the chosen slugs otherwise", () => {
+    expect(projectsValue(true, ["crm"])).toBeNull();
+    expect(projectsValue(false, ["crm", "billing"])).toEqual(["crm", "billing"]);
+    expect(projectsValue(false, [])).toEqual([]);
+  });
+});
+
+describe("removal warnings", () => {
+  it("name what breaks", () => {
+    expect(removalWarning("secret", "key", ["crm", "billing"])).toBe(
+      "Tools on crm and billing stop working until key is set again. Its value can't be recovered.",
+    );
+    expect(removalWarning("secret", "key", [])).toBe("No server uses key. Its value can't be recovered.");
+    expect(removalWarning("key", "ci", [])).toBe("Programs using ci lose access at once.");
+    expect(removalWarning("member", "bob@acme.test", [])).toBe(
+      "bob@acme.test loses access to this workspace.",
+    );
+  });
+});

@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { client, message, useLoad } from "../context";
 import type { AccessKey, ProjectSummary } from "../types";
 import { Loaded, when } from "./common";
+import { ConfirmButton, removalWarning } from "../confirm";
 
 /** Access keys are for programs that can't sign in. The key is shown once, at creation. */
 export function Keys() {
@@ -101,9 +102,7 @@ export function Keys() {
                       <TableCell className="font-mono">{k.prefix}…</TableCell>
                       <TableCell>{when(k.last_used_at)}</TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="ghost" onClick={() => revoke(k)}>
-                          Revoke
-                        </Button>
+                        <ConfirmButton label="Revoke" title={`Revoke ${k.name}?`} warning={removalWarning("key", k.name, [])} onConfirm={() => revoke(k)} />
                       </TableCell>
                     </TableRow>
                   ))}

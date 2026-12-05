@@ -4,24 +4,67 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ConfirmButton, projectsValue, removalWarning } from "../confirm";
 import { client, message, useLoad, useSession } from "../context";
-import type { PortalMember } from "../types";
+import type { PortalMember, ProjectSummary } from "../types";
 import { Loaded } from "./common";
 
-function Invite({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+/** Every server, or some: what a member may use. */
+function ServerPicker({
+  servers,
+  all,
+  chosen,
+  onChange,
+}: {
+  servers: ProjectSummary[];
+  all: boolean;
+  chosen: string[];
+  onChange: (all: boolean, chosen: string[]) => void;
+}) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">Servers</legend>
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={all} onCheckedChange={(v) => onChange(v === true, chosen)} />
+        Every server, including ones added later
+      </label>
+      {!all && (
+        <div className="ml-6 space-y-1.5">
+          {servers.map((s) => (
+            <label key={s.slug} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={chosen.includes(s.slug)}
+                onCheckedChange={(v) => onChange(false, v === true ? [...chosen, s.slug] : chosen.filter((x) => x !== s.slug))}
+              />
+              {s.name}
+            </label>
+          ))}
+          {chosen.length === 0 && <p className="text-xs text-muted-foreground">With none chosen they can sign in but use no server.</p>}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: ProjectSummary[]; onClose: () => void; onSaved: () => void }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
+  const [all, setAll] = useState(true);
+  const [chosen, setChosen] = useState<string[]>([]);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await client.send("POST", "/members", { email, role });
+      await client.send("POST", "/members", { email, role, projects: projectsValue(all, chosen) });
       toast.success(`${email} can now sign in`);
       setEmail("");
+      setAll(true);
+      setChosen([]);
       onSaved();
       onClose();
     } catch (err) {
@@ -52,6 +95,15 @@ function Invite({ open, onClose, onSaved }: { open: boolean; onClose: () => void
               </SelectContent>
             </Select>
           </div>
+          <ServerPicker
+            servers={servers}
+            all={all}
+            chosen={chosen}
+            onChange={(a, c) => {
+              setAll(a);
+              setChosen(c);
+            }}
+          />
           <DialogFooter>
             <Button type="submit" disabled={!email}>
               Add
@@ -63,10 +115,49 @@ function Invite({ open, onClose, onSaved }: { open: boolean; onClose: () => void
   );
 }
 
+function EditServers({ member, servers, onClose, onSaved }: { member: PortalMember | null; servers: ProjectSummary[]; onClose: () => void; onSaved: () => void }) {
+  const [all, setAll] = useState(member?.projects === null);
+  const [chosen, setChosen] = useState<string[]>(member?.projects ?? []);
+  if (!member) return null;
+  async function save() {
+    try {
+      await client.send("PATCH", `/members/${member!.id}`, { projects: projectsValue(all, chosen) });
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast.error(message(e));
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Servers for {member.email ?? member.subject}</DialogTitle>
+        </DialogHeader>
+        <ServerPicker
+          servers={servers}
+          all={all}
+          chosen={chosen}
+          onChange={(a, c) => {
+            setAll(a);
+            setChosen(c);
+          }}
+        />
+        <DialogFooter>
+          <Button onClick={save}>Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Members() {
   const me = useSession();
   const { data, error, reload } = useLoad<PortalMember[]>("/members");
+  const projects = useLoad<ProjectSummary[]>("/projects");
+  const servers = projects.data ?? [];
   const [inviting, setInviting] = useState(false);
+  const [editing, setEditing] = useState<PortalMember | null>(null);
   async function act(m: PortalMember, method: "PATCH" | "DELETE", body?: unknown) {
     try {
       await client.send(method, `/members/${m.id}`, body);
@@ -77,7 +168,7 @@ export function Members() {
   }
   return (
     <>
-      <PageHeader title="Members" description="Who can sign in to this workspace." actions={<Button onClick={() => setInviting(true)}>Add member</Button>} />
+      <PageHeader title="Members" description="Who can sign in to this workspace, and which servers they can use." actions={<Button onClick={() => setInviting(true)}>Add member</Button>} />
       <Loaded data={data} error={error}>
         {(members) => (
           <Table>
@@ -92,10 +183,11 @@ export function Members() {
             <TableBody>
               {members.map((m) => {
                 const self = m.email !== null && m.email === me.person.email;
+                const who = m.email ?? m.subject ?? m.id;
                 return (
                   <TableRow key={m.id}>
                     <TableCell>
-                      {m.email ?? m.subject ?? m.id}
+                      {who}
                       {self && <span className="text-muted-foreground"> (you)</span>}
                       {!m.signed_in && (
                         <Badge variant="outline" className="ml-2">
@@ -104,16 +196,17 @@ export function Members() {
                       )}
                     </TableCell>
                     <TableCell className="capitalize">{m.role}</TableCell>
-                    <TableCell>{m.projects === null ? "All" : m.projects.join(", ") || "None"}</TableCell>
+                    <TableCell className="whitespace-normal">{m.projects === null ? "All" : m.projects.join(", ") || "None"}</TableCell>
                     <TableCell className="space-x-2 text-right">
+                      <Button size="sm" variant="outline" onClick={() => setEditing(m)}>
+                        Servers
+                      </Button>
                       {!self && (
                         <>
                           <Button size="sm" variant="outline" onClick={() => act(m, "PATCH", { role: m.role === "admin" ? "member" : "admin" })}>
                             {m.role === "admin" ? "Make member" : "Make admin"}
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => act(m, "DELETE")}>
-                            Remove
-                          </Button>
+                          <ConfirmButton label="Remove" title={`Remove ${who}?`} warning={removalWarning("member", who, [])} onConfirm={() => act(m, "DELETE")} />
                         </>
                       )}
                     </TableCell>
@@ -124,7 +217,8 @@ export function Members() {
           </Table>
         )}
       </Loaded>
-      <Invite open={inviting} onClose={() => setInviting(false)} onSaved={reload} />
+      <Invite open={inviting} servers={servers} onClose={() => setInviting(false)} onSaved={reload} />
+      <EditServers key={editing?.id ?? "none"} member={editing} servers={servers} onClose={() => setEditing(null)} onSaved={reload} />
     </>
   );
 }

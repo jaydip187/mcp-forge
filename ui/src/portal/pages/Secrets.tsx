@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { client, message, useLoad } from "../context";
 import type { SecretList } from "../types";
 import { Loaded, when } from "./common";
+import { ConfirmButton, removalWarning } from "../confirm";
 
 /** Set or replace one secret. The value is write-only: it is never shown back. */
 function SetSecret({ name, onClose, onSaved }: { name: string | null; onClose: () => void; onSaved: () => void }) {
@@ -114,9 +115,12 @@ export function Secrets() {
                       <Button size="sm" variant="outline" onClick={() => setEditing(x.name)}>
                         Replace
                       </Button>
-                      <Button size="sm" variant="ghost" onClick={() => remove(x.name)}>
-                        Remove
-                      </Button>
+                      <ConfirmButton
+                        label="Remove"
+                        title={`Remove ${x.name}?`}
+                        warning={removalWarning("secret", x.name, x.used_by)}
+                        onConfirm={() => remove(x.name)}
+                      />
                     </TableCell>
                   </TableRow>
                 ))}
