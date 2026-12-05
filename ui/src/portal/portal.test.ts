@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { connectSnippets } from "./snippets";
+import { makeClient, PortalError } from "./client";
+import { parseHash, visiblePages } from "./routes";
+
+function fakeFetch(status: number, body: unknown) {
+  return vi.fn(async (_url: string, _init?: RequestInit) =>
+    new Response(body === undefined ? null : JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
+}
+
+describe("portal api client", () => {
+  it("sends csrf on writes", async () => {
+    const f = fakeFetch(200, { ok: true });
+    const c = makeClient({ base: "/t/acme", fetch: f, onSignedOut: () => {} });
+    c.setCsrf("tok-123");
+    await c.get("/projects");
+    await c.send("PATCH", "/projects/crm/tools/x", { enabled: true });
+    const [getUrl, getInit] = f.mock.calls[0]!;
+    expect(getUrl).toBe("/t/acme/portal/api/projects");
+    expect(new Headers(getInit?.headers).get("x-csrf-token")).toBeNull();
+    const [, patchInit] = f.mock.calls[1]!;
+    const h = new Headers(patchInit?.headers);
+    expect(h.get("x-csrf-token")).toBe("tok-123");
+    expect(h.get("content-type")).toBe("application/json");
+    expect(patchInit?.body).toBe(JSON.stringify({ enabled: true }));
+    expect(patchInit?.credentials).toBe("same-origin");
+  });
+
+  it("redirects to login on signed_out", async () => {
+    const f = fakeFetch(401, { error: { code: "signed_out", login: "/auth/login?next=%2F" } });
+    const onSignedOut = vi.fn();
+    const c = makeClient({ base: "", fetch: f, onSignedOut });
+    await expect(c.get("/session")).rejects.toBeInstanceOf(PortalError);
+    expect(onSignedOut).toHaveBeenCalledWith("/auth/login?next=%2F");
+  });
+
+  it("turns API errors into messages", async () => {
+    const f = fakeFetch(409, { error: { code: "conflict", message: "you can't remove yourself" } });
+    const c = makeClient({ base: "", fetch: f, onSignedOut: () => {} });
+    await expect(c.send("DELETE", "/members/x")).rejects.toMatchObject({
+      status: 409,
+      code: "conflict",
+      message: "you can't remove yourself",
+    });
+  });
+
+  it("returns null for 204", async () => {
+    const f = fakeFetch(204, undefined);
+    const c = makeClient({ base: "", fetch: f, onSignedOut: () => {} });
+    expect(await c.send("DELETE", "/keys/1")).toBeNull();
+  });
+});
+
+describe("connect snippets", () => {
+  it("use the server URL and never a secret", () => {
+    const url = "https://acme.mcp.example.com/mcp/crm";
+    const s = connectSnippets("crm", url);
+    expect(s.map((x) => x.id)).toEqual(["claude", "claude-code", "vscode", "json"]);
+    for (const x of s) {
+      expect(x.code).toContain(url);
+      expect(x.code).not.toMatch(/Bearer|mcpf_|token/i);
+    }
+    expect(s[1]!.code).toBe("claude mcp add --transport http crm https://acme.mcp.example.com/mcp/crm");
+  });
+});
+
+describe("routes", () => {
+  it("parses hashes", () => {
+    expect(parseHash("")).toEqual({ page: "overview" });
+    expect(parseHash("#/servers")).toEqual({ page: "servers" });
+    expect(parseHash("#/servers/crm")).toEqual({ page: "server", slug: "crm" });
+    expect(parseHash("#/servers/a%20b")).toEqual({ page: "server", slug: "a b" });
+    expect(parseHash("#/nonsense")).toEqual({ page: "overview" });
+  });
+
+  it("hides admin pages from members", () => {
+    expect(visiblePages(["overview", "servers", "apps", "calls"]).map((p) => p.id)).toEqual([
+      "overview",
+      "servers",
+      "apps",
+      "calls",
+    ]);
+    expect(visiblePages(["overview", "servers", "secrets", "members", "keys", "apps", "calls"]).length).toBe(7);
+  });
+});
