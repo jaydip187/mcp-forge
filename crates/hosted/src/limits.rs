@@ -207,9 +207,14 @@ impl TenantLimits {
         l: &Limits,
     ) -> Result<(), Duration> {
         let interval = Duration::from_secs(1) / l.requests_per_sec.max(1);
-        self.shared_rate(format!("forge:t:{}:rl:req", t.0), interval, l.burst, || {
-            self.check_request(t, version, l, Instant::now())
-        })
+        // Keyed by policy version, like the local limiter: a new policy
+        // starts clean.
+        self.shared_rate(
+            format!("forge:t:{}:rl:req:{}", t.0, version.timestamp_millis()),
+            interval,
+            l.burst,
+            || self.check_request(t, version, l, Instant::now()),
+        )
         .await
     }
 
@@ -222,9 +227,12 @@ impl TenantLimits {
     ) -> Result<(), Duration> {
         let n = l.tool_calls_per_min.max(1);
         let interval = Duration::from_secs(60) / n;
-        self.shared_rate(format!("forge:t:{}:rl:call", t.0), interval, n, || {
-            self.check_tool_call(t, version, l, Instant::now())
-        })
+        self.shared_rate(
+            format!("forge:t:{}:rl:call:{}", t.0, version.timestamp_millis()),
+            interval,
+            n,
+            || self.check_tool_call(t, version, l, Instant::now()),
+        )
         .await
     }
 

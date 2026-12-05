@@ -6,7 +6,7 @@ mod hosted_common;
 
 use std::time::Duration;
 
-use hosted_common::{Hosted, BASE};
+use hosted_common::{call, Hosted, BASE};
 use reqwest::Method;
 use rmcp::service::{NotificationContext, RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -203,4 +203,157 @@ async fn session_survives_node() {
     assert_eq!(s, 200, "{list:?}");
     let tools = list.unwrap()["result"]["tools"].as_array().unwrap().len();
     assert_eq!(tools, 1);
+}
+
+/// A node with tools allowed to reach loopback (for a local upstream).
+async fn open_node(redis: &str) -> Option<Hosted> {
+    let r = redis.to_owned();
+    Hosted::start_args(env!("CARGO_CRATE_NAME"), true, None, move |a| {
+        a.redis_url = Some(r)
+    })
+    .await
+}
+
+async fn healthz(h: &Hosted) -> serde_json::Value {
+    h.http(BASE)
+        .get(h.url(BASE, "/healthz"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+fn init() -> serde_json::Value {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": { "name": "e2e", "version": "1" } } })
+}
+
+/// The spec's "done when" for Phase 4, on two nodes sharing Postgres and
+/// Redis: one rate limit, one concurrency cap and one change stream for
+/// both; and with Redis gone a node keeps serving and says so.
+#[tokio::test]
+async fn two_nodes_end_to_end() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(url) = redis_url() else { return };
+    let Some(a) = open_node(&url).await else {
+        return;
+    };
+    let Some(b) = open_node(&url).await else {
+        return;
+    };
+    assert_eq!(healthz(&a).await["redis"], "ok");
+
+    // A slow upstream, so a call is still running when the next starts.
+    let upstream = MockServer::start().await;
+    Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "ok": true }))
+                .set_delay(Duration::from_millis(1500)),
+        )
+        .mount(&upstream)
+        .await;
+
+    // A tenant allowed a burst of 5 requests and 1 running call.
+    let t = uniq("t");
+    a.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": t, "name": t, "policy": { "limits": {
+            "requests_per_sec": 1, "burst": 5, "concurrent_calls": 1 } } }),
+    )
+    .await;
+    let tool = |name: &str, enabled: bool| {
+        json!({ "name": name, "description": "A tool", "enabled": enabled,
+            "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": "/slow" } })
+    };
+    let bundle =
+        json!({ "version": 1, "tools": [tool("slow", true), tool("later", false)] }).to_string();
+    a.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
+    )
+    .await;
+    let key = a
+        .ok(
+            Method::POST,
+            &format!("/tenants/{t}/projects/shop/keys"),
+            json!({ "name": "agent" }),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // 1. Shared rate limit: 5 requests across both nodes, the 6th is 429
+    //    whichever node serves it.
+    for i in 0..5 {
+        let n = if i % 2 == 0 { &a } else { &b };
+        let (s, _, _) = rpc(n, &t, &key, None, init()).await;
+        assert_eq!(s, 200, "request {i}");
+    }
+    let (s, _, _) = rpc(&b, &t, &key, None, init()).await;
+    assert_eq!(s, 429, "the 6th request, on node B");
+    let (s, _, _) = rpc(&a, &t, &key, None, init()).await;
+    assert_eq!(s, 429, "and on node A");
+
+    // Room for the rest of the test.
+    a.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "policy": { "limits": { "requests_per_sec": 100, "burst": 200, "concurrent_calls": 1 } } }),
+    )
+    .await;
+
+    // 2. Shared concurrency cap: a call running on A refuses one on B.
+    let ca = a.connect(&t, "shop", &key).await;
+    let cb = b.connect(&t, "shop", &key).await;
+    let running = tokio::spawn(async move {
+        let r = call(&ca, "slow").await;
+        (ca, r)
+    });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let (err, text) = call(&cb, "slow").await;
+    assert!(err, "second concurrent call ran: {text}");
+    assert!(text.contains("Too many tool calls are running"), "{text}");
+    let (ca, (err, text)) = running.await.unwrap();
+    assert!(!err, "{text}");
+    // Freed afterwards, on either node.
+    let (err, text) = call(&cb, "slow").await;
+    assert!(!err, "{text}");
+    drop(ca);
+
+    // 3. A change through A reaches a session held by B.
+    let (session, mut changed) = watch(&b, &t, &key).await;
+    a.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}/projects/shop/tools/later"),
+        json!({ "enabled": true }),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(3), changed.recv())
+        .await
+        .expect("no tools/list_changed on node B within 3 s")
+        .unwrap();
+    assert_eq!(session.list_all_tools().await.unwrap().len(), 2);
+
+    // 4. Redis gone: a node pointed at a closed port serves, under its own
+    //    limits, and reports degraded.
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let Some(c) = open_node(&format!("redis://127.0.0.1:{closed}")).await else {
+        return;
+    };
+    let (s, _, _) = rpc(&c, &t, &key, None, init()).await;
+    assert_eq!(s, 200);
+    let cc = c.connect(&t, "shop", &key).await;
+    let (err, text) = call(&cc, "slow").await;
+    assert!(!err, "{text}");
+    assert_eq!(healthz(&c).await["redis"], "degraded");
 }

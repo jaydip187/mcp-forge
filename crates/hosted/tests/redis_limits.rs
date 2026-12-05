@@ -120,3 +120,29 @@ async fn redis_down_falls_back() {
     assert!(a.slot_shared(t, v, &l).await.is_some());
     assert!(down.degraded_count() >= 1);
 }
+
+/// Raising a tenant's limits takes effect at once on every node, as it
+/// does with per-node limits: the old policy's debt isn't carried over.
+#[tokio::test]
+async fn policy_change_resets_shared_rates() {
+    let Some(url) = url() else { return };
+    let (a, b) = nodes(&url);
+    let (t, v, l) = (TenantId(Uuid::new_v4()), Utc::now(), limits());
+    for _ in 0..5 {
+        assert!(a.check_request_shared(t, v, &l).await.is_ok());
+    }
+    for _ in 0..3 {
+        assert!(a.check_tool_call_shared(t, v, &l).await.is_ok());
+    }
+    assert!(b.check_request_shared(t, v, &l).await.is_err());
+    assert!(b.check_tool_call_shared(t, v, &l).await.is_err());
+    let raised = Limits {
+        requests_per_sec: 100,
+        burst: 200,
+        tool_calls_per_min: 600,
+        ..l
+    };
+    let v2 = v + chrono::Duration::seconds(1);
+    assert!(b.check_request_shared(t, v2, &raised).await.is_ok());
+    assert!(b.check_tool_call_shared(t, v2, &raised).await.is_ok());
+}

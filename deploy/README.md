@@ -67,6 +67,9 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_OIDC_SCOPES` | scopes to ask for (default `openid email profile`) |
 | `MCP_FORGE_TRUSTED_PROXIES` | comma-separated addresses of your load balancer or proxy; their `X-Forwarded-For` names the client for per-client rate limits |
 | `MCP_FORGE_UI` | `portal` (default): the tenant portal on each tenant's site; `console+portal`: also the operator console at `{base}/console`; `none`: APIs only |
+| `MCP_FORGE_REDIS_URL` | `redis://…` or `rediss://…`; required to run more than one node (see [Running several nodes](#running-several-nodes)) |
+| `MCP_FORGE_ROLE` | `all` (default), `api` or `worker` |
+| `MCP_FORGE_CALL_LOG_RETENTION_DAYS` | days of tool calls kept (default 30); older whole months are dropped |
 
 Put TLS in front of it (a load balancer or reverse proxy). To try it on one machine, use
 [`deploy/compose.hosted.yml`](compose.hosted.yml): Postgres plus mcp-forge with path
@@ -332,8 +335,51 @@ Both are served with a strict content security policy (`default-src 'self'`,
 `frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts and the
 portal never on the base domain; with `MCP_FORGE_UI=none` neither is.
 
+## Running several nodes
+
+Any number of identical nodes can share one Postgres and one Redis behind a load balancer.
+Set `MCP_FORGE_REDIS_URL` on every node; through Redis they share:
+
+- **Limits.** A tenant's request rate, tool-call rate and concurrent-call cap hold across all
+  nodes, not per node. Rates use Redis's clock, so node clocks needn't agree. A crashed node's
+  running-call slots free themselves after the tool timeout plus 5 s.
+- **Tool changes.** A change made through any node reaches MCP sessions on every node
+  (`notifications/tools/list_changed`).
+- **MCP sessions.** Clients that keep an `Mcp-Session-Id` keep working when another node serves
+  them (the session is kept 24 hours). Route by that header anyway; the Helm chart's ingress does.
+
+Redis holds nothing that can't be lost. If it is down or slow (over 50 ms for a limit check),
+nodes keep serving with per-node limits and local change notices, `/healthz` reports
+`"redis": "degraded"` (still 200), and a warning is logged at most once a minute. Without
+`MCP_FORGE_REDIS_URL` a node logs that limits are per node: run one node, or set it.
+
+**Roles.** `--role api` nodes serve requests only; `--role worker` nodes serve only `/healthz`
+and `/livez` and run the background jobs (purging deleted tenants and expired sign-ins,
+finishing template rollouts cut short by a restart, keeping the call log's partitions). `all`
+does both. Each job round takes a Postgres advisory lock, so with several workers a job runs on
+one at a time.
+
+**Call log.** Hosted nodes queue tool calls (up to 10 000) and write them in batches, so a tool
+call never waits on its log row; if the queue is full the row is left out and a warning
+logged; on shutdown the queue is written before the process exits. The table is partitioned by
+month: workers keep two months ahead and drop whole months older than
+`MCP_FORGE_CALL_LOG_RETENTION_DAYS`.
+
+**Kubernetes.** [`deploy/helm/mcp-forge`](helm/mcp-forge) runs api and worker Deployments,
+migrations as a pre-install/pre-upgrade hook, an Ingress with session-hash routing and
+long-lived streams, PodDisruptionBudgets, an HPA and an optional NetworkPolicy; see its
+README for the Secrets it expects.
+
+**Load test.** `cargo run --release --example loadgen --features hosted -- --url
+http://node-a:7410 --url http://node-b:7410 --tenants 20 --rate 10 --secs 20` (with
+`MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` set) creates tenants through the operator API, drives
+`tools/list` at the given per-tenant rate and burst across the nodes (and `tools/call` with
+`--upstream <url>`), and prints throughput, latency percentiles, 429s and errors. It creates real
+tenants: point it at a test deployment.
+
 ## Not in this preview
 
 OAuth sign-in for upstream APIs (authorization code), editing template instances from the portal
 (administrators can set secrets and switch tools, not change variables or overrides), staged or
-canary template rollouts, Redis fan-out and running more than one node.
+canary template rollouts, approvals answered from another node (an approval is asked in the
+caller's own MCP session), and resuming an interrupted stream on another node.

@@ -22,6 +22,13 @@ services:
       interval: 2s
       retries: 30
 
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
   migrate:
     build:
       context: ..
@@ -49,6 +56,8 @@ services:
       MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN: ${MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN:?set a bootstrap token}
       # The tenant portal on tenant sites, plus the operator console at /console.
       MCP_FORGE_UI: console+portal
+      # Shared limits, tool-change notices and MCP sessions; needed for a second node.
+      MCP_FORGE_REDIS_URL: redis://redis:6379
       # To sign people in, register http://localhost:7410/auth/oidc/callback with your
       # identity provider and set all three:
       # MCP_FORGE_OIDC_ISSUER: https://idp.example.com
@@ -59,6 +68,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:
