@@ -240,9 +240,17 @@ pub async fn deliver_due(
         let Ok((d, r)) = done else { continue };
         let attempts = d.attempts + 1;
         let saved = match &r {
-            Ok(_) => op.mark_delivered(&d.id, now).await,
+            Ok(_) => {
+                forge_core::metrics::WEBHOOK_DELIVERIES.inc(&["ok"]);
+                op.mark_delivered(&d.id, now).await
+            }
             Err(e) => {
                 let next = (attempts < MAX_ATTEMPTS).then(|| now + backoff(attempts));
+                forge_core::metrics::WEBHOOK_DELIVERIES.inc(&[if next.is_some() {
+                    "retry"
+                } else {
+                    "gave_up"
+                }]);
                 tracing::warn!(event = %d.event, attempts, error = %e, "webhook delivery failed");
                 op.mark_failed(&d.id, now, next, e).await
             }

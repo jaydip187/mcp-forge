@@ -57,6 +57,7 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         portal: args.ui != "none",
         console: args.ui == "console+portal",
         role: args.role,
+        metrics_bind: args.metrics_bind,
     })
 }
 
@@ -94,8 +95,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         "MCP_FORGE_OPERATOR_DATABASE_URL",
         "the operator role's Postgres URL",
     )?;
-    let provider = key_provider_from_env(args.kms.as_deref().unwrap_or_default())
-        .map_err(anyhow::Error::msg)?;
+    let provider: Arc<dyn forge_hosted::keys::KeyProvider> = Arc::new(forge_hosted::keys::Metered(
+        key_provider_from_env(args.kms.as_deref().unwrap_or_default())
+            .map_err(anyhow::Error::msg)?,
+    ));
     // Fail now, not on the first secret: wrap and unwrap a throwaway key.
     let probe = forge_hosted::random_key();
     let (wrapped, id) = provider

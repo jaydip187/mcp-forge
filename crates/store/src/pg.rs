@@ -67,6 +67,11 @@ impl Store {
         self.call_sink.get()
     }
 
+    /// Call rows dropped because the log's queue was full.
+    pub fn calls_dropped(&self) -> u64 {
+        self.call_sink.get().map_or(0, crate::CallSink::dropped)
+    }
+
     /// Applies pending Postgres migrations up to and including `last`
     /// (tests of a migration on an older schema).
     pub async fn migrate_pg_until(owner_url: &str, last: i64) -> Result<(), StoreError> {

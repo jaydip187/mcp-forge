@@ -179,6 +179,7 @@ async fn serve(
     path_routed: bool,
     mut req: Request,
 ) -> Response {
+    forge_core::metrics::MCP_REQUESTS.inc(&[req.method().as_str()]);
     let tenant = match active_tenant(&state, tenant_slug).await {
         Ok(t) => t,
         Err(r) => return r,
@@ -229,6 +230,7 @@ async fn serve(
         .check_request_shared(tenant.id, tenant.updated_at, &tenant.policy.limits)
         .await
     {
+        forge_core::metrics::RATE_LIMITED.inc(&["request"]);
         let mut r = error(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",

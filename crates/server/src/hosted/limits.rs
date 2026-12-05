@@ -82,12 +82,18 @@ impl HostedGate {
         self.limits
             .check_tool_call_shared(t.id, t.updated_at, &l)
             .await
-            .map_err(rate_limited_text)?;
+            .map_err(|wait| {
+                forge_core::metrics::RATE_LIMITED.inc(&["tool_call"]);
+                rate_limited_text(wait)
+            })?;
         let slot = self
             .limits
             .slot_shared(t.id, t.updated_at, &l)
             .await
-            .ok_or_else(|| TOO_MANY_RUNNING.to_owned())?;
+            .ok_or_else(|| {
+                forge_core::metrics::RATE_LIMITED.inc(&["concurrency"]);
+                TOO_MANY_RUNNING.to_owned()
+            })?;
         Ok(CallPermit::holding(slot))
     }
 }

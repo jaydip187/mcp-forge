@@ -272,6 +272,36 @@ impl KeyProvider for AwsKms {
     }
 }
 
+/// Counts calls to the provider it wraps (`forge_kms_calls_total`).
+pub struct Metered(pub Arc<dyn KeyProvider>);
+
+fn count<T, E>(op: &str, r: &Result<T, E>) {
+    let result = if r.is_ok() { "ok" } else { "error" };
+    forge_core::metrics::KMS_CALLS.inc(&[op, result]);
+}
+
+impl KeyProvider for Metered {
+    fn wrap<'a>(&'a self, dek: &'a [u8]) -> BoxFuture<'a, Result<(Vec<u8>, String), String>> {
+        Box::pin(async move {
+            let r = self.0.wrap(dek).await;
+            count("wrap", &r);
+            r
+        })
+    }
+
+    fn unwrap<'a>(
+        &'a self,
+        wrapped: &'a [u8],
+        kek_id: &'a str,
+    ) -> BoxFuture<'a, Result<Zeroizing<Vec<u8>>, String>> {
+        Box::pin(async move {
+            let r = self.0.unwrap(wrapped, kek_id).await;
+            count("unwrap", &r);
+            r
+        })
+    }
+}
+
 /// The provider `MCP_FORGE_KMS` names: `local:/path/to/key` or
 /// `aws-kms:<key arn>`.
 pub fn key_provider_from_env(spec: &str) -> Result<Arc<dyn KeyProvider>, String> {

@@ -109,6 +109,8 @@ impl Store {
 
 impl TenantStore {
     pub async fn append_call(&self, e: &CallEntry) -> Result<(), StoreError> {
+        forge_core::metrics::TOOL_CALLS.inc(&[e.status.as_str()]);
+        forge_core::metrics::TOOL_CALL_DURATION.observe_ms(e.duration_ms);
         #[cfg(feature = "pg")]
         if let Some(sink) = self.store.call_sink() {
             // Queued, or dropped when full; a closed queue (the writer is

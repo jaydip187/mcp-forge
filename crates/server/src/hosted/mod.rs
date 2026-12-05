@@ -5,6 +5,7 @@
 pub mod jobs;
 pub mod limits;
 pub mod mcp;
+pub mod metrics;
 pub mod oauth;
 pub mod operator_api;
 pub(crate) mod pages;
@@ -119,6 +120,10 @@ pub struct HostedArgs {
     /// nodes, each on one node at a time.
     #[arg(long, env = "MCP_FORGE_ROLE", value_enum, default_value_t = Role::All)]
     pub role: Role,
+    /// Where to serve Prometheus `/metrics` (e.g. `0.0.0.0:9090`); off when
+    /// unset. Never on the public listener.
+    #[arg(long, env = "MCP_FORGE_METRICS_BIND")]
+    pub metrics_bind: Option<std::net::SocketAddr>,
 }
 
 /// Validated hosted settings.
@@ -136,6 +141,7 @@ pub struct HostedConfig {
     /// Serve the operator console on the base domain.
     pub console: bool,
     pub role: Role,
+    pub metrics_bind: Option<std::net::SocketAddr>,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -209,6 +215,7 @@ pub fn router(state: HostedState) -> Router {
         .merge(oauth::router())
         .merge(ui::router())
         .merge(portal_api::router().route_layer(audit_portal))
+        .route_layer(axum::middleware::from_fn(metrics::count_request))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -297,6 +304,10 @@ pub async fn serve(
     let pending = state.exec.approvals.clone();
     if state.cfg.role != Role::Api {
         jobs::spawn(&state);
+    }
+    if let Some(addr) = state.cfg.metrics_bind {
+        metrics::spawn(TcpListener::bind(addr).await?, state.clone());
+        tracing::info!(%addr, "serving /metrics");
     }
     let writer = state.call_writer.clone();
     let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();

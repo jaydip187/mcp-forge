@@ -14,6 +14,7 @@ mod graphql;
 mod hosted;
 mod lint;
 mod lru;
+pub mod metrics;
 mod nosql;
 mod overrides;
 mod project;
