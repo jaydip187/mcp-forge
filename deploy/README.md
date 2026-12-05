@@ -481,9 +481,79 @@ always written with the current key.
 and `POST …/secrets/{name}/restore` makes the previous value active again as a new version, so a
 restore can itself be undone. Workspace admins can do the same from the portal's Secrets page.
 
+## Passing the person upstream
+
+By default a tool reaches its API with the workspace's own credential: the API sees the
+workspace, not who is asking. When people connect with OAuth sign-in, tools can carry the
+person upstream in three ways. A call made with an access key has no person; tools using any
+of these fail with "tool `x` needs a signed-in person: connect with OAuth sign-in, not an
+access key".
+
+**A signed identity assertion** (for APIs you run). Auth kind `identity_assertion`:
+
+```yaml
+auth_configs:
+- name: who
+  kind: { type: identity_assertion, audience: "https://api.example.com" }  # header: X-Forge-Identity, ttl_secs: 60 (30–300)
+  secret_ref: "{{secret.service_key}}"
+```
+
+Each call carries a fresh ES256 JWT in `X-Forge-Identity` (and the secret as
+`Authorization: Bearer …`). With `header: Authorization` the JWT is the bearer token and the
+secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub` (the person's subject at
+the identity provider), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
+`exp`, `jti`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
+host, cached 5 minutes), checking `iss`, `aud` and `exp`:
+
+```python
+import jwt  # PyJWT
+keys = jwt.PyJWKClient("https://mcp.example.com/.well-known/jwks.json")
+claims = jwt.decode(token, keys.get_signing_key_from_jwt(token).key, algorithms=["ES256"],
+                    audience="https://api.example.com", issuer="https://mcp.example.com")
+```
+
+The signing key is created on first use and wrapped with the KEK.
+`POST /operator/v1/signing-keys/rotate` (`signing-keys:write`) starts a new one; the old key stays
+in the JWKS for 7 days, so assertions signed just before keep verifying. Nodes pick up a new key
+within 5 minutes.
+
+**Each person's own account** (GitHub, Google, …). Auth kind `oauth2_authorization_code` works in
+hosted mode with tokens kept per person: each member opens **Connections** in the portal and
+clicks Connect, signs in at the provider, and from then on their calls carry their own token
+(refreshed when it expires). Register `https://{tenant}.{base domain}/portal/oauth/callback`
+(with path routing, `https://{base domain}/t/{tenant}/portal/oauth/callback`) as the redirect URI
+at the provider. A started connection is valid for 10 minutes, once, for the person who started
+it. Disconnecting forgets the token. Tokens are sealed with the workspace key; after the
+workspace key is rotated twice, people connect again. `auth_url` and `token_url` must pass the
+workspace's egress allowlist.
+
+**Token exchange** (RFC 8693, for identity providers that can trust mcp-forge). Auth kind
+`oauth2_token_exchange`:
+
+```yaml
+- name: sts
+  kind:
+    type: oauth2_token_exchange
+    token_url: https://idp.example.com/oauth2/token
+    client_id: mcp-forge
+    audience: https://api.example.com        # optional
+    scopes: [orders:read]                    # optional
+    subject_audience: https://idp.example.com # optional; aud of the subject token, default token_url
+  secret_ref: "{{secret.sts_client_secret}}"
+```
+
+mcp-forge signs an assertion for the person and posts it as `subject_token` (type
+`urn:ietf:params:oauth:token-type:jwt`) with the client's credentials; the access token it gets
+back is sent as `Authorization: Bearer …` and cached per person until it expires. Configure the
+identity provider to trust the issuer `https://{base domain}` and its JWKS URL above (Okta,
+Keycloak and Entra ID support this for token exchange). `token_url` must pass the egress
+allowlist.
+
+The person kinds aren't available self-hosted (there are no people there).
+
 ## Not in this preview
 
-OAuth sign-in for upstream APIs (authorization code), editing template instances from the portal
+Editing template instances from the portal
 (administrators can set secrets and switch tools, not change variables or overrides), staged or
 canary template rollouts, approvals answered from another node (an approval is asked in the
 caller's own MCP session), resuming an interrupted stream on another node, usage-based limits or invoices (usage is reported,

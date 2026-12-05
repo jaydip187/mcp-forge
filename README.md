@@ -653,11 +653,13 @@ Redis (shared limits, tool-change notices and MCP sessions), split into api and 
 Helm chart and a load generator are included. Operators get hourly usage per tenant and tool
 (JSON or CSV) for billing, signed webhooks, Prometheus metrics and OpenTelemetry traces, and a
 choice of key service (AWS KMS, Vault Transit, Google Cloud KMS, Azure Key Vault) with KEK and
-workspace key rotation. Self-hosted mode is unchanged.
+workspace key rotation. Tools can pass the signed-in person upstream: a signed identity
+assertion verifiable against the server's JWKS, each person's own connected account, or an
+RFC 8693 token exchange. Self-hosted mode is unchanged.
 
 [deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
 setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, running several nodes, usage and
-webhooks, metrics and tracing, keys and rotation, and what the preview
+webhooks, metrics and tracing, keys and rotation, passing the person upstream, and what the preview
 doesn't do yet.
 [`deploy/compose.hosted.yml`](deploy/compose.hosted.yml) runs it on one machine.
 

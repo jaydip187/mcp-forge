@@ -45,11 +45,19 @@ async fn world() -> Option<World> {
                 "scopes": ["repo"]
             },
             "secret_ref": "env:GH_SECRET"
+        }, {
+            "name": "who",
+            "kind": { "type": "identity_assertion", "header": "Authorization", "audience": "https://api.acme.test" },
+            "secret_ref": "env:GH_SECRET"
         }],
         "tools": [{
             "name": "repos", "description": "My repos",
             "kind": { "type": "http", "method": "GET", "base_url": provider.uri(), "path_template": "/repos" },
             "auth": "gh"
+        }, {
+            "name": "whoami", "description": "Who am I upstream",
+            "kind": { "type": "http", "method": "GET", "base_url": provider.uri(), "path_template": "/whoami" },
+            "auth": "who"
         }]
     })
     .to_string();
@@ -71,6 +79,17 @@ async fn world() -> Option<World> {
         json!({ "enabled": true }),
     )
     .await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}/projects/shop/tools/whoami"),
+        json!({ "enabled": true }),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/whoami"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ok": true })))
+        .mount(&provider)
+        .await;
     Mock::given(method("GET"))
         .and(path("/repos"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!(["forge"])))
@@ -88,6 +107,7 @@ async fn world() -> Option<World> {
 /// for `shop` on behalf of the same identity.
 struct Person {
     b: Browser,
+    subject: String,
     email: String,
     csrf: String,
     mcp: String,
@@ -143,6 +163,7 @@ impl World {
             .access_token;
         Person {
             b,
+            subject,
             email,
             csrf,
             mcp,
@@ -431,4 +452,94 @@ async fn connections_follow_project_reach() {
         )
         .await;
     assert_eq!(s, 404);
+}
+
+fn b64(s: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .unwrap()
+}
+
+/// Checks `jwt` against the server's JWKS and returns its claims.
+async fn verify(h: &Hosted, jwt: &str) -> Value {
+    let set: Value = h
+        .http(BASE)
+        .get(h.url(BASE, "/.well-known/jwks.json"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut parts = jwt.split('.');
+    let (hd, p, s) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let header: Value = serde_json::from_slice(&b64(hd)).unwrap();
+    let key = set["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["kid"] == header["kid"])
+        .expect("published key");
+    let mut point = vec![4u8];
+    point.extend(b64(key["x"].as_str().unwrap()));
+    point.extend(b64(key["y"].as_str().unwrap()));
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &point)
+        .verify(format!("{hd}.{p}").as_bytes(), &b64(s))
+        .expect("signature verifies");
+    serde_json::from_slice(&b64(p)).unwrap()
+}
+
+/// One member, signed in on the portal and in an AI app: their own
+/// connected account on one tool, a signed assertion naming them on the
+/// other.
+#[tokio::test]
+async fn upstream_identity_end_to_end() {
+    let Some(w) = world().await else { return };
+    let priya = w.person().await;
+    let auth = w.connections(&priya).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let go = w.start(&priya, &auth).await;
+    w.token_for("priya-code", "priya-gh").await;
+    assert_eq!(priya.b.get(&callback(&go, "priya-code")).await.status, 303);
+
+    let c = w.h.connect(&w.t, "shop", &priya.mcp).await;
+    for tool in ["repos", "whoami"] {
+        let (is_error, text) = call(&c, tool).await;
+        assert!(!is_error, "{tool}: {text}");
+    }
+    c.cancel().await.unwrap();
+
+    assert_eq!(w.calls_with("priya-gh").await, 1);
+    let reqs = w.provider.received_requests().await.unwrap();
+    let who = reqs.iter().find(|r| r.url.path() == "/whoami").unwrap();
+    let jwt = who.headers["authorization"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("Bearer ")
+        .unwrap();
+    let claims = verify(&w.h, jwt).await;
+    assert_eq!(claims["sub"], priya.subject.as_str());
+    assert_eq!(claims["email"], priya.email.as_str());
+    assert_eq!(claims["aud"], "https://api.acme.test");
+    assert_eq!(claims["iss"], format!("https://{BASE}"));
+    assert_eq!(claims["tenant"], w.t.as_str());
+    assert_eq!(claims["project"], "shop");
+    assert_eq!(claims["tool"], "whoami");
+    // Neither the upstream token nor the assertion reaches the call log.
+    let ts = w.h.state.store.tenant(w.tid);
+    let shop = ts.get_project_by_slug("shop").await.unwrap();
+    let calls = ts
+        .list_calls(shop.id, &forge_store::CallFilter::default(), 10)
+        .await
+        .unwrap();
+    assert_eq!(calls.len(), 2);
+    let logged = serde_json::to_string(&calls).unwrap();
+    assert!(!logged.contains("priya-gh") && !logged.contains(jwt));
 }
