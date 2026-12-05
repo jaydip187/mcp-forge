@@ -186,3 +186,43 @@ fn capabilities_gate_db_and_run_sql() {
     assert!(check_bundle(&mut [], &mut conns, &mut tools, &sql, &BTreeSet::new()).is_ok());
     assert!(matches!(tools[0].input.kind, ToolKind::Sql(_)));
 }
+
+fn auth_code(name: &str, host: &str) -> AuthConfigInput {
+    serde_json::from_value(json!({
+        "name": name,
+        "kind": {
+            "type": "oauth2_authorization_code",
+            "auth_url": format!("https://{host}/authorize"),
+            "token_url": format!("https://{host}/token"),
+            "client_id": "cid"
+        },
+        "secret_ref": "env:GH_SECRET"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn auth_code_allowed_hosted_within_allowlist() {
+    // Public egress: allowed.
+    let mut auths = vec![auth_code("gh", "github.com")];
+    assert!(check_bundle(
+        &mut auths,
+        &mut [],
+        &mut [],
+        &TenantPolicy::default(),
+        &BTreeSet::new()
+    )
+    .is_ok());
+    // Allowlist: both endpoints must be on it.
+    let mut p = TenantPolicy::default();
+    p.egress.mode = EgressMode::Allowlist;
+    p.egress.hosts = vec!["github.com".into()];
+    let mut ok = vec![auth_code("gh", "github.com")];
+    assert!(check_bundle(&mut ok, &mut [], &mut [], &p, &BTreeSet::new()).is_ok());
+    let mut bad = vec![auth_code("gh", "login.evil.com")];
+    let e = check_bundle(&mut bad, &mut [], &mut [], &p, &BTreeSet::new()).unwrap_err();
+    let m = messages(&e);
+    assert_eq!(e.len(), 2, "{m:?}");
+    assert!(m.iter().any(|x| x.contains("auth_url")), "{m:?}");
+    assert!(m.iter().any(|x| x.contains("token_url")), "{m:?}");
+}

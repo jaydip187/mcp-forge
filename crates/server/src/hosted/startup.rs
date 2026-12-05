@@ -198,7 +198,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         signer: signer.clone(),
         exec: Executors::hosted(secrets.clone())
             .with_gate(gate)
-            .with_identity(signer.clone()),
+            .with_identity(signer.clone())
+            .with_tokens(Arc::new(forge_hosted::tokens::PersonTokens::new(
+                deks.clone(),
+            ))),
         limits,
         store,
         changes,

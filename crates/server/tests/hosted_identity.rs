@@ -220,3 +220,129 @@ async fn access_key_call_needs_a_person() {
         "nothing sent upstream"
     );
 }
+
+/// Tenant `slug` whose tool `repos` uses a per-person OAuth connection to
+/// `upstream`.
+async fn setup_oauth(h: &Hosted, slug: &str, upstream: &MockServer) -> TenantId {
+    let t = h
+        .ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": slug, "name": slug }),
+        )
+        .await;
+    let tid = TenantId(t["id"].as_str().unwrap().parse().unwrap());
+    let bundle = json!({
+        "version": 1,
+        "auth_configs": [{
+            "name": "gh",
+            "kind": {
+                "type": "oauth2_authorization_code",
+                "auth_url": format!("{}/authorize", upstream.uri()),
+                "token_url": format!("{}/token", upstream.uri()),
+                "client_id": "forge"
+            },
+            "secret_ref": "env:GH_SECRET"
+        }],
+        "tools": [{
+            "name": "repos", "description": "My repos",
+            "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": "/orders" },
+            "auth": "gh"
+        }]
+    })
+    .to_string();
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
+    )
+    .await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{slug}/secrets/GH_SECRET"),
+        json!({ "value": "client-secret" }),
+    )
+    .await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{slug}/projects/shop/tools/repos"),
+        json!({ "enabled": true }),
+    )
+    .await;
+    tid
+}
+
+#[tokio::test]
+async fn upstream_oauth_is_per_person() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let u = upstream().await;
+    let tid = setup_oauth(&h, "initech", &u).await;
+    let alice = signed_in(&h, tid, "idp|alice", "alice@initech.test").await;
+    let bob = signed_in(&h, tid, "idp|bob", "bob@initech.test").await;
+    // Alice connected her account; Bob didn't.
+    let ts = h.state.store.tenant(tid);
+    let shop = ts.get_project_by_slug("shop").await.unwrap();
+    let gh = ts.list_auth_configs(shop.id).await.unwrap()[0].id;
+    let alice_id = h
+        .state
+        .store
+        .operator()
+        .upsert_identity("https://idp.test", "idp|alice", None, None)
+        .await
+        .unwrap()
+        .id;
+    let token = forge_store::OAuthToken {
+        access_token: "alice-gh-token".into(),
+        refresh_token: None,
+        expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+        scope: None,
+        connected_at: chrono::Utc::now(),
+        connected_by: Some("alice@initech.test".into()),
+    };
+    h.state
+        .exec
+        .tokens
+        .put(&ts, gh, Some(alice_id), &token)
+        .await
+        .unwrap();
+
+    let c = h.connect("initech", "shop", &alice).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(!is_error, "{text}");
+    let reqs = u.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].headers["authorization"], "Bearer alice-gh-token");
+
+    let c = h.connect("initech", "shop", &bob).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(
+        text.contains("isn't connected yet: connect it from Connections in your workspace portal"),
+        "{text}"
+    );
+
+    let key = h
+        .ok(
+            Method::POST,
+            "/tenants/initech/projects/shop/keys",
+            json!({ "name": "agent" }),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = h.connect("initech", "shop", &key).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(text.contains("needs a signed-in person"), "{text}");
+    assert_eq!(
+        u.received_requests().await.unwrap().len(),
+        1,
+        "only Alice's call went out"
+    );
+}

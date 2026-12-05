@@ -16,6 +16,8 @@ pub mod sealing;
 #[cfg(feature = "pg")]
 pub mod secrets;
 mod sigv4;
+#[cfg(feature = "pg")]
+pub mod tokens;
 pub mod webhooks;
 
 /// A boxed, sendable future (key providers are used as trait objects).

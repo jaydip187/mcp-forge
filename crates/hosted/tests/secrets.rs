@@ -20,6 +20,7 @@ const NAME: &str = env!("CARGO_CRATE_NAME");
 
 struct Env {
     store: Store,
+    deks: Arc<DekCache>,
     resolver: SealedSecretResolver,
     _kek_file: tempfile::NamedTempFile,
 }
@@ -34,9 +35,10 @@ async fn env() -> Option<Env> {
         store.operator(),
         Duration::from_secs(600),
     ));
-    let resolver = SealedSecretResolver::new(store.clone(), deks);
+    let resolver = SealedSecretResolver::new(store.clone(), deks.clone());
     Some(Env {
         store,
+        deks,
         resolver,
         _kek_file: f,
     })
@@ -230,4 +232,67 @@ async fn rotation_invalidates_cached_token() {
         body.contains("second-secret") || auth == basic,
         "body {body:?} auth {auth:?}"
     );
+}
+
+#[tokio::test]
+async fn tokens_are_per_person() {
+    use forge_store::{OAuthToken, TokenVault as _};
+    let Some(e) = env().await else { return };
+    let (t, p) = tenant(&e).await;
+    let ts = e.store.tenant(t);
+    let cfg = ts
+        .create_auth_config(
+            p,
+            &AuthConfigInput {
+                name: "gh".into(),
+                kind: forge_core::AuthKind::OAuth2AuthorizationCode {
+                    auth_url: "https://gh.test/authorize".into(),
+                    token_url: "https://gh.test/token".into(),
+                    client_id: "client".into(),
+                    scopes: vec![],
+                    client_auth: Default::default(),
+                },
+                secret_ref: sealed("gh"),
+            },
+        )
+        .await
+        .unwrap();
+    let vault = forge_hosted::tokens::PersonTokens::new(e.deks.clone());
+    assert!(vault.per_person());
+    let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
+    let at = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    let tok = OAuthToken {
+        access_token: "alice-access".into(),
+        refresh_token: Some("alice-refresh".into()),
+        expires_at: Some(at),
+        scope: Some("repo".into()),
+        connected_at: at,
+        connected_by: Some("alice@acme.test".into()),
+    };
+    vault.put(&ts, cfg.id, Some(alice), &tok).await.unwrap();
+    assert_eq!(
+        vault.get(&ts, cfg.id, Some(alice)).await.unwrap(),
+        Some(tok.clone())
+    );
+    assert_eq!(vault.get(&ts, cfg.id, Some(bob)).await.unwrap(), None);
+    assert_eq!(vault.get(&ts, cfg.id, None).await.unwrap(), None);
+    // Bob's own connection doesn't touch Alice's.
+    let bobs = OAuthToken {
+        access_token: "bob-access".into(),
+        refresh_token: None,
+        ..tok.clone()
+    };
+    vault.put(&ts, cfg.id, Some(bob), &bobs).await.unwrap();
+    assert_eq!(
+        vault.get(&ts, cfg.id, Some(alice)).await.unwrap(),
+        Some(tok.clone())
+    );
+    assert_eq!(vault.get(&ts, cfg.id, Some(bob)).await.unwrap(), Some(bobs));
+    // Stored sealed, never in clear.
+    let row = ts.person_token(cfg.id, alice).await.unwrap().unwrap();
+    let clear = b"alice-access";
+    assert!(!row.access.windows(clear.len()).any(|w| w == clear));
+    vault.delete(&ts, cfg.id, Some(alice)).await.unwrap();
+    assert_eq!(vault.get(&ts, cfg.id, Some(alice)).await.unwrap(), None);
+    assert!(vault.get(&ts, cfg.id, Some(bob)).await.unwrap().is_some());
 }

@@ -190,3 +190,60 @@ async fn cache_fetches_once_and_refetches_a_rejected_token() {
     cache.forget(c.id);
     assert_eq!(cache.get_or_fetch(&c, None, fetch).await.unwrap(), "tok-4");
 }
+
+#[tokio::test]
+async fn cache_keeps_people_apart() {
+    let cache = TokenCache::default();
+    let c = cfg(json!({
+        "type": "oauth2_client_credentials",
+        "token_url": "https://oauth.example.com/token",
+        "client_id": "cid"
+    }));
+    let (alice, bob) = (Uuid::new_v4(), Uuid::new_v4());
+    let calls = AtomicUsize::new(0);
+    let fetch = |who: &'static str| {
+        let calls = &calls;
+        move || async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok((format!("tok-{who}"), Some(Utc::now() + Duration::hours(1))))
+        }
+    };
+    assert_eq!(
+        cache
+            .get_or_fetch_for(&c, Some(alice), None, fetch("alice"))
+            .await
+            .unwrap(),
+        "tok-alice"
+    );
+    assert_eq!(
+        cache
+            .get_or_fetch_for(&c, Some(bob), None, fetch("bob"))
+            .await
+            .unwrap(),
+        "tok-bob"
+    );
+    assert_eq!(
+        cache
+            .get_or_fetch_for(&c, Some(alice), None, fetch("x"))
+            .await
+            .unwrap(),
+        "tok-alice"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // Forgetting one person leaves the other cached.
+    cache.forget_person(c.id, alice);
+    assert_eq!(
+        cache
+            .get_or_fetch_for(&c, Some(bob), None, fetch("y"))
+            .await
+            .unwrap(),
+        "tok-bob"
+    );
+    assert_eq!(
+        cache
+            .get_or_fetch_for(&c, Some(alice), None, fetch("alice2"))
+            .await
+            .unwrap(),
+        "tok-alice2"
+    );
+}

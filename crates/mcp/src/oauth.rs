@@ -8,6 +8,17 @@ use forge_exec_http::oauth::usable;
 use forge_exec_http::{ExecError, HttpExecutor, HttpOutcome};
 use forge_store::{OAuthToken, TenantStore};
 use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::Executors;
+
+/// Who a token is for: the signed-in person (hosted per-person
+/// connections) and the tool asking (for messages).
+#[derive(Debug, Clone, Copy)]
+pub struct Who<'a> {
+    pub person: Option<Uuid>,
+    pub tool: &'a str,
+}
 
 fn store_error(e: forge_store::StoreError) -> ExecError {
     tracing::error!(error = %e, "store error while getting an OAuth token");
@@ -18,10 +29,12 @@ fn store_error(e: forge_store::StoreError) -> ExecError {
 /// a fresh one is fetched unless someone already did.
 pub async fn access_token(
     store: &TenantStore,
-    http: &HttpExecutor,
+    exec: &Executors,
     cfg: &AuthConfig,
+    who: Who<'_>,
     stale: Option<&str>,
 ) -> Result<String, ExecError> {
+    let http = &exec.http;
     match &cfg.kind {
         AuthKind::OAuth2ClientCredentials { .. } => {
             http.tokens()
@@ -32,9 +45,13 @@ pub async fn access_token(
                 .await
         }
         AuthKind::OAuth2AuthorizationCode { .. } => {
+            let vault = exec.tokens.as_ref();
+            if vault.per_person() && who.person.is_none() {
+                return Err(ExecError::Config(crate::needs_person_error(who.tool)));
+            }
             http.tokens()
-                .get_or_fetch(cfg, stale, || async {
-                    stored_or_refreshed(store, http, cfg, stale).await
+                .get_or_fetch_for(cfg, who.person, stale, || async {
+                    stored_or_refreshed(store, http, vault, cfg, who.person, stale).await
                 })
                 .await
         }
@@ -48,17 +65,21 @@ pub async fn access_token(
 async fn stored_or_refreshed(
     store: &TenantStore,
     http: &HttpExecutor,
+    vault: &dyn forge_store::TokenVault,
     cfg: &AuthConfig,
+    person: Option<Uuid>,
     stale: Option<&str>,
 ) -> Result<(String, Option<chrono::DateTime<Utc>>), ExecError> {
     let reconnect = |why: &str| {
-        ExecError::Config(format!(
-            "auth config `{}` {why}: open the project's Auth tab in mcp-forge and click Connect",
-            cfg.name
-        ))
+        let how = if vault.per_person() {
+            "connect it from Connections in your workspace portal"
+        } else {
+            "open the project's Auth tab in mcp-forge and click Connect"
+        };
+        ExecError::Config(format!("auth config `{}` {why}: {how}", cfg.name))
     };
-    let stored = store
-        .get_oauth_token(cfg.id)
+    let stored = vault
+        .get(store, cfg.id, person)
         .await
         .map_err(store_error)?
         .ok_or_else(|| reconnect("isn't connected yet"))?;
@@ -73,6 +94,9 @@ async fn stored_or_refreshed(
         .await
         .map_err(|e| match e {
             // The provider refused the refresh token: only a new sign-in helps.
+            ExecError::Config(m) if vault.per_person() => ExecError::Config(format!(
+                "{m}. Connect it again from Connections in your workspace portal"
+            )),
             ExecError::Config(m) => ExecError::Config(format!(
                 "{m}. Reconnect it in mcp-forge (project → Auth → Connect)"
             )),
@@ -87,8 +111,8 @@ async fn stored_or_refreshed(
         connected_at: stored.connected_at,
         connected_by: stored.connected_by,
     };
-    store
-        .put_oauth_token(cfg.id, &token)
+    vault
+        .put(store, cfg.id, person, &token)
         .await
         .map_err(store_error)?;
     Ok((token.access_token, token.expires_at))
@@ -97,19 +121,21 @@ async fn stored_or_refreshed(
 /// Executes with an OAuth token; a 401 gets one retry after fetching a fresh token.
 pub async fn execute(
     store: &TenantStore,
-    http: &HttpExecutor,
+    exec: &Executors,
     spec: &HttpSpec,
     cfg: &AuthConfig,
+    who: Who<'_>,
     args: &Map<String, Value>,
 ) -> Result<HttpOutcome, ExecError> {
-    let token = access_token(store, http, cfg, None).await?;
+    let http = &exec.http;
+    let token = access_token(store, exec, cfg, who, None).await?;
     let out = http.execute_with_token(spec, cfg, &token, args).await?;
     if out.status != 401 {
         return Ok(out);
     }
     // Retry even if the provider handed back the same string: it may have
     // re-activated it. One retry at most.
-    let fresh = access_token(store, http, cfg, Some(&token)).await?;
+    let fresh = access_token(store, exec, cfg, who, Some(&token)).await?;
     tracing::info!(auth = %cfg.name, "upstream said 401; retrying with a fresh OAuth token");
     http.execute_with_token(spec, cfg, &fresh, args).await
 }

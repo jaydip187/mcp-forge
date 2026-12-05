@@ -79,9 +79,18 @@ pub(crate) async fn introspect(
     let fail = |m: String| ApiError::BadRequest(format!("Introspection of {url} failed: {m}"));
     let token = match auth.as_ref().filter(|a| a.kind.is_oauth()) {
         Some(a) => Some(
-            forge_mcp::oauth::access_token(&s.store.local(), &s.exec.http, a, None)
-                .await
-                .map_err(|e| fail(e.to_string()))?,
+            forge_mcp::oauth::access_token(
+                &s.store.local(),
+                &s.exec,
+                a,
+                forge_mcp::oauth::Who {
+                    person: None,
+                    tool: "introspection",
+                },
+                None,
+            )
+            .await
+            .map_err(|e| fail(e.to_string()))?,
         ),
         None => None,
     };

@@ -82,7 +82,10 @@ impl Hosted {
             let gate = state.exec.gate.clone().unwrap();
             state.exec = forge_mcp::Executors::new(state.secrets.clone())
                 .with_gate(gate)
-                .with_identity(state.signer.clone());
+                .with_identity(state.signer.clone())
+                .with_tokens(std::sync::Arc::new(
+                    forge_hosted::tokens::PersonTokens::new(state.deks.clone()),
+                ));
             state.webhooks = std::sync::Arc::new(mcp_forge::hosted::webhooks::WebhookSender::new(
                 Default::default(),
             ));

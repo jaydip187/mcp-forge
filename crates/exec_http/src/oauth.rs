@@ -290,8 +290,9 @@ impl HttpExecutor {
 }
 
 /// A cache entry is keyed by the config and its last edit, so editing a
-/// config never reuses a token from its old settings.
-type CacheKey = (Uuid, DateTime<Utc>);
+/// config never reuses a token from its old settings, and by the person the
+/// token belongs to (hosted per-person connections; `None` otherwise).
+type CacheKey = (Uuid, DateTime<Utc>, Option<Uuid>);
 
 #[derive(Clone)]
 struct Cached {
@@ -321,7 +322,22 @@ impl TokenCache {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<(String, Option<DateTime<Utc>>), ExecError>>,
     {
-        let key = (cfg.id, cfg.updated_at);
+        self.get_or_fetch_for(cfg, None, stale, fetch).await
+    }
+
+    /// Like [`get_or_fetch`](Self::get_or_fetch), for `person`'s token.
+    pub async fn get_or_fetch_for<F, Fut>(
+        &self,
+        cfg: &AuthConfig,
+        person: Option<Uuid>,
+        stale: Option<&str>,
+        fetch: F,
+    ) -> Result<String, ExecError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(String, Option<DateTime<Utc>>), ExecError>>,
+    {
+        let key = (cfg.id, cfg.updated_at, person);
         let lock = self
             .locks
             .lock()
@@ -354,11 +370,24 @@ impl TokenCache {
         self.tokens
             .lock()
             .expect("token cache poisoned")
-            .retain(|(id, _), _| *id != auth_id);
+            .retain(|(id, _, _), _| *id != auth_id);
         self.locks
             .lock()
             .expect("token locks poisoned")
-            .retain(|(id, _), _| *id != auth_id);
+            .retain(|(id, _, _), _| *id != auth_id);
+    }
+
+    /// Forgets one person's token of an auth config.
+    pub fn forget_person(&self, auth_id: Uuid, person: Uuid) {
+        let other = |(id, _, p): &CacheKey| !(*id == auth_id && *p == Some(person));
+        self.tokens
+            .lock()
+            .expect("token cache poisoned")
+            .retain(|k, _| other(k));
+        self.locks
+            .lock()
+            .expect("token locks poisoned")
+            .retain(|k, _| other(k));
     }
 }
 

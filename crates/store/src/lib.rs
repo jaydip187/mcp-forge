@@ -154,6 +154,7 @@ mod sync;
 #[cfg(feature = "pg")]
 mod templates;
 mod tenant;
+mod token_vault;
 mod tools;
 #[cfg(feature = "pg")]
 mod usage;
@@ -191,6 +192,7 @@ pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 #[cfg(feature = "pg")]
 pub use templates::NewTemplate;
 pub use tenant::TenantStore;
+pub use token_vault::{LocalTokens, SealedToken, TokenVault, VaultFuture};
 #[cfg(feature = "pg")]
 pub use usage::{
     Granularity, UsageCursor, UsageQuery, UsageRow, LATENCY_BOUNDS_MS, MAX_USAGE_PAGE,

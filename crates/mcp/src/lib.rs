@@ -128,6 +128,9 @@ pub struct Executors {
     pub gate: Option<Arc<dyn CallGate>>,
     /// Signs identity assertions (hosted mode); none self-hosted.
     pub identity: Option<Arc<dyn forge_core::IdentitySigner>>,
+    /// Where upstream OAuth tokens are kept: per project self-hosted, per
+    /// person hosted.
+    pub tokens: Arc<dyn forge_store::TokenVault>,
 }
 
 /// Holds what a running tool call took (a concurrency slot) until dropped.
@@ -163,6 +166,7 @@ impl Executors {
             approvals: approvals::Approvals::default(),
             gate: None,
             identity: None,
+            tokens: Arc::new(forge_store::LocalTokens),
         }
     }
 
@@ -183,7 +187,14 @@ impl Executors {
             approvals: approvals::Approvals::default(),
             gate: None,
             identity: None,
+            tokens: Arc::new(forge_store::LocalTokens),
         }
+    }
+
+    /// Keeps upstream OAuth tokens in `vault`.
+    pub fn with_tokens(mut self, vault: Arc<dyn forge_store::TokenVault>) -> Self {
+        self.tokens = vault;
+        self
     }
 
     /// Signs identity assertions for tools that send them.
@@ -919,7 +930,9 @@ async fn execute(
             return chain::run(env, tool, c, args, caller, call_id).await;
         }
         ToolKind::Http(spec) => spec,
-        ToolKind::Graphql(g) => return run_graphql(store, exec, tool, g, args, settings).await,
+        ToolKind::Graphql(g) => {
+            return run_graphql(store, exec, tool, g, args, settings, caller).await
+        }
         ToolKind::Sql(spec) => {
             let conn = match store
                 .get_connection(tool.project_id, spec.connection_id)
@@ -982,10 +995,25 @@ async fn execute(
             Ok(jwt) => exec.http.execute_with_token(spec, a, &jwt, args).await,
             Err(e) => Err(e),
         },
-        Some(a) if a.kind.is_oauth() => oauth::execute(store, &exec.http, spec, a, args).await,
+        Some(a) if a.kind.is_oauth() => {
+            let who = oauth::Who {
+                person: person_id(caller),
+                tool: &tool.name,
+            };
+            oauth::execute(store, exec, spec, a, who, args).await
+        }
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
+}
+
+/// The identity behind the call, if a person signed in.
+fn person_id(caller: &Caller) -> Option<Uuid> {
+    caller
+        .key
+        .as_ref()
+        .and_then(|k| k.person.as_ref())
+        .map(|p| p.identity_id)
 }
 
 /// The caller's person, or the error for a call without one.
@@ -1119,8 +1147,13 @@ async fn run_graphql(
     spec: &forge_core::GraphqlSpec,
     args: &Map<String, Value>,
     settings: &ProjectSettings,
+    caller: &Caller,
 ) -> Result<ToolRun, StoreError> {
     use forge_exec_http::graphql::{read_response, GraphqlResult};
+    let who = oauth::Who {
+        person: person_id(caller),
+        tool: &tool.name,
+    };
     let auth = match spec.auth_ref {
         Some(id) => match store.get_auth_config(tool.project_id, id).await {
             Ok(a) => Some(a),
@@ -1138,7 +1171,7 @@ async fn run_graphql(
     let outcome = match auth.as_ref().filter(|a| a.kind.is_oauth()) {
         Some(a) => {
             async {
-                let token = oauth::access_token(store, &exec.http, a, None).await?;
+                let token = oauth::access_token(store, exec, a, who, None).await?;
                 let out = exec
                     .http
                     .execute_graphql(spec, Some(a), Some(&token), args)
@@ -1146,18 +1179,28 @@ async fn run_graphql(
                 if out.status != 401 {
                     return Ok(out);
                 }
-                let fresh = oauth::access_token(store, &exec.http, a, Some(&token)).await?;
+                let fresh = oauth::access_token(store, exec, a, who, Some(&token)).await?;
                 exec.http
                     .execute_graphql(spec, Some(a), Some(&fresh), args)
                     .await
             }
             .await
         }
-        None => {
-            exec.http
-                .execute_graphql(spec, auth.as_ref(), None, args)
-                .await
-        }
+        None => match auth.as_ref().filter(|a| a.kind.needs_person()) {
+            Some(a) => match assertion(exec, a, tool, caller).await {
+                Ok(jwt) => {
+                    exec.http
+                        .execute_graphql(spec, Some(a), Some(&jwt), args)
+                        .await
+                }
+                Err(e) => Err(e),
+            },
+            None => {
+                exec.http
+                    .execute_graphql(spec, auth.as_ref(), None, args)
+                    .await
+            }
+        },
     };
     let out = match outcome {
         Ok(out) if out.is_success() => out,

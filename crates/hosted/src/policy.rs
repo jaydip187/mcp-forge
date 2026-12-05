@@ -67,10 +67,23 @@ pub fn check_bundle(
 
     for (i, a) in auths.iter().enumerate() {
         match &a.kind {
-            AuthKind::OAuth2AuthorizationCode { .. } => push(
-                format!("auth_configs[{i}].kind"),
-                "OAuth authorization-code sign-in isn't available in hosted mode yet".into(),
-            ),
+            // Each person connects their own account (portal → Connections).
+            AuthKind::OAuth2AuthorizationCode {
+                auth_url,
+                token_url,
+                ..
+            } => {
+                allows(
+                    format!("auth_configs[{i}].kind.auth_url"),
+                    auth_url,
+                    &mut push,
+                );
+                allows(
+                    format!("auth_configs[{i}].kind.token_url"),
+                    token_url,
+                    &mut push,
+                );
+            }
             AuthKind::OAuth2ClientCredentials { token_url, .. } => allows(
                 format!("auth_configs[{i}].kind.token_url"),
                 token_url,
