@@ -71,6 +71,7 @@ pub fn router() -> Router<HostedState> {
         .merge(super::webhooks::router())
         .merge(super::identity::operator_router())
         .merge(super::domains::operator_router())
+        .merge(super::branding::operator_router())
 }
 
 /// An operator API failure, in the API's error shape.

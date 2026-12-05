@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { connectSnippets } from "./snippets";
 import { makeClient, PortalError } from "./client";
 import { href, parseHash, visiblePages } from "./routes";
+import { brandStyle } from "./branding";
 
 function fakeFetch(status: number, body: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -29,6 +30,20 @@ describe("portal api client", () => {
     expect(h.get("content-type")).toBe("application/json");
     expect(patchInit?.body).toBe(JSON.stringify({ enabled: true }));
     expect(patchInit?.credentials).toBe("same-origin");
+  });
+
+  it("uploads files as raw bytes with their type", async () => {
+    const f = fakeFetch(204, undefined);
+    const c = makeClient({ base: "", fetch: f, onSignedOut: () => {} });
+    c.setCsrf("tok-9");
+    const logo = new Blob([new Uint8Array([0x89, 0x50])], { type: "image/png" });
+    await c.send("PUT", "/branding/logo", logo);
+    const [url, init] = f.mock.calls[0]!;
+    expect(url).toBe("/portal/api/branding/logo");
+    const h = new Headers(init?.headers);
+    expect(h.get("content-type")).toBe("image/png");
+    expect(h.get("x-csrf-token")).toBe("tok-9");
+    expect(init?.body).toBe(logo);
   });
 
   it("redirects to login on signed_out", async () => {
@@ -81,6 +96,11 @@ describe("routes", () => {
     expect(href({ page: "connections" })).toBe("#/connections");
   });
 
+  it("routes Branding for admins", () => {
+    expect(parseHash("#/branding")).toEqual({ page: "branding" });
+    expect(visiblePages(["overview", "branding"]).map((p) => p.id)).toEqual(["overview", "branding"]);
+  });
+
   it("lists Domains last, for admins only", () => {
     expect(visiblePages(["overview", "domains"]).map((p) => p.id)).toEqual(["overview", "domains"]);
     expect(visiblePages(["overview", "servers"]).some((p) => p.id === "domains")).toBe(false);
@@ -127,5 +147,20 @@ describe("removal warnings", () => {
     expect(removalWarning("member", "bob@acme.test", [])).toBe(
       "bob@acme.test loses access to this workspace.",
     );
+  });
+});
+
+describe("branding", () => {
+  it("maps colours onto the theme", () => {
+    expect(brandStyle({ primary_color: "#112233", accent_color: "#aabbcc" })).toEqual({
+      "--primary": "#112233",
+      "--sidebar-primary": "#112233",
+      "--ring": "#aabbcc",
+    });
+    expect(brandStyle({ primary_color: null, accent_color: null })).toEqual({});
+  });
+
+  it("ignores anything that isn't #rrggbb", () => {
+    expect(brandStyle({ primary_color: "red; background:url(x)", accent_color: "#12345" })).toEqual({});
   });
 });

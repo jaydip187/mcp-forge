@@ -127,7 +127,11 @@ pub struct HttpExecutor {
     /// OAuth2 access tokens (shared by clones).
     tokens: oauth::TokenCache,
     egress: egress::EgressPolicy,
+    user_agent: String,
 }
+
+/// The User-Agent sent upstream unless the operator sets another.
+pub const DEFAULT_USER_AGENT: &str = concat!("mcp-forge/", env!("CARGO_PKG_VERSION"));
 
 /// Whether to follow a redirect to `next`: only within the same host, so
 /// credentials in custom headers never travel to a different origin, and
@@ -150,6 +154,27 @@ impl HttpExecutor {
 
     /// An executor whose upstream requests follow `policy`.
     pub fn with_egress(secrets: Arc<dyn SecretResolver>, policy: egress::EgressPolicy) -> Self {
+        Self::build(secrets, policy, DEFAULT_USER_AGENT)
+    }
+
+    /// The same executor sending `user_agent` upstream (an invalid header
+    /// value is refused).
+    pub fn with_user_agent(&self, user_agent: &str) -> Result<Self, String> {
+        reqwest::header::HeaderValue::from_str(user_agent)
+            .map_err(|_| format!("{user_agent:?} isn't a valid User-Agent"))?;
+        Ok(Self::build(self.secrets(), self.egress, user_agent))
+    }
+
+    /// The User-Agent sent upstream.
+    pub fn user_agent(&self) -> &str {
+        &self.user_agent
+    }
+
+    fn build(
+        secrets: Arc<dyn SecretResolver>,
+        policy: egress::EgressPolicy,
+        user_agent: &str,
+    ) -> Self {
         let redirects = reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() > MAX_REDIRECTS {
                 return attempt.error("too many redirects");
@@ -163,14 +188,15 @@ impl HttpExecutor {
         });
         let client = egress::client_builder(policy)
             .redirect(redirects)
-            .user_agent(concat!("mcp-forge/", env!("CARGO_PKG_VERSION")))
+            .user_agent(user_agent)
             .build()
-            .expect("reqwest client config is static");
+            .expect("reqwest client config is checked");
         Self {
             client,
             secrets,
             tokens: oauth::TokenCache::default(),
             egress: policy,
+            user_agent: user_agent.to_owned(),
         }
     }
 

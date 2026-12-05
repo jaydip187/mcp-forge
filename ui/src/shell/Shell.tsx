@@ -48,6 +48,7 @@ function Nav({ items, active }: { items: ShellNav[]; active: string }) {
 /** The portal's and console's frame: sidebar, top bar, page. */
 export function Shell({
   title,
+  logo,
   subtitle,
   nav,
   active,
@@ -55,6 +56,8 @@ export function Shell({
   children,
 }: {
   title: string;
+  /** A tenant logo URL shown instead of the mcp-forge mark. */
+  logo?: string;
   subtitle?: string;
   nav: ShellNav[];
   active: string;
@@ -67,7 +70,7 @@ export function Shell({
         <Sidebar>
           <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
             <a href="#/" className="flex min-w-0 items-center gap-2.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Logo className="size-7 shrink-0" />
+              {logo ? <img src={logo} alt="" className="size-7 shrink-0 object-contain" /> : <Logo className="size-7 shrink-0" />}
               <span className="min-w-0">
                 <span className="block truncate font-heading font-extrabold tracking-tight">{title}</span>
                 {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}

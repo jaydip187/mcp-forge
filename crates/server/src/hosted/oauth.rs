@@ -445,7 +445,8 @@ async fn consent_page(
         person = escape(&person),
         csrf = escape(&who.csrf),
     );
-    pages::page(StatusCode::OK, &site.tenant.name, "Allow access?", &body)
+    let look = super::branding::look(&s, &site).await;
+    pages::page(StatusCode::OK, &look, "Allow access?", &body)
 }
 
 #[derive(Deserialize)]

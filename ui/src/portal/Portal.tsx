@@ -15,6 +15,8 @@ import { Keys } from "./pages/Keys";
 import { Apps } from "./pages/Apps";
 import { Connections } from "./pages/Connections";
 import { Domains } from "./pages/Domains";
+import { Branding } from "./pages/Branding";
+import { brandStyle, type PublicBranding } from "./branding";
 import { Calls } from "./pages/Calls";
 
 function useRoute(): Route {
@@ -49,6 +51,8 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Connections />;
     case "domains":
       return <Domains />;
+    case "branding":
+      return <Branding />;
     case "calls":
       return <Calls />;
   }
@@ -69,6 +73,7 @@ export function Portal() {
   const route = useRoute();
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [brand, setBrand] = useState<PublicBranding | null>(null);
   useEffect(() => {
     client
       .get<Session>("/session")
@@ -78,6 +83,16 @@ export function Portal() {
         setSession(s);
       })
       .catch((e) => setError(message(e)));
+    // The tenant's look; the default theme if it can't be read.
+    fetch(`${siteBase()}/api/branding`, { credentials: "same-origin" })
+      .then((r) => (r.ok ? (r.json() as Promise<PublicBranding>) : null))
+      .then((b) => {
+        if (!b) return;
+        setBrand(b);
+        for (const [k, v] of Object.entries(brandStyle(b))) document.documentElement.style.setProperty(k, v);
+        if (b.product_name) document.title = b.product_name;
+      })
+      .catch(() => {});
   }, []);
   if (error) return <Centered>{error}</Centered>;
   if (!session) return <Centered>Loading…</Centered>;
@@ -89,11 +104,17 @@ export function Portal() {
   return (
     <SessionProvider value={session}>
       <Shell
-        title={session.tenant.name}
+        title={brand?.product_name ?? session.tenant.name}
+        logo={brand?.logo_url ?? undefined}
         subtitle={session.person.email ?? session.person.name ?? undefined}
         nav={nav}
         active={session.pages.includes(active) ? active : "overview"}
-        footer={<SignOut />}
+        footer={
+          <>
+            <SignOut />
+            {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}
+          </>
+        }
       >
         <Page route={route} session={session} />
       </Shell>

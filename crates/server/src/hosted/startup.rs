@@ -63,6 +63,11 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
             .clone()
             .filter(|u| !u.trim().is_empty())
             .unwrap_or_else(|| super::domains::DEFAULT_DOH_URL.into()),
+        user_agent: args
+            .user_agent
+            .clone()
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| forge_exec_http::DEFAULT_USER_AGENT.into()),
     })
 }
 
@@ -206,7 +211,9 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
             .with_identity(signer.clone())
             .with_tokens(Arc::new(forge_hosted::tokens::PersonTokens::new(
                 deks.clone(),
-            ))),
+            )))
+            .with_user_agent(&cfg.user_agent)
+            .map_err(|e| anyhow::anyhow!("MCP_FORGE_USER_AGENT: {e}"))?,
         limits,
         store,
         changes,

@@ -123,6 +123,8 @@ macro_rules! insert_connection {
 mod api_keys;
 mod audit;
 mod auth;
+#[cfg(feature = "pg")]
+mod branding;
 mod bundle;
 #[cfg(feature = "pg")]
 mod call_writer;
@@ -166,6 +168,8 @@ mod webhooks;
 
 pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
 pub use audit::MAX_AUDIT_PAGE;
+#[cfg(feature = "pg")]
+pub use branding::Logo;
 pub use bundle::{BundleParts, BundleReport, BundleTool, ConflictPolicy};
 #[cfg(feature = "pg")]
 pub use call_writer::{write_calls, CallQueue, CallSink, CALL_BATCH};

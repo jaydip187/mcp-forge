@@ -213,8 +213,17 @@ impl Executors {
     /// Pending approvals are kept.
     pub fn with_egress(mut self, policy: forge_exec_http::egress::EgressPolicy) -> Self {
         let secrets = self.http.secrets();
-        self.http = HttpExecutor::with_egress(secrets, policy);
+        let agent = self.http.user_agent().to_owned();
+        self.http = HttpExecutor::with_egress(secrets, policy)
+            .with_user_agent(&agent)
+            .expect("the agent was valid before");
         self
+    }
+
+    /// Sends `user_agent` on upstream requests.
+    pub fn with_user_agent(mut self, user_agent: &str) -> Result<Self, String> {
+        self.http = self.http.with_user_agent(user_agent)?;
+        Ok(self)
     }
 }
 

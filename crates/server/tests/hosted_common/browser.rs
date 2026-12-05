@@ -15,6 +15,7 @@ pub struct Page {
     pub url: url::Url,
     pub body: String,
     pub location: Option<String>,
+    pub headers: reqwest::header::HeaderMap,
 }
 
 struct Cookie {
@@ -184,6 +185,7 @@ impl Browser {
             .map(|l| u.join(l.to_str().unwrap()).unwrap().to_string());
         Page {
             status: r.status().as_u16(),
+            headers: r.headers().clone(),
             url: u,
             location,
             body: r.text().await.unwrap_or_default(),
@@ -217,6 +219,28 @@ impl Browser {
             status,
             serde_json::from_str(&text).unwrap_or(serde_json::Value::Null),
         )
+    }
+
+    /// Sends raw bytes (an upload) with the session cookie and `csrf`.
+    pub async fn upload(
+        &self,
+        method: Method,
+        url: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+        csrf: &str,
+    ) -> u16 {
+        let u = url::Url::parse(url).unwrap();
+        let mut req = self
+            .client
+            .request(method, self.wire(&u))
+            .header("content-type", content_type)
+            .header("x-csrf-token", csrf)
+            .body(bytes);
+        if let Some(c) = self.cookie_header(&u) {
+            req = req.header(COOKIE, c);
+        }
+        req.send().await.unwrap().status().as_u16()
     }
 
     pub async fn get(&self, url: &str) -> Page {

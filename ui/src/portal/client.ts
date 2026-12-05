@@ -31,11 +31,14 @@ export function makeClient(opts: {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers = new Headers({ accept: "application/json" });
     if (method !== "GET") headers.set("x-csrf-token", csrf);
-    if (body !== undefined) headers.set("content-type", "application/json");
+    // A Blob (an uploaded file) goes as raw bytes with its own type.
+    const raw = body instanceof Blob;
+    if (raw) headers.set("content-type", body.type || "application/octet-stream");
+    else if (body !== undefined) headers.set("content-type", "application/json");
     const r = await doFetch(`${opts.base}/portal/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
       credentials: "same-origin",
     });
     if (r.status === 204) return null as T;

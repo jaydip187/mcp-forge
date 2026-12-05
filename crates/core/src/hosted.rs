@@ -415,3 +415,61 @@ pub fn normalize_custom_domain(raw: &str, base_domain: &str) -> Result<String, V
     }
     Ok(d)
 }
+
+/// Largest logo a tenant may upload.
+pub const MAX_LOGO_BYTES: usize = 256 * 1024;
+
+/// A tenant's look on the portal and the sign-in and consent pages.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Branding {
+    /// Shown instead of the workspace name; at most 60 characters.
+    pub product_name: Option<String>,
+    /// `#rrggbb`.
+    pub primary_color: Option<String>,
+    /// `#rrggbb`.
+    pub accent_color: Option<String>,
+    /// Drops the "Powered by mcp-forge" line. Operator-only.
+    pub hide_powered_by: bool,
+}
+
+impl Branding {
+    /// Checks the settings and lower-cases the colours.
+    pub fn normalized(mut self) -> Result<Self, ValidationErrors> {
+        let mut errs = ValidationErrors::default();
+        if let Some(n) = &self.product_name {
+            let n = n.trim();
+            if n.is_empty() || n.chars().count() > 60 {
+                errs.push("product_name", "must be 1 to 60 characters");
+            }
+            self.product_name = Some(n.to_owned());
+        }
+        for (field, c) in [
+            ("primary_color", &mut self.primary_color),
+            ("accent_color", &mut self.accent_color),
+        ] {
+            if let Some(v) = c {
+                let ok = v.len() == 7
+                    && v.starts_with('#')
+                    && v[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+                if !ok {
+                    errs.push(field, "must be a colour like #3b4cca");
+                }
+                *v = v.to_ascii_lowercase();
+            }
+        }
+        errs.into_result().map(|()| self)
+    }
+}
+
+/// The logo's content type from its first bytes: PNG or WebP only (never
+/// SVG, which can carry script).
+pub fn logo_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}

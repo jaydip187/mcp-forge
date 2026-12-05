@@ -1,0 +1,236 @@
+//! Tenant branding (Phase 6b): a product name, colours and a logo used by
+//! the portal and the sign-in and consent pages. The operator alone may
+//! hide "Powered by mcp-forge".
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, put};
+use axum::{Json, Router};
+use forge_core::{logo_type, Branding, ValidationErrors, MAX_LOGO_BYTES};
+use forge_store::TenantStore;
+use serde_json::{json, Value};
+
+use super::operator_api::{tenant, OpResult, Operator};
+use super::pages::Look;
+use super::portal_api::{Portal, PortalError, PortalResult};
+use super::signin::Site;
+use super::HostedState;
+
+fn describe(b: &Branding, has_logo: bool) -> Value {
+    json!({
+        "product_name": b.product_name,
+        "primary_color": b.primary_color,
+        "accent_color": b.accent_color,
+        "hide_powered_by": b.hide_powered_by,
+        "has_logo": has_logo,
+    })
+}
+
+/// How `site`'s pages look; the plain tenant name if branding can't be read.
+pub(crate) async fn look(s: &HostedState, site: &Site) -> Look {
+    match s.store.tenant(site.tenant.id).branding().await {
+        Ok((b, has_logo)) => Look {
+            name: b.product_name.unwrap_or_else(|| site.tenant.name.clone()),
+            primary: b.primary_color,
+            logo: has_logo.then(|| format!("{}/branding/logo", site.prefix())),
+            powered_by: !b.hide_powered_by,
+        },
+        Err(e) => {
+            tracing::error!(error = %e, "reading tenant branding");
+            site.tenant.name.as_str().into()
+        }
+    }
+}
+
+async fn put_core(ts: &TenantStore, b: Branding) -> Result<Value, super::operator_api::OpError> {
+    let b = b.normalized()?;
+    ts.put_branding(&b).await?;
+    let (b, has_logo) = ts.branding().await?;
+    Ok(describe(&b, has_logo))
+}
+
+async fn put_logo_core(ts: &TenantStore, bytes: &[u8]) -> Result<(), super::operator_api::OpError> {
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err(ValidationErrors::single("logo", "must be at most 256 KiB").into());
+    }
+    let Some(ct) = logo_type(bytes) else {
+        return Err(ValidationErrors::single("logo", "must be a PNG or WebP image").into());
+    };
+    ts.put_logo(ct, bytes).await?;
+    Ok(())
+}
+
+// ---- public, on tenant hosts -----------------------------------------------------
+
+pub fn public_router() -> Router<HostedState> {
+    let mut r = Router::new();
+    for prefix in ["", "/t/{tenant}"] {
+        r = r
+            .route(&format!("{prefix}/api/branding"), get(public_branding))
+            .route(&format!("{prefix}/branding/logo"), get(public_logo));
+    }
+    r
+}
+
+async fn public_branding(State(s): State<HostedState>, site: Site) -> Response {
+    match s.store.tenant(site.tenant.id).branding().await {
+        Ok((b, has_logo)) => Json(json!({
+            "name": site.tenant.name,
+            "product_name": b.product_name,
+            "primary_color": b.primary_color,
+            "accent_color": b.accent_color,
+            "hide_powered_by": b.hide_powered_by,
+            "logo_url": has_logo.then(|| format!("{}/branding/logo", site.origin(&s))),
+        }))
+        .into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "reading tenant branding");
+            super::error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "internal error",
+            )
+        }
+    }
+}
+
+async fn public_logo(State(s): State<HostedState>, site: Site) -> Response {
+    match s.store.tenant(site.tenant.id).logo().await {
+        Ok(Some(l)) => (
+            [
+                (CONTENT_TYPE, l.content_type),
+                (X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+                (CACHE_CONTROL, "public, max-age=300".to_owned()),
+            ],
+            l.bytes,
+        )
+            .into_response(),
+        Ok(None) => super::error(StatusCode::NOT_FOUND, "not_found", "no logo"),
+        Err(e) => {
+            tracing::error!(error = %e, "reading a tenant logo");
+            super::error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "internal error",
+            )
+        }
+    }
+}
+
+// ---- operator --------------------------------------------------------------------
+
+pub fn operator_router() -> Router<HostedState> {
+    Router::new()
+        .route("/tenants/{tenant}/branding", get(op_get).put(op_put))
+        .route(
+            "/tenants/{tenant}/branding/logo",
+            put(op_put_logo).delete(op_delete_logo),
+        )
+}
+
+async fn op_get(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let t = tenant(&s, &t).await?;
+    let (b, has_logo) = s.store.tenant(t.id).branding().await?;
+    Ok(Json(describe(&b, has_logo)))
+}
+
+async fn op_put(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    Json(b): Json<Branding>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &t).await?;
+    Ok(Json(put_core(&s.store.tenant(t.id), b).await?))
+}
+
+async fn op_put_logo(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    bytes: Bytes,
+) -> OpResult<StatusCode> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &t).await?;
+    put_logo_core(&s.store.tenant(t.id), &bytes).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn op_delete_logo(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<StatusCode> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &t).await?;
+    s.store.tenant(t.id).delete_logo().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- portal (admins) -------------------------------------------------------------
+
+pub fn portal_router() -> Router<HostedState> {
+    let mut r = Router::new();
+    for prefix in ["", "/t/{tenant}"] {
+        let p = format!("{prefix}/portal/api");
+        r = r
+            .route(&format!("{p}/branding"), get(p_get).put(p_put))
+            .route(
+                &format!("{p}/branding/logo"),
+                put(p_put_logo).delete(p_delete_logo),
+            );
+    }
+    r
+}
+
+async fn p_get(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let (b, has_logo) = p.store(&s).branding().await?;
+    Ok(Json(describe(&b, has_logo)))
+}
+
+async fn p_put(
+    State(s): State<HostedState>,
+    p: Portal,
+    Json(v): Json<Value>,
+) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    p.write()?;
+    // Hiding "Powered by mcp-forge" is the operator's call.
+    if v.get("hide_powered_by").is_some() {
+        return Err(PortalError::Forbidden);
+    }
+    let mut b: Branding = serde_json::from_value(v).map_err(|e| {
+        super::operator_api::OpError::from(ValidationErrors::single("branding", e.to_string()))
+    })?;
+    let ts = p.store(&s);
+    b.hide_powered_by = ts.branding().await?.0.hide_powered_by;
+    Ok(Json(put_core(&ts, b).await?))
+}
+
+async fn p_put_logo(
+    State(s): State<HostedState>,
+    p: Portal,
+    bytes: Bytes,
+) -> PortalResult<StatusCode> {
+    p.admin()?;
+    p.write()?;
+    put_logo_core(&p.store(&s), &bytes).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn p_delete_logo(State(s): State<HostedState>, p: Portal) -> PortalResult<StatusCode> {
+    p.admin()?;
+    p.write()?;
+    p.store(&s).delete_logo().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

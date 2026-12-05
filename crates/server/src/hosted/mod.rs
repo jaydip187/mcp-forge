@@ -2,6 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
+pub mod branding;
 pub mod connections;
 pub mod domains;
 pub mod identity;
@@ -135,6 +136,9 @@ pub struct HostedArgs {
     /// DNS-over-HTTPS resolver (JSON API) used to verify custom domains.
     #[arg(long, env = "MCP_FORGE_DOH_URL")]
     pub doh_url: Option<String>,
+    /// User-Agent on every upstream request (default `mcp-forge/{version}`).
+    #[arg(long, env = "MCP_FORGE_USER_AGENT")]
+    pub user_agent: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -155,6 +159,8 @@ pub struct HostedConfig {
     pub metrics_bind: Option<std::net::SocketAddr>,
     /// DNS-over-HTTPS JSON endpoint for custom-domain checks.
     pub doh_url: String,
+    /// Sent upstream as the User-Agent.
+    pub user_agent: String,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -232,11 +238,13 @@ pub fn router(state: HostedState) -> Router {
         .merge(oauth::router())
         .merge(identity::public_router())
         .merge(domains::internal_router())
+        .merge(branding::public_router())
         .merge(ui::router())
         .merge(
             portal_api::router()
                 .merge(connections::router())
                 .merge(domains::portal_router())
+                .merge(branding::portal_router())
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))

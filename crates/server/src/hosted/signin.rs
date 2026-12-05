@@ -366,7 +366,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
     let Some(oidc) = s.oidc.as_ref() else {
         return pages::message(
             StatusCode::NOT_FOUND,
-            &site.tenant.name,
+            super::branding::look(&s, &site).await,
             "Sign in through your app",
             "Signing in here isn't set up. Open this workspace from your app instead.",
         );

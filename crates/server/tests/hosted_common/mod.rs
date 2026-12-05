@@ -75,6 +75,7 @@ impl Hosted {
             metrics_bind: None,
             kms_previous: vec![],
             doh_url: None,
+            user_agent: None,
         };
         let mut args = args;
         change(&mut args);
@@ -86,7 +87,9 @@ impl Hosted {
                 .with_identity(state.signer.clone())
                 .with_tokens(std::sync::Arc::new(
                     forge_hosted::tokens::PersonTokens::new(state.deks.clone()),
-                ));
+                ))
+                .with_user_agent(&state.cfg.user_agent)
+                .unwrap();
             state.webhooks = std::sync::Arc::new(mcp_forge::hosted::webhooks::WebhookSender::new(
                 Default::default(),
             ));
