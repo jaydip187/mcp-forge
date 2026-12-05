@@ -13,6 +13,7 @@ import { Secrets } from "./pages/Secrets";
 import { Members } from "./pages/Members";
 import { Keys } from "./pages/Keys";
 import { Apps } from "./pages/Apps";
+import { Connections } from "./pages/Connections";
 import { Calls } from "./pages/Calls";
 
 function useRoute(): Route {
@@ -43,6 +44,8 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Keys />;
     case "apps":
       return <Apps />;
+    case "connections":
+      return <Connections />;
     case "calls":
       return <Calls />;
   }

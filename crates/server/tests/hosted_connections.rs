@@ -1,0 +1,434 @@
+//! Members connect their own upstream accounts from the portal
+//! (per-person authorization-code connections).
+#![cfg(feature = "hosted")]
+
+mod hosted_common;
+
+use hosted_common::browser::Browser;
+use hosted_common::{call, Hosted, BASE};
+use reqwest::Method;
+use serde_json::{json, Value};
+use uuid::Uuid;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn uniq(p: &str) -> String {
+    format!("{p}{}", &Uuid::new_v4().simple().to_string()[..8])
+}
+
+struct World {
+    h: Hosted,
+    t: String,
+    tid: forge_core::TenantId,
+    provider: MockServer,
+}
+
+/// A tenant whose project `shop` has tool `repos`, authorized per person
+/// through `provider` (authorize, token and the API itself).
+async fn world() -> Option<World> {
+    let h = Hosted::start(env!("CARGO_CRATE_NAME"), true).await?;
+    let provider = MockServer::start().await;
+    let t = uniq("t");
+    let created = h
+        .ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
+        .await;
+    let tid = forge_core::TenantId(created["id"].as_str().unwrap().parse().unwrap());
+    let bundle = json!({
+        "version": 1,
+        "auth_configs": [{
+            "name": "gh",
+            "kind": {
+                "type": "oauth2_authorization_code",
+                "auth_url": format!("{}/authorize", provider.uri()),
+                "token_url": format!("{}/token", provider.uri()),
+                "client_id": "forge",
+                "scopes": ["repo"]
+            },
+            "secret_ref": "env:GH_SECRET"
+        }],
+        "tools": [{
+            "name": "repos", "description": "My repos",
+            "kind": { "type": "http", "method": "GET", "base_url": provider.uri(), "path_template": "/repos" },
+            "auth": "gh"
+        }]
+    })
+    .to_string();
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
+    )
+    .await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{t}/secrets/GH_SECRET"),
+        json!({ "value": "client-secret" }),
+    )
+    .await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}/projects/shop/tools/repos"),
+        json!({ "enabled": true }),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/repos"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(["forge"])))
+        .mount(&provider)
+        .await;
+    Some(World {
+        h,
+        t,
+        tid,
+        provider,
+    })
+}
+
+/// A signed-in member: their browser, CSRF token, and an MCP access token
+/// for `shop` on behalf of the same identity.
+struct Person {
+    b: Browser,
+    email: String,
+    csrf: String,
+    mcp: String,
+}
+
+impl World {
+    fn api(&self, p: &str) -> String {
+        format!("https://{}.{BASE}/portal/api{p}", self.t)
+    }
+
+    async fn person(&self) -> Person {
+        let subject = uniq("sub");
+        let email = format!("{subject}@acme.test");
+        let link = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/embed-sessions", self.t),
+                json!({ "subject": subject, "email": email, "role": "member" }),
+            )
+            .await;
+        let b = Browser::new(&self.h, &[&self.t]);
+        let landed = b.follow(link["url"].as_str().unwrap()).await;
+        assert!(landed.status < 400, "{}", landed.body);
+        let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
+        assert_eq!(s, 200, "{session}");
+        let csrf = session["csrf"].as_str().unwrap().to_owned();
+        let ident = self
+            .h
+            .state
+            .store
+            .operator()
+            .upsert_identity("embed", &subject, None, None)
+            .await
+            .unwrap();
+        let ts = self.h.state.store.tenant(self.tid);
+        let shop = ts.get_project_by_slug("shop").await.unwrap();
+        let (client, _) = ts
+            .register_oauth_client("Claude", &["https://claude.ai/cb".into()], "none")
+            .await
+            .unwrap();
+        let mcp = ts
+            .create_oauth_grant(
+                &client.client_id,
+                shop.id,
+                Some(&email),
+                Some(ident.id),
+                chrono::Duration::hours(1),
+                chrono::Duration::days(30),
+            )
+            .await
+            .unwrap()
+            .access_token;
+        Person {
+            b,
+            email,
+            csrf,
+            mcp,
+        }
+    }
+
+    async fn connections(&self, p: &Person) -> Vec<Value> {
+        let (s, list) =
+            p.b.api(Method::GET, &self.api("/connections"), None, None)
+                .await;
+        assert_eq!(s, 200, "{list}");
+        list.as_array().unwrap().clone()
+    }
+
+    /// Starts Connect; returns the provider URL the browser is sent to.
+    async fn start(&self, p: &Person, auth: &str) -> url::Url {
+        let (s, r) =
+            p.b.api(
+                Method::POST,
+                &self.api(&format!("/connections/{auth}/start")),
+                None,
+                Some(&p.csrf),
+            )
+            .await;
+        assert_eq!(s, 200, "{r}");
+        url::Url::parse(r["authorize_url"].as_str().unwrap()).unwrap()
+    }
+
+    /// The provider's token endpoint trades `code` for `token`.
+    async fn token_for(&self, code: &str, token: &str) {
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_string_contains(format!("code={code}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": token, "token_type": "Bearer", "expires_in": 3600
+            })))
+            .mount(&self.provider)
+            .await;
+    }
+
+    async fn calls_with(&self, token: &str) -> usize {
+        self.provider
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                r.url.path() == "/repos"
+                    && r.headers
+                        .get("authorization")
+                        .is_some_and(|v| v == &format!("Bearer {token}"))
+            })
+            .count()
+    }
+
+    async fn token_requests(&self) -> usize {
+        self.provider
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/token")
+            .count()
+    }
+}
+
+fn query(u: &url::Url, k: &str) -> String {
+    u.query_pairs()
+        .find(|(n, _)| n == k)
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| panic!("{k} missing from {u}"))
+}
+
+/// Where the provider sends the browser back with `code`.
+fn callback(authorize: &url::Url, code: &str) -> String {
+    format!(
+        "{}?state={}&code={code}",
+        query(authorize, "redirect_uri"),
+        query(authorize, "state")
+    )
+}
+
+#[tokio::test]
+async fn member_connects_and_calls_with_own_token() {
+    let Some(w) = world().await else { return };
+    let alice = w.person().await;
+    let bob = w.person().await;
+    let list = w.connections(&alice).await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0]["name"], "gh");
+    assert_eq!(list[0]["project"], "shop");
+    assert_eq!(list[0]["connected"], false);
+    let auth = list[0]["id"].as_str().unwrap().to_owned();
+
+    // Connect needs the CSRF token.
+    let (s, _) = alice
+        .b
+        .api(
+            Method::POST,
+            &w.api(&format!("/connections/{auth}/start")),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, 403);
+
+    let go = w.start(&alice, &auth).await;
+    assert_eq!(go.path(), "/authorize");
+    assert_eq!(query(&go, "client_id"), "forge");
+    assert_eq!(
+        query(&go, "redirect_uri"),
+        format!("https://{}.{BASE}/portal/oauth/callback", w.t)
+    );
+    assert!(!query(&go, "code_challenge").is_empty());
+    w.token_for("alice-code", "alice-up").await;
+    let back = alice.b.get(&callback(&go, "alice-code")).await;
+    assert_eq!(back.status, 303, "{}", back.body);
+    assert_eq!(
+        back.location,
+        Some(format!("https://{}.{BASE}/#/connections", w.t))
+    );
+    let list = w.connections(&alice).await;
+    assert_eq!(list[0]["connected"], true, "{list:?}");
+    assert_eq!(w.connections(&bob).await[0]["connected"], false);
+    // The token never reaches the browser.
+    assert!(!serde_json::to_string(&list).unwrap().contains("alice-up"));
+
+    let c = w.h.connect(&w.t, "shop", &alice.mcp).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(!is_error, "{text}");
+    assert_eq!(w.calls_with("alice-up").await, 1);
+
+    let c = w.h.connect(&w.t, "shop", &bob.mcp).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(text.contains("isn't connected yet"), "{text}");
+    assert_eq!(
+        w.calls_with("alice-up").await,
+        1,
+        "Bob never used Alice's token"
+    );
+}
+
+#[tokio::test]
+async fn callback_is_single_use_and_bound() {
+    let Some(w) = world().await else { return };
+    let alice = w.person().await;
+    let bob = w.person().await;
+    let auth = w.connections(&alice).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let go = w.start(&alice, &auth).await;
+    w.token_for("the-code", "up-token").await;
+    let url = callback(&go, "the-code");
+
+    // Someone else's browser can't finish Alice's flow.
+    let stolen = bob.b.get(&url).await;
+    assert_eq!(stolen.status, 403, "{}", stolen.body);
+    let signed_out = Browser::new(&w.h, &[&w.t]).get(&url).await;
+    assert_eq!(signed_out.status, 401, "{}", signed_out.body);
+    assert_eq!(w.token_requests().await, 0);
+    assert_eq!(w.connections(&bob).await[0]["connected"], false);
+
+    // Alice can, once.
+    let ok = alice.b.get(&url).await;
+    assert_eq!(ok.status, 303, "{}", ok.body);
+    let again = alice.b.get(&url).await;
+    assert_eq!(again.status, 400, "{}", again.body);
+    assert!(again.body.contains("already used"), "{}", again.body);
+    assert_eq!(w.token_requests().await, 1);
+
+    // A made-up state goes nowhere.
+    let bogus = alice
+        .b
+        .get(&format!(
+            "https://{}.{BASE}/portal/oauth/callback?state=nope&code=x",
+            w.t
+        ))
+        .await;
+    assert_eq!(bogus.status, 400);
+}
+
+#[tokio::test]
+async fn disconnect_forgets_token() {
+    let Some(w) = world().await else { return };
+    let alice = w.person().await;
+    let auth = w.connections(&alice).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let go = w.start(&alice, &auth).await;
+    w.token_for("c1", "first-up").await;
+    assert_eq!(alice.b.get(&callback(&go, "c1")).await.status, 303);
+    let c = w.h.connect(&w.t, "shop", &alice.mcp).await;
+    let (is_error, text) = call(&c, "repos").await;
+    assert!(!is_error, "{text}");
+
+    let (s, _) = alice
+        .b
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/connections/{auth}")),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, 403, "disconnect needs the CSRF token");
+    let (s, _) = alice
+        .b
+        .api(
+            Method::DELETE,
+            &w.api(&format!("/connections/{auth}")),
+            None,
+            Some(&alice.csrf),
+        )
+        .await;
+    assert_eq!(s, 204);
+    assert_eq!(w.connections(&alice).await[0]["connected"], false);
+    // Not served from the cache either.
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(text.contains("isn't connected yet"), "{text}");
+    assert_eq!(w.calls_with("first-up").await, 1);
+    // An auth config of a project out of reach is not found.
+    let (s, _) = alice
+        .b
+        .api(
+            Method::POST,
+            &w.api(&format!("/connections/{}/start", Uuid::new_v4())),
+            None,
+            Some(&alice.csrf),
+        )
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn connections_follow_project_reach() {
+    let Some(w) = world().await else { return };
+    w.h.ok(
+        Method::POST,
+        &format!("/tenants/{}/projects?dry_run=false", w.t),
+        json!({ "slug": "other", "name": "Other", "bundle": json!({ "version": 1 }).to_string() }),
+    )
+    .await;
+    let alice = w.person().await;
+    let auth = w.connections(&alice).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let carol = w.person().await;
+    let members =
+        w.h.ok(
+            Method::GET,
+            &format!("/tenants/{}/members", w.t),
+            Value::Null,
+        )
+        .await;
+    let id = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["email"] == json!(carol.email))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/members/{id}", w.t),
+        json!({ "projects": ["other"] }),
+    )
+    .await;
+    assert!(w.connections(&carol).await.is_empty());
+    let (s, _) = carol
+        .b
+        .api(
+            Method::POST,
+            &w.api(&format!("/connections/{auth}/start")),
+            None,
+            Some(&carol.csrf),
+        )
+        .await;
+    assert_eq!(s, 404);
+}

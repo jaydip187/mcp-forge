@@ -71,6 +71,18 @@ export interface Grant {
   last_used_at: string | null;
 }
 
+/** An upstream account a person can connect for an MCP server's tools. */
+export interface Connection {
+  id: string;
+  name: string;
+  project: string;
+  project_name: string;
+  scopes: string[];
+  connected: boolean;
+  connected_at: string | null;
+  expires_at: string | null;
+}
+
 export interface CallEntry {
   id: string;
   ts: string;

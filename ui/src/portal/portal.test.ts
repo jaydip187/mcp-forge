@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { connectSnippets } from "./snippets";
 import { makeClient, PortalError } from "./client";
-import { parseHash, visiblePages } from "./routes";
+import { href, parseHash, visiblePages } from "./routes";
 
 function fakeFetch(status: number, body: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -76,6 +76,18 @@ describe("routes", () => {
     expect(parseHash("#/servers/crm")).toEqual({ page: "server", slug: "crm" });
     expect(parseHash("#/servers/a%20b")).toEqual({ page: "server", slug: "a b" });
     expect(parseHash("#/nonsense")).toEqual({ page: "overview" });
+    expect(parseHash("#/connections")).toEqual({ page: "connections" });
+    expect(href({ page: "connections" })).toBe("#/connections");
+  });
+
+  it("shows Connections to everyone the server allows", () => {
+    expect(visiblePages(["overview", "servers", "connections", "apps", "calls"]).map((p) => p.id)).toEqual([
+      "overview",
+      "servers",
+      "connections",
+      "apps",
+      "calls",
+    ]);
   });
 
   it("hides admin pages from members", () => {

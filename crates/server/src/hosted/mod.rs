@@ -2,6 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
+pub mod connections;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
@@ -223,7 +224,11 @@ pub fn router(state: HostedState) -> Router {
         .merge(oauth::router())
         .merge(identity::public_router())
         .merge(ui::router())
-        .merge(portal_api::router().route_layer(audit_portal))
+        .merge(
+            portal_api::router()
+                .merge(connections::router())
+                .route_layer(audit_portal),
+        )
         .route_layer(axum::middleware::from_fn(metrics::count_request))
         .fallback(not_found)
         .layer(TraceLayer::new_for_http())

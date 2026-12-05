@@ -260,9 +260,9 @@ async fn session(p: Portal) -> Json<Value> {
         "csrf": p.who.csrf,
         "base": p.site.prefix(),
         "pages": if admin {
-            json!(["overview", "servers", "secrets", "members", "keys", "apps", "calls"])
+            json!(["overview", "servers", "connections", "secrets", "members", "keys", "apps", "calls"])
         } else {
-            json!(["overview", "servers", "apps", "calls"])
+            json!(["overview", "servers", "connections", "apps", "calls"])
         },
     }))
 }

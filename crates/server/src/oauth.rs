@@ -175,7 +175,7 @@ fn escape(s: &str) -> String {
 }
 
 /// A small standalone page for callback problems (the SPA isn't loaded here).
-fn problem(status: StatusCode, message: &str, back: &str) -> Response {
+pub(crate) fn problem(status: StatusCode, message: &str, back: &str) -> Response {
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Couldn't connect · mcp-forge</title>\
          <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#1f2933}}\

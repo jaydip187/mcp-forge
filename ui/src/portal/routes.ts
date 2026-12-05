@@ -1,17 +1,18 @@
 import type { ComponentType } from "react";
-import { ActivityIcon, AppWindowIcon, HomeIcon, KeyRoundIcon, LockIcon, ServerIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, AppWindowIcon, HomeIcon, KeyRoundIcon, LockIcon, PlugIcon, ServerIcon, UsersIcon } from "lucide-react";
 
 export type Route =
   | { page: "overview" }
   | { page: "servers" }
   | { page: "server"; slug: string }
+  | { page: "connections" }
   | { page: "secrets" }
   | { page: "members" }
   | { page: "keys" }
   | { page: "apps" }
   | { page: "calls" };
 
-const SIMPLE = ["overview", "servers", "secrets", "members", "keys", "apps", "calls"] as const;
+const SIMPLE = ["overview", "servers", "connections", "secrets", "members", "keys", "apps", "calls"] as const;
 
 /** `#/servers/crm` → the server page for `crm`; anything unknown → the overview. */
 export function parseHash(hash: string): Route {
@@ -34,6 +35,7 @@ export interface NavItem {
 const NAV: NavItem[] = [
   { id: "overview", label: "Overview", icon: HomeIcon },
   { id: "servers", label: "MCP servers", icon: ServerIcon },
+  { id: "connections", label: "Connections", icon: PlugIcon },
   { id: "secrets", label: "Secrets", icon: LockIcon },
   { id: "members", label: "Members", icon: UsersIcon },
   { id: "keys", label: "Access keys", icon: KeyRoundIcon },
