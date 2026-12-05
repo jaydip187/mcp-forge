@@ -1,6 +1,8 @@
 {{- if .Values.ingress.enabled }}
+{{- /* No session hashing by default: requests without Mcp-Session-Id
+     (sign-in, the portal, new sessions) would all hash to one pod, and
+     sessions restore from Redis on any node. */}}
 {{- $defaults := dict
-  "nginx.ingress.kubernetes.io/upstream-hash-by" "$http_mcp_session_id"
   "nginx.ingress.kubernetes.io/proxy-buffering" "off"
   "nginx.ingress.kubernetes.io/proxy-read-timeout" "3600"
   "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}

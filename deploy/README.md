@@ -346,11 +346,15 @@ Set `MCP_FORGE_REDIS_URL` on every node; through Redis they share:
 - **Tool changes.** A change made through any node reaches MCP sessions on every node
   (`notifications/tools/list_changed`).
 - **MCP sessions.** Clients that keep an `Mcp-Session-Id` keep working when another node serves
-  them (the session is kept 24 hours). Route by that header anyway; the Helm chart's ingress does.
+  them (the session is kept 24 hours after it starts). Pinning sessions to a node is optional; if
+  you do, hash on a value that is never empty (see the Helm chart README).
 
 Redis holds nothing that can't be lost. If it is down or slow (over 50 ms for a limit check),
 nodes keep serving with per-node limits and local change notices, `/healthz` reports
-`"redis": "degraded"` (still 200), and a warning is logged at most once a minute. Without
+`"redis": "degraded"` (still 200), and a warning is logged at most once a minute. A node also
+reports `degraded` while its tool-change subscription is down; it checks that subscription with a
+heartbeat every 15 s and resubscribes after three are missed, and replaces its Redis connection
+after three timeouts in a row (a flow dropped by a failover or an idle timeout never errors). Without
 `MCP_FORGE_REDIS_URL` a node logs that limits are per node: run one node, or set it.
 
 **Roles.** `--role api` nodes serve requests only; `--role worker` nodes serve only `/healthz`
@@ -366,7 +370,7 @@ month: workers keep two months ahead and drop whole months older than
 `MCP_FORGE_CALL_LOG_RETENTION_DAYS`.
 
 **Kubernetes.** [`deploy/helm/mcp-forge`](helm/mcp-forge) runs api and worker Deployments,
-migrations as a pre-install/pre-upgrade hook, an Ingress with session-hash routing and
+migrations as a pre-install/pre-upgrade hook, an Ingress set up for
 long-lived streams, PodDisruptionBudgets, an HPA and an optional NetworkPolicy; see its
 README for the Secrets it expects.
 

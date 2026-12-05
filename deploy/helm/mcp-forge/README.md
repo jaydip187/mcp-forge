@@ -39,10 +39,14 @@ Migrations run in a `pre-install,pre-upgrade` hook Job before any node starts.
 - api Deployment (3 replicas, HPA 3–12 on CPU) and worker Deployment (2 replicas); non-root
   (uid 10001), read-only root filesystem, all capabilities dropped; `/healthz` readiness and
   `/livez` liveness.
-- Service and Ingress for `<baseDomain>` and `*.<baseDomain>`. The default ingress-nginx
-  annotations hash on `Mcp-Session-Id` (a session normally stays on one node), turn off
-  proxy buffering and allow hour-long streams. Annotations in `ingress.annotations` are
-  merged over them.
+- Service and Ingress for `<baseDomain>` and `*.<baseDomain>`, with proxy buffering off and
+  hour-long streams allowed (annotations in `ingress.annotations` are merged over these). Requests
+  are not pinned to a node: MCP sessions restore from Redis wherever they land. To keep a session on
+  one node anyway (saving the restore), hash on a value that is never empty — for ingress-nginx, add
+  to the controller's `http-snippet`
+  `map $http_mcp_session_id $forge_affinity { "" $request_id; default $http_mcp_session_id; }`
+  and set `nginx.ingress.kubernetes.io/upstream-hash-by: "$forge_affinity"`. Hashing on the raw
+  header sends every request without it (sign-in, the portal, new sessions) to a single pod.
 - PodDisruptionBudgets for both roles.
 - `networkPolicy.enabled: true`: ingress only from the ingress controller's namespace;
   egress to DNS, to `allowCIDRs` on `allowPorts` (Postgres, Redis, KMS), and otherwise to the

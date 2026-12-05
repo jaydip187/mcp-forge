@@ -61,7 +61,9 @@ service:
 ingress:
   enabled: true
   className: nginx
-  # Merged over the defaults: sticky MCP sessions and long-lived streams.
+  # Merged over the defaults (no proxy buffering, hour-long streams). For
+  # sticky MCP sessions, see the chart README: hashing on the raw
+  # Mcp-Session-Id header sends every request without one to one pod.
   annotations: {}
   tls:
     enabled: true

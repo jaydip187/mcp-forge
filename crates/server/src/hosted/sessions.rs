@@ -40,10 +40,15 @@ fn boxed(e: impl std::fmt::Display) -> SessionStoreError {
 #[async_trait::async_trait]
 impl SessionStore for RedisSessionStore {
     async fn load(&self, id: &str) -> Result<Option<SessionState>, SessionStoreError> {
-        let raw = self.redis.get(&self.key(id)).await.map_err(|e| {
-            self.redis.degraded("session load", &e);
-            boxed(e)
-        })?;
+        // Redis away: the session is unknown here, so the client gets 404
+        // and starts a new one (rmcp turns an error into a 500).
+        let raw = match self.redis.get(&self.key(id)).await {
+            Ok(raw) => raw,
+            Err(e) => {
+                self.redis.degraded("session load", &e);
+                return Ok(None);
+            }
+        };
         raw.map(|s| serde_json::from_str(&s).map_err(boxed))
             .transpose()
     }

@@ -16,6 +16,10 @@ pub const FAST: Duration = Duration::from_millis(50);
 pub const SLOW: Duration = Duration::from_millis(500);
 /// Time allowed for (re)connecting before a call gives up.
 const CONNECT: Duration = Duration::from_millis(500);
+/// Timeouts in a row after which the shared connection is replaced.
+const RESET_AFTER: u32 = 3;
+/// How often the change listener checks its subscription is alive.
+const HEARTBEAT: Duration = Duration::from_secs(15);
 /// Least time between two "Redis degraded" warnings.
 const WARN_EVERY: Duration = Duration::from_secs(60);
 
@@ -62,6 +66,11 @@ struct Inner {
     conn: tokio::sync::Mutex<Option<ConnectionManager>>,
     degraded: AtomicU64,
     last_warn: Mutex<Option<Instant>>,
+    /// Timeouts in a row on the shared connection.
+    timeouts: std::sync::atomic::AtomicU32,
+    /// A change listener was started, and whether it is subscribed now.
+    listener: std::sync::atomic::AtomicBool,
+    subscribed: std::sync::atomic::AtomicBool,
 }
 
 /// A shared handle; clones share one connection.
@@ -91,6 +100,9 @@ impl Redis {
                 conn: tokio::sync::Mutex::new(None),
                 degraded: AtomicU64::new(0),
                 last_warn: Mutex::new(None),
+                timeouts: Default::default(),
+                listener: Default::default(),
+                subscribed: Default::default(),
             }),
         })
     }
@@ -141,9 +153,29 @@ impl Redis {
             let c = self.conn().await?;
             f(c).await.map_err(RedisError::from)
         };
-        tokio::time::timeout(limit, work)
+        let r = tokio::time::timeout(limit, work)
             .await
-            .map_err(|_| RedisError::Timeout)?
+            .unwrap_or(Err(RedisError::Timeout));
+        match &r {
+            // A flow that went silent (a failover, an idle-timeout drop)
+            // never errors on its own: after a few timeouts in a row
+            // (ours or the client's), start over on a new connection.
+            Err(RedisError::Timeout) => self.timed_out(),
+            Err(RedisError::Redis(e)) if e.is_timeout() || e.is_connection_dropped() => {
+                self.timed_out()
+            }
+            _ => self.inner.timeouts.store(0, Ordering::Relaxed),
+        }
+        r
+    }
+
+    fn timed_out(&self) {
+        if self.inner.timeouts.fetch_add(1, Ordering::Relaxed) + 1 >= RESET_AFTER {
+            self.inner.timeouts.store(0, Ordering::Relaxed);
+            if let Ok(mut slot) = self.inner.conn.try_lock() {
+                *slot = None;
+            }
+        }
     }
 
     /// `run`, and on failure record the fallback and return `None`.
@@ -167,7 +199,8 @@ impl Redis {
                 redis::cmd("PING").query_async::<String>(&mut c).await
             })
             .await;
-        if ping.is_some() {
+        let listening = !self.inner.listener.load(Ordering::Relaxed) || self.subscribed();
+        if ping.is_some() && listening {
             RedisHealth::Ok
         } else {
             RedisHealth::Degraded
@@ -248,6 +281,13 @@ impl Redis {
     ) -> Result<Option<String>, RedisError> {
         let member = format!("{}:{}", self.node(), uuid::Uuid::new_v4().simple());
         let ms = ttl.as_millis().max(1) as u64;
+        // If the reply is late (we time out but Redis granted it) or the
+        // request is cancelled, nobody would hold the lease: give it back.
+        let mut pending = PendingLease {
+            redis: Some(self.clone()),
+            key: key.to_owned(),
+            member: member.clone(),
+        };
         let m = member.clone();
         let got: i64 = self
             .run(FAST, |mut c| async move {
@@ -260,6 +300,7 @@ impl Redis {
                     .await
             })
             .await?;
+        pending.redis = None;
         Ok((got == 1).then_some(member))
     }
 
@@ -277,6 +318,28 @@ impl Redis {
         if let Err(e) = r {
             self.degraded("lease release", &e);
         }
+    }
+}
+
+/// A lease request whose outcome nobody has taken yet; dropped armed, it
+/// releases the member (a no-op if it was never added).
+struct PendingLease {
+    redis: Option<Redis>,
+    key: String,
+    member: String,
+}
+
+impl Drop for PendingLease {
+    fn drop(&mut self) {
+        let Some(r) = self.redis.take() else { return };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (key, member) = (
+            std::mem::take(&mut self.key),
+            std::mem::take(&mut self.member),
+        );
+        rt.spawn(async move { r.release(&key, &member).await });
     }
 }
 
@@ -319,34 +382,74 @@ impl Redis {
     }
 
     /// Calls `on_change` for every project another node says changed,
-    /// until `stop`. Reconnects after errors.
+    /// until `stop`. Reconnects after errors, and after its heartbeat goes
+    /// unanswered (a silent flow).
     pub fn listen_changes(
         &self,
         on_change: impl Fn(uuid::Uuid) + Send + Sync + 'static,
         stop: tokio_util::sync::CancellationToken,
     ) -> tokio::task::JoinHandle<()> {
+        self.listen_changes_every(on_change, stop, HEARTBEAT)
+    }
+
+    /// [`listen_changes`](Self::listen_changes) with a heartbeat every
+    /// `heartbeat`; three missed in a row mean resubscribing.
+    pub fn listen_changes_every(
+        &self,
+        on_change: impl Fn(uuid::Uuid) + Send + Sync + 'static,
+        stop: tokio_util::sync::CancellationToken,
+        heartbeat: Duration,
+    ) -> tokio::task::JoinHandle<()> {
         use futures_util::StreamExt;
         let r = self.clone();
+        r.inner.listener.store(true, Ordering::Relaxed);
+        let beat = format!("forge:hb:{}:{}", r.node(), uuid::Uuid::new_v4().simple());
         tokio::spawn(async move {
             loop {
                 let sub = async {
                     let mut ps = tokio::time::timeout(SLOW, r.client().get_async_pubsub())
                         .await
                         .map_err(|_| RedisError::Timeout)??;
-                    ps.subscribe(CHANGES).await?;
+                    tokio::time::timeout(SLOW, ps.subscribe(&[CHANGES, beat.as_str()]))
+                        .await
+                        .map_err(|_| RedisError::Timeout)??;
                     Ok::<_, RedisError>(ps)
                 };
                 match sub.await {
                     Err(e) => r.degraded("change subscribe", &e),
                     Ok(ps) => {
+                        r.inner.subscribed.store(true, Ordering::Relaxed);
                         let mut stream = ps.into_on_message();
+                        let mut heard = Instant::now();
+                        let mut tick = tokio::time::interval(heartbeat);
                         loop {
                             tokio::select! {
-                                () = stop.cancelled() => return,
+                                () = stop.cancelled() => {
+                                    r.inner.subscribed.store(false, Ordering::Relaxed);
+                                    return;
+                                }
+                                _ = tick.tick() => {
+                                    if heard.elapsed() > heartbeat * 3 {
+                                        r.degraded("change subscription", &RedisError::Timeout);
+                                        break;
+                                    }
+                                    let (r2, ch) = (r.clone(), beat.clone());
+                                    tokio::spawn(async move {
+                                        let _ = r2
+                                            .run(SLOW, |mut c| async move {
+                                                redis::cmd("PUBLISH").arg(ch).arg("1").query_async::<i64>(&mut c).await
+                                            })
+                                            .await;
+                                    });
+                                }
                                 m = stream.next() => match m {
                                     // Connection gone: resubscribe.
                                     None => break,
                                     Some(m) => {
+                                        if m.get_channel_name() == beat {
+                                            heard = Instant::now();
+                                            continue;
+                                        }
                                         let Ok(body) = m.get_payload::<String>() else { continue };
                                         match serde_json::from_str::<ChangeMsg>(&body) {
                                             Ok(c) if c.node != r.node() => on_change(c.project),
@@ -357,14 +460,20 @@ impl Redis {
                                 },
                             }
                         }
+                        r.inner.subscribed.store(false, Ordering::Relaxed);
                     }
                 }
                 tokio::select! {
                     () = stop.cancelled() => return,
-                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    () = tokio::time::sleep(heartbeat.min(Duration::from_secs(1))) => {}
                 }
             }
         })
+    }
+
+    /// Whether the change listener is subscribed right now.
+    pub fn subscribed(&self) -> bool {
+        self.inner.subscribed.load(Ordering::Relaxed)
     }
 }
 

@@ -357,3 +357,28 @@ async fn two_nodes_end_to_end() {
     assert!(!err, "{text}");
     assert_eq!(healthz(&c).await["redis"], "degraded");
 }
+
+/// With Redis gone, a session this node doesn't know is "unknown" (404,
+/// so the client starts a new one), not a server error.
+#[tokio::test]
+async fn redis_down_unknown_session_is_404() {
+    let Some(url) = redis_url() else { return };
+    let Some(a) = node(&url).await else { return };
+    let (t, key) = tenant(&a).await;
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let Some(c) = node(&format!("redis://127.0.0.1:{closed}")).await else {
+        return;
+    };
+    let (s, body, _) = rpc(
+        &c,
+        &t,
+        &key,
+        Some("not-a-session-this-node-has"),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+    )
+    .await;
+    assert_eq!(s, 404, "{body:?}");
+}
