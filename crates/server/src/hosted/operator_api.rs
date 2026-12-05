@@ -36,6 +36,7 @@ pub fn router() -> Router<HostedState> {
         )
         .route("/tenants/{tenant}/suspend", post(suspend))
         .route("/tenants/{tenant}/resume", post(resume))
+        .route("/tenants/{tenant}/rotate-key", post(rotate_key))
         .route("/tenants/{tenant}/secrets", get(list_secrets))
         .route(
             "/tenants/{tenant}/secrets/{name}",
@@ -452,6 +453,24 @@ async fn resume(
     let t = set_status(&s, &t, TenantStatus::Active).await?;
     tracing::info!(tenant = %t.slug, by = %op.name, "tenant resumed");
     Ok(Json(t))
+}
+
+async fn rotate_key(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:write")?;
+    let t = tenant(&s, &t).await?;
+    use forge_hosted::rotation::{rotate_data_key, RotateError};
+    let n = rotate_data_key(&s.store.operator(), &s.deks, t.id)
+        .await
+        .map_err(|e| match e {
+            RotateError::Store(e) => OpError::Store(e),
+            RotateError::Key(m) => OpError::Internal(m),
+        })?;
+    tracing::info!(tenant = %t.slug, by = %op.name, secrets = n, "workspace key rotated");
+    Ok(Json(json!({ "tenant": t.slug, "secrets": n })))
 }
 
 async fn delete_tenant(

@@ -73,6 +73,7 @@ impl Hosted {
             role: Default::default(),
             call_log_retention_days: 30,
             metrics_bind: None,
+            kms_previous: vec![],
         };
         let mut args = args;
         change(&mut args);

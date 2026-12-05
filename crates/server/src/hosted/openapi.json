@@ -2336,6 +2336,48 @@
           }
         }
       }
+    },
+    "/operator/v1/tenants/{tenant}/rotate-key": {
+      "post": {
+        "summary": "Give the workspace a new data key, resealing every secret version; the old key is kept as the previous one",
+        "x-scope": "tenants:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ tenant, secrets }"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {

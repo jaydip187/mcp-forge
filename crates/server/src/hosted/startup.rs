@@ -95,10 +95,21 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         "MCP_FORGE_OPERATOR_DATABASE_URL",
         "the operator role's Postgres URL",
     )?;
-    let provider: Arc<dyn forge_hosted::keys::KeyProvider> = Arc::new(forge_hosted::keys::Metered(
-        key_provider_from_env(args.kms.as_deref().unwrap_or_default())
-            .map_err(anyhow::Error::msg)?,
-    ));
+    let mut previous = Vec::new();
+    for spec in args.kms_previous.iter().filter(|s| !s.trim().is_empty()) {
+        previous.push(
+            key_provider_from_env(spec.trim())
+                .map_err(|e| anyhow::anyhow!("MCP_FORGE_KMS_PREVIOUS: {e}"))?,
+        );
+    }
+    let current = key_provider_from_env(args.kms.as_deref().unwrap_or_default())
+        .map_err(anyhow::Error::msg)?;
+    let provider: Arc<dyn forge_hosted::keys::KeyProvider> =
+        Arc::new(forge_hosted::keys::Metered(if previous.is_empty() {
+            current
+        } else {
+            Arc::new(forge_hosted::keys::WithPrevious { current, previous })
+        }));
     // Fail now, not on the first secret: wrap and unwrap a throwaway key.
     let probe = forge_hosted::random_key();
     let (wrapped, id) = provider

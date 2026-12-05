@@ -1,0 +1,121 @@
+//! Key rotation: rewrapping tenant data keys under the current KEK, and
+//! replacing a tenant's data key with every secret resealed.
+
+use forge_core::TenantId;
+use forge_store::{OperatorStore, StoreError};
+
+use crate::dek::DekCache;
+use crate::sealing::{open, seal};
+
+/// Rewraps every tenant key (current and previous) not wrapped by the
+/// current KEK: (rewrapped, failed).
+pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usize, usize), String> {
+    let provider = deks.provider();
+    // The current KEK's id, from wrapping a throwaway key.
+    let (_, current) = provider.wrap(&crate::random_key()[..]).await?;
+    let tenants = store.tenant_keys().await.map_err(|e| e.to_string())?;
+    let (mut done, mut failed) = (0, 0);
+    for t in tenants {
+        let stale = t.current.1 != current || t.previous.as_ref().is_some_and(|p| p.1 != current);
+        if !stale {
+            continue;
+        }
+        let result = async {
+            let cur = rewrap(provider.as_ref(), &current, t.current.clone()).await?;
+            let prev = match t.previous.clone() {
+                Some(p) => Some(rewrap(provider.as_ref(), &current, p).await?),
+                None => None,
+            };
+            store
+                .set_wrapped_keys(t.tenant, &t.current.0, &cur, prev.as_ref())
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        match result {
+            Ok(true) => {
+                deks.forget(t.tenant);
+                done += 1;
+            }
+            // Changed meanwhile (rotated): the next round looks again.
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!(tenant = %t.tenant.0, error = %e, "could not rewrap a workspace key");
+                failed += 1;
+            }
+        }
+    }
+    Ok((done, failed))
+}
+
+/// `w` wrapped by the KEK with id `current` (unchanged when it already is).
+async fn rewrap(
+    provider: &dyn crate::keys::KeyProvider,
+    current: &str,
+    w: (Vec<u8>, String),
+) -> Result<(Vec<u8>, String), String> {
+    if w.1 == current {
+        return Ok(w);
+    }
+    let plain = provider.unwrap(&w.0, &w.1).await?;
+    provider.wrap(&plain).await
+}
+
+/// Gives the tenant a new data key, resealing every secret version under
+/// it; the old key is kept as the previous one. The number of secret
+/// versions resealed.
+pub async fn rotate_data_key(
+    store: &OperatorStore,
+    deks: &DekCache,
+    tenant: TenantId,
+) -> Result<usize, RotateError> {
+    // Fresh from the database, not a cached key another node replaced.
+    deks.forget(tenant);
+    let (was, _) = store.tenant_data_key(tenant).await?;
+    let cur = deks.get(tenant).await.map_err(RotateError::Key)?;
+    let prev = deks.previous(tenant).await.map_err(RotateError::Key)?;
+    let rows = store.sealed_rows(tenant).await?;
+    let new = crate::random_key();
+    let mut resealed = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let plain = open(&cur[..], tenant, r.id, r.version, &r.ciphertext)
+            .or_else(|e| match &prev {
+                Some(p) => open(&p[..], tenant, r.id, r.version, &r.ciphertext),
+                None => Err(e),
+            })
+            .map_err(|_| {
+                RotateError::Key(format!(
+                    "secret {} version {} opens with neither key; not rotating",
+                    r.name, r.version
+                ))
+            })?;
+        resealed.push((
+            r.id,
+            r.ciphertext.clone(),
+            seal(&new[..], tenant, r.id, r.version, plain.as_str()),
+        ));
+    }
+    let wrapped = deks
+        .provider()
+        .wrap(&new[..])
+        .await
+        .map_err(RotateError::Key)?;
+    store
+        .rotate_data_key(tenant, &was, &wrapped, &resealed)
+        .await?;
+    deks.forget(tenant);
+    Ok(resealed.len())
+}
+
+#[derive(Debug)]
+pub enum RotateError {
+    Store(StoreError),
+    /// A key couldn't be unwrapped or a secret opened.
+    Key(String),
+}
+
+impl From<StoreError> for RotateError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}

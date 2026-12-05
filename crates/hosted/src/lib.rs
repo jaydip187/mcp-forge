@@ -8,6 +8,8 @@ pub mod limits;
 pub mod oidc;
 pub mod policy;
 pub mod redis;
+#[cfg(feature = "pg")]
+pub mod rotation;
 pub mod sealing;
 #[cfg(feature = "pg")]
 pub mod secrets;

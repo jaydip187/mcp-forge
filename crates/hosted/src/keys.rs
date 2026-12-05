@@ -275,6 +275,39 @@ impl KeyProvider for AwsKms {
     }
 }
 
+/// Wraps with the current KEK; unwraps with whichever of the current and
+/// previous KEKs wrapped the key (`MCP_FORGE_KMS_PREVIOUS`), so keys can be
+/// rewrapped after a KEK change.
+pub struct WithPrevious {
+    pub current: Arc<dyn KeyProvider>,
+    pub previous: Vec<Arc<dyn KeyProvider>>,
+}
+
+impl KeyProvider for WithPrevious {
+    fn wrap<'a>(&'a self, dek: &'a [u8]) -> BoxFuture<'a, Result<(Vec<u8>, String), String>> {
+        self.current.wrap(dek)
+    }
+
+    fn unwrap<'a>(
+        &'a self,
+        wrapped: &'a [u8],
+        kek_id: &'a str,
+    ) -> BoxFuture<'a, Result<Zeroizing<Vec<u8>>, String>> {
+        Box::pin(async move {
+            let first = match self.current.unwrap(wrapped, kek_id).await {
+                Ok(k) => return Ok(k),
+                Err(e) => e,
+            };
+            for p in &self.previous {
+                if let Ok(k) = p.unwrap(wrapped, kek_id).await {
+                    return Ok(k);
+                }
+            }
+            Err(first)
+        })
+    }
+}
+
 /// Counts calls to the provider it wraps (`forge_kms_calls_total`).
 pub struct Metered(pub Arc<dyn KeyProvider>);
 

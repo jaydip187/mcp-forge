@@ -35,11 +35,47 @@ pub async fn roll_up_usage(state: &HostedState) -> Result<bool, StoreError> {
     .await
 }
 
+/// How often tenant keys are checked against the current KEK.
+const REWRAP_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+/// Rewraps tenant keys not wrapped by the current KEK: (rewrapped, failed).
+pub async fn rewrap_keys(state: &HostedState) -> Result<(usize, usize), String> {
+    forge_hosted::rotation::rewrap_keys(&state.store.operator(), &state.deks).await
+}
+
 /// How often due webhook deliveries are sent.
 const WEBHOOKS_EVERY: Duration = Duration::from_secs(2);
 
 /// Starts the jobs; they stop with the node.
 pub fn spawn(state: &HostedState) {
+    // At start (a KEK change takes effect on restart) and daily.
+    let s = state.clone();
+    tokio::spawn(async move {
+        loop {
+            let st = s.clone();
+            let ran = run_locked(&s.store, "kek-rewrap", || async move {
+                match rewrap_keys(&st).await {
+                    Ok((0, 0)) => {}
+                    Ok((done, failed)) => {
+                        tracing::info!(
+                            rewrapped = done,
+                            failed,
+                            "workspace keys rewrapped under the current KEK"
+                        )
+                    }
+                    Err(e) => tracing::error!(error = %e, "could not rewrap workspace keys"),
+                }
+            })
+            .await;
+            if let Err(e) = ran {
+                tracing::error!(error = %e, "could not take the KEK rewrap lock");
+            }
+            tokio::select! {
+                () = s.shutdown.cancelled() => break,
+                () = tokio::time::sleep(REWRAP_EVERY) => {}
+            }
+        }
+    });
     let s = state.clone();
     tokio::spawn(async move {
         loop {

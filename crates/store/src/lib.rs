@@ -143,6 +143,8 @@ mod pg;
 pub mod pg_test;
 mod projects;
 #[cfg(feature = "pg")]
+mod rotation;
+#[cfg(feature = "pg")]
 mod secrets;
 mod specs;
 #[cfg(feature = "pg")]
@@ -173,6 +175,8 @@ pub use operator::{
 pub use people::{MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};
 #[cfg(feature = "pg")]
 pub use pg::PgRoles;
+#[cfg(feature = "pg")]
+pub use rotation::{SealedRow, TenantKeys};
 #[cfg(feature = "pg")]
 pub use secrets::{is_valid_secret_name, SecretInfo, SecretRow};
 pub use specs::{NewSpec, ReimportResult, SpecRecord};

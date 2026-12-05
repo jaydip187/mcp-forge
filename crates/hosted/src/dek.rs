@@ -14,13 +14,18 @@ use crate::keys::KeyProvider;
 /// How long an unwrapped data key stays in memory.
 pub const DEK_TTL: Duration = Duration::from_secs(600);
 
-type Entry = (Instant, Arc<Zeroizing<[u8; 32]>>);
+type Key = Arc<Zeroizing<[u8; 32]>>;
+type Entry = (Instant, Key);
+/// `None`: the tenant has no previous key.
+type PreviousEntry = (Instant, Option<Key>);
 
 pub struct DekCache {
     provider: Arc<dyn KeyProvider>,
     store: OperatorStore,
     ttl: Duration,
     keys: Mutex<HashMap<TenantId, Entry>>,
+    /// Keys from before the last rotation (`None`: there is none).
+    previous: Mutex<HashMap<TenantId, PreviousEntry>>,
 }
 
 impl std::fmt::Debug for DekCache {
@@ -38,6 +43,7 @@ impl DekCache {
             store,
             ttl,
             keys: Mutex::new(HashMap::new()),
+            previous: Mutex::new(HashMap::new()),
         }
     }
 
@@ -80,8 +86,49 @@ impl DekCache {
         Ok(key)
     }
 
-    /// Forgets a tenant's key (on purge or KEK rotation).
+    /// Forgets a tenant's keys (on purge or rotation).
     pub fn forget(&self, tenant: TenantId) {
         self.keys.lock().expect("dek cache lock").remove(&tenant);
+        self.previous
+            .lock()
+            .expect("dek cache lock")
+            .remove(&tenant);
+    }
+
+    /// The tenant's data key from before its last rotation, if any.
+    pub async fn previous(
+        &self,
+        tenant: TenantId,
+    ) -> Result<Option<Arc<Zeroizing<[u8; 32]>>>, String> {
+        let now = Instant::now();
+        {
+            let mut prev = self.previous.lock().expect("dek cache lock");
+            prev.retain(|_, (at, _)| now.duration_since(*at) < self.ttl);
+            if let Some((_, k)) = prev.get(&tenant) {
+                return Ok(k.clone());
+            }
+        }
+        let wrapped = self
+            .store
+            .tenant_previous_key(tenant)
+            .await
+            .map_err(|e| format!("the workspace's previous key couldn't be read: {e}"))?;
+        let key = match wrapped {
+            None => None,
+            Some((w, kek)) => {
+                let plain = self.provider.unwrap(&w, &kek).await?;
+                if plain.len() != 32 {
+                    return Err("the workspace's previous key has the wrong length".into());
+                }
+                let mut k = Zeroizing::new([0u8; 32]);
+                k.copy_from_slice(&plain);
+                Some(Arc::new(k))
+            }
+        };
+        self.previous
+            .lock()
+            .expect("dek cache lock")
+            .insert(tenant, (now, key.clone()));
+        Ok(key)
     }
 }

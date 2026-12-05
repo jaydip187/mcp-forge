@@ -66,6 +66,10 @@ pub struct HostedArgs {
     /// Key-encryption key: `local:/path/to/keyfile` or `aws-kms:<key arn>`.
     #[arg(long, env = "MCP_FORGE_KMS")]
     pub kms: Option<String>,
+    /// KEKs replaced by `MCP_FORGE_KMS` (comma-separated, same forms), kept
+    /// for unwrapping until every tenant key is rewrapped.
+    #[arg(long, env = "MCP_FORGE_KMS_PREVIOUS", value_delimiter = ',')]
+    pub kms_previous: Vec<String>,
     /// Scheme of the public URLs shown to tenants.
     #[arg(long, env = "MCP_FORGE_PUBLIC_SCHEME", default_value = "https", value_parser = ["https", "http"])]
     pub public_scheme: String,

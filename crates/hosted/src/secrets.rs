@@ -83,8 +83,16 @@ impl SealedSecretResolver {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("secret {name} isn't set"))?;
         let dek = self.deks.get(tenant).await?;
-        let value = open(&dek[..], tenant, row.id, row.version, &row.ciphertext)
-            .map_err(|e| format!("secret {name}: {e}"))?;
+        let value = match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
+            Ok(v) => v,
+            // Sealed with the key from before a rotation (by a node that
+            // still had it cached)?
+            Err(e) => match self.deks.previous(tenant).await? {
+                Some(prev) => open(&prev[..], tenant, row.id, row.version, &row.ciphertext)
+                    .map_err(|_| format!("secret {name}: {e}"))?,
+                None => return Err(format!("secret {name}: {e}")),
+            },
+        };
         Ok(value.as_str().to_owned())
     }
 }
