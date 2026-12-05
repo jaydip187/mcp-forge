@@ -53,7 +53,37 @@ impl Store {
             db: Db::Pg { app, operator },
             // Upstream OAuth tokens aren't stored in hosted mode yet.
             cipher: std::sync::Arc::new(cipher::Cipher::ephemeral()),
+            call_sink: Default::default(),
         })
+    }
+
+    /// Sends call rows to `sink` from now on (see [`crate::write_calls`]).
+    /// Only the first sink counts; `false` if one was already set.
+    pub fn set_call_sink(&self, sink: crate::CallSink) -> bool {
+        self.call_sink.set(sink).is_ok()
+    }
+
+    pub(crate) fn call_sink(&self) -> Option<&crate::CallSink> {
+        self.call_sink.get()
+    }
+
+    /// Applies pending Postgres migrations up to and including `last`
+    /// (tests of a migration on an older schema).
+    pub async fn migrate_pg_until(owner_url: &str, last: i64) -> Result<(), StoreError> {
+        let p = pool(owner_url, 1).await?;
+        let m = sqlx::migrate::Migrator {
+            migrations: PG_MIGRATOR
+                .migrations
+                .iter()
+                .filter(|m| m.version <= last)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        m.run(&p).await?;
+        p.close().await;
+        Ok(())
     }
 
     /// Applies pending Postgres migrations, connecting as the schema owner.

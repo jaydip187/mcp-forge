@@ -7,7 +7,11 @@ use forge_store::{Store, StoreError};
 
 use super::HostedState;
 
-/// How often deleted tenants and expired sign-ins are purged.
+/// Months of call log partitions made ahead of time.
+const CALL_MONTHS_AHEAD: u32 = 2;
+
+/// How often deleted tenants and expired sign-ins are purged, and the call
+/// log's partitions kept.
 const PURGE_EVERY: Duration = Duration::from_secs(3600);
 
 /// Runs `f` unless another node is running job `name`; whether it ran.
@@ -38,6 +42,8 @@ pub fn spawn(state: &HostedState) {
         state.cfg.purge_grace,
         state.shutdown.clone(),
     );
+    let retention = chrono::Duration::from_std(state.cfg.call_log_retention)
+        .unwrap_or(chrono::Duration::days(30));
     tokio::spawn(async move {
         loop {
             let op = store.operator();
@@ -54,6 +60,18 @@ pub fn spawn(state: &HostedState) {
             .await;
             if let Err(e) = ran {
                 tracing::error!(error = %e, "could not take the purge lock");
+            }
+            let ran = run_locked(&store, "call-partitions", || async {
+                if let Err(e) = op
+                    .maintain_call_partitions(chrono::Utc::now(), CALL_MONTHS_AHEAD, retention)
+                    .await
+                {
+                    tracing::error!(error = %e, "could not keep the call log partitions");
+                }
+            })
+            .await;
+            if let Err(e) = ran {
+                tracing::error!(error = %e, "could not take the call partitions lock");
             }
             tokio::select! {
                 () = stop.cancelled() => break,

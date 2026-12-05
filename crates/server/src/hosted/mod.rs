@@ -77,6 +77,9 @@ pub struct HostedArgs {
     /// Days a deleted tenant's data is kept before it is purged.
     #[arg(long, env = "MCP_FORGE_PURGE_GRACE_DAYS", default_value_t = 30)]
     pub purge_grace_days: u32,
+    /// Days of tool calls kept; older whole months are dropped.
+    #[arg(long, env = "MCP_FORGE_CALL_LOG_RETENTION_DAYS", default_value_t = 30)]
+    pub call_log_retention_days: u32,
     /// The operator's OpenID Connect provider, for signing people in.
     #[arg(long, env = "MCP_FORGE_OIDC_ISSUER")]
     pub oidc_issuer: Option<String>,
@@ -124,6 +127,7 @@ pub struct HostedConfig {
     pub public_scheme: String,
     pub bootstrap_token: Option<String>,
     pub purge_grace: Duration,
+    pub call_log_retention: Duration,
     pub trusted_proxies: Vec<std::net::IpAddr>,
     /// Serve the tenant portal on tenant sites.
     pub portal: bool,
@@ -142,6 +146,7 @@ impl std::fmt::Debug for HostedConfig {
                 &self.bootstrap_token.as_ref().map(|_| "<set>"),
             )
             .field("purge_grace", &self.purge_grace)
+            .field("call_log_retention", &self.call_log_retention)
             .field("trusted_proxies", &self.trusted_proxies)
             .field("portal", &self.portal)
             .field("console", &self.console)
@@ -160,6 +165,8 @@ pub struct HostedState {
     pub secrets: Arc<SealedSecretResolver>,
     pub cfg: Arc<HostedConfig>,
     pub shutdown: CancellationToken,
+    /// The call log's batch writer; it finishes after `shutdown`.
+    pub call_writer: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     /// MCP services per tenant and project.
     pub mcp: Arc<mcp::HostedMcp>,
     /// Request and tool-call rates and concurrency per tenant.
@@ -287,12 +294,24 @@ pub async fn serve(
     if state.cfg.role != Role::Api {
         jobs::spawn(&state);
     }
+    let writer = state.call_writer.clone();
     let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
-    axum::serve(listener, app)
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             shutdown.await;
             token.cancel();
             pending.cancel_all();
         })
-        .await
+        .await;
+    // Calls still queued for the log are written before the process exits.
+    let handle = writer.lock().expect("call writer poisoned").take();
+    if let Some(h) = handle {
+        if tokio::time::timeout(CALL_DRAIN, h).await.is_err() {
+            tracing::warn!("the call log writer didn't finish in time; some calls may be missing");
+        }
+    }
+    served
 }
+
+/// How long shutdown waits for queued call rows to be written.
+const CALL_DRAIN: std::time::Duration = std::time::Duration::from_secs(10);

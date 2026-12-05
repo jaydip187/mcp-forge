@@ -71,6 +71,7 @@ impl Hosted {
             ui: "console+portal".into(),
             redis_url: None,
             role: Default::default(),
+            call_log_retention_days: 30,
         };
         let mut args = args;
         change(&mut args);

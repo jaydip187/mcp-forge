@@ -124,6 +124,8 @@ mod api_keys;
 mod audit;
 mod auth;
 mod bundle;
+#[cfg(feature = "pg")]
+mod call_writer;
 mod calls;
 mod cipher;
 mod connections;
@@ -154,6 +156,8 @@ mod users;
 pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
 pub use audit::MAX_AUDIT_PAGE;
 pub use bundle::{BundleParts, BundleReport, BundleTool, ConflictPolicy};
+#[cfg(feature = "pg")]
+pub use call_writer::{write_calls, CallQueue, CallSink, CALL_BATCH};
 pub use calls::{CallFilter, CallStat, MAX_CALL_PAGE};
 pub use mcp_oauth::{IssuedTokens, OAuthClient, OAuthGrant, ACCESS_PREFIX, REFRESH_PREFIX};
 pub use oauth::{OAuthStatus, OAuthToken};
@@ -255,6 +259,9 @@ pub struct Store {
     pub(crate) db: Db,
     /// Encrypts stored OAuth tokens.
     cipher: std::sync::Arc<cipher::Cipher>,
+    /// Hosted mode: where call rows go instead of a synchronous insert.
+    #[cfg(feature = "pg")]
+    call_sink: std::sync::Arc<std::sync::OnceLock<CallSink>>,
 }
 
 impl Store {
@@ -300,6 +307,8 @@ impl Store {
         Ok(Self {
             db: Db::Sqlite(pool),
             cipher: std::sync::Arc::new(cipher),
+            #[cfg(feature = "pg")]
+            call_sink: Default::default(),
         })
     }
 

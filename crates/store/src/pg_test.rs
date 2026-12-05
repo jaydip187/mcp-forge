@@ -145,3 +145,32 @@ pub fn app_pool(store: &Store) -> &sqlx::PgPool {
 pub fn operator_pool(store: &Store) -> &sqlx::PgPool {
     store.operator_pool().expect("hosted store")
 }
+
+/// A store on a fresh database (`<binary>_until<last>`) migrated only up
+/// to migration `last`, and its owner URL for migrating the rest.
+pub async fn store_until(binary: &str, last: i64) -> Option<(Store, String)> {
+    let admin = admin()?;
+    // Roles first (made once per binary).
+    store(binary).await?;
+    let db = format!("{}_until{last}", db_name(binary));
+    let mut c = admin.connect().await.ok()?;
+    sqlx::query(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
+        .execute(&mut c)
+        .await
+        .ok()?;
+    sqlx::query(&format!("CREATE DATABASE {db}"))
+        .execute(&mut c)
+        .await
+        .ok()?;
+    let owner = admin.clone().database(&db).to_url_lossy().to_string();
+    Store::migrate_pg_until(&owner, last)
+        .await
+        .expect("migrating the older schema");
+    let s = Store::open_pg(
+        &role_url(&admin, &db, "forge_app"),
+        &role_url(&admin, &db, "forge_operator"),
+    )
+    .await
+    .expect("connecting to the older schema");
+    Some((s, owner))
+}

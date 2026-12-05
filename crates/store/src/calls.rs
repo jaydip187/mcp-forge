@@ -1,5 +1,7 @@
 use crate::tenant::TenantStore;
 use chrono::{DateTime, Duration, Utc};
+#[cfg(feature = "pg")]
+use forge_core::TenantId;
 use forge_core::{ApprovalDecision, ApprovalRecord, CallEntry, CallStatus, MAX_CALLS_PER_PROJECT};
 use sqlx::QueryBuilder;
 use uuid::Uuid;
@@ -107,6 +109,14 @@ impl Store {
 
 impl TenantStore {
     pub async fn append_call(&self, e: &CallEntry) -> Result<(), StoreError> {
+        #[cfg(feature = "pg")]
+        if let Some(sink) = self.store.call_sink() {
+            // Queued, or dropped when full; a closed queue (the writer is
+            // gone) falls through to a direct insert.
+            if sink.send(self.tenant, e).is_ok() {
+                return Ok(());
+            }
+        }
         with_db!(self, |conn| {
             sqlx::query(&format!(
             "INSERT INTO call_log ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"
@@ -236,5 +246,67 @@ impl TenantStore {
         .await?
         .rows_affected());
         Ok(old + over)
+    }
+}
+
+#[cfg(feature = "pg")]
+impl crate::OperatorStore {
+    /// Inserts call rows for any tenants in one statement (the batch
+    /// writer); `tenant_id` is explicit since the operator bypasses RLS.
+    pub async fn insert_calls(&self, rows: &[(TenantId, CallEntry)]) -> Result<u64, StoreError> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut q = QueryBuilder::<sqlx::Postgres>::new(format!(
+            "INSERT INTO call_log (tenant_id, {COLUMNS}) "
+        ));
+        q.push_values(rows, |mut b, (t, e)| {
+            b.push_bind(t.0.to_string())
+                .push_bind(e.id.to_string())
+                .push_bind(e.project_id.to_string())
+                .push_bind(e.ts)
+                .push_bind(e.tool_id.map(|i| i.to_string()))
+                .push_bind(e.tool_name.clone())
+                .push_bind(e.origin.clone())
+                .push_bind(e.client.clone())
+                .push_bind(to_json(&e.arguments))
+                .push_bind(e.status.as_str())
+                .push_bind(i64::try_from(e.duration_ms).unwrap_or(i64::MAX))
+                .push_bind(i64::try_from(e.response_chars).unwrap_or(i64::MAX))
+                .push_bind(e.upstream_status.map(i64::from))
+                .push_bind(e.error.clone())
+                .push_bind(e.approval.as_ref().map(|a| a.decision.as_str()))
+                .push_bind(e.approval.as_ref().and_then(|a| a.decided_by.clone()))
+                .push_bind(
+                    e.approval
+                        .as_ref()
+                        .map(|a| i64::try_from(a.wait_ms).unwrap_or(i64::MAX)),
+                )
+                .push_bind(e.api_key.clone())
+                .push_bind(e.parent_id.map(|i| i.to_string()));
+        });
+        Ok(q.build().execute(self.pool()).await?.rows_affected())
+    }
+
+    /// Creates the call log's monthly partitions from `now`'s month through
+    /// `months_ahead` months later, and drops whole months that ended more
+    /// than `retention` before `now`.
+    pub async fn maintain_call_partitions(
+        &self,
+        now: DateTime<Utc>,
+        months_ahead: u32,
+        retention: Duration,
+    ) -> Result<(), StoreError> {
+        sqlx::query("SELECT forge_call_log_partitions($1, $2, $3)")
+            .bind(now.date_naive())
+            .bind(
+                i32::try_from(months_ahead)
+                    .unwrap_or(i32::MAX)
+                    .saturating_add(1),
+            )
+            .bind(now - retention)
+            .execute(self.pool())
+            .await?;
+        Ok(())
     }
 }

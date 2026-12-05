@@ -15,6 +15,9 @@ use tokio_util::sync::CancellationToken;
 use super::{HostedArgs, HostedConfig, HostedState};
 use crate::security::MIN_TOKEN_LEN;
 
+/// Call rows waiting to be written; more are left out of the log.
+const CALL_QUEUE: usize = 10_000;
+
 fn required<'a>(v: &'a Option<String>, var: &str, what: &str) -> anyhow::Result<&'a str> {
     match v.as_deref().map(str::trim) {
         Some(s) if !s.is_empty() => Ok(s),
@@ -49,6 +52,7 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         public_scheme: args.public_scheme.clone(),
         bootstrap_token: args.bootstrap_token.clone(),
         purge_grace: Duration::from_secs(u64::from(args.purge_grace_days) * 86_400),
+        call_log_retention: Duration::from_secs(u64::from(args.call_log_retention_days) * 86_400),
         trusted_proxies: args.trusted_proxies.clone(),
         portal: args.ui != "none",
         console: args.ui == "console+portal",
@@ -151,6 +155,14 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     };
     let changes = ChangeBus::new();
     let shutdown = CancellationToken::new();
+    // Tool calls are logged in batches, off the request path.
+    let (sink, queue) = forge_store::CallSink::new(CALL_QUEUE);
+    store.set_call_sink(sink);
+    let call_writer = tokio::spawn(forge_store::write_calls(
+        store.operator(),
+        queue,
+        shutdown.clone().cancelled_owned(),
+    ));
     if let Some(r) = &redis {
         // Changes made here reach sessions on other nodes, and theirs ours.
         let out = r.clone();
@@ -171,6 +183,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         secrets,
         cfg: Arc::new(cfg),
         shutdown,
+        call_writer: Arc::new(std::sync::Mutex::new(Some(call_writer))),
         mcp: Arc::default(),
         rollouts: Arc::default(),
     })
