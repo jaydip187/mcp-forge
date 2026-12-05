@@ -179,6 +179,19 @@ async fn template_lifecycle_end_to_end() {
         assert!(text.contains(who), "{who}: {text}");
     }
 
+    // The operator hears when a rollout finishes.
+    let hooks = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&hooks)
+        .await;
+    h.ok(
+        Method::POST,
+        "/webhooks",
+        json!({ "url": format!("{}/in", hooks.uri()), "events": ["template.rollout_completed"] }),
+    )
+    .await;
+
     // Version 2 adds a tool; publishing rolls it out to both tenants.
     h.ok(
         Method::POST,
@@ -208,6 +221,22 @@ async fn template_lifecycle_end_to_end() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(done, "the rollout didn't reach both tenants");
+    let mut finished = None;
+    for _ in 0..50 {
+        mcp_forge::hosted::webhooks::deliver_due(&h.state, chrono::Utc::now()).await;
+        let got = hooks.received_requests().await.unwrap();
+        if let Some(r) = got.first() {
+            finished = Some(serde_json::from_slice::<Value>(&r.body).unwrap());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let ev = finished.expect("no template.rollout_completed webhook");
+    assert_eq!(ev["type"], "template.rollout_completed");
+    assert_eq!(ev["data"]["template"], "crm");
+    assert_eq!(ev["data"]["version"], 2);
+    assert_eq!(ev["data"]["updated"], 2);
+    assert_eq!(ev["data"]["failed"], 0);
 
     let tools = acme.list_all_tools().await.unwrap();
     let mut names: Vec<_> = tools.iter().map(|t| t.name.to_string()).collect();

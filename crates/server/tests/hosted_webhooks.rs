@@ -163,3 +163,146 @@ async fn secret_shown_once() {
         .await;
     assert_eq!(s, 204);
 }
+
+/// A receiver for `events`, and its endpoint registered.
+async fn receiver(h: &Hosted, events: &[&str]) -> MockServer {
+    let rx = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&rx)
+        .await;
+    let (s, w) = create(h, &format!("{}/in", rx.uri()), events).await;
+    assert_eq!(s, 201, "{w}");
+    rx
+}
+
+/// Bodies `rx` received, as JSON.
+async fn bodies(rx: &MockServer) -> Vec<Value> {
+    rx.received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn suspend_and_resume_send_events() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let _serial = SERIAL.lock().await;
+    let rx = receiver(&h, &["tenant.suspended", "tenant.resumed"]).await;
+    let slug = format!("w{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": slug, "name": slug }),
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/suspend"),
+        Value::Null,
+    )
+    .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/resume"),
+        Value::Null,
+    )
+    .await;
+    webhooks::deliver_due(&h.state, Utc::now()).await;
+    let got: Vec<Value> = bodies(&rx)
+        .await
+        .into_iter()
+        .filter(|b| b["data"]["tenant"] == slug.as_str())
+        .collect();
+    let types: Vec<&str> = got.iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert_eq!(types.len(), 2, "{got:?}");
+    assert!(
+        types.contains(&"tenant.suspended") && types.contains(&"tenant.resumed"),
+        "{types:?}"
+    );
+}
+
+#[tokio::test]
+async fn usage_hourly_sent_once_per_closed_hour() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let _serial = SERIAL.lock().await;
+    let rx = receiver(&h, &["usage.hourly"]).await;
+    let slug = format!("w{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    let t = h
+        .ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": slug, "name": slug }),
+        )
+        .await;
+    let tid = forge_core::TenantId(t["id"].as_str().unwrap().parse().unwrap());
+    let project = h
+        .state
+        .store
+        .tenant(tid)
+        .create_project(&forge_core::ProjectInput {
+            name: "Shop".into(),
+            slug: Some("shop".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+    // A call at 09:30 on a fixed day; the pass runs at 10:10, after the
+    // hour closed.
+    use chrono::TimeZone;
+    let hour = Utc.with_ymd_and_hms(2026, 9, 14, 9, 0, 0).unwrap();
+    let call = forge_core::CallEntry {
+        id: uuid::Uuid::new_v4(),
+        project_id: project,
+        ts: hour + Duration::minutes(30),
+        tool_id: None,
+        tool_name: "lookup".into(),
+        origin: "mcp".into(),
+        client: None,
+        arguments: json!({}),
+        status: forge_core::CallStatus::Ok,
+        duration_ms: 12,
+        response_chars: 3,
+        upstream_status: None,
+        error: None,
+        approval: None,
+        api_key: None,
+        parent_id: None,
+    };
+    h.state
+        .store
+        .operator()
+        .insert_calls(&[(tid, call)])
+        .await
+        .unwrap();
+    let at = hour + Duration::minutes(70);
+    // While the hour is open (09:50) and just after it (10:02, late calls
+    // may still arrive): nothing announced.
+    mcp_forge::hosted::jobs::usage_pass(&h.state, hour + Duration::minutes(50)).await;
+    mcp_forge::hosted::jobs::usage_pass(&h.state, hour + Duration::minutes(62)).await;
+    webhooks::deliver_due(&h.state, Utc::now()).await;
+    let mine = |all: Vec<Value>| -> Vec<Value> {
+        all.into_iter()
+            .filter(|b| b["data"]["tenant"] == slug.as_str())
+            .collect()
+    };
+    assert!(mine(bodies(&rx).await).is_empty());
+    // Twice after: one event.
+    mcp_forge::hosted::jobs::usage_pass(&h.state, at).await;
+    mcp_forge::hosted::jobs::usage_pass(&h.state, at + Duration::minutes(5)).await;
+    webhooks::deliver_due(&h.state, Utc::now()).await;
+    let got = mine(bodies(&rx).await);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let b = &got[0];
+    assert_eq!(b["type"], "usage.hourly");
+    assert_eq!(b["data"]["hour"], "2026-09-14T09:00:00Z");
+    assert_eq!(b["data"]["items"][0]["tool"], "lookup");
+    assert_eq!(b["data"]["items"][0]["project"], "shop");
+    assert_eq!(b["data"]["items"][0]["calls"], 1);
+}

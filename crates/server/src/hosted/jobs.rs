@@ -29,19 +29,8 @@ const ROLLUP_EVERY: Duration = Duration::from_secs(300);
 /// Recomputes usage for the previous and current hour (late calls for the
 /// previous hour are still picked up). Whether this node ran it.
 pub async fn roll_up_usage(state: &HostedState) -> Result<bool, StoreError> {
-    let op = state.store.operator();
-    run_locked(&state.store, "usage-rollup", || async move {
-        let now = chrono::Utc::now();
-        match op
-            .rollup_hours(
-                now - chrono::Duration::hours(1),
-                now + chrono::Duration::hours(1),
-            )
-            .await
-        {
-            Ok(_) => {}
-            Err(e) => tracing::error!(error = %e, "could not roll up usage"),
-        }
+    run_locked(&state.store, "usage-rollup", || {
+        usage_pass(state, chrono::Utc::now())
     })
     .await
 }
@@ -134,4 +123,97 @@ pub fn spawn(state: &HostedState) {
             }
         }
     });
+}
+
+/// An hour is announced once it ended this long ago (late calls have
+/// mostly arrived).
+const ANNOUNCE_AFTER: i64 = 5;
+/// Closed hours looked at for announcing, so a node down for a while
+/// still sends the ones it missed.
+const ANNOUNCE_HOURS: i64 = 3;
+
+/// One usage round at `now`: recompute the previous and current hour, then
+/// queue a `usage.hourly` event per tenant for each closed hour (once per
+/// tenant, hour and endpoint).
+pub async fn usage_pass(state: &HostedState, now: chrono::DateTime<chrono::Utc>) {
+    use chrono::{DurationRound, TimeDelta};
+    let op = state.store.operator();
+    let hour = TimeDelta::hours(1);
+    if let Err(e) = op.rollup_hours(now - hour, now + hour).await {
+        tracing::error!(error = %e, "could not roll up usage");
+        return;
+    }
+    let Ok(this_hour) = now.duration_trunc(hour) else {
+        return;
+    };
+    for back in 1..=ANNOUNCE_HOURS {
+        let h = this_hour - hour * back as i32;
+        if h + hour + TimeDelta::minutes(ANNOUNCE_AFTER) > now {
+            continue;
+        }
+        if let Err(e) = announce_hour(state, h).await {
+            tracing::error!(error = %e, "could not queue usage.hourly events");
+        }
+    }
+}
+
+async fn announce_hour(
+    state: &HostedState,
+    hour: chrono::DateTime<chrono::Utc>,
+) -> Result<(), StoreError> {
+    let op = state.store.operator();
+    let mut q = forge_store::UsageQuery {
+        from: hour,
+        to: hour + chrono::TimeDelta::hours(1),
+        tenant: None,
+        granularity: forge_store::Granularity::Hour,
+        after: None,
+        limit: forge_store::MAX_USAGE_PAGE,
+    };
+    // Rows come ordered by tenant within the hour.
+    let mut current: Option<(String, String, Vec<serde_json::Value>)> = None;
+    loop {
+        let page = op.usage(&q).await?;
+        for r in &page {
+            if current.as_ref().is_some_and(|c| c.0 != r.tenant_id) {
+                let (id, slug, items) = current.take().expect("checked");
+                announce_tenant(state, hour, &id, &slug, items).await?;
+            }
+            let c =
+                current.get_or_insert_with(|| (r.tenant_id.clone(), r.tenant_slug.clone(), vec![]));
+            c.2.push(serde_json::json!({
+                "project": r.project_slug, "project_id": r.project_id, "tool": r.tool,
+                "calls": r.calls, "errors": r.errors, "denied": r.denied,
+                "rate_limited": r.rate_limited, "duration_ms_sum": r.duration_ms_sum,
+                "response_chars_sum": r.response_chars_sum,
+                "p50_ms": r.percentile(0.50), "p95_ms": r.percentile(0.95), "p99_ms": r.percentile(0.99),
+            }));
+        }
+        match page.last() {
+            Some(last) if page.len() as u32 == q.limit => q.after = Some(last.cursor()),
+            _ => break,
+        }
+    }
+    if let Some((id, slug, items)) = current {
+        announce_tenant(state, hour, &id, &slug, items).await?;
+    }
+    Ok(())
+}
+
+async fn announce_tenant(
+    state: &HostedState,
+    hour: chrono::DateTime<chrono::Utc>,
+    tenant_id: &str,
+    slug: &str,
+    items: Vec<serde_json::Value>,
+) -> Result<(), StoreError> {
+    let at = hour.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    super::webhooks::enqueue(
+        state,
+        "usage.hourly",
+        serde_json::json!({ "tenant_id": tenant_id, "tenant": slug, "hour": at, "items": items }),
+        &format!("usage.hourly:{tenant_id}:{at}"),
+    )
+    .await
+    .map(|_| ())
 }

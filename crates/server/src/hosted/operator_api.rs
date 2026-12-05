@@ -416,6 +416,19 @@ async fn set_status(s: &HostedState, key: &str, status: TenantStatus) -> OpResul
     if status != TenantStatus::Active {
         s.mcp.close_tenant(t.id);
     }
+    let event = match status {
+        TenantStatus::Suspended => Some("tenant.suspended"),
+        TenantStatus::Active => Some("tenant.resumed"),
+        _ => None,
+    };
+    if let Some(event) = event {
+        let key = format!("{event}:{}:{}", t.id.0, t.updated_at.timestamp_millis());
+        let data = json!({ "tenant_id": t.id, "tenant": t.slug, "status": t.status });
+        // The change stands even if the event can't be queued.
+        if let Err(e) = super::webhooks::enqueue(s, event, data, &key).await {
+            tracing::error!(error = %e, event, "could not queue a webhook event");
+        }
+    }
     Ok(t)
 }
 

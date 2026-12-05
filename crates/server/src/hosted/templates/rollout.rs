@@ -344,5 +344,25 @@ pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreErro
         tokio::task::yield_now().await;
     }
     tracing::info!(template = %template_id, version = latest.version, ok, failed, "template rollout finished");
+    let slug = op
+        .get_template(&template_id.to_string())
+        .await
+        .map(|t| t.slug)
+        .unwrap_or_default();
+    let now = chrono::Utc::now();
+    let data = serde_json::json!({
+        "template_id": template_id, "template": slug, "version": latest.version,
+        "updated": ok, "failed": failed,
+    });
+    let key = format!(
+        "template.rollout_completed:{template_id}:{}:{}",
+        latest.version,
+        now.timestamp_millis()
+    );
+    if let Err(e) =
+        crate::hosted::webhooks::enqueue(state, "template.rollout_completed", data, &key).await
+    {
+        tracing::error!(error = %e, "could not queue template.rollout_completed");
+    }
     Ok(())
 }
