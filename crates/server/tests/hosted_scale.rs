@@ -125,3 +125,82 @@ async fn change_reaches_other_node() {
         .unwrap();
     assert_eq!(session.list_all_tools().await.unwrap().len(), 2);
 }
+
+/// One JSON-RPC message over streamable HTTP; the reply's JSON (from a
+/// JSON or SSE body) and the session id header.
+async fn rpc(
+    h: &Hosted,
+    tenant: &str,
+    key: &str,
+    session: Option<&str>,
+    body: serde_json::Value,
+) -> (u16, Option<serde_json::Value>, Option<String>) {
+    let host = format!("{tenant}.{BASE}");
+    let mut req = h
+        .http(&host)
+        .post(h.url(&host, "/mcp/shop"))
+        .bearer_auth(key)
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-06-18")
+        .json(&body);
+    if let Some(s) = session {
+        req = req.header("mcp-session-id", s);
+    }
+    let r = req.send().await.unwrap();
+    let status = r.status().as_u16();
+    let sid = r
+        .headers()
+        .get("mcp-session-id")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let text = r.text().await.unwrap();
+    let json = serde_json::from_str(&text).ok().or_else(|| {
+        text.lines()
+            .filter_map(|l| l.strip_prefix("data:"))
+            .filter_map(|d| serde_json::from_str::<serde_json::Value>(d.trim()).ok())
+            .find(|v| v.get("id").is_some())
+    });
+    (status, json, sid)
+}
+
+#[tokio::test]
+async fn session_survives_node() {
+    let Some(url) = redis_url() else { return };
+    let Some(a) = node(&url).await else { return };
+    let Some(b) = node(&url).await else { return };
+    let (t, key) = tenant(&a).await;
+    let (s, init, sid) = rpc(
+        &a,
+        &t,
+        &key,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": { "name": "legacy", "version": "1" } } }),
+    )
+    .await;
+    assert_eq!(s, 200, "{init:?}");
+    let sid = sid.expect("a session id");
+    let (s, _, _) = rpc(
+        &a,
+        &t,
+        &key,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert!(s < 300, "{s}");
+    // Node A goes away; its sessions end.
+    a.state.shutdown.cancel();
+    // Node B never saw this session, and serves it anyway.
+    let (s, list, _) = rpc(
+        &b,
+        &t,
+        &key,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+    )
+    .await;
+    assert_eq!(s, 200, "{list:?}");
+    let tools = list.unwrap()["result"]["tools"].as_array().unwrap().len();
+    assert_eq!(tools, 1);
+}

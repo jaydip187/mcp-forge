@@ -367,3 +367,33 @@ impl Redis {
         })
     }
 }
+
+impl Redis {
+    pub async fn get(&self, key: &str) -> Result<Option<String>, RedisError> {
+        self.run(SLOW, |mut c| async move {
+            redis::cmd("GET").arg(key).query_async(&mut c).await
+        })
+        .await
+    }
+
+    pub async fn set_ex(&self, key: &str, value: &str, ttl: Duration) -> Result<(), RedisError> {
+        self.run(SLOW, |mut c| async move {
+            redis::cmd("SET")
+                .arg(key)
+                .arg(value)
+                .arg("EX")
+                .arg(ttl.as_secs().max(1))
+                .query_async::<()>(&mut c)
+                .await
+        })
+        .await
+    }
+
+    pub async fn del(&self, key: &str) -> Result<(), RedisError> {
+        self.run(SLOW, |mut c| async move {
+            redis::cmd("DEL").arg(key).query_async::<i64>(&mut c).await
+        })
+        .await
+        .map(|_| ())
+    }
+}

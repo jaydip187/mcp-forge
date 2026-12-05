@@ -10,6 +10,7 @@ pub(crate) mod pages;
 pub mod people_api;
 pub mod portal_api;
 pub mod resolve;
+mod sessions;
 pub mod signin;
 pub mod startup;
 pub mod templates;

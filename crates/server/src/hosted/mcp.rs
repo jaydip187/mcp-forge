@@ -55,9 +55,17 @@ impl HostedMcp {
                     state.changes.clone(),
                 );
                 // Hosts are checked by the tenant resolver, not rmcp.
-                let config = StreamableHttpServerConfig::default()
+                let mut config = StreamableHttpServerConfig::default()
                     .with_cancellation_token(token.child_token())
                     .disable_allowed_hosts();
+                // Legacy sessions survive this node: any node can restore them.
+                if let Some(r) = &state.redis {
+                    config.session_store = Some(Arc::new(super::sessions::RedisSessionStore::new(
+                        r.clone(),
+                        tenant,
+                        project_id,
+                    )));
+                }
                 StreamableHttpService::new(
                     move || {
                         Ok(ForgeMcp::new(
