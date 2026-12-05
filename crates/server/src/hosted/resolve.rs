@@ -9,6 +9,8 @@ pub enum Resolved {
     Path(String),
     /// `{base}` itself, no tenant in the path.
     Base,
+    /// A tenant's verified custom domain (only from [`resolve_host`]).
+    Custom { slug: String, domain: String },
     /// Anything else (other domains, nested subdomains, bad labels).
     Unknown,
 }
@@ -51,5 +53,24 @@ pub fn resolve_tenant(host: &str, path: &str, base: &str) -> Resolved {
             Resolved::Subdomain(label.to_owned())
         }
         _ => Resolved::Unknown,
+    }
+}
+
+/// Like [`resolve_tenant`], also naming tenants on their verified custom
+/// domains. Unverified or unknown names stay [`Resolved::Unknown`].
+pub async fn resolve_host(s: &super::HostedState, host: &str, path: &str) -> Resolved {
+    match resolve_tenant(host, path, &s.cfg.base_domain) {
+        Resolved::Unknown => {
+            let Ok(domain) =
+                forge_core::normalize_custom_domain(&normalize(host), &s.cfg.base_domain)
+            else {
+                return Resolved::Unknown;
+            };
+            match s.domains.owner(s, &domain).await {
+                Some(slug) => Resolved::Custom { slug, domain },
+                None => Resolved::Unknown,
+            }
+        }
+        r => r,
     }
 }

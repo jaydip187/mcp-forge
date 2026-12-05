@@ -31,7 +31,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::resolve::{resolve_tenant, Resolved};
+use super::resolve::{resolve_host, resolve_tenant, Resolved};
 use super::{error, pages, path_origin, public_origin, safe_path, HostedState};
 use crate::security::constant_time_eq;
 
@@ -200,12 +200,16 @@ impl Oidc {
 pub(crate) struct Site {
     pub tenant: Tenant,
     pub path_routed: bool,
+    /// The verified custom domain the request came in on.
+    pub domain: Option<String>,
 }
 
 impl Site {
     /// The site's public origin, including `/t/{slug}` with path routing.
     pub fn origin(&self, s: &HostedState) -> String {
-        if self.path_routed {
+        if let Some(d) = &self.domain {
+            format!("{}://{d}", s.cfg.public_scheme)
+        } else if self.path_routed {
             path_origin(&s.cfg, &self.tenant.slug)
         } else {
             public_origin(&s.cfg, &self.tenant.slug)
@@ -257,9 +261,10 @@ impl FromRequestParts<HostedState> for Site {
             .get(HOST)
             .and_then(|h| h.to_str().ok())
             .unwrap_or_default();
-        let (slug, path_routed) = match resolve_tenant(host, parts.uri.path(), &s.cfg.base_domain) {
-            Resolved::Subdomain(slug) => (slug, false),
-            Resolved::Path(slug) => (slug, true),
+        let (slug, path_routed, domain) = match resolve_host(s, host, parts.uri.path()).await {
+            Resolved::Subdomain(slug) => (slug, false, None),
+            Resolved::Path(slug) => (slug, true, None),
+            Resolved::Custom { slug, domain } => (slug, false, Some(domain)),
             _ => {
                 return Err(error(
                     StatusCode::NOT_FOUND,
@@ -272,6 +277,7 @@ impl FromRequestParts<HostedState> for Site {
         Ok(Self {
             tenant,
             path_routed,
+            domain,
         })
     }
 }
@@ -343,6 +349,9 @@ pub fn router() -> Router<HostedState> {
 #[derive(Deserialize)]
 struct LoginQuery {
     next: Option<String>,
+    /// Set when a sign-in started on a custom domain (which can't set the
+    /// base domain's login cookie) moved to the subdomain to begin.
+    domain: Option<String>,
 }
 
 /// Where a sign-in started on `site` lands: `next` when it's a path on the
@@ -362,6 +371,30 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
             "Signing in here isn't set up. Open this workspace from your app instead.",
         );
     };
+    // A custom domain can't set the login cookie for the base domain: begin
+    // on the tenant's subdomain, and come back to the domain at the end.
+    if let Some(d) = &site.domain {
+        let mut u = match url::Url::parse(&format!(
+            "{}/auth/login",
+            public_origin(&s.cfg, &site.tenant.slug)
+        )) {
+            Ok(u) => u,
+            Err(_) => return pages::internal(&site.tenant.name),
+        };
+        u.query_pairs_mut().append_pair("domain", d);
+        if let Some(n) = landing(&site, q.next.as_deref()) {
+            u.query_pairs_mut().append_pair("next", &n);
+        }
+        return see_other(u.as_str());
+    }
+    // Only one of this tenant's verified domains is a place to return to.
+    let back_to = match q.domain.as_deref().filter(|_| !site.path_routed) {
+        Some(d) => match forge_core::normalize_custom_domain(d, &s.cfg.base_domain) {
+            Ok(d) if s.domains.owner(&s, &d).await.as_deref() == Some(&site.tenant.slug) => Some(d),
+            _ => None,
+        },
+        None => None,
+    };
     let (nonce, verifier) = (random_token(24), random_token(32));
     let pending = s
         .store
@@ -373,6 +406,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
                 "nonce": nonce,
                 "verifier": verifier,
                 "path_routed": site.path_routed,
+                "domain": back_to,
             }),
             Duration::minutes(10),
         )
@@ -562,10 +596,15 @@ async fn callback(
             return pages::internal(&name);
         }
     };
-    let origin = if path_routed {
-        path_origin(&s.cfg, &tenant.slug)
-    } else {
-        public_origin(&s.cfg, &tenant.slug)
+    // Back to the custom domain the sign-in started on, if it still is one.
+    let domain = match data.get("domain").and_then(Value::as_str) {
+        Some(d) if s.domains.owner(&s, d).await.as_deref() == Some(&tenant.slug) => Some(d),
+        _ => None,
+    };
+    let origin = match domain {
+        Some(d) => format!("{}://{d}", s.cfg.public_scheme),
+        None if path_routed => path_origin(&s.cfg, &tenant.slug),
+        None => public_origin(&s.cfg, &tenant.slug),
     };
     let mut u = match url::Url::parse(&format!("{origin}/auth/handoff")) {
         Ok(u) => u,

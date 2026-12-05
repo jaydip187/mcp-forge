@@ -3,6 +3,7 @@
 //! the per-tenant OAuth server, with small server-rendered pages.
 
 pub mod connections;
+pub mod domains;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
@@ -131,6 +132,9 @@ pub struct HostedArgs {
     /// unset. Never on the public listener.
     #[arg(long, env = "MCP_FORGE_METRICS_BIND")]
     pub metrics_bind: Option<std::net::SocketAddr>,
+    /// DNS-over-HTTPS resolver (JSON API) used to verify custom domains.
+    #[arg(long, env = "MCP_FORGE_DOH_URL")]
+    pub doh_url: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -149,6 +153,8 @@ pub struct HostedConfig {
     pub console: bool,
     pub role: Role,
     pub metrics_bind: Option<std::net::SocketAddr>,
+    /// DNS-over-HTTPS JSON endpoint for custom-domain checks.
+    pub doh_url: String,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -201,6 +207,8 @@ pub struct HostedState {
     pub webhooks: Arc<webhooks::WebhookSender>,
     /// Signs identity assertions; its keys are the public JWKS.
     pub signer: Arc<forge_hosted::identity::Signer>,
+    /// Which tenant each verified custom domain serves.
+    pub domains: Arc<domains::Domains>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
@@ -223,10 +231,12 @@ pub fn router(state: HostedState) -> Router {
         .merge(signin::router())
         .merge(oauth::router())
         .merge(identity::public_router())
+        .merge(domains::internal_router())
         .merge(ui::router())
         .merge(
             portal_api::router()
                 .merge(connections::router())
+                .merge(domains::portal_router())
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))
@@ -238,6 +248,39 @@ pub fn router(state: HostedState) -> Router {
 /// The tenant's public origin with subdomain routing.
 pub fn public_origin(cfg: &HostedConfig, tenant_slug: &str) -> String {
     format!("{}://{tenant_slug}.{}", cfg.public_scheme, cfg.base_domain)
+}
+
+/// How a request reached a tenant: its subdomain, `/t/{tenant}` on the base
+/// domain, or one of its verified custom domains.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Via {
+    Subdomain,
+    Path,
+    Custom(String),
+}
+
+impl Via {
+    /// The tenant's origin as reached this way.
+    pub fn origin(&self, cfg: &HostedConfig, tenant_slug: &str) -> String {
+        match self {
+            Via::Subdomain => public_origin(cfg, tenant_slug),
+            Via::Path => path_origin(cfg, tenant_slug),
+            Via::Custom(d) => format!("{}://{d}", cfg.public_scheme),
+        }
+    }
+}
+
+/// Where links for a tenant should point: its first verified custom
+/// domain, else its subdomain.
+pub async fn canonical_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
+    match s.store.operator().primary_domain(tenant.id).await {
+        Ok(Some(d)) => format!("{}://{d}", s.cfg.public_scheme),
+        Ok(None) => public_origin(&s.cfg, &tenant.slug),
+        Err(e) => {
+            tracing::error!(error = %e, "looking up a tenant's custom domain");
+            public_origin(&s.cfg, &tenant.slug)
+        }
+    }
 }
 
 /// The tenant's public origin with path routing (`/t/{tenant}` on the base domain).

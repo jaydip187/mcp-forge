@@ -58,6 +58,11 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
         console: args.ui == "console+portal",
         role: args.role,
         metrics_bind: args.metrics_bind,
+        doh_url: args
+            .doh_url
+            .clone()
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| super::domains::DEFAULT_DOH_URL.into()),
     })
 }
 
@@ -212,5 +217,6 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         call_writer: Arc::new(std::sync::Mutex::new(Some(call_writer))),
         mcp: Arc::default(),
         rollouts: Arc::default(),
+        domains: Arc::default(),
     })
 }

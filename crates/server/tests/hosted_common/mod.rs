@@ -74,6 +74,7 @@ impl Hosted {
             call_log_retention_days: 30,
             metrics_bind: None,
             kms_previous: vec![],
+            doh_url: None,
         };
         let mut args = args;
         change(&mut args);
@@ -138,7 +139,13 @@ impl Hosted {
 
     /// An MCP client on `<tenant>.mcp.test/mcp/<project>`.
     pub async fn connect(&self, tenant: &str, project: &str, key: &str) -> Client {
-        let host = format!("{tenant}.{BASE}");
+        self.connect_host(&format!("{tenant}.{BASE}"), project, key)
+            .await
+    }
+
+    /// An MCP client for `project` on any host (a custom domain).
+    pub async fn connect_host(&self, host: &str, project: &str, key: &str) -> Client {
+        let host = host.to_owned();
         let config = StreamableHttpClientTransportConfig::with_uri(
             self.url(&host, &format!("/mcp/{project}")),
         )

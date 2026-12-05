@@ -61,11 +61,13 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
     if !s.cfg.portal {
         return not_found();
     }
-    match resolve_tenant(host(&headers), "/", &s.cfg.base_domain) {
-        Resolved::Subdomain(slug) => match super::mcp::active_tenant(&s, &slug).await {
-            Ok(_) => page("portal.html", ""),
-            Err(r) => r,
-        },
+    match super::resolve::resolve_host(&s, host(&headers), "/").await {
+        Resolved::Subdomain(slug) | Resolved::Custom { slug, .. } => {
+            match super::mcp::active_tenant(&s, &slug).await {
+                Ok(_) => page("portal.html", ""),
+                Err(r) => r,
+            }
+        }
         _ => not_found(),
     }
 }

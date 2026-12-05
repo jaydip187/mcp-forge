@@ -77,7 +77,13 @@ describe("routes", () => {
     expect(parseHash("#/servers/a%20b")).toEqual({ page: "server", slug: "a b" });
     expect(parseHash("#/nonsense")).toEqual({ page: "overview" });
     expect(parseHash("#/connections")).toEqual({ page: "connections" });
+    expect(parseHash("#/domains")).toEqual({ page: "domains" });
     expect(href({ page: "connections" })).toBe("#/connections");
+  });
+
+  it("lists Domains last, for admins only", () => {
+    expect(visiblePages(["overview", "domains"]).map((p) => p.id)).toEqual(["overview", "domains"]);
+    expect(visiblePages(["overview", "servers"]).some((p) => p.id === "domains")).toBe(false);
   });
 
   it("shows Connections to everyone the server allows", () => {

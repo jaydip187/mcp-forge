@@ -29,6 +29,8 @@ struct Cookie {
 pub struct Browser {
     client: reqwest::Client,
     port: u16,
+    /// Other hosts (custom domains) that reach the server.
+    extra: Vec<String>,
     jar: Mutex<Vec<Cookie>>,
     /// Every Set-Cookie header seen, in order.
     pub set_cookies: Mutex<Vec<String>>,
@@ -37,28 +39,37 @@ pub struct Browser {
 impl Browser {
     /// Reaches `BASE` and `{tenant}.BASE` for each of `tenants`.
     pub fn new(h: &Hosted, tenants: &[&str]) -> Self {
+        Self::with_hosts(h, tenants, &[])
+    }
+
+    /// Like [`new`](Self::new), also reaching `hosts` (custom domains).
+    pub fn with_hosts(h: &Hosted, tenants: &[&str], hosts: &[&str]) -> Self {
         let mut b = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .resolve(BASE, h.addr);
         for t in tenants {
             b = b.resolve(&format!("{t}.{BASE}"), h.addr);
         }
+        for x in hosts {
+            b = b.resolve(x, h.addr);
+        }
         Self {
             client: b.build().unwrap(),
             port: h.addr.port(),
+            extra: hosts.iter().map(|x| (*x).to_owned()).collect(),
             jar: Mutex::default(),
             set_cookies: Mutex::default(),
         }
     }
 
-    fn ours(host: &str) -> bool {
-        host == BASE || host.ends_with(&format!(".{BASE}"))
+    fn ours(&self, host: &str) -> bool {
+        host == BASE || host.ends_with(&format!(".{BASE}")) || self.extra.iter().any(|x| x == host)
     }
 
     /// The URL actually requested: ours over http on the test port.
     fn wire(&self, u: &url::Url) -> String {
         let mut w = u.clone();
-        if w.host_str().is_some_and(Self::ours) {
+        if w.host_str().is_some_and(|h| self.ours(h)) {
             w.set_scheme("http").unwrap();
             w.set_port(Some(self.port)).unwrap();
         }

@@ -375,3 +375,43 @@ pub struct AdminAuditEntry {
     pub target: Option<String>,
     pub details: serde_json::Value,
 }
+
+/// Most custom domains one tenant may add.
+pub const MAX_TENANT_DOMAINS: usize = 5;
+
+/// A custom domain as stored (lower case, no trailing dot), or why it can't
+/// be one: a public host name with at least two labels, not an IP address
+/// and not the base domain or a name under it.
+pub fn normalize_custom_domain(raw: &str, base_domain: &str) -> Result<String, ValidationErrors> {
+    let bad = |m: &str| Err(ValidationErrors::single("domain", m));
+    let d = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    if d.len() < 4 || d.len() > 253 {
+        return bad("must be 4 to 253 characters");
+    }
+    let labels: Vec<&str> = d.split('.').collect();
+    if labels.len() < 2 {
+        return bad("must be a full host name such as mcp.example.com");
+    }
+    let label_ok = |l: &str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    if !labels.iter().all(|l| label_ok(l)) {
+        return bad("must be a host name: letters, digits and dashes in dot-separated labels");
+    }
+    if labels
+        .last()
+        .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return bad("must be a host name, not an IP address");
+    }
+    let base = base_domain.trim_end_matches('.').to_ascii_lowercase();
+    if d == base || d.ends_with(&format!(".{base}")) {
+        return bad("is already served as part of this service");
+    }
+    Ok(d)
+}

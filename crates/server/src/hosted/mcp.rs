@@ -17,7 +17,7 @@ use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::resolve::{resolve_tenant, Resolved};
+use super::resolve::Resolved;
 use super::{error, HostedState};
 
 type Service = StreamableHttpService<ForgeMcp, LocalSessionManager>;
@@ -130,8 +130,12 @@ pub async fn handle_subdomain(
     Path(slug): Path<String>,
     req: Request,
 ) -> Response {
-    match resolve(&state, &req) {
-        Resolved::Subdomain(t) => serve(state, &t, &slug, false, req).await,
+    let hp = host_path(&req);
+    match resolve(&state, hp).await {
+        Resolved::Subdomain(t) => serve(state, &t, &slug, super::Via::Subdomain, req).await,
+        Resolved::Custom { slug: t, domain } => {
+            serve(state, &t, &slug, super::Via::Custom(domain), req).await
+        }
         _ => not_found(),
     }
 }
@@ -142,20 +146,28 @@ pub async fn handle_path(
     Path((tenant, slug)): Path<(String, String)>,
     req: Request,
 ) -> Response {
-    match resolve(&state, &req) {
-        Resolved::Path(t) if t == tenant => serve(state, &t, &slug, true, req).await,
+    let hp = host_path(&req);
+    match resolve(&state, hp).await {
+        Resolved::Path(t) if t == tenant => serve(state, &t, &slug, super::Via::Path, req).await,
         _ => not_found(),
     }
 }
 
-fn resolve(state: &HostedState, req: &Request) -> Resolved {
+/// The request's host and path, owned (the request isn't `Sync`, so it
+/// can't be held across the lookup).
+fn host_path(req: &Request) -> (String, String) {
     let host = req
         .headers()
         .get(HOST)
         .and_then(|h| h.to_str().ok())
         .or_else(|| req.uri().authority().map(|a| a.as_str()))
-        .unwrap_or_default();
-    resolve_tenant(host, req.uri().path(), &state.cfg.base_domain)
+        .unwrap_or_default()
+        .to_owned();
+    (host, req.uri().path().to_owned())
+}
+
+async fn resolve(state: &HostedState, (host, path): (String, String)) -> Resolved {
+    super::resolve::resolve_host(state, &host, &path).await
 }
 
 /// The tenant a request is for, or the response refusing it.
@@ -176,7 +188,7 @@ async fn serve(
     state: HostedState,
     tenant_slug: &str,
     slug: &str,
-    path_routed: bool,
+    via: super::Via,
     req: Request,
 ) -> Response {
     use tracing::Instrument as _;
@@ -186,7 +198,7 @@ async fn serve(
         "project.slug" = %slug,
         "http.method" = %req.method(),
     );
-    serve_traced(state, tenant_slug, slug, path_routed, req)
+    serve_traced(state, tenant_slug, slug, via, req)
         .instrument(span)
         .await
 }
@@ -195,7 +207,7 @@ async fn serve_traced(
     state: HostedState,
     tenant_slug: &str,
     slug: &str,
-    path_routed: bool,
+    via: super::Via,
     mut req: Request,
 ) -> Response {
     forge_core::metrics::MCP_REQUESTS.inc(&[req.method().as_str()]);
@@ -203,11 +215,7 @@ async fn serve_traced(
         Ok(t) => t,
         Err(r) => return r,
     };
-    let origin = if path_routed {
-        super::path_origin(&state.cfg, &tenant.slug)
-    } else {
-        super::public_origin(&state.cfg, &tenant.slug)
-    };
+    let origin = via.origin(&state.cfg, &tenant.slug);
     let metadata = format!("{origin}/.well-known/oauth-protected-resource/mcp/{slug}");
     let secret = req
         .headers()

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::operator_api::{tenant, OpError, OpResult, Operator};
-use super::{public_origin, safe_path, HostedState};
+use super::{safe_path, HostedState};
 
 /// Longest an embed link may live, and its default.
 const EMBED_MAX_SECS: i64 = 300;
@@ -342,8 +342,11 @@ async fn embed_session(
             Duration::seconds(ttl),
         )
         .await?;
-    let mut url = url::Url::parse(&format!("{}/auth/embed", public_origin(&s.cfg, &t.slug)))
-        .map_err(|e| OpError::Internal(e.to_string()))?;
+    let mut url = url::Url::parse(&format!(
+        "{}/auth/embed",
+        super::canonical_origin(&s, &t).await
+    ))
+    .map_err(|e| OpError::Internal(e.to_string()))?;
     url.query_pairs_mut().append_pair("token", &token);
     Ok((
         StatusCode::CREATED,

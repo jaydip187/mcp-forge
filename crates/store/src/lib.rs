@@ -130,6 +130,8 @@ mod calls;
 mod cipher;
 mod connections;
 mod context;
+#[cfg(feature = "pg")]
+mod domains;
 mod mcp_oauth;
 mod oauth;
 #[cfg(feature = "pg")]
@@ -168,6 +170,8 @@ pub use bundle::{BundleParts, BundleReport, BundleTool, ConflictPolicy};
 #[cfg(feature = "pg")]
 pub use call_writer::{write_calls, CallQueue, CallSink, CALL_BATCH};
 pub use calls::{CallFilter, CallStat, MAX_CALL_PAGE};
+#[cfg(feature = "pg")]
+pub use domains::TenantDomain;
 pub use mcp_oauth::{IssuedTokens, OAuthClient, OAuthGrant, ACCESS_PREFIX, REFRESH_PREFIX};
 pub use oauth::{OAuthStatus, OAuthToken};
 #[cfg(feature = "pg")]

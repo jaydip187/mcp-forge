@@ -124,6 +124,7 @@ pub fn spawn(state: &HostedState) {
     );
     let retention = chrono::Duration::from_std(state.cfg.call_log_retention)
         .unwrap_or(chrono::Duration::days(30));
+    let domains_state = state.clone();
     tokio::spawn(async move {
         loop {
             let op = store.operator();
@@ -149,6 +150,9 @@ pub fn spawn(state: &HostedState) {
                 }
                 if let Err(e) = op.purge_expired_people().await {
                     tracing::error!(error = %e, "could not purge expired sessions and sign-ins");
+                }
+                if let Err(e) = super::domains::recheck(&domains_state).await {
+                    tracing::error!(error = %e, "could not check custom domains");
                 }
             })
             .await;

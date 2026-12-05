@@ -71,6 +71,20 @@ export interface Grant {
   last_used_at: string | null;
 }
 
+/** A custom domain the workspace is (or will be) served on. */
+export interface Domain {
+  domain: string;
+  verified: boolean;
+  verified_at: string | null;
+  created_at: string;
+  checked_at: string | null;
+  last_error: string | null;
+  verify_token: string;
+  txt_name: string;
+  txt_value: string;
+  cname_target: string;
+}
+
 /** An upstream account a person can connect for an MCP server's tools. */
 export interface Connection {
   id: string;

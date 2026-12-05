@@ -70,6 +70,7 @@ pub fn router() -> Router<HostedState> {
         .merge(super::usage_api::router())
         .merge(super::webhooks::router())
         .merge(super::identity::operator_router())
+        .merge(super::domains::operator_router())
 }
 
 /// An operator API failure, in the API's error shape.
@@ -726,7 +727,7 @@ async fn mcp_endpoints(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
-    let origin = format!("{}://{}.{}", s.cfg.public_scheme, t.slug, s.cfg.base_domain);
+    let origin = super::canonical_origin(&s, &t).await;
     let list: Vec<Value> = s
         .store
         .tenant(t.id)
