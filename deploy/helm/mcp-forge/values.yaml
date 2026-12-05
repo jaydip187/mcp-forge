@@ -10,12 +10,27 @@ publicScheme: https
 # portal | console+portal | none
 ui: portal
 # A KMS URI: aws-kms:<key ARN> in production (local:<file> needs a mounted key).
+# Also vault-transit:, gcp-kms: or azure-kv: (see deploy/README.md, Keys).
 kms: ""
+# KEKs replaced by kms, kept until every workspace key is rewrapped.
+kmsPrevious: ""
 callLogRetentionDays: 30
 purgeGraceDays: 30
 # Addresses (comma-separated IPs or CIDRs) whose X-Forwarded-For is
 # believed: the ingress controller's pods.
 trustedProxies: ""
+# Prometheus /metrics on its own port (not exposed by the Service).
+metrics:
+  enabled: false
+  port: 9464
+  # Namespaces allowed to scrape it when the NetworkPolicy is on.
+  scrapeFrom:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: monitoring }
+# OTLP/HTTP collector for traces, e.g. http://otel-collector:4318 (empty: off).
+# With the NetworkPolicy on, add the collector's range to its allowCIDRs and
+# its port to allowPorts.
+otlpEndpoint: ""
 # Extra environment for both roles, e.g. RUST_LOG.
 extraEnv: []
 

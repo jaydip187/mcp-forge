@@ -18,6 +18,14 @@ spec:
             {{- toYaml $np.ingressFrom.namespaceSelector | nindent 12 }}
       ports:
         - port: 7410
+    {{- if .Values.metrics.enabled }}
+    # Prometheus.
+    - from:
+        - namespaceSelector:
+            {{- toYaml .Values.metrics.scrapeFrom.namespaceSelector | nindent 12 }}
+      ports:
+        - port: {{ .Values.metrics.port }}
+    {{- end }}
   egress:
     # DNS.
     - to:

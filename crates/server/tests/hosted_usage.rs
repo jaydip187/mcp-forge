@@ -194,3 +194,131 @@ async fn usage_needs_scope_and_a_sane_range() {
         .await;
     assert_eq!(s, 400);
 }
+
+#[tokio::test]
+async fn metering_end_to_end() {
+    use chrono::DurationRound;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    // Open egress: the webhook receiver is local. The tool still fails
+    // (nothing listens on port 9), which is what it is meant to do here.
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let rx = MockServer::start().await;
+    Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&rx)
+        .await;
+    let hook = h
+        .ok(
+            Method::POST,
+            "/webhooks",
+            json!({ "url": format!("{}/usage", rx.uri()), "events": ["usage.hourly"] }),
+        )
+        .await;
+    let secret = hook["secret"].as_str().unwrap().to_owned();
+
+    let slug = format!("e{}", &Uuid::new_v4().simple().to_string()[..10]);
+    let t = h
+        .ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": slug, "name": slug }),
+        )
+        .await;
+    let tid = TenantId(t["id"].as_str().unwrap().parse().unwrap());
+    let tool = json!({
+        "name": "lookup", "description": "Look up", "enabled": true,
+        "kind": { "type": "http", "method": "GET", "base_url": "http://127.0.0.1:9", "path_template": "/x" }
+    });
+    let bundle = json!({ "version": 1, "tools": [tool] }).to_string();
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
+    )
+    .await;
+    let key = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{slug}/projects/shop/keys"),
+            json!({ "name": "agent" }),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Traffic.
+    let hour = Utc::now().duration_trunc(Duration::hours(1)).unwrap();
+    let c = h.connect(&slug, "shop", &key).await;
+    hosted_common::call(&c, "lookup").await;
+    hosted_common::call(&c, "lookup").await;
+    let ts = h.state.store.tenant(tid);
+    let project = ts.get_project_by_slug("shop").await.unwrap().id;
+    for _ in 0..40 {
+        let n = ts
+            .list_calls(project, &forge_store::CallFilter::default(), 10)
+            .await
+            .unwrap()
+            .len();
+        if n == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    if Utc::now().duration_trunc(Duration::hours(1)).unwrap() != hour {
+        eprintln!("skipped: the hour turned during the test");
+        return;
+    }
+
+    // The worker's round, run as if the hour had closed ten minutes ago.
+    mcp_forge::hosted::jobs::usage_pass(&h.state, hour + Duration::minutes(70)).await;
+
+    // Pull: /usage.
+    let from = hour.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let to = (hour + Duration::hours(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let u = h
+        .ok(
+            Method::GET,
+            &format!("/usage?tenant={slug}&from={from}&to={to}"),
+            Value::Null,
+        )
+        .await;
+    let item = &u["items"][0];
+    assert_eq!(item["tool"], "lookup", "{u}");
+    assert_eq!(item["project"], "shop");
+    assert_eq!(item["calls"], 2);
+    assert_eq!(item["errors"], 2);
+
+    // Push: one signed usage.hourly for this tenant.
+    mcp_forge::hosted::webhooks::deliver_due(&h.state, Utc::now()).await;
+    let got: Vec<_> = rx
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| {
+            serde_json::from_slice::<Value>(&r.body).unwrap()["data"]["tenant"] == slug.as_str()
+        })
+        .collect();
+    assert_eq!(got.len(), 1);
+    let r = &got[0];
+    let body = String::from_utf8(r.body.clone()).unwrap();
+    let ev: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(ev["type"], "usage.hourly");
+    assert_eq!(ev["data"]["hour"], from.as_str());
+    assert_eq!(ev["data"]["items"][0]["calls"], 2);
+    let sig = r.headers["x-forge-signature"].to_str().unwrap();
+    let (t, v1) = sig
+        .strip_prefix("t=")
+        .and_then(|s| s.split_once(",v1="))
+        .unwrap();
+    let k = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+    assert!(ring::hmac::verify(
+        &k,
+        format!("{t}.{body}").as_bytes(),
+        &hex::decode(v1).unwrap()
+    )
+    .is_ok());
+}

@@ -50,6 +50,18 @@ app.kubernetes.io/component: {{ .role }}
   value: {{ .Values.publicScheme | quote }}
 - name: MCP_FORGE_KMS
   value: {{ .Values.kms | quote }}
+{{- with .Values.kmsPrevious }}
+- name: MCP_FORGE_KMS_PREVIOUS
+  value: {{ . | quote }}
+{{- end }}
+{{- if .Values.metrics.enabled }}
+- name: MCP_FORGE_METRICS_BIND
+  value: {{ printf "0.0.0.0:%v" .Values.metrics.port | quote }}
+{{- end }}
+{{- with .Values.otlpEndpoint }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ . | quote }}
+{{- end }}
 - name: MCP_FORGE_UI
   value: {{ .Values.ui | quote }}
 - name: MCP_FORGE_CALL_LOG_RETENTION_DAYS

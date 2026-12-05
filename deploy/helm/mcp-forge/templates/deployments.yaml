@@ -35,6 +35,10 @@ spec:
           ports:
             - name: http
               containerPort: 7410
+            {{- if $.Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ $.Values.metrics.port }}
+            {{- end }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5

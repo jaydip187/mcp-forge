@@ -650,10 +650,14 @@ operator's OIDC provider (or a one-time link from the operator's app) and connec
 such as Claude to their tenant with OAuth. Each tenant gets a web portal for its people and
 secrets, and the operator an optional console. Several nodes can share one Postgres and one
 Redis (shared limits, tool-change notices and MCP sessions), split into api and worker roles; a
-Helm chart and a load generator are included. Self-hosted mode is unchanged.
+Helm chart and a load generator are included. Operators get hourly usage per tenant and tool
+(JSON or CSV) for billing, signed webhooks, Prometheus metrics and OpenTelemetry traces, and a
+choice of key service (AWS KMS, Vault Transit, Google Cloud KMS, Azure Key Vault) with KEK and
+workspace key rotation. Self-hosted mode is unchanged.
 
 [deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
-setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, running several nodes, and what the preview
+setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, running several nodes, usage and
+webhooks, metrics and tracing, keys and rotation, and what the preview
 doesn't do yet.
 [`deploy/compose.hosted.yml`](deploy/compose.hosted.yml) runs it on one machine.
 

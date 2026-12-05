@@ -45,7 +45,7 @@ chmod 600 kek.hex
 Use `MCP_FORGE_KMS=local:/path/kek.hex` for this file. In production use
 `MCP_FORGE_KMS=aws-kms:arn:aws:kms:<region>:<account>:key/<id>`; credentials come from the usual
 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` variables. Losing the KEK
-loses every sealed secret.
+loses every sealed secret. Other key services are covered in [Keys](#keys).
 
 ## Start
 
@@ -58,7 +58,8 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_DATABASE_URL` | Postgres URL as `forge_app` |
 | `MCP_FORGE_OPERATOR_DATABASE_URL` | Postgres URL as `forge_operator` |
 | `MCP_FORGE_BASE_DOMAIN` | `mcp.example.com`: tenants are `<tenant>.mcp.example.com`, or `/t/<tenant>/…` on the base domain itself |
-| `MCP_FORGE_KMS` | `aws-kms:<key arn>` or `local:<path>` |
+| `MCP_FORGE_KMS` | `local:<path>`, `aws-kms:<key arn>`, `vault-transit:…`, `gcp-kms:…` or `azure-kv:…` (see [Keys](#keys)) |
+| `MCP_FORGE_KMS_PREVIOUS` | KEKs replaced by `MCP_FORGE_KMS`, comma-separated, kept until every workspace key is rewrapped |
 | `MCP_FORGE_PUBLIC_SCHEME` | `https` (default) or `http`, for the URLs mcp-forge shows |
 | `MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` | at least 32 characters; use it to create scoped operator tokens, then remove it |
 | `MCP_FORGE_PURGE_GRACE_DAYS` | days a deleted tenant is kept before it is purged (default 30) |
@@ -70,6 +71,8 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_REDIS_URL` | `redis://…` or `rediss://…`; required to run more than one node (see [Running several nodes](#running-several-nodes)) |
 | `MCP_FORGE_ROLE` | `all` (default), `api` or `worker` |
 | `MCP_FORGE_CALL_LOG_RETENTION_DAYS` | days of tool calls kept (default 30); older whole months are dropped |
+| `MCP_FORGE_METRICS_BIND` | `0.0.0.0:9464`: serve Prometheus metrics on this address, apart from the public port (off by default) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | an OTLP/HTTP collector, e.g. `http://otel-collector:4318`: export traces (off by default) |
 
 Put TLS in front of it (a load balancer or reverse proxy). To try it on one machine, use
 [`deploy/compose.hosted.yml`](compose.hosted.yml): Postgres plus mcp-forge with path
@@ -381,9 +384,103 @@ http://node-a:7410 --url http://node-b:7410 --tenants 20 --rate 10 --secs 20` (w
 `--upstream <url>`), and prints throughput, latency percentiles, 429s and errors. It creates real
 tenants: point it at a test deployment.
 
+## Usage for billing
+
+The worker rolls the call log up into hourly totals per tenant, project and tool (calls, errors,
+denied, rate-limited, total duration and response size, latency percentiles). Read them with a
+token that has `usage:read`:
+
+```sh
+curl -H "Authorization: Bearer $OP" \
+  "https://mcp.example.com/operator/v1/usage?tenant=acme&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z&granularity=day"
+# CSV for a spreadsheet (at most 100 000 rows):
+curl -H "Authorization: Bearer $OP" -H "Accept: text/csv" "https://mcp.example.com/operator/v1/usage?from=…&to=…"
+```
+
+`granularity` is `hour` (default) or `day`; the range is at most 400 days (default: the last 24
+hours). JSON is paged: pass `next_cursor` back as `cursor`. An hour's totals are final once the
+hour is a few minutes old; the current hour is partial.
+
+## Webhooks
+
+Operators can be told when things happen. Create an endpoint with a `webhooks:write` token; its
+signing secret is shown once:
+
+```sh
+curl -X POST -H "Authorization: Bearer $OP" -H "Content-Type: application/json" \
+  -d '{"url":"https://billing.example.com/forge","events":["usage.hourly","tenant.suspended"]}' \
+  https://mcp.example.com/operator/v1/webhooks
+```
+
+| Event | When | `data` |
+|---|---|---|
+| `tenant.suspended`, `tenant.resumed` | a tenant's status changes | `tenant_id`, `tenant`, `status` |
+| `template.rollout_completed` | a template rollout finishes | template, version, updated and failed counts |
+| `usage.hourly` | an hour has closed (about 5 minutes after it ends) | `tenant_id`, `tenant`, `hour`, `items` (the hour's totals per project and tool) |
+
+`"*"` subscribes to every event. Each delivery is a `POST` of
+`{"id", "type", "created_at", "data"}` with headers `X-Forge-Event`, `Idempotency-Key` (the same on
+every retry: drop repeats) and `X-Forge-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the
+HMAC-SHA256 of `<t>.<raw body>` keyed with the secret. Check it before trusting the body:
+
+```python
+import hmac, hashlib, time
+
+def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    t, sig = parts["t"], parts["v1"]
+    if abs(time.time() - int(t)) > tolerance:
+        return False
+    mac = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, sig)
+```
+
+Any 2xx is success. Anything else, or no answer in 10 seconds, is retried with backoff (30 s,
+doubling, at most 6 h apart) up to 20 times. Redirects are not followed, and endpoint addresses
+pass the same egress checks as tools: no private or metadata addresses.
+
+## Metrics and tracing
+
+Set `MCP_FORGE_METRICS_BIND` to serve `/metrics` (Prometheus text) on its own port, which should not
+be exposed publicly. It includes HTTP requests by route and status, MCP requests by method, tool
+calls by status and their durations, rate-limit refusals, KMS calls, webhook deliveries, whether
+Redis is degraded and how many call-log rows were dropped. Labels never carry tenant names or
+secret values.
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces over OTLP/HTTP, as service `mcp-forge`. Each MCP request is a span (`mcp.request`) with tool calls under it
+(`mcp.tool_call`); the trace id is stored with each logged call, so a call in the log can be found
+in your tracing backend.
+
+## Keys
+
+`MCP_FORGE_KMS` names the KEK that wraps each workspace's data key:
+
+| Form | Credentials |
+|---|---|
+| `local:/path/kek.hex` | the file (testing only) |
+| `aws-kms:arn:aws:kms:<region>:<account>:key/<id>` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` |
+| `vault-transit:https://vault:8200/<mount>/<key>` | `VAULT_TOKEN` |
+| `gcp-kms:projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>` | `GOOGLE_OAUTH_ACCESS_TOKEN`, or the GCE/GKE metadata server |
+| `azure-kv:https://<vault>.vault.azure.net/keys/<name>` | `AZURE_ACCESS_TOKEN`, or managed identity |
+
+**Changing the KEK.** Set `MCP_FORGE_KMS` to the new KEK and `MCP_FORGE_KMS_PREVIOUS` to the old one,
+then restart. The worker rewraps every workspace key under the new KEK when it starts (and checks
+daily); once its log says the keys were rewrapped, remove `MCP_FORGE_KMS_PREVIOUS` and retire the
+old KEK. A key rotated inside Vault, Google Cloud KMS or AWS KMS needs no change here.
+
+**Rotating a workspace's key.** `POST /operator/v1/tenants/{tenant}/rotate-key` (`tenants:write`)
+gives the workspace a new data key and reseals every stored secret under it. The old key is kept
+as the previous one until the next rotation, so nodes that still had it cached keep working.
+
+**Secret versions.** Replacing a secret keeps the value it replaced for 7 days.
+`GET /operator/v1/tenants/{tenant}/secrets/{name}/versions` lists the kept versions (never values),
+and `POST …/secrets/{name}/restore` makes the previous value active again as a new version, so a
+restore can itself be undone. Workspace admins can do the same from the portal's Secrets page.
+
 ## Not in this preview
 
 OAuth sign-in for upstream APIs (authorization code), editing template instances from the portal
 (administrators can set secrets and switch tools, not change variables or overrides), staged or
 canary template rollouts, approvals answered from another node (an approval is asked in the
-caller's own MCP session), and resuming an interrupted stream on another node.
+caller's own MCP session), resuming an interrupted stream on another node, usage-based limits or invoices (usage is reported,
+not enforced or billed), and metrics or traces per tenant.
