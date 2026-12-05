@@ -10,6 +10,7 @@ pub mod limits;
 pub mod oidc;
 pub mod policy;
 pub mod redis;
+pub mod rollout;
 #[cfg(feature = "pg")]
 pub mod rotation;
 pub mod sealing;

@@ -1106,9 +1106,30 @@
                     "type": "string",
                     "enum": [
                       "manual",
-                      "auto"
+                      "auto",
+                      "staged"
                     ],
                     "default": "manual"
+                  },
+                  "stage": {
+                    "type": "object",
+                    "description": "Required with staged rollout: tenants updated before promotion",
+                    "additionalProperties": false,
+                    "properties": {
+                      "canaries": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Tenant slugs"
+                      },
+                      "percent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Share of other tenants, by sha256(template_id ‖ tenant_id) mod 100"
+                      }
+                    }
                   }
                 }
               }
@@ -1631,7 +1652,7 @@
     },
     "/operator/v1/templates/{template}/rollout": {
       "get": {
-        "summary": "Rollout status: the latest published version, instances per version, and whether a rollout is running",
+        "summary": "Rollout status: the latest published version, instances per version, and whether a rollout is running; with staged rollout, `stage` gives canaries, percent, promoted_version and phase (canary or everyone)",
         "x-scope": "templates:read",
         "security": [
           {
@@ -2861,6 +2882,38 @@
             "$ref": "#/components/responses/Error"
           },
           "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/templates/{template}/rollout/promote": {
+      "parameters": [],
+      "post": {
+        "summary": "Send a staged template's latest published version to every instance following it",
+        "x-scope": "templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the template, with promoted_version"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "500": {

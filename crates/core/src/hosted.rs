@@ -217,6 +217,36 @@ pub enum Rollout {
     Manual,
     /// Publishing updates every instance in the background.
     Auto,
+    /// Publishing updates the template's stage (canary tenants and a share
+    /// of the rest) first; everyone else once the version is promoted.
+    Staged,
+}
+
+/// Who gets a staged template's new version before it is promoted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stage {
+    /// Tenant slugs updated first.
+    #[serde(default)]
+    pub canaries: Vec<String>,
+    /// Share of the other tenants (0 to 100), picked by a stable hash.
+    #[serde(default)]
+    pub percent: u8,
+}
+
+impl Stage {
+    pub fn validate(&self) -> Result<(), ValidationErrors> {
+        let mut errs = ValidationErrors::default();
+        if self.percent > 100 {
+            errs.push("stage.percent", "must be 0 to 100");
+        }
+        for (i, c) in self.canaries.iter().enumerate() {
+            if validate_tenant_slug(c).is_err() {
+                errs.push(format!("stage.canaries[{i}]"), "isn't a workspace slug");
+            }
+        }
+        errs.into_result()
+    }
 }
 
 impl Rollout {
@@ -224,6 +254,7 @@ impl Rollout {
         match self {
             Rollout::Manual => "manual",
             Rollout::Auto => "auto",
+            Rollout::Staged => "staged",
         }
     }
 }
@@ -234,6 +265,7 @@ impl FromStr for Rollout {
         match s {
             "manual" => Ok(Rollout::Manual),
             "auto" => Ok(Rollout::Auto),
+            "staged" => Ok(Rollout::Staged),
             other => Err(format!("unknown rollout `{other}`")),
         }
     }
@@ -247,6 +279,10 @@ pub struct Template {
     pub name: String,
     pub description: Option<String>,
     pub rollout: Rollout,
+    /// With `staged` rollout.
+    pub stage: Option<Stage>,
+    /// The newest version a staged rollout has been promoted to everyone.
+    pub promoted_version: Option<i32>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

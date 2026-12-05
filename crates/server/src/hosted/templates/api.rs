@@ -34,6 +34,7 @@ pub fn router() -> Router<HostedState> {
             post(publish),
         )
         .route("/templates/{template}/rollout", get(rollout_status))
+        .route("/templates/{template}/rollout/promote", post(promote))
         .route("/tenants/{tenant}/projects/{project}/update", post(update))
         .route(
             "/tenants/{tenant}/projects/{project}/instance",
@@ -52,6 +53,7 @@ struct CreateBody {
     description: Option<String>,
     #[serde(default)]
     rollout: Rollout,
+    stage: Option<forge_core::Stage>,
 }
 
 async fn create(
@@ -60,6 +62,24 @@ async fn create(
     Json(b): Json<CreateBody>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("templates:write")?;
+    match (&b.rollout, &b.stage) {
+        (Rollout::Staged, Some(st)) => st.validate()?,
+        (Rollout::Staged, None) => {
+            return Err(forge_core::ValidationErrors::single(
+                "stage",
+                "a staged rollout needs { canaries, percent }",
+            )
+            .into())
+        }
+        (_, Some(_)) => {
+            return Err(forge_core::ValidationErrors::single(
+                "stage",
+                "only a staged rollout has a stage",
+            )
+            .into())
+        }
+        (_, None) => {}
+    }
     let t = s
         .store
         .operator()
@@ -68,6 +88,7 @@ async fn create(
             name: b.name,
             description: b.description,
             rollout: b.rollout,
+            stage: b.stage,
         })
         .await?;
     tracing::info!(template = %t.slug, by = %op.name, "template created");
@@ -183,11 +204,47 @@ async fn rollout_status(
         .into_iter()
         .map(|(v, n)| (v.to_string(), n))
         .collect();
+    let stage = t
+        .stage
+        .as_ref()
+        .filter(|_| t.rollout == Rollout::Staged)
+        .map(|st| {
+            let everyone = matches!((t.promoted_version, latest), (Some(p), Some(l)) if p >= l);
+            json!({
+                "canaries": st.canaries,
+                "percent": st.percent,
+                "promoted_version": t.promoted_version,
+                "phase": if everyone { "everyone" } else { "canary" },
+            })
+        });
     Ok(Json(json!({
         "latest": latest,
         "instances": counts,
         "running": s.rollouts.is_running(t.id),
+        "stage": stage,
     })))
+}
+
+/// Sends a staged template's latest published version to everyone.
+async fn promote(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(tpl): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("templates:write")?;
+    let store = s.store.operator();
+    let t = store.get_template(&tpl).await?;
+    if t.rollout != Rollout::Staged {
+        return Err(StoreError::Conflict("only a staged rollout can be promoted".into()).into());
+    }
+    let latest = store
+        .latest_published(t.id)
+        .await?
+        .ok_or_else(|| StoreError::Conflict("no version is published yet".into()))?;
+    let t = store.promote_template(t.id, latest.version).await?;
+    tracing::info!(template = %t.slug, version = latest.version, by = %op.name, "staged rollout promoted");
+    super::rollout::trigger(&s, t.id);
+    Ok(Json(json!(t)))
 }
 
 /// `POST /tenants/{t}/projects` with `template`: a new project made from a

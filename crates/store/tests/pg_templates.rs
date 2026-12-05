@@ -17,6 +17,7 @@ async fn template(store: &Store, rollout: Rollout) -> forge_core::Template {
             name: "CRM".into(),
             description: None,
             rollout,
+            stage: None,
         })
         .await
         .unwrap()

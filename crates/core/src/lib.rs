@@ -48,7 +48,7 @@ pub use graphql::{schema_for_type, GraphqlOperation, GraphqlSpec, GraphqlVar};
 pub use hosted::{
     logo_type, normalize_custom_domain, validate_tenant_slug, AdminAuditEntry, Branding,
     Capabilities, EgressMode, EgressRule, Identity, Instance, InstanceUpdate, Limits, Member,
-    MemberRole, OAuthPolicy, Rollout, Template, TemplateVersion, Tenant, TenantPolicy,
+    MemberRole, OAuthPolicy, Rollout, Stage, Template, TemplateVersion, Tenant, TenantPolicy,
     TenantStatus, VersionStatus, MAX_LOGO_BYTES, MAX_TENANT_DOMAINS, MAX_TENANT_RESPONSE_BYTES,
 };
 pub use identity::{AssertionClaims, IdentityFuture, IdentitySigner};

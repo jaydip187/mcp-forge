@@ -21,10 +21,19 @@ pub struct NewTemplate {
     pub name: String,
     pub description: Option<String>,
     pub rollout: Rollout,
+    pub stage: Option<forge_core::Stage>,
 }
 
 fn rollout(s: &str) -> Result<Rollout, StoreError> {
     s.parse().map_err(StoreError::Corrupt)
+}
+
+/// An instance row with its tenant's slug (staged rollouts).
+#[derive(sqlx::FromRow)]
+struct StagedRow {
+    #[sqlx(flatten)]
+    row: InstanceRow,
+    tenant_slug: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -34,6 +43,8 @@ struct TemplateRow {
     name: String,
     description: Option<String>,
     rollout: String,
+    stage: Option<serde_json::Value>,
+    promoted_version: Option<i32>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -47,13 +58,20 @@ impl TryFrom<TemplateRow> for Template {
             name: r.name,
             description: r.description,
             rollout: rollout(&r.rollout)?,
+            stage: r
+                .stage
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| StoreError::Corrupt(format!("template stage: {e}")))?,
+            promoted_version: r.promoted_version,
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
     }
 }
 
-const TEMPLATE_COLUMNS: &str = "id, slug, name, description, rollout, created_at, updated_at";
+const TEMPLATE_COLUMNS: &str =
+    "id, slug, name, description, rollout, stage, promoted_version, created_at, updated_at";
 
 #[derive(sqlx::FromRow)]
 struct VersionRow {
@@ -179,18 +197,25 @@ impl OperatorStore {
             name: t.name.trim().to_owned(),
             description: t.description.clone(),
             rollout: t.rollout,
+            stage: t.stage.clone(),
+            promoted_version: None,
             created_at: ts,
             updated_at: ts,
         };
         sqlx::query(
-            "INSERT INTO templates (id, slug, name, description, rollout, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            "INSERT INTO templates (id, slug, name, description, rollout, stage, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(tpl.id.to_string())
         .bind(&tpl.slug)
         .bind(&tpl.name)
         .bind(&tpl.description)
         .bind(tpl.rollout.as_str())
+        .bind(
+            tpl.stage
+                .as_ref()
+                .map(|st| serde_json::to_value(st).expect("a stage serializes")),
+        )
         .bind(ts)
         .bind(ts)
         .execute(self.pool())
@@ -379,6 +404,55 @@ impl OperatorStore {
             Ok((i.tenant_id, i))
         })
         .collect()
+    }
+
+    pub async fn staged_instances_behind(
+        &self,
+        template_id: Uuid,
+        version: i32,
+    ) -> Result<Vec<(TenantId, String, Instance)>, StoreError> {
+        let cols = INSTANCE_COLUMNS
+            .split(", ")
+            .map(|c| format!("i.{}", c.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        sqlx::query_as::<_, StagedRow>(&format!(
+            "SELECT {cols}, t.slug AS tenant_slug FROM template_instances i \
+             JOIN templates tp ON tp.id = i.template_id \
+             JOIN tenants t ON t.id = i.tenant_id \
+             WHERE i.template_id = $1 AND i.version < $2 \
+               AND COALESCE(i.rollout, tp.rollout) = 'staged' AND t.status = 'active' \
+             ORDER BY i.created_at, i.id"
+        ))
+        .bind(template_id.to_string())
+        .bind(version)
+        .fetch_all(self.pool())
+        .await?
+        .into_iter()
+        .map(|r| {
+            let i: Instance = r.row.try_into()?;
+            Ok((i.tenant_id, r.tenant_slug, i))
+        })
+        .collect()
+    }
+
+    /// Marks `version` of a staged template as promoted to everyone.
+    pub async fn promote_template(
+        &self,
+        template_id: Uuid,
+        version: i32,
+    ) -> Result<Template, StoreError> {
+        sqlx::query_as::<_, TemplateRow>(&format!(
+            "UPDATE templates SET promoted_version = $2, updated_at = $3 WHERE id = $1 \
+             RETURNING {TEMPLATE_COLUMNS}"
+        ))
+        .bind(template_id.to_string())
+        .bind(version)
+        .bind(now())
+        .fetch_optional(self.pool())
+        .await?
+        .ok_or(StoreError::NotFound("template"))?
+        .try_into()
     }
 }
 

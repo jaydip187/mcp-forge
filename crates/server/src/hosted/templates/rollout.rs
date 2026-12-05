@@ -307,7 +307,20 @@ pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreErro
     let Some(latest) = op.latest_published(template_id).await? else {
         return Ok(());
     };
-    let behind = op.instances_behind(template_id, latest.version).await?;
+    let mut behind = op.instances_behind(template_id, latest.version).await?;
+    // Staged: the stage first; everyone once this version is promoted.
+    let staged = op
+        .staged_instances_behind(template_id, latest.version)
+        .await?;
+    if !staged.is_empty() {
+        let tpl = op.get_template(&template_id.to_string()).await?;
+        let promoted = tpl.promoted_version.is_some_and(|p| p >= latest.version);
+        let stage = tpl.stage.unwrap_or_default();
+        behind.extend(staged.into_iter().filter_map(|(tenant, slug, inst)| {
+            (promoted || forge_hosted::rollout::in_stage(template_id, tenant.0, &slug, &stage))
+                .then_some((tenant, inst))
+        }));
+    }
     if behind.is_empty() {
         return Ok(());
     }

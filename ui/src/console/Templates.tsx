@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Loaded, when } from "@/portal/pages/common";
 import type { ConsoleClient } from "./client";
 import { errText, useOp } from "./useOp";
+import { stageLine, type RolloutStage } from "./stage";
 
 interface Template {
   id: string;
@@ -69,7 +70,7 @@ export function TemplatePage({ client, slug }: { client: ConsoleClient; slug: st
   const base = `/templates/${encodeURIComponent(slug)}`;
   const t = useOp<Template>(client, base);
   const versions = useOp<Version[]>(client, `${base}/versions`);
-  const rollout = useOp<{ latest: number | null; instances: Record<string, number>; running: boolean }>(client, `${base}/rollout`);
+  const rollout = useOp<{ latest: number | null; instances: Record<string, number>; running: boolean; stage: RolloutStage | null }>(client, `${base}/rollout`);
   const [doc, setDoc] = useState("");
   const [label, setLabel] = useState("");
 
@@ -103,6 +104,16 @@ export function TemplatePage({ client, slug }: { client: ConsoleClient; slug: st
                   <Badge variant="outline" className="ml-2">
                     Rolling out
                   </Badge>
+                )}
+                {r.stage && (
+                  <span className="mt-2 flex items-center gap-3">
+                    <span className="text-muted-foreground">{stageLine(r.stage)}</span>
+                    {r.stage.phase === "canary" && r.latest !== null && (
+                      <Button size="sm" onClick={() => run("POST", `${base}/rollout/promote`, undefined, `v${r.latest} promoted to everyone`)}>
+                        Promote
+                      </Button>
+                    )}
+                  </span>
                 )}
               </p>
             )}
