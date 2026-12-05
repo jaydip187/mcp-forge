@@ -41,6 +41,7 @@ struct Inner {
     codes: Mutex<HashMap<String, Issued>>,
     /// What the last authorize request asked for.
     last_authorize: Mutex<HashMap<String, String>>,
+    jwks_fetches: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -63,6 +64,7 @@ impl MockIdp {
             user: Mutex::default(),
             codes: Mutex::default(),
             last_authorize: Mutex::default(),
+            jwks_fetches: Default::default(),
         });
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
@@ -72,6 +74,36 @@ impl MockIdp {
             .with_state(inner.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         Self { inner, addr }
+    }
+
+    /// A JWT with `claims`, signed with this provider's published key.
+    pub fn mint(&self, claims: &Value) -> String {
+        self.mint_with(
+            &json!({ "alg": "ES256", "kid": "test-key", "typ": "JWT" }),
+            claims,
+        )
+    }
+
+    /// A JWT with any header (the signature is ES256 whatever it says).
+    pub fn mint_with(&self, header: &Value, claims: &Value) -> String {
+        let input = format!(
+            "{}.{}",
+            B64.encode(header.to_string()),
+            B64.encode(claims.to_string())
+        );
+        let sig = self
+            .inner
+            .key
+            .sign(&SystemRandom::new(), input.as_bytes())
+            .unwrap();
+        format!("{input}.{}", B64.encode(sig.as_ref()))
+    }
+
+    /// How many times the key set was fetched.
+    pub fn jwks_fetches(&self) -> usize {
+        self.inner
+            .jwks_fetches
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn issuer(&self) -> String {
@@ -105,6 +137,8 @@ async fn discovery(State(s): State<Arc<Inner>>) -> Json<Value> {
 }
 
 async fn jwks(State(s): State<Arc<Inner>>) -> Json<Value> {
+    s.jwks_fetches
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let p = s.key.public_key().as_ref();
     Json(json!({ "keys": [{
         "kty": "EC", "crv": "P-256", "kid": "test-key", "alg": "ES256", "use": "sig",

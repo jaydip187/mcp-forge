@@ -126,7 +126,12 @@ async fn resource_document(s: &HostedState, tenant: &Tenant, origin: &str, slug:
     match s.store.tenant(tenant.id).get_project_by_slug(slug).await {
         Ok(_) => Json(json!({
             "resource": format!("{origin}/mcp/{slug}"),
-            "authorization_servers": [origin],
+            // The operator's own authorization server comes first.
+            "authorization_servers": s
+                .external_as
+                .as_ref()
+                .map(|e| vec![e.cfg.issuer.clone(), origin.to_owned()])
+                .unwrap_or_else(|| vec![origin.to_owned()]),
             "bearer_methods_supported": ["header"],
             "scopes_supported": ["mcp"],
             "resource_name": format!("{} · {slug}", tenant.name),

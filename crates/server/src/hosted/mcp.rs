@@ -226,7 +226,17 @@ async fn serve_traced(
         .unwrap_or_default()
         .to_owned();
     let ts = state.store.tenant(tenant.id);
-    let scope = if secret.starts_with(forge_store::ACCESS_PREFIX) {
+    let external = state
+        .external_as
+        .as_ref()
+        .filter(|_| super::external_as::looks_like_jwt(&secret));
+    let scope = if let Some(ext) = external {
+        match super::external_as::scope(&state, ext, &tenant, &origin, slug, &ts, &secret).await {
+            Ok(Some(s)) => s,
+            Ok(None) => return deny(&metadata),
+            Err(e) => return internal(&e, "accepting an external token"),
+        }
+    } else if secret.starts_with(forge_store::ACCESS_PREFIX) {
         match oauth_scope(&state, &tenant, slug, &ts, &secret).await {
             Ok(Some(s)) => s,
             Ok(None) => return deny(&metadata),
@@ -318,9 +328,15 @@ async fn oauth_scope(
 /// from the operator's own IdP keep the bare `sub`; anyone else (embed
 /// sign-ins, whose subject a tenant chooses) is `{issuer}|{sub}`, so they
 /// can never pass for someone at the real IdP.
-fn upstream_subject(state: &HostedState, issuer: &str, subject: &str) -> String {
-    match state.oidc.as_ref() {
-        Some(o) if o.issuer == issuer => subject.to_owned(),
-        _ => format!("{issuer}|{subject}"),
+pub(crate) fn upstream_subject(state: &HostedState, issuer: &str, subject: &str) -> String {
+    let trusted = state.oidc.as_ref().is_some_and(|o| o.issuer == issuer)
+        || state
+            .external_as
+            .as_ref()
+            .is_some_and(|e| e.cfg.issuer == issuer);
+    if trusted {
+        subject.to_owned()
+    } else {
+        format!("{issuer}|{subject}")
     }
 }

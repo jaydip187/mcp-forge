@@ -68,7 +68,28 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
             .clone()
             .filter(|u| !u.trim().is_empty())
             .unwrap_or_else(|| forge_exec_http::DEFAULT_USER_AGENT.into()),
+        external_as: external_as_config(args)?,
     })
+}
+
+fn external_as_config(
+    args: &HostedArgs,
+) -> anyhow::Result<Option<super::external_as::ExternalAsConfig>> {
+    let set = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty());
+    let Some(issuer) = set(&args.external_as_issuer) else {
+        return Ok(None);
+    };
+    let issuer = issuer.trim_end_matches('/').to_owned();
+    let jwks_url = set(&args.external_as_jwks_url)
+        .unwrap_or_else(|| format!("{issuer}/.well-known/jwks.json"));
+    url::Url::parse(&jwks_url)
+        .map_err(|e| anyhow::anyhow!("MCP_FORGE_EXTERNAL_AS_JWKS_URL: {e}"))?;
+    Ok(Some(super::external_as::ExternalAsConfig {
+        issuer,
+        jwks_url,
+        tenant_claim: set(&args.external_as_tenant_claim).unwrap_or_else(|| "tenant".into()),
+        email_claim: set(&args.external_as_email_claim).unwrap_or_else(|| "email".into()),
+    }))
 }
 
 /// Checks the database roles and schema.
@@ -199,6 +220,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         let bus = changes.clone();
         r.listen_changes(move |project| bus.notify_local(project), shutdown.clone());
     }
+    let external_as = cfg
+        .external_as
+        .clone()
+        .map(|c| Arc::new(super::external_as::ExternalAs::new(c)));
     Ok(HostedState {
         oidc,
         redis,
@@ -224,6 +249,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         call_writer: Arc::new(std::sync::Mutex::new(Some(call_writer))),
         mcp: Arc::default(),
         rollouts: Arc::default(),
+        external_as,
         domains: Arc::default(),
     })
 }

@@ -5,6 +5,7 @@
 pub mod branding;
 pub mod connections;
 pub mod domains;
+pub mod external_as;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
@@ -140,6 +141,19 @@ pub struct HostedArgs {
     /// User-Agent on every upstream request (default `mcp-forge/{version}`).
     #[arg(long, env = "MCP_FORGE_USER_AGENT")]
     pub user_agent: Option<String>,
+    /// An external authorization server whose JWTs MCP clients may present
+    /// (its `iss`). Off when unset.
+    #[arg(long, env = "MCP_FORGE_EXTERNAL_AS_ISSUER")]
+    pub external_as_issuer: Option<String>,
+    /// Its key set; default `{issuer}/.well-known/jwks.json`.
+    #[arg(long, env = "MCP_FORGE_EXTERNAL_AS_JWKS_URL")]
+    pub external_as_jwks_url: Option<String>,
+    /// The claim naming the tenant slug (default `tenant`).
+    #[arg(long, env = "MCP_FORGE_EXTERNAL_AS_TENANT_CLAIM")]
+    pub external_as_tenant_claim: Option<String>,
+    /// The claim holding the person's email (default `email`).
+    #[arg(long, env = "MCP_FORGE_EXTERNAL_AS_EMAIL_CLAIM")]
+    pub external_as_email_claim: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -162,6 +176,7 @@ pub struct HostedConfig {
     pub doh_url: String,
     /// Sent upstream as the User-Agent.
     pub user_agent: String,
+    pub external_as: Option<external_as::ExternalAsConfig>,
 }
 
 impl std::fmt::Debug for HostedConfig {
@@ -216,6 +231,8 @@ pub struct HostedState {
     pub signer: Arc<forge_hosted::identity::Signer>,
     /// Which tenant each verified custom domain serves.
     pub domains: Arc<domains::Domains>,
+    /// The operator's own authorization server, when configured.
+    pub external_as: Option<Arc<external_as::ExternalAs>>,
 }
 
 /// Everything hosted mode serves; any other path is 404.

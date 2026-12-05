@@ -76,6 +76,10 @@ impl Hosted {
             kms_previous: vec![],
             doh_url: None,
             user_agent: None,
+            external_as_issuer: None,
+            external_as_jwks_url: None,
+            external_as_tenant_claim: None,
+            external_as_email_claim: None,
         };
         let mut args = args;
         change(&mut args);

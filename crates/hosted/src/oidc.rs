@@ -151,17 +151,9 @@ fn str_claim<'a>(c: &'a Value, name: &str) -> Option<&'a str> {
     c.get(name).and_then(Value::as_str)
 }
 
-/// Checks an ID token: the signature against `jwks`, then `iss`, `aud`
-/// (a string or an array containing `audience`), `exp`/`iat` (60 s skew),
-/// `nonce` and a non-empty `sub`. `now` is Unix seconds.
-pub fn verify_id_token(
-    token: &str,
-    jwks: &Jwks,
-    issuer: &str,
-    audience: &str,
-    nonce: &str,
-    now: i64,
-) -> Result<IdClaims, IdTokenError> {
+/// The claims of `token` once its RS256 or ES256 signature checks out
+/// against `jwks` (any other algorithm is refused first).
+fn signed_claims(token: &str, jwks: &Jwks) -> Result<Value, IdTokenError> {
     let mut parts = token.split('.');
     let (Some(h), Some(p), Some(s), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -182,7 +174,67 @@ pub fn verify_id_token(
     let input_len = h.len() + 1 + p.len();
     check_signature(key, alg, &token.as_bytes()[..input_len], &sig)?;
 
-    let c: Value = serde_json::from_slice(&b64(p)?).map_err(|_| IdTokenError::Malformed)?;
+    serde_json::from_slice(&b64(p)?).map_err(|_| IdTokenError::Malformed)
+}
+
+/// Checks an access-token JWT from the operator's authorization server:
+/// the signature, `iss`, `aud` (a string or an array holding any of
+/// `audiences`), `exp` (required), `nbf` and `iat` (60 s skew) and a
+/// non-empty `sub`. Returns all the claims. `now` is Unix seconds.
+pub fn verify_access_jwt(
+    token: &str,
+    jwks: &Jwks,
+    issuer: &str,
+    audiences: &[String],
+    now: i64,
+) -> Result<Value, IdTokenError> {
+    let c = signed_claims(token, jwks)?;
+    if str_claim(&c, "iss") != Some(issuer) {
+        return Err(IdTokenError::Claims("iss"));
+    }
+    let fits = |v: &Value| v.as_str().is_some_and(|a| audiences.iter().any(|x| x == a));
+    let aud_ok = match c.get("aud") {
+        Some(Value::Array(a)) => a.iter().any(fits),
+        Some(v) => fits(v),
+        None => false,
+    };
+    if !aud_ok {
+        return Err(IdTokenError::Claims("aud"));
+    }
+    match c.get("exp").and_then(Value::as_i64) {
+        Some(exp) if exp + SKEW > now => {}
+        _ => return Err(IdTokenError::Claims("exp")),
+    }
+    if c.get("nbf")
+        .and_then(Value::as_i64)
+        .is_some_and(|nbf| nbf > now + SKEW)
+    {
+        return Err(IdTokenError::Claims("nbf"));
+    }
+    if c.get("iat")
+        .and_then(Value::as_i64)
+        .is_some_and(|iat| iat > now + SKEW)
+    {
+        return Err(IdTokenError::Claims("iat"));
+    }
+    if str_claim(&c, "sub").is_none_or(|s| s.is_empty()) {
+        return Err(IdTokenError::Claims("sub"));
+    }
+    Ok(c)
+}
+
+/// Checks an ID token: the signature against `jwks`, then `iss`, `aud`
+/// (a string or an array containing `audience`), `exp`/`iat` (60 s skew),
+/// `nonce` and a non-empty `sub`. `now` is Unix seconds.
+pub fn verify_id_token(
+    token: &str,
+    jwks: &Jwks,
+    issuer: &str,
+    audience: &str,
+    nonce: &str,
+    now: i64,
+) -> Result<IdClaims, IdTokenError> {
+    let c = signed_claims(token, jwks)?;
     if str_claim(&c, "iss") != Some(issuer) {
         return Err(IdTokenError::Claims("iss"));
     }
