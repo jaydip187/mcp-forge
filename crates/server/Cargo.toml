@@ -64,3 +64,7 @@ base64 = "0.22"
 # Released with cargo-dist even though it isn't published to crates.io.
 [package.metadata.dist]
 dist = true
+
+[[example]]
+name = "loadgen"
+required-features = ["hosted"]
