@@ -195,8 +195,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         node_id,
         register_limits: Arc::default(),
         webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
-        signer,
-        exec: Executors::hosted(secrets.clone()).with_gate(gate),
+        signer: signer.clone(),
+        exec: Executors::hosted(secrets.clone())
+            .with_gate(gate)
+            .with_identity(signer.clone()),
         limits,
         store,
         changes,

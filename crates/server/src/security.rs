@@ -199,6 +199,7 @@ async fn mcp_access(state: &AppState, mut req: Request, next: Next) -> Response 
                 req.extensions_mut().insert(forge_mcp::KeyScope {
                     name: format!("{} (sign-in)", g.client_name),
                     tools: None,
+                    person: None,
                 });
                 next.run(req).await
             }
@@ -225,6 +226,7 @@ async fn mcp_access(state: &AppState, mut req: Request, next: Next) -> Response 
                 req.extensions_mut().insert(forge_mcp::KeyScope {
                     name: k.name,
                     tools: k.tools,
+                    person: None,
                 });
                 next.run(req).await
             }

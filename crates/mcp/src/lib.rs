@@ -126,6 +126,8 @@ pub struct Executors {
     /// Admits tool calls and lowers their limits (hosted mode); none
     /// self-hosted.
     pub gate: Option<Arc<dyn CallGate>>,
+    /// Signs identity assertions (hosted mode); none self-hosted.
+    pub identity: Option<Arc<dyn forge_core::IdentitySigner>>,
 }
 
 /// Holds what a running tool call took (a concurrency slot) until dropped.
@@ -160,6 +162,7 @@ impl Executors {
             nosql: NosqlExecutor::new(secrets),
             approvals: approvals::Approvals::default(),
             gate: None,
+            identity: None,
         }
     }
 
@@ -179,7 +182,14 @@ impl Executors {
             nosql: NosqlExecutor::new(secrets).with_host_check(public_hosts_only()),
             approvals: approvals::Approvals::default(),
             gate: None,
+            identity: None,
         }
+    }
+
+    /// Signs identity assertions for tools that send them.
+    pub fn with_identity(mut self, signer: Arc<dyn forge_core::IdentitySigner>) -> Self {
+        self.identity = Some(signer);
+        self
     }
 
     /// Checks every tool call with `gate` first.
@@ -744,6 +754,27 @@ pub struct KeyScope {
     pub name: String,
     /// `None` = every tool agents can see.
     pub tools: Option<Vec<String>>,
+    /// The signed-in person behind the connection (OAuth sign-in, hosted
+    /// mode); `None` for access keys.
+    pub person: Option<Person>,
+}
+
+/// Who a hosted MCP connection acts for, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    /// The identity's id in mcp-forge (stable per issuer and subject).
+    pub identity_id: Uuid,
+    /// The subject at the identity provider.
+    pub subject: String,
+    pub email: Option<String>,
+    pub tenant_id: Uuid,
+    pub tenant: String,
+    pub project: String,
+}
+
+/// The error for a tool that needs a person, called with an access key.
+pub fn needs_person_error(tool: &str) -> String {
+    format!("tool `{tool}` needs a signed-in person: connect with OAuth sign-in, not an access key")
 }
 
 impl KeyScope {
@@ -947,10 +978,59 @@ async fn execute(
         None => None,
     };
     let outcome = match auth.as_ref() {
+        Some(a) if a.kind.needs_person() => match assertion(exec, a, tool, caller).await {
+            Ok(jwt) => exec.http.execute_with_token(spec, a, &jwt, args).await,
+            Err(e) => Err(e),
+        },
         Some(a) if a.kind.is_oauth() => oauth::execute(store, &exec.http, spec, a, args).await,
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
+}
+
+/// The caller's person, or the error for a call without one.
+fn person<'a>(caller: &'a Caller, tool: &ToolDef) -> Result<&'a Person, ExecError> {
+    caller
+        .key
+        .as_ref()
+        .and_then(|k| k.person.as_ref())
+        .ok_or_else(|| ExecError::Config(needs_person_error(&tool.name)))
+}
+
+/// A signed identity assertion for this call.
+async fn assertion(
+    exec: &Executors,
+    cfg: &forge_core::AuthConfig,
+    tool: &ToolDef,
+    caller: &Caller,
+) -> Result<String, ExecError> {
+    let forge_core::AuthKind::IdentityAssertion {
+        audience, ttl_secs, ..
+    } = &cfg.kind
+    else {
+        return Err(ExecError::Config(format!(
+            "auth config `{}` isn't an identity assertion",
+            cfg.name
+        )));
+    };
+    let signer = exec.identity.as_ref().ok_or_else(|| {
+        ExecError::Config("identity assertions are only available in hosted mode".into())
+    })?;
+    let p = person(caller, tool)?;
+    let claims = forge_core::AssertionClaims {
+        audience: audience.clone(),
+        ttl_secs: *ttl_secs,
+        subject: p.subject.clone(),
+        email: p.email.clone(),
+        tenant: p.tenant.clone(),
+        tenant_id: p.tenant_id,
+        project: p.project.clone(),
+        tool: tool.name.clone(),
+    };
+    signer.assertion(&claims).await.map_err(|e| {
+        tracing::error!(error = %e, "could not sign an identity assertion");
+        ExecError::Config("could not sign the identity assertion; see server logs".into())
+    })
 }
 
 /// Refuses database hosts that are, or resolve to, private or internal

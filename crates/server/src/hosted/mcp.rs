@@ -219,7 +219,7 @@ async fn serve_traced(
         .to_owned();
     let ts = state.store.tenant(tenant.id);
     let scope = if secret.starts_with(forge_store::ACCESS_PREFIX) {
-        match oauth_scope(&ts, &secret).await {
+        match oauth_scope(&state, &tenant, slug, &ts, &secret).await {
             Ok(Some(s)) => s,
             Ok(None) => return deny(&metadata),
             Err(e) => return internal(&e, "looking up OAuth token"),
@@ -231,6 +231,7 @@ async fn serve_traced(
                 KeyScope {
                     name: k.name,
                     tools: k.tools,
+                    person: None,
                 },
             ),
             Ok(_) => return deny(&metadata),
@@ -270,6 +271,9 @@ async fn serve_traced(
 /// grant must exist here and its person must still be a member who may
 /// use that project.
 async fn oauth_scope(
+    state: &HostedState,
+    tenant: &Tenant,
+    project_slug: &str,
     ts: &forge_store::TenantStore,
     token: &str,
 ) -> Result<Option<(uuid::Uuid, KeyScope)>, StoreError> {
@@ -280,13 +284,24 @@ async fn oauth_scope(
         return Ok(None);
     };
     match ts.member_by_identity(subject).await? {
-        Some(m) if m.can_use(g.project_id) => Ok(Some((
-            g.project_id,
-            KeyScope {
-                name: format!("oauth:{}", g.client_name),
-                tools: None,
-            },
-        ))),
+        Some(m) if m.can_use(g.project_id) => {
+            let identity = state.store.operator().get_identity(subject).await?;
+            Ok(Some((
+                g.project_id,
+                KeyScope {
+                    name: format!("oauth:{}", g.client_name),
+                    tools: None,
+                    person: Some(forge_mcp::Person {
+                        identity_id: identity.id,
+                        subject: identity.subject,
+                        email: identity.email.or(m.email),
+                        tenant_id: tenant.id.0,
+                        tenant: tenant.slug.clone(),
+                        project: project_slug.to_owned(),
+                    }),
+                },
+            )))
+        }
         _ => Ok(None),
     }
 }

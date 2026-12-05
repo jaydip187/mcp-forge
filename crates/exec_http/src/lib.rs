@@ -199,8 +199,9 @@ impl HttpExecutor {
         self.execute_inner(spec, auth, None, args).await
     }
 
-    /// Like [`execute`](Self::execute) for OAuth2 configs: `token` is the
-    /// access token to send as a bearer token.
+    /// Like [`execute`](Self::execute) for OAuth2 configs (`token` is the
+    /// access token, sent as a bearer token) and identity assertions
+    /// (`token` is the signed JWT).
     pub async fn execute_with_token(
         &self,
         spec: &HttpSpec,
@@ -322,6 +323,27 @@ impl HttpExecutor {
             })?;
             headers.insert(AUTHORIZATION, sensitive(&format!("Bearer {token}"))?);
             secrets_used.push(token.to_owned());
+        } else if let Some(AuthKind::IdentityAssertion { header, .. }) = auth.map(|c| &c.kind) {
+            let cfg = auth.expect("matched");
+            let jwt = oauth_token.ok_or_else(|| {
+                ExecError::Config(format!(
+                    "auth config `{}` needs a signed identity assertion",
+                    cfg.name
+                ))
+            })?;
+            secrets_used.push(jwt.to_owned());
+            if header.eq_ignore_ascii_case("authorization") {
+                headers.insert(AUTHORIZATION, sensitive(&format!("Bearer {jwt}"))?);
+            } else {
+                let n = HeaderName::from_bytes(header.as_bytes()).map_err(|_| {
+                    ExecError::Config(format!("auth header name `{header}` is invalid"))
+                })?;
+                headers.insert(n, sensitive(jwt)?);
+                // The tenant's service credential goes along.
+                let secret = self.resolve_secret(cfg).await?;
+                headers.insert(AUTHORIZATION, sensitive(&format!("Bearer {secret}"))?);
+                secrets_used.push(secret);
+            }
         } else if let Some(cfg) = auth {
             let secret = self.resolve_secret(cfg).await?;
             match &cfg.kind {
@@ -334,7 +356,8 @@ impl HttpExecutor {
                     secrets_used.push(token);
                 }
                 AuthKind::OAuth2ClientCredentials { .. }
-                | AuthKind::OAuth2AuthorizationCode { .. } => unreachable!("handled above"),
+                | AuthKind::OAuth2AuthorizationCode { .. }
+                | AuthKind::IdentityAssertion { .. } => unreachable!("handled above"),
                 AuthKind::ApiKey { location, name } => match location {
                     ApiKeyLocation::Header => {
                         let n = HeaderName::from_bytes(name.as_bytes()).map_err(|_| {

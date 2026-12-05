@@ -80,7 +80,9 @@ impl Hosted {
         let mut state = startup::prepare(&args).await.unwrap();
         if open_egress {
             let gate = state.exec.gate.clone().unwrap();
-            state.exec = forge_mcp::Executors::new(state.secrets.clone()).with_gate(gate);
+            state.exec = forge_mcp::Executors::new(state.secrets.clone())
+                .with_gate(gate)
+                .with_identity(state.signer.clone());
             state.webhooks = std::sync::Arc::new(mcp_forge::hosted::webhooks::WebhookSender::new(
                 Default::default(),
             ));

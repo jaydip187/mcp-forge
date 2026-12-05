@@ -63,9 +63,36 @@ pub enum AuthKind {
         #[serde(default)]
         client_auth: OAuthClientAuth,
     },
+    /// A short-lived JWT naming the signed-in person, signed by the
+    /// operator and verifiable against `/.well-known/jwks.json` (hosted
+    /// mode). Sent in `header`; unless that is `Authorization`, the
+    /// config's secret also goes as `Authorization: Bearer <secret>`.
+    IdentityAssertion {
+        #[serde(default = "default_identity_header")]
+        header: String,
+        audience: String,
+        #[serde(default = "default_identity_ttl")]
+        ttl_secs: u32,
+    },
+}
+
+/// The header an identity assertion goes in by default.
+pub const DEFAULT_IDENTITY_HEADER: &str = "X-Forge-Identity";
+
+fn default_identity_header() -> String {
+    DEFAULT_IDENTITY_HEADER.to_owned()
+}
+
+fn default_identity_ttl() -> u32 {
+    60
 }
 
 impl AuthKind {
+    /// Whether calls need a signed-in person behind them.
+    pub fn needs_person(&self) -> bool {
+        matches!(self, AuthKind::IdentityAssertion { .. })
+    }
+
     pub fn is_oauth(&self) -> bool {
         matches!(
             self,
@@ -140,6 +167,21 @@ impl AuthConfigInput {
                 check_oauth_url(&mut errs, "kind.auth_url", auth_url);
                 check_oauth_url(&mut errs, "kind.token_url", token_url);
                 check_oauth_common(&mut errs, client_id, scopes);
+            }
+            AuthKind::IdentityAssertion {
+                header,
+                audience,
+                ttl_secs,
+            } => {
+                if !is_http_token(header) {
+                    errs.push("kind.header", "must be a header name");
+                }
+                if audience.trim().is_empty() || audience.len() > 512 {
+                    errs.push("kind.audience", "must be 1 to 512 characters");
+                }
+                if !(30..=300).contains(ttl_secs) {
+                    errs.push("kind.ttl_secs", "must be 30 to 300 seconds");
+                }
             }
         }
         errs.into_result()
