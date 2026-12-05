@@ -58,6 +58,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::templates::api::router())
         .merge(super::people_api::router())
+        .merge(super::usage_api::router())
 }
 
 /// An operator API failure, in the API's error shape.

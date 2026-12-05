@@ -30,6 +30,7 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "members:write",
     "grants:write",
     "audit:read",
+    "usage:read",
 ];
 const SHOWN_CHARS: usize = 14;
 

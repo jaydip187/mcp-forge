@@ -16,6 +16,7 @@ pub mod signin;
 pub mod startup;
 pub mod templates;
 mod ui;
+mod usage_api;
 
 use std::sync::Arc;
 use std::time::Duration;
