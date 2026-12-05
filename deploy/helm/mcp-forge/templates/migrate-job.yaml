@@ -1,0 +1,31 @@
+# Runs migrations as the schema owner before every install and upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "mcp-forge.fullname" . }}-migrate
+  labels:
+    {{- include "mcp-forge.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-forge.selector" (dict "root" . "role" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "mcp-forge.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate"]
+          env:
+            {{- include "mcp-forge.secretEnv" (dict "env" "MCP_FORGE_MIGRATE_DATABASE_URL" "ref" .Values.secrets.migrateDatabaseUrl) | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}

@@ -1,0 +1,55 @@
+{{- range $role := list "api" "worker" }}
+{{- $v := index $.Values $role }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcp-forge.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "mcp-forge.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  {{- if not (and (eq $role "api") $v.autoscaling.enabled) }}
+  replicas: {{ $v.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "mcp-forge.selector" (dict "root" $ "role" $role) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcp-forge.selector" (dict "root" $ "role" $role) | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "mcp-forge.serviceAccount" $ }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      # Long MCP streams get time to finish on rollouts.
+      terminationGracePeriodSeconds: {{ eq $role "api" | ternary 60 30 }}
+      containers:
+        - name: mcp-forge
+          image: {{ include "mcp-forge.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: ["serve", "--mode", "hosted", "--role", {{ $role | quote }}]
+          env:
+            {{- include "mcp-forge.env" $ | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 7410
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+{{- end }}

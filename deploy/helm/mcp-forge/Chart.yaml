@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mcp-forge
+description: mcp-forge in hosted mode — api and worker nodes on Postgres and Redis.
+type: application
+version: 0.1.0
+appVersion: "0.2.0"

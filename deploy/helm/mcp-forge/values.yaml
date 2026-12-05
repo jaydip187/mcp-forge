@@ -1,0 +1,105 @@
+image:
+  repository: ghcr.io/jaydip187/mcp-forge
+  # Defaults to the chart's appVersion. Build with FEATURES=hosted.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Tenants are <tenant>.<baseDomain>; the operator console is on the base domain.
+baseDomain: mcp.example.com
+publicScheme: https
+# portal | console+portal | none
+ui: portal
+# A KMS URI: aws-kms:<key ARN> in production (local:<file> needs a mounted key).
+kms: ""
+callLogRetentionDays: 30
+purgeGraceDays: 30
+# Addresses (comma-separated IPs or CIDRs) whose X-Forwarded-For is
+# believed: the ingress controller's pods.
+trustedProxies: ""
+# Extra environment for both roles, e.g. RUST_LOG.
+extraEnv: []
+
+# Existing Secrets (this chart creates none). Each entry: Secret name and key.
+secrets:
+  databaseUrl: { name: mcp-forge-db, key: app-url }
+  operatorDatabaseUrl: { name: mcp-forge-db, key: operator-url }
+  # Owner URL for migrations (the pre-install/pre-upgrade hook Job).
+  migrateDatabaseUrl: { name: mcp-forge-db, key: owner-url }
+  redisUrl: { name: mcp-forge-redis, key: url }
+  bootstrapToken: { name: mcp-forge-operator, key: bootstrap-token }
+  # Leave name empty to run without people sign-in.
+  oidcClientSecret: { name: "", key: client-secret }
+
+oidc:
+  issuer: ""
+  clientId: ""
+
+api:
+  replicas: 3
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    minAvailable: 2
+
+worker:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  pdb:
+    minAvailable: 1
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  className: nginx
+  # Merged over the defaults: sticky MCP sessions and long-lived streams.
+  annotations: {}
+  tls:
+    enabled: true
+    # A wildcard certificate for *.<baseDomain> and <baseDomain>.
+    secretName: mcp-forge-tls
+
+# Egress for tool calls: everything public, except the cluster, the VPC
+# and cloud metadata. Postgres, Redis, KMS and DNS are allowed explicitly.
+networkPolicy:
+  enabled: false
+  # Where Postgres and Redis live (CIDRs), and the KMS endpoint's range.
+  allowCIDRs: []
+  allowPorts: [5432, 6379, 443]
+  denyCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.169.254/32
+  # Ingress controller pods allowed to reach the api.
+  ingressFrom:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ingress-nginx
+
+serviceAccount:
+  create: true
+  # e.g. eks.amazonaws.com/role-arn for aws-kms.
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }

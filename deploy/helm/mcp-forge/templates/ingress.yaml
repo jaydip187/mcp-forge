@@ -1,0 +1,37 @@
+{{- if .Values.ingress.enabled }}
+{{- $defaults := dict
+  "nginx.ingress.kubernetes.io/upstream-hash-by" "$http_mcp_session_id"
+  "nginx.ingress.kubernetes.io/proxy-buffering" "off"
+  "nginx.ingress.kubernetes.io/proxy-read-timeout" "3600"
+  "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "mcp-forge.fullname" . }}
+  labels:
+    {{- include "mcp-forge.labels" . | nindent 4 }}
+  annotations:
+    {{- toYaml (merge (deepCopy .Values.ingress.annotations) $defaults) | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - secretName: {{ .Values.ingress.tls.secretName }}
+      hosts:
+        - {{ .Values.baseDomain | quote }}
+        - {{ printf "*.%s" .Values.baseDomain | quote }}
+  {{- end }}
+  rules:
+    {{- range $host := list .Values.baseDomain (printf "*.%s" .Values.baseDomain) }}
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "mcp-forge.fullname" $ }}
+                port:
+                  name: http
+    {{- end }}
+{{- end }}

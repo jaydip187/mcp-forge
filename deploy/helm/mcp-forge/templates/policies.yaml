@@ -1,0 +1,51 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "mcp-forge.fullname" . }}
+  labels:
+    {{- include "mcp-forge.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- range $role := list "api" "worker" }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "mcp-forge.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "mcp-forge.labels" $ | nindent 4 }}
+spec:
+  minAvailable: {{ (index $.Values $role).pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "mcp-forge.selector" (dict "root" $ "role" $role) | nindent 6 }}
+{{- end }}
+{{- with .Values.api.autoscaling }}
+{{- if .enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "mcp-forge.fullname" $ }}-api
+  labels:
+    {{- include "mcp-forge.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "mcp-forge.fullname" $ }}-api
+  minReplicas: {{ .minReplicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}
