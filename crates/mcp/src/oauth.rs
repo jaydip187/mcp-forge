@@ -13,11 +13,17 @@ use uuid::Uuid;
 use crate::Executors;
 
 /// Who a token is for: the signed-in person (hosted per-person
-/// connections) and the tool asking (for messages).
+/// connections, token exchange) and the tool asking.
 #[derive(Debug, Clone, Copy)]
 pub struct Who<'a> {
-    pub person: Option<Uuid>,
+    pub person: Option<&'a crate::Person>,
     pub tool: &'a str,
+}
+
+impl Who<'_> {
+    fn id(&self) -> Option<Uuid> {
+        self.person.map(|p| p.identity_id)
+    }
 }
 
 fn store_error(e: forge_store::StoreError) -> ExecError {
@@ -50,8 +56,29 @@ pub async fn access_token(
                 return Err(ExecError::Config(crate::needs_person_error(who.tool)));
             }
             http.tokens()
-                .get_or_fetch_for(cfg, who.person, stale, || async {
-                    stored_or_refreshed(store, http, vault, cfg, who.person, stale).await
+                .get_or_fetch_for(cfg, who.id(), stale, || async {
+                    stored_or_refreshed(store, http, vault, cfg, who.id(), stale).await
+                })
+                .await
+        }
+        AuthKind::OAuth2TokenExchange {
+            token_url,
+            subject_audience,
+            ..
+        } => {
+            let aud = subject_audience.as_deref().unwrap_or(token_url);
+            // Checked before anything is signed or sent.
+            if exec.identity.is_none() {
+                return Err(crate::not_hosted());
+            }
+            let person = who
+                .person
+                .ok_or_else(|| ExecError::Config(crate::needs_person_error(who.tool)))?;
+            let subject = crate::mint(exec, aud, 60, person, who.tool).await?;
+            http.tokens()
+                .get_or_fetch_for(cfg, who.id(), stale, || async {
+                    let t = http.token_exchange(cfg, &subject).await?;
+                    Ok((t.access_token, t.expires_at))
                 })
                 .await
         }

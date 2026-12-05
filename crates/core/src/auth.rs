@@ -74,6 +74,25 @@ pub enum AuthKind {
         #[serde(default = "default_identity_ttl")]
         ttl_secs: u32,
     },
+    /// OAuth 2.0 token exchange (RFC 8693, hosted mode): the signed-in
+    /// person's identity assertion is traded at `token_url` for an access
+    /// token for the upstream, cached per person.
+    #[serde(rename = "oauth2_token_exchange")]
+    OAuth2TokenExchange {
+        token_url: String,
+        client_id: String,
+        /// Sent as `audience`: the upstream the token is for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audience: Option<String>,
+        #[serde(default)]
+        scopes: Vec<String>,
+        #[serde(default)]
+        client_auth: OAuthClientAuth,
+        /// `aud` of the assertion sent as subject token; `token_url` when
+        /// unset.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subject_audience: Option<String>,
+    },
 }
 
 /// The header an identity assertion goes in by default.
@@ -90,13 +109,19 @@ fn default_identity_ttl() -> u32 {
 impl AuthKind {
     /// Whether calls need a signed-in person behind them.
     pub fn needs_person(&self) -> bool {
-        matches!(self, AuthKind::IdentityAssertion { .. })
+        matches!(
+            self,
+            AuthKind::IdentityAssertion { .. } | AuthKind::OAuth2TokenExchange { .. }
+        )
     }
 
+    /// Whether calls carry an OAuth access token mcp-forge obtains.
     pub fn is_oauth(&self) -> bool {
         matches!(
             self,
-            AuthKind::OAuth2ClientCredentials { .. } | AuthKind::OAuth2AuthorizationCode { .. }
+            AuthKind::OAuth2ClientCredentials { .. }
+                | AuthKind::OAuth2AuthorizationCode { .. }
+                | AuthKind::OAuth2TokenExchange { .. }
         )
     }
 }
@@ -167,6 +192,27 @@ impl AuthConfigInput {
                 check_oauth_url(&mut errs, "kind.auth_url", auth_url);
                 check_oauth_url(&mut errs, "kind.token_url", token_url);
                 check_oauth_common(&mut errs, client_id, scopes);
+            }
+            AuthKind::OAuth2TokenExchange {
+                token_url,
+                client_id,
+                audience,
+                scopes,
+                subject_audience,
+                ..
+            } => {
+                check_oauth_url(&mut errs, "kind.token_url", token_url);
+                check_oauth_common(&mut errs, client_id, scopes);
+                for (field, v) in [
+                    ("kind.audience", audience),
+                    ("kind.subject_audience", subject_audience),
+                ] {
+                    if v.as_ref()
+                        .is_some_and(|a| a.trim().is_empty() || a.len() > 512)
+                    {
+                        errs.push(field, "must be 1 to 512 characters; omit it instead");
+                    }
+                }
             }
             AuthKind::IdentityAssertion {
                 header,

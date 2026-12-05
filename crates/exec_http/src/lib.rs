@@ -357,6 +357,7 @@ impl HttpExecutor {
                 }
                 AuthKind::OAuth2ClientCredentials { .. }
                 | AuthKind::OAuth2AuthorizationCode { .. }
+                | AuthKind::OAuth2TokenExchange { .. }
                 | AuthKind::IdentityAssertion { .. } => unreachable!("handled above"),
                 AuthKind::ApiKey { location, name } => match location {
                     ApiKeyLocation::Header => {

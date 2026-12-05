@@ -369,3 +369,27 @@ async fn client_credentials_token_is_cached() {
         assert_eq!(run["response"]["status"], 200, "{run}");
     }
 }
+
+#[tokio::test]
+async fn person_kinds_are_hosted_only() {
+    let h = Harness::start().await;
+    for kind in [
+        json!({ "type": "identity_assertion", "audience": "https://api.example.com" }),
+        json!({
+            "type": "oauth2_token_exchange",
+            "token_url": format!("{}/token", h.provider.uri()),
+            "client_id": "cid"
+        }),
+    ] {
+        let auth_id = h.auth(kind).await;
+        let tool_id = h.tool(&format!("t{}", rand_suffix()), &auth_id).await;
+        let run = h.run(&tool_id).await;
+        assert!(
+            run["error"]
+                .to_string()
+                .contains("only available in hosted mode"),
+            "{run}"
+        );
+    }
+    assert!(h.provider.received_requests().await.unwrap().is_empty());
+}

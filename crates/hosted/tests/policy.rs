@@ -226,3 +226,28 @@ fn auth_code_allowed_hosted_within_allowlist() {
     assert!(m.iter().any(|x| x.contains("auth_url")), "{m:?}");
     assert!(m.iter().any(|x| x.contains("token_url")), "{m:?}");
 }
+
+#[test]
+fn token_exchange_url_must_be_allowed() {
+    let mut p = TenantPolicy::default();
+    p.egress.mode = EgressMode::Allowlist;
+    p.egress.hosts = vec!["sts.example.com".into()];
+    let ex = |host: &str| -> AuthConfigInput {
+        serde_json::from_value(json!({
+            "name": "sts",
+            "kind": {
+                "type": "oauth2_token_exchange",
+                "token_url": format!("https://{host}/token"),
+                "client_id": "cid"
+            },
+            "secret_ref": "env:STS"
+        }))
+        .unwrap()
+    };
+    let mut ok = vec![ex("sts.example.com")];
+    assert!(check_bundle(&mut ok, &mut [], &mut [], &p, &BTreeSet::new()).is_ok());
+    let mut bad = vec![ex("sts.evil.com")];
+    let e = check_bundle(&mut bad, &mut [], &mut [], &p, &BTreeSet::new()).unwrap_err();
+    assert_eq!(e.len(), 1, "{:?}", messages(&e));
+    assert!(e[0].path.ends_with("kind.token_url"), "{:?}", messages(&e));
+}

@@ -137,6 +137,40 @@ impl HttpExecutor {
         self.token_request(cfg, &pairs, &[]).await
     }
 
+    /// Token exchange (RFC 8693): trades `subject_token` (a JWT naming the
+    /// person) for an access token.
+    pub async fn token_exchange(
+        &self,
+        cfg: &AuthConfig,
+        subject_token: &str,
+    ) -> Result<TokenResponse, ExecError> {
+        let AuthKind::OAuth2TokenExchange {
+            scopes, audience, ..
+        } = &cfg.kind
+        else {
+            return Err(ExecError::Config(format!(
+                "auth config `{}` doesn't use token exchange",
+                cfg.name
+            )));
+        };
+        let scope = scopes.join(" ");
+        let mut pairs = vec![
+            (
+                "grant_type",
+                "urn:ietf:params:oauth:grant-type:token-exchange",
+            ),
+            ("subject_token", subject_token),
+            ("subject_token_type", "urn:ietf:params:oauth:token-type:jwt"),
+        ];
+        if let Some(a) = audience {
+            pairs.push(("audience", a));
+        }
+        if !scope.is_empty() {
+            pairs.push(("scope", &scope));
+        }
+        self.token_request(cfg, &pairs, &[subject_token]).await
+    }
+
     /// Authorization code grant: trades the code from the callback for tokens.
     pub async fn exchange_code(
         &self,
@@ -183,6 +217,12 @@ impl HttpExecutor {
                 ..
             }
             | AuthKind::OAuth2AuthorizationCode {
+                token_url,
+                client_id,
+                client_auth,
+                ..
+            }
+            | AuthKind::OAuth2TokenExchange {
                 token_url,
                 client_id,
                 client_auth,

@@ -346,3 +346,171 @@ async fn upstream_oauth_is_per_person() {
         "only Alice's call went out"
     );
 }
+
+/// Tenant `slug` whose tool `list_orders` gets its token by exchanging the
+/// person's assertion at `upstream`'s token endpoint (RFC 8693).
+async fn setup_exchange(h: &Hosted, slug: &str, upstream: &MockServer) -> TenantId {
+    let t = h
+        .ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": slug, "name": slug }),
+        )
+        .await;
+    let tid = TenantId(t["id"].as_str().unwrap().parse().unwrap());
+    let bundle = json!({
+        "version": 1,
+        "auth_configs": [{
+            "name": "sts",
+            "kind": {
+                "type": "oauth2_token_exchange",
+                "token_url": format!("{}/token", upstream.uri()),
+                "client_id": "forge",
+                "audience": "https://api.example.com",
+                "scopes": ["orders:read"]
+            },
+            "secret_ref": "env:STS_SECRET"
+        }],
+        "tools": [{
+            "name": "list_orders", "description": "List my orders",
+            "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": "/orders" },
+            "auth": "sts"
+        }]
+    })
+    .to_string();
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
+    )
+    .await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{slug}/secrets/STS_SECRET"),
+        json!({ "value": "sts-client-secret" }),
+    )
+    .await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{slug}/projects/shop/tools/list_orders"),
+        json!({ "enabled": true }),
+    )
+    .await;
+    let n = std::sync::atomic::AtomicUsize::new(0);
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(move |_: &wiremock::Request| {
+            let i = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": format!("exchanged-{i}"),
+                "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+                "token_type": "Bearer",
+                "expires_in": 300
+            }))
+        })
+        .mount(upstream)
+        .await;
+    tid
+}
+
+fn form_field(body: &[u8], k: &str) -> Option<String> {
+    url::form_urlencoded::parse(body)
+        .find(|(n, _)| n == k)
+        .map(|(_, v)| v.into_owned())
+}
+
+#[tokio::test]
+async fn token_exchange_sends_assertion_and_uses_result() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let u = upstream().await;
+    let tid = setup_exchange(&h, "umbrella", &u).await;
+    let alice = signed_in(&h, tid, "idp|alice-x", "alice@umbrella.test").await;
+    let bob = signed_in(&h, tid, "idp|bob-x", "bob@umbrella.test").await;
+    let c = h.connect("umbrella", "shop", &alice).await;
+    for _ in 0..2 {
+        let (is_error, text) = call(&c, "list_orders").await;
+        assert!(!is_error, "{text}");
+    }
+    c.cancel().await.unwrap();
+
+    let reqs = u.received_requests().await.unwrap();
+    let tokens: Vec<_> = reqs.iter().filter(|r| r.url.path() == "/token").collect();
+    assert_eq!(tokens.len(), 1, "the exchanged token is cached");
+    let b = &tokens[0].body;
+    assert_eq!(
+        form_field(b, "grant_type").as_deref(),
+        Some("urn:ietf:params:oauth:grant-type:token-exchange")
+    );
+    assert_eq!(
+        form_field(b, "subject_token_type").as_deref(),
+        Some("urn:ietf:params:oauth:token-type:jwt")
+    );
+    assert_eq!(
+        form_field(b, "audience").as_deref(),
+        Some("https://api.example.com")
+    );
+    assert_eq!(form_field(b, "scope").as_deref(), Some("orders:read"));
+    assert_eq!(form_field(b, "client_id").as_deref(), Some("forge"));
+    assert_eq!(
+        form_field(b, "client_secret").as_deref(),
+        Some("sts-client-secret")
+    );
+    let claims = verify(&h, &form_field(b, "subject_token").unwrap()).await;
+    assert_eq!(claims["sub"], "idp|alice-x");
+    assert_eq!(claims["aud"], format!("{}/token", u.uri()));
+    assert_eq!(claims["tool"], "list_orders");
+    let orders: Vec<_> = reqs.iter().filter(|r| r.url.path() == "/orders").collect();
+    assert_eq!(orders.len(), 2);
+    assert!(orders
+        .iter()
+        .all(|r| r.headers["authorization"] == "Bearer exchanged-1"));
+
+    // Bob gets his own exchange, never Alice's token.
+    let c = h.connect("umbrella", "shop", &bob).await;
+    let (is_error, text) = call(&c, "list_orders").await;
+    c.cancel().await.unwrap();
+    assert!(!is_error, "{text}");
+    let reqs = u.received_requests().await.unwrap();
+    let tokens: Vec<_> = reqs.iter().filter(|r| r.url.path() == "/token").collect();
+    assert_eq!(tokens.len(), 2);
+    assert_eq!(
+        verify(&h, &form_field(&tokens[1].body, "subject_token").unwrap()).await["sub"],
+        "idp|bob-x"
+    );
+    assert_eq!(
+        reqs.last().unwrap().headers["authorization"],
+        "Bearer exchanged-2"
+    );
+}
+
+#[tokio::test]
+async fn token_exchange_needs_a_person() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let u = upstream().await;
+    setup_exchange(&h, "hooli", &u).await;
+    let key = h
+        .ok(
+            Method::POST,
+            "/tenants/hooli/projects/shop/keys",
+            json!({ "name": "agent" }),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = h.connect("hooli", "shop", &key).await;
+    let (is_error, text) = call(&c, "list_orders").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(
+        text.contains(
+            "tool `list_orders` needs a signed-in person: connect with OAuth sign-in, not an access key"
+        ),
+        "{text}"
+    );
+    assert!(u.received_requests().await.unwrap().is_empty());
+}

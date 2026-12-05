@@ -84,7 +84,8 @@ pub fn check_bundle(
                     &mut push,
                 );
             }
-            AuthKind::OAuth2ClientCredentials { token_url, .. } => allows(
+            AuthKind::OAuth2ClientCredentials { token_url, .. }
+            | AuthKind::OAuth2TokenExchange { token_url, .. } => allows(
                 format!("auth_configs[{i}].kind.token_url"),
                 token_url,
                 &mut push,

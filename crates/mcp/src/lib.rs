@@ -991,29 +991,25 @@ async fn execute(
         None => None,
     };
     let outcome = match auth.as_ref() {
-        Some(a) if a.kind.needs_person() => match assertion(exec, a, tool, caller).await {
-            Ok(jwt) => exec.http.execute_with_token(spec, a, &jwt, args).await,
-            Err(e) => Err(e),
-        },
         Some(a) if a.kind.is_oauth() => {
             let who = oauth::Who {
-                person: person_id(caller),
+                person: caller_person(caller),
                 tool: &tool.name,
             };
             oauth::execute(store, exec, spec, a, who, args).await
         }
+        Some(a) if a.kind.needs_person() => match assertion(exec, a, tool, caller).await {
+            Ok(jwt) => exec.http.execute_with_token(spec, a, &jwt, args).await,
+            Err(e) => Err(e),
+        },
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
 }
 
-/// The identity behind the call, if a person signed in.
-fn person_id(caller: &Caller) -> Option<Uuid> {
-    caller
-        .key
-        .as_ref()
-        .and_then(|k| k.person.as_ref())
-        .map(|p| p.identity_id)
+/// The person behind the call, if one signed in.
+fn caller_person(caller: &Caller) -> Option<&Person> {
+    caller.key.as_ref().and_then(|k| k.person.as_ref())
 }
 
 /// The caller's person, or the error for a call without one.
@@ -1041,19 +1037,35 @@ async fn assertion(
             cfg.name
         )));
     };
-    let signer = exec.identity.as_ref().ok_or_else(|| {
-        ExecError::Config("identity assertions are only available in hosted mode".into())
-    })?;
+    if exec.identity.is_none() {
+        return Err(not_hosted());
+    }
     let p = person(caller, tool)?;
+    mint(exec, audience, *ttl_secs, p, &tool.name).await
+}
+
+fn not_hosted() -> ExecError {
+    ExecError::Config("identity assertions are only available in hosted mode".into())
+}
+
+/// Signs an assertion naming `p` for `audience`.
+pub(crate) async fn mint(
+    exec: &Executors,
+    audience: &str,
+    ttl_secs: u32,
+    p: &Person,
+    tool: &str,
+) -> Result<String, ExecError> {
+    let signer = exec.identity.as_ref().ok_or_else(not_hosted)?;
     let claims = forge_core::AssertionClaims {
-        audience: audience.clone(),
-        ttl_secs: *ttl_secs,
+        audience: audience.to_owned(),
+        ttl_secs,
         subject: p.subject.clone(),
         email: p.email.clone(),
         tenant: p.tenant.clone(),
         tenant_id: p.tenant_id,
         project: p.project.clone(),
-        tool: tool.name.clone(),
+        tool: tool.to_owned(),
     };
     signer.assertion(&claims).await.map_err(|e| {
         tracing::error!(error = %e, "could not sign an identity assertion");
@@ -1151,7 +1163,7 @@ async fn run_graphql(
 ) -> Result<ToolRun, StoreError> {
     use forge_exec_http::graphql::{read_response, GraphqlResult};
     let who = oauth::Who {
-        person: person_id(caller),
+        person: caller_person(caller),
         tool: &tool.name,
     };
     let auth = match spec.auth_ref {
