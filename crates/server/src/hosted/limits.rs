@@ -1,7 +1,7 @@
 //! Each tenant's limits applied to its MCP requests and tool calls.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use forge_core::{Limits, Lru, TenantId, ToolDef};
 use forge_exec_http::CallLimits;
@@ -80,11 +80,13 @@ impl HostedGate {
             },
         );
         self.limits
-            .check_tool_call(t.id, t.updated_at, &l, Instant::now())
+            .check_tool_call_shared(t.id, t.updated_at, &l)
+            .await
             .map_err(rate_limited_text)?;
         let slot = self
             .limits
-            .try_slot(t.id, t.updated_at, &l)
+            .slot_shared(t.id, t.updated_at, &l)
+            .await
             .ok_or_else(|| TOO_MANY_RUNNING.to_owned())?;
         Ok(CallPermit::holding(slot))
     }

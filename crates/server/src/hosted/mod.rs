@@ -92,6 +92,10 @@ pub struct HostedArgs {
         value_parser = ["portal", "console+portal", "none"]
     )]
     pub ui: String,
+    /// Redis for running several nodes as one (shared limits, change
+    /// fan-out, MCP sessions). Without it each node keeps its own.
+    #[arg(long, env = "MCP_FORGE_REDIS_URL", hide_env_values = true)]
+    pub redis_url: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -145,6 +149,10 @@ pub struct HostedState {
     /// The operator's identity provider; without it only embed links sign
     /// people in.
     pub oidc: Option<Arc<signin::Oidc>>,
+    /// Shared state across nodes, when `MCP_FORGE_REDIS_URL` is set.
+    pub redis: Option<forge_hosted::redis::Redis>,
+    /// This process, among the nodes sharing Redis.
+    pub node_id: String,
     /// `/oauth/register` rate limits.
     pub register_limits: Arc<oauth::RegisterLimits>,
 }
@@ -221,10 +229,15 @@ async fn livez() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok" }))
 }
 
-/// The database answers.
+/// The database answers (and how Redis is).
 async fn healthz(State(state): State<HostedState>) -> Response {
+    // Redis away is degraded, not down: nodes fall back to their own limits.
+    let redis = match &state.redis {
+        None => "off",
+        Some(r) => r.health().await.as_str(),
+    };
     match state.store.ping().await {
-        Ok(()) => Json(json!({ "status": "ok" })).into_response(),
+        Ok(()) => Json(json!({ "status": "ok", "redis": redis })).into_response(),
         Err(e) => {
             tracing::error!(error = %e, "health check failed");
             (

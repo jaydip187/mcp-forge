@@ -7,6 +7,7 @@ pub mod keys;
 pub mod limits;
 pub mod oidc;
 pub mod policy;
+pub mod redis;
 pub mod sealing;
 #[cfg(feature = "pg")]
 pub mod secrets;

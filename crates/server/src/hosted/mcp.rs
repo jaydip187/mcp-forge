@@ -216,12 +216,11 @@ async fn serve(
     };
     // After the key: requests that can't authenticate don't spend the
     // tenant's budget.
-    if let Err(wait) = state.limits.check_request(
-        tenant.id,
-        tenant.updated_at,
-        &tenant.policy.limits,
-        std::time::Instant::now(),
-    ) {
+    if let Err(wait) = state
+        .limits
+        .check_request_shared(tenant.id, tenant.updated_at, &tenant.policy.limits)
+        .await
+    {
         let mut r = error(
             StatusCode::TOO_MANY_REQUESTS,
             "rate_limited",

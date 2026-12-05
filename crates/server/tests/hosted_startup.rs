@@ -145,3 +145,39 @@ async fn sqlite_driver_refused_in_hosted_executor() {
         assert_eq!(e, "this database driver isn't available in hosted mode");
     }
 }
+
+async fn health(app: &axum::Router) -> serde_json::Value {
+    use tower::ServiceExt;
+    let req = axum::http::Request::builder()
+        .uri("/healthz")
+        .header("host", "mcp.test")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn healthz_reports_redis() {
+    let Some((mut a, _k)) = args().await else {
+        return;
+    };
+    let app = router(startup::prepare(&a).await.unwrap());
+    assert_eq!(health(&app).await["redis"], "off");
+    // Unreachable Redis: still healthy, reported degraded.
+    a.redis_url = Some("redis://127.0.0.1:1".into());
+    let app = router(startup::prepare(&a).await.unwrap());
+    let h = health(&app).await;
+    assert_eq!(
+        (h["status"].as_str(), h["redis"].as_str()),
+        (Some("ok"), Some("degraded")),
+        "{h}"
+    );
+    a.redis_url = Some("not a url".into());
+    let err = startup::prepare(&a).await.err().expect("bad URL refused");
+    assert!(err.to_string().contains("MCP_FORGE_REDIS_URL"), "{err}");
+}

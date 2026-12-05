@@ -69,6 +69,7 @@ impl Hosted {
             oidc_scopes: None,
             trusted_proxies: vec!["127.0.0.1".parse().unwrap()],
             ui: "console+portal".into(),
+            redis_url: None,
         };
         let mut args = args;
         change(&mut args);

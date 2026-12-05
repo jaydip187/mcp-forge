@@ -7,6 +7,8 @@ use chrono::{DateTime, Utc};
 use forge_core::{Limits, Lru, TenantId};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::redis::Redis;
+
 /// Generic cell rate algorithm: `burst` at once, then one per interval.
 #[derive(Debug)]
 pub struct RateLimiter {
@@ -62,6 +64,8 @@ struct Entry {
 /// `cap` tenants (least recently used go; they start fresh).
 pub struct TenantLimits {
     inner: Mutex<Lru<TenantId, Entry>>,
+    /// Shares the limits across nodes; the local ones are the fallback.
+    redis: Option<Redis>,
 }
 
 impl std::fmt::Debug for TenantLimits {
@@ -83,6 +87,7 @@ impl TenantLimits {
     pub fn new(cap: usize) -> Self {
         Self {
             inner: Mutex::new(Lru::new(cap)),
+            redis: None,
         }
     }
 
@@ -145,5 +150,114 @@ impl TenantLimits {
     ) -> Option<OwnedSemaphorePermit> {
         let sem = self.with(t, version, l, |e| e.slots.clone());
         sem.try_acquire_owned().ok()
+    }
+}
+
+/// A running tool call's slot: this node's permit and, with Redis, the
+/// tenant-wide lease. Dropping it gives both back.
+pub struct Slot {
+    _local: OwnedSemaphorePermit,
+    lease: Option<(Redis, String, String)>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Some((redis, key, member)) = self.lease.take() {
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                rt.spawn(async move { redis.release(&key, &member).await });
+            }
+        }
+    }
+}
+
+/// Extra time a lease outlives the longest allowed call.
+const LEASE_GRACE: Duration = Duration::from_secs(5);
+
+impl TenantLimits {
+    /// Shares these limits with every node on `redis`.
+    pub fn with_redis(mut self, redis: Redis) -> Self {
+        self.redis = Some(redis);
+        self
+    }
+
+    async fn shared_rate(
+        &self,
+        key: String,
+        interval: Duration,
+        burst: u32,
+        local: impl FnOnce() -> Result<(), Duration>,
+    ) -> Result<(), Duration> {
+        let Some(r) = &self.redis else {
+            return local();
+        };
+        match r.gcra(&key, interval, burst).await {
+            Ok(v) => v,
+            Err(e) => {
+                r.degraded("rate limit", &e);
+                local()
+            }
+        }
+    }
+
+    /// [`check_request`](Self::check_request) across every node.
+    pub async fn check_request_shared(
+        &self,
+        t: TenantId,
+        version: DateTime<Utc>,
+        l: &Limits,
+    ) -> Result<(), Duration> {
+        let interval = Duration::from_secs(1) / l.requests_per_sec.max(1);
+        self.shared_rate(format!("forge:t:{}:rl:req", t.0), interval, l.burst, || {
+            self.check_request(t, version, l, Instant::now())
+        })
+        .await
+    }
+
+    /// [`check_tool_call`](Self::check_tool_call) across every node.
+    pub async fn check_tool_call_shared(
+        &self,
+        t: TenantId,
+        version: DateTime<Utc>,
+        l: &Limits,
+    ) -> Result<(), Duration> {
+        let n = l.tool_calls_per_min.max(1);
+        let interval = Duration::from_secs(60) / n;
+        self.shared_rate(format!("forge:t:{}:rl:call", t.0), interval, n, || {
+            self.check_tool_call(t, version, l, Instant::now())
+        })
+        .await
+    }
+
+    /// A slot for a running call: this node's first, then the tenant-wide
+    /// lease. Without Redis (or while it is away) only this node's count.
+    pub async fn slot_shared(
+        &self,
+        t: TenantId,
+        version: DateTime<Utc>,
+        l: &Limits,
+    ) -> Option<Slot> {
+        let local = self.try_slot(t, version, l)?;
+        let Some(r) = &self.redis else {
+            return Some(Slot {
+                _local: local,
+                lease: None,
+            });
+        };
+        let key = format!("forge:t:{}:slots", t.0);
+        let ttl = Duration::from_millis(u64::from(l.max_timeout_ms)) + LEASE_GRACE;
+        match r.lease(&key, l.concurrent_calls.max(1), ttl).await {
+            Ok(Some(member)) => Some(Slot {
+                _local: local,
+                lease: Some((r.clone(), key, member)),
+            }),
+            Ok(None) => None,
+            Err(e) => {
+                r.degraded("concurrency lease", &e);
+                Some(Slot {
+                    _local: local,
+                    lease: None,
+                })
+            }
+        }
     }
 }

@@ -11,6 +11,7 @@ forge-store.workspace = true
 base64 = "0.22"
 chrono.workspace = true
 hex.workspace = true
+redis = { workspace = true, features = ["aio", "tokio-comp", "connection-manager", "script"] }
 reqwest.workspace = true
 ring.workspace = true
 serde.workspace = true

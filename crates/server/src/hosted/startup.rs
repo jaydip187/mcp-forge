@@ -110,7 +110,24 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     check(&store).await?;
     let deks = Arc::new(DekCache::new(provider, store.operator(), DEK_TTL));
     let secrets = Arc::new(SealedSecretResolver::new(store.clone(), deks.clone()));
-    let limits = Arc::new(forge_hosted::limits::TenantLimits::default());
+    let node_id = format!("n{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let redis = match &args.redis_url {
+        None => {
+            tracing::warn!(
+                "MCP_FORGE_REDIS_URL is not set: limits, tool-change notices and MCP sessions are per node; run one node or set it"
+            );
+            None
+        }
+        Some(u) => Some(
+            forge_hosted::redis::Redis::connect(u, &node_id)
+                .context("MCP_FORGE_REDIS_URL isn't a Redis URL")?,
+        ),
+    };
+    let mut limits = forge_hosted::limits::TenantLimits::default();
+    if let Some(r) = &redis {
+        limits = limits.with_redis(r.clone());
+    }
+    let limits = Arc::new(limits);
     let gate = Arc::new(super::limits::HostedGate::new(
         store.clone(),
         limits.clone(),
@@ -133,6 +150,8 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     };
     Ok(HostedState {
         oidc,
+        redis,
+        node_id,
         register_limits: Arc::default(),
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
