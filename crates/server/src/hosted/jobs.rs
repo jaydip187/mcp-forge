@@ -46,8 +46,28 @@ pub async fn roll_up_usage(state: &HostedState) -> Result<bool, StoreError> {
     .await
 }
 
+/// How often due webhook deliveries are sent.
+const WEBHOOKS_EVERY: Duration = Duration::from_secs(2);
+
 /// Starts the jobs; they stop with the node.
 pub fn spawn(state: &HostedState) {
+    let s = state.clone();
+    tokio::spawn(async move {
+        loop {
+            let st = s.clone();
+            let ran = run_locked(&s.store, "webhook-delivery", || async move {
+                super::webhooks::deliver_due(&st, chrono::Utc::now()).await;
+            })
+            .await;
+            if let Err(e) = ran {
+                tracing::error!(error = %e, "could not take the webhook delivery lock");
+            }
+            tokio::select! {
+                () = s.shutdown.cancelled() => break,
+                () = tokio::time::sleep(WEBHOOKS_EVERY) => {}
+            }
+        }
+    });
     let s = state.clone();
     tokio::spawn(async move {
         loop {

@@ -12,6 +12,7 @@ pub mod sealing;
 #[cfg(feature = "pg")]
 pub mod secrets;
 mod sigv4;
+pub mod webhooks;
 
 /// A boxed, sendable future (key providers are used as trait objects).
 pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;

@@ -31,6 +31,7 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "grants:write",
     "audit:read",
     "usage:read",
+    "webhooks:write",
 ];
 const SHOWN_CHARS: usize = 14;
 

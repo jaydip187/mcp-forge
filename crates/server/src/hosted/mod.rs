@@ -17,6 +17,7 @@ pub mod startup;
 pub mod templates;
 mod ui;
 mod usage_api;
+pub mod webhooks;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -183,6 +184,8 @@ pub struct HostedState {
     pub node_id: String,
     /// `/oauth/register` rate limits.
     pub register_limits: Arc<oauth::RegisterLimits>,
+    /// Sends operator webhooks (private addresses refused).
+    pub webhooks: Arc<webhooks::WebhookSender>,
 }
 
 /// Everything hosted mode serves; any other path is 404.

@@ -175,6 +175,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         redis,
         node_id,
         register_limits: Arc::default(),
+        webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
         store,

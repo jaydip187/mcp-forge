@@ -79,6 +79,9 @@ impl Hosted {
         if open_egress {
             let gate = state.exec.gate.clone().unwrap();
             state.exec = forge_mcp::Executors::new(state.secrets.clone()).with_gate(gate);
+            state.webhooks = std::sync::Arc::new(mcp_forge::hosted::webhooks::WebhookSender::new(
+                Default::default(),
+            ));
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

@@ -154,6 +154,8 @@ mod tools;
 #[cfg(feature = "pg")]
 mod usage;
 mod users;
+#[cfg(feature = "pg")]
+mod webhooks;
 
 pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
 pub use audit::MAX_AUDIT_PAGE;
@@ -184,6 +186,8 @@ pub use usage::{
     Granularity, UsageCursor, UsageQuery, UsageRow, LATENCY_BOUNDS_MS, MAX_USAGE_PAGE,
 };
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};
+#[cfg(feature = "pg")]
+pub use webhooks::{DueDelivery, WebhookEndpoint};
 
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
