@@ -12,6 +12,9 @@ use crate::sealing::{decrypt, encrypt};
 use crate::sigv4::{sign_post, Credentials, PostRequest};
 use crate::BoxFuture;
 
+mod cloud;
+pub use cloud::{AzureKeyVault, GcpKms, VaultTransit};
+
 /// Wraps and unwraps data keys.
 pub trait KeyProvider: Send + Sync {
     /// The wrapped key and the id of the KEK that wrapped it.
@@ -25,7 +28,7 @@ pub trait KeyProvider: Send + Sync {
 
 /// Bound into every wrapped data key, so a wrapped key can't be passed off
 /// as some other sealed value.
-const WRAP_AAD: &[u8] = b"mcp-forge data key v1";
+pub(crate) const WRAP_AAD: &[u8] = b"mcp-forge data key v1";
 
 /// A 32-byte KEK read from a local file (64 hex characters). For single
 /// node deployments and tests; production should use a KMS.
@@ -302,14 +305,25 @@ impl KeyProvider for Metered {
     }
 }
 
-/// The provider `MCP_FORGE_KMS` names: `local:/path/to/key` or
-/// `aws-kms:<key arn>`.
+/// The provider `MCP_FORGE_KMS` names: `local:/path/to/key`,
+/// `aws-kms:<key arn>`, `vault-transit:<addr>/<mount>/<key>`,
+/// `gcp-kms:projects/…/cryptoKeys/<key>` or
+/// `azure-kv:https://<vault>.vault.azure.net/keys/<name>`.
 pub fn key_provider_from_env(spec: &str) -> Result<Arc<dyn KeyProvider>, String> {
     if let Some(path) = spec.strip_prefix("local:") {
         Ok(Arc::new(LocalKek::from_file(Path::new(path))?))
     } else if let Some(arn) = spec.strip_prefix("aws-kms:") {
         Ok(Arc::new(AwsKms::new(arn)?))
+    } else if let Some(v) = spec.strip_prefix("vault-transit:") {
+        Ok(Arc::new(VaultTransit::new(v)?))
+    } else if let Some(k) = spec.strip_prefix("gcp-kms:") {
+        Ok(Arc::new(GcpKms::new(k)?))
+    } else if let Some(k) = spec.strip_prefix("azure-kv:") {
+        Ok(Arc::new(AzureKeyVault::new(k)?))
     } else {
-        Err("MCP_FORGE_KMS must start with local: or aws-kms:".into())
+        Err(
+            "MCP_FORGE_KMS must start with local:, aws-kms:, vault-transit:, gcp-kms: or azure-kv:"
+                .into(),
+        )
     }
 }
