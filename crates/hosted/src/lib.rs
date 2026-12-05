@@ -3,6 +3,8 @@
 
 #[cfg(feature = "pg")]
 pub mod dek;
+#[cfg(feature = "pg")]
+pub mod identity;
 pub mod keys;
 pub mod limits;
 pub mod oidc;

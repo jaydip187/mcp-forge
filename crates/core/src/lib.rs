@@ -12,6 +12,7 @@ mod context;
 mod db;
 mod graphql;
 mod hosted;
+mod identity;
 mod lint;
 mod lru;
 pub mod metrics;
@@ -49,6 +50,7 @@ pub use hosted::{
     Instance, InstanceUpdate, Limits, Member, MemberRole, OAuthPolicy, Rollout, Template,
     TemplateVersion, Tenant, TenantPolicy, TenantStatus, VersionStatus, MAX_TENANT_RESPONSE_BYTES,
 };
+pub use identity::{AssertionClaims, IdentityFuture, IdentitySigner};
 pub use lint::{lint_tool, project_score, LintFinding, Severity, ToolLint, LONG_RESPONSE_CHARS};
 pub use lru::Lru;
 pub use nosql::{

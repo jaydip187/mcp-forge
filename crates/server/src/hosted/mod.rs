@@ -2,6 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
+pub mod identity;
 pub mod jobs;
 pub mod limits;
 pub mod mcp;
@@ -197,6 +198,8 @@ pub struct HostedState {
     pub register_limits: Arc<oauth::RegisterLimits>,
     /// Sends operator webhooks (private addresses refused).
     pub webhooks: Arc<webhooks::WebhookSender>,
+    /// Signs identity assertions; its keys are the public JWKS.
+    pub signer: Arc<forge_hosted::identity::Signer>,
 }
 
 /// Everything hosted mode serves; any other path is 404.
@@ -218,6 +221,7 @@ pub fn router(state: HostedState) -> Router {
         .nest("/operator/v1", operator_api::router().route_layer(audit))
         .merge(signin::router())
         .merge(oauth::router())
+        .merge(identity::public_router())
         .merge(ui::router())
         .merge(portal_api::router().route_layer(audit_portal))
         .route_layer(axum::middleware::from_fn(metrics::count_request))

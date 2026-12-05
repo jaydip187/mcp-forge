@@ -127,6 +127,11 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         .await
         .context("connecting to Postgres")?;
     check(&store).await?;
+    let signer = Arc::new(forge_hosted::identity::Signer::new(
+        store.operator(),
+        provider.clone(),
+        format!("{}://{}", cfg.public_scheme, cfg.base_domain),
+    ));
     let deks = Arc::new(DekCache::new(provider, store.operator(), DEK_TTL));
     let secrets = Arc::new(SealedSecretResolver::new(store.clone(), deks.clone()));
     let node_id = format!("n{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
@@ -190,6 +195,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         node_id,
         register_limits: Arc::default(),
         webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
+        signer,
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
         store,

@@ -146,6 +146,8 @@ mod projects;
 mod rotation;
 #[cfg(feature = "pg")]
 mod secrets;
+#[cfg(feature = "pg")]
+mod signing;
 mod specs;
 #[cfg(feature = "pg")]
 mod sync;
@@ -181,6 +183,8 @@ pub use rotation::{SealedRow, TenantKeys};
 pub use secrets::{
     is_valid_secret_name, SecretInfo, SecretRow, SecretVersion, SECRET_RESTORE_DAYS,
 };
+#[cfg(feature = "pg")]
+pub use signing::SigningKeyRow;
 pub use specs::{NewSpec, ReimportResult, SpecRecord};
 #[cfg(feature = "pg")]
 pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};

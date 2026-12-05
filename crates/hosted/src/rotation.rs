@@ -7,8 +7,9 @@ use forge_store::{OperatorStore, StoreError};
 use crate::dek::DekCache;
 use crate::sealing::{open, seal};
 
-/// Rewraps every tenant key (current and previous) and every webhook
-/// signing secret not wrapped by the current KEK: (rewrapped, failed).
+/// Rewraps every tenant key (current and previous), identity signing key
+/// and webhook signing secret not wrapped by the current KEK:
+/// (rewrapped, failed).
 pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usize, usize), String> {
     let provider = deks.provider();
     // The current KEK's id, from wrapping a throwaway key.
@@ -41,6 +42,36 @@ pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usiz
             Ok(false) => {}
             Err(e) => {
                 tracing::error!(tenant = %t.tenant.0, error = %e, "could not rewrap a workspace key");
+                failed += 1;
+            }
+        }
+    }
+    for k in store
+        .signing_keys_wrapped()
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        if k.private_key_kek == current {
+            continue;
+        }
+        let result = async {
+            let (w, kek) = rewrap(
+                provider.as_ref(),
+                &current,
+                (k.private_key.clone(), k.private_key_kek.clone()),
+            )
+            .await?;
+            store
+                .set_signing_key_wrapped(&k.kid, &k.private_key, &w, &kek)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        match result {
+            Ok(true) => done += 1,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!(kid = %k.kid, error = %e, "could not rewrap a signing key");
                 failed += 1;
             }
         }

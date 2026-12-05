@@ -46,6 +46,8 @@ async fn kek_change_rewraps_tenants() {
         )
         .await;
     let hook_secret = hook["secret"].as_str().unwrap().to_owned();
+    // An identity signing key, made on first use.
+    let jwks_before = old.state.signer.jwks().await.unwrap();
 
     // The new KEK, with the old one kept for unwrapping.
     let (b_spec, a_prev) = (local(&b), local(&a));
@@ -60,8 +62,8 @@ async fn kek_change_rewraps_tenants() {
         .unwrap();
     assert_eq!(
         (rewrapped, failed),
-        (2, 0),
-        "the tenant key and the webhook secret"
+        (3, 0),
+        "the tenant key, the signing key and the webhook secret"
     );
     let (_, kek_id) = new
         .state
@@ -106,4 +108,19 @@ async fn kek_change_rewraps_tenants() {
         .await
         .expect("the webhook secret opens with the new KEK alone");
     assert_eq!(&plain[..], hook_secret.as_bytes());
+    // The new node signs with the same key.
+    assert_eq!(only_new.state.signer.jwks().await.unwrap(), jwks_before);
+    let claims = forge_core::AssertionClaims {
+        audience: "a".into(),
+        ttl_secs: 60,
+        subject: "s".into(),
+        email: None,
+        tenant: "acme".into(),
+        tenant_id: tid.0,
+        project: "p".into(),
+        tool: "t".into(),
+    };
+    forge_core::IdentitySigner::assertion(only_new.state.signer.as_ref(), &claims)
+        .await
+        .expect("signs with the rewrapped key");
 }

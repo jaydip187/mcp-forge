@@ -138,6 +138,11 @@ pub fn spawn(state: &HostedState) {
                 if let Err(e) = op.prune_superseded_secrets(replaced_before).await {
                     tracing::error!(error = %e, "could not prune old secret versions");
                 }
+                let retired_before = chrono::Utc::now()
+                    - chrono::Duration::days(forge_hosted::identity::RETIRED_PUBLISHED_DAYS);
+                if let Err(e) = op.purge_retired_signing_keys(retired_before).await {
+                    tracing::error!(error = %e, "could not purge retired signing keys");
+                }
                 let sent_before = chrono::Utc::now() - chrono::Duration::days(OUTBOX_KEEP_DAYS);
                 if let Err(e) = op.prune_webhook_outbox(sent_before).await {
                     tracing::error!(error = %e, "could not prune old webhook deliveries");

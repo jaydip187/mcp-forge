@@ -69,6 +69,7 @@ pub fn router() -> Router<HostedState> {
         .merge(super::people_api::router())
         .merge(super::usage_api::router())
         .merge(super::webhooks::router())
+        .merge(super::identity::operator_router())
 }
 
 /// An operator API failure, in the API's error shape.

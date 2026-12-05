@@ -2469,6 +2469,31 @@
           }
         }
       }
+    },
+    "/operator/v1/signing-keys/rotate": {
+      "post": {
+        "summary": "Retire the identity signing key and start signing with a new one; the old key stays in /.well-known/jwks.json for 7 days",
+        "x-scope": "signing-keys:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ kid }"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
