@@ -148,6 +148,15 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
             "OIDC sign-in needs MCP_FORGE_OIDC_ISSUER, MCP_FORGE_OIDC_CLIENT_ID and MCP_FORGE_OIDC_CLIENT_SECRET together"
         ),
     };
+    let changes = ChangeBus::new();
+    let shutdown = CancellationToken::new();
+    if let Some(r) = &redis {
+        // Changes made here reach sessions on other nodes, and theirs ours.
+        let out = r.clone();
+        changes.set_publisher(Arc::new(move |project| out.publish_change(project)));
+        let bus = changes.clone();
+        r.listen_changes(move |project| bus.notify_local(project), shutdown.clone());
+    }
     Ok(HostedState {
         oidc,
         redis,
@@ -156,11 +165,11 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         exec: Executors::hosted(secrets.clone()).with_gate(gate),
         limits,
         store,
-        changes: ChangeBus::new(),
+        changes,
         deks,
         secrets,
         cfg: Arc::new(cfg),
-        shutdown: CancellationToken::new(),
+        shutdown,
         mcp: Arc::default(),
         rollouts: Arc::default(),
     })

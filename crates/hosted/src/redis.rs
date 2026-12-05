@@ -279,3 +279,91 @@ impl Redis {
         }
     }
 }
+
+/// Pub/sub channel for "project X changed".
+pub const CHANGES: &str = "forge:changes";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ChangeMsg {
+    node: String,
+    project: uuid::Uuid,
+}
+
+impl Redis {
+    /// Tells the other nodes that `project` changed (in the background;
+    /// a lost message is bounded by the snapshot re-check).
+    pub fn publish_change(&self, project: uuid::Uuid) {
+        let msg = serde_json::to_string(&ChangeMsg {
+            node: self.node().to_owned(),
+            project,
+        })
+        .expect("serializes");
+        let r = self.clone();
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        rt.spawn(async move {
+            let sent = r
+                .run(SLOW, |mut c| async move {
+                    redis::cmd("PUBLISH")
+                        .arg(CHANGES)
+                        .arg(msg)
+                        .query_async::<i64>(&mut c)
+                        .await
+                })
+                .await;
+            if let Err(e) = sent {
+                r.degraded("change publish", &e);
+            }
+        });
+    }
+
+    /// Calls `on_change` for every project another node says changed,
+    /// until `stop`. Reconnects after errors.
+    pub fn listen_changes(
+        &self,
+        on_change: impl Fn(uuid::Uuid) + Send + Sync + 'static,
+        stop: tokio_util::sync::CancellationToken,
+    ) -> tokio::task::JoinHandle<()> {
+        use futures_util::StreamExt;
+        let r = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let sub = async {
+                    let mut ps = tokio::time::timeout(SLOW, r.client().get_async_pubsub())
+                        .await
+                        .map_err(|_| RedisError::Timeout)??;
+                    ps.subscribe(CHANGES).await?;
+                    Ok::<_, RedisError>(ps)
+                };
+                match sub.await {
+                    Err(e) => r.degraded("change subscribe", &e),
+                    Ok(ps) => {
+                        let mut stream = ps.into_on_message();
+                        loop {
+                            tokio::select! {
+                                () = stop.cancelled() => return,
+                                m = stream.next() => match m {
+                                    // Connection gone: resubscribe.
+                                    None => break,
+                                    Some(m) => {
+                                        let Ok(body) = m.get_payload::<String>() else { continue };
+                                        match serde_json::from_str::<ChangeMsg>(&body) {
+                                            Ok(c) if c.node != r.node() => on_change(c.project),
+                                            Ok(_) => {}
+                                            Err(e) => tracing::warn!(error = %e, "ignoring a malformed change message"),
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+            }
+        })
+    }
+}

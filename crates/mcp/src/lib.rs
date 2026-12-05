@@ -51,10 +51,24 @@ pub const MAX_ERROR_BODY_CHARS: usize = 4_000;
 
 /// Broadcasts "tools of project X changed" to every live MCP session, and
 /// owns the snapshot cache those sessions read from.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ChangeBus {
     tx: broadcast::Sender<Uuid>,
     pub snapshots: snapshot::Snapshots,
+    /// Also tells other processes (hosted mode with Redis); set once.
+    publish: Arc<std::sync::OnceLock<Publisher>>,
+}
+
+/// Sends "project X changed" to other processes.
+pub type Publisher = Arc<dyn Fn(Uuid) + Send + Sync>;
+
+impl std::fmt::Debug for ChangeBus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangeBus")
+            .field("snapshots", &self.snapshots)
+            .field("publishes", &self.publish.get().is_some())
+            .finish()
+    }
 }
 
 impl Default for ChangeBus {
@@ -68,15 +82,32 @@ impl ChangeBus {
         Self {
             tx: broadcast::channel(64).0,
             snapshots: snapshot::Snapshots::default(),
+            publish: Arc::default(),
         }
     }
 
     /// Call after any write that changes what agents see in the project.
-    /// Drops its cached snapshot, then tells live sessions.
+    /// Drops its cached snapshot, tells live sessions, and tells other
+    /// processes when a publisher is set.
     pub fn notify(&self, project_id: Uuid) {
+        self.notify_local(project_id);
+        if let Some(p) = self.publish.get() {
+            p(project_id);
+        }
+    }
+
+    /// [`notify`](Self::notify) for this process only: for changes another
+    /// process announced.
+    pub fn notify_local(&self, project_id: Uuid) {
         self.snapshots.invalidate(project_id);
         // No receivers just means nobody is connected.
         let _ = self.tx.send(project_id);
+    }
+
+    /// Makes [`notify`](Self::notify) also call `p`. Only the first call
+    /// counts; `false` if a publisher was already set.
+    pub fn set_publisher(&self, p: Publisher) -> bool {
+        self.publish.set(p).is_ok()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Uuid> {
