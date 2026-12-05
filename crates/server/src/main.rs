@@ -33,14 +33,41 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
+/// Trace export, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (hosted mode).
+#[cfg(feature = "hosted")]
+static TELEMETRY: std::sync::OnceLock<mcp_forge::hosted::telemetry::Telemetry> =
+    std::sync::OnceLock::new();
+
 /// Logs always go to stderr so stdout stays clean for the MCP stdio transport.
 fn init_tracing() {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    let fmt = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
         // Colour only on a terminal; files and `docker logs` get plain text.
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
-        .init();
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
+    let registry = tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(fmt);
+    #[cfg(feature = "hosted")]
+    if let Some(base) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        match mcp_forge::hosted::telemetry::otlp(&base) {
+            Ok((telemetry, layer)) => {
+                registry.with(layer).init();
+                let _ = TELEMETRY.set(telemetry);
+                tracing::info!(endpoint = %base, "exporting traces over OTLP");
+            }
+            Err(e) => {
+                registry.init();
+                tracing::error!(error = %format!("{e:#}"), "trace export is off");
+            }
+        }
+        return;
+    }
+    registry.init();
 }
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
@@ -94,6 +121,9 @@ async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
         "mcp-forge (hosted) listening"
     );
     mcp_forge::hosted::serve(listener, state, shutdown_signal()).await?;
+    if let Some(t) = TELEMETRY.get() {
+        t.flush();
+    }
     tracing::info!("shut down");
     Ok(())
 }

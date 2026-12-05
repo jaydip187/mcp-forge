@@ -15,6 +15,7 @@ pub mod resolve;
 mod sessions;
 pub mod signin;
 pub mod startup;
+pub mod telemetry;
 pub mod templates;
 mod ui;
 mod usage_api;

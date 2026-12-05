@@ -29,8 +29,9 @@ pub use args::check_args;
 pub use audit::{AuditEntry, AuditOutcome};
 pub use auth::{ApiKeyLocation, AuthConfig, AuthConfigInput, AuthKind, OAuthClientAuth};
 pub use calls::{
-    is_secret_name, logged_arguments, logged_error, ApprovalDecision, ApprovalRecord, CallEntry,
-    CallStatus, MAX_CALLS_PER_PROJECT, MAX_LOGGED_ARGS_CHARS, MAX_LOGGED_ERROR_CHARS, REDACTED,
+    current_trace_id, is_secret_name, logged_arguments, logged_error, set_trace_id_source,
+    ApprovalDecision, ApprovalRecord, CallEntry, CallStatus, MAX_CALLS_PER_PROJECT,
+    MAX_LOGGED_ARGS_CHARS, MAX_LOGGED_ERROR_CHARS, REDACTED,
 };
 pub use chain::{step_context, ChainSpec, ChainStep, MAX_CHAIN_DEPTH, MAX_CHAIN_STEPS};
 pub use context::{

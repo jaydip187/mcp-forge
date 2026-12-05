@@ -23,6 +23,10 @@ forge-importers.workspace = true
 forge-mcp.workspace = true
 forge-store.workspace = true
 forge-hosted = { workspace = true, optional = true }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "trace", "reqwest-blocking-client"], optional = true }
+tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
 anyhow.workspace = true
 argon2.workspace = true
 chrono.workspace = true
@@ -47,7 +51,15 @@ url.workspace = true
 
 [features]
 # Multi-tenant hosted mode on Postgres (`serve --mode hosted`).
-hosted = ["forge-store/pg", "dep:forge-hosted", "forge-hosted/pg"]
+hosted = [
+    "forge-store/pg",
+    "dep:forge-hosted",
+    "forge-hosted/pg",
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:tracing-opentelemetry",
+]
 
 [dev-dependencies]
 forge-core.workspace = true

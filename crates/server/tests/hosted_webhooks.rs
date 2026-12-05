@@ -274,6 +274,7 @@ async fn usage_hourly_sent_once_per_closed_hour() {
         approval: None,
         api_key: None,
         parent_id: None,
+        trace_id: None,
     };
     h.state
         .store

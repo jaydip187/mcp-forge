@@ -28,6 +28,7 @@ fn call(project_id: Uuid) -> CallEntry {
         approval: None,
         api_key: None,
         parent_id: None,
+        trace_id: None,
     }
 }
 
@@ -58,7 +59,19 @@ async fn partitioned_call_log_keeps_rows_and_rls() {
     // A database at the schema before partitioning, with a call in it.
     let (old, owner) = pg_test::store_until(NAME, 4).await.unwrap();
     let (ot, op) = project(&old).await;
-    ot.append_call(&call(op)).await.unwrap();
+    // Written as the code of that time did (no later columns).
+    let c = call(op);
+    sqlx::query(
+        "INSERT INTO call_log (tenant_id, id, project_id, ts, tool_name, origin, arguments, status,          duration_ms, response_chars) VALUES ($1, $2, $3, $4, $5, 'mcp', '{}', 'ok', 1, 1)",
+    )
+    .bind(ot.tenant().0.to_string())
+    .bind(c.id.to_string())
+    .bind(op.to_string())
+    .bind(c.ts)
+    .bind(&c.tool_name)
+    .execute(pg_test::operator_pool(&old))
+    .await
+    .unwrap();
     Store::migrate_pg(&owner).await.unwrap();
     assert_eq!(count(&ot, op).await, 1, "row kept by the migration");
     let kind: String =

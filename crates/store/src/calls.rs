@@ -52,6 +52,7 @@ struct CallRow {
     approval_wait_ms: Option<i64>,
     api_key: Option<String>,
     parent_id: Option<String>,
+    trace_id: Option<String>,
 }
 
 impl TryFrom<CallRow> for CallEntry {
@@ -83,13 +84,14 @@ impl TryFrom<CallRow> for CallEntry {
                 }),
             api_key: r.api_key,
             parent_id: r.parent_id.as_deref().map(parse_id).transpose()?,
+            trace_id: r.trace_id,
         })
     }
 }
 
 const COLUMNS: &str = "id, project_id, ts, tool_id, tool_name, origin, client, arguments, status, \
                        duration_ms, response_chars, upstream_status, error, approval, approved_by, \
-                       approval_wait_ms, api_key, parent_id";
+                       approval_wait_ms, api_key, parent_id, trace_id";
 
 impl Store {
     /// Applies every project's `call_log_days` (0 clears its log) and the
@@ -121,7 +123,7 @@ impl TenantStore {
         }
         with_db!(self, |conn| {
             sqlx::query(&format!(
-            "INSERT INTO call_log ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)"
+            "INSERT INTO call_log ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)"
         ))
         .bind(e.id.to_string())
         .bind(e.project_id.to_string())
@@ -145,6 +147,7 @@ impl TenantStore {
         )
         .bind(&e.api_key)
         .bind(e.parent_id.map(|i| i.to_string()))
+        .bind(e.trace_id.clone())
         .execute(&mut *conn)
         .await?.rows_affected()
         });
@@ -285,7 +288,8 @@ impl crate::OperatorStore {
                         .map(|a| i64::try_from(a.wait_ms).unwrap_or(i64::MAX)),
                 )
                 .push_bind(e.api_key.clone())
-                .push_bind(e.parent_id.map(|i| i.to_string()));
+                .push_bind(e.parent_id.map(|i| i.to_string()))
+                .push_bind(e.trace_id.clone());
         });
         Ok(q.build().execute(self.pool()).await?.rows_affected())
     }

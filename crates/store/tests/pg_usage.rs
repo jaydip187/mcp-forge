@@ -27,6 +27,7 @@ fn call(project_id: Uuid, ts: DateTime<Utc>, status: CallStatus, ms: u64) -> Cal
         approval: None,
         api_key: None,
         parent_id: None,
+        trace_id: None,
     }
 }
 

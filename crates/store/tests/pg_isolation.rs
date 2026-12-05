@@ -66,6 +66,7 @@ fn call(project_id: Uuid) -> CallEntry {
         approval: None,
         api_key: None,
         parent_id: None,
+        trace_id: None,
     }
 }
 

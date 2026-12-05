@@ -63,6 +63,7 @@ async fn seeded(h: &Hosted, calls: &[(i64, CallStatus, u64)]) -> (String, Tenant
                     approval: None,
                     api_key: None,
                     parent_id: None,
+                    trace_id: None,
                 },
             )
         })

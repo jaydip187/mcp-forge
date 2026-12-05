@@ -988,6 +988,7 @@ fn call(
         approval: None,
         api_key: None,
         parent_id: None,
+        trace_id: None,
     }
 }
 

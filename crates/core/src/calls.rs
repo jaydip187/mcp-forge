@@ -128,6 +128,21 @@ pub struct CallEntry {
     /// The chained tool's call this call was a step of.
     #[serde(default)]
     pub parent_id: Option<Uuid>,
+    /// The OpenTelemetry trace the call ran in, when tracing is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+}
+
+static TRACE_ID_SOURCE: std::sync::OnceLock<fn() -> Option<String>> = std::sync::OnceLock::new();
+
+/// Where [`current_trace_id`] reads from (set once, by the tracing setup).
+pub fn set_trace_id_source(f: fn() -> Option<String>) {
+    let _ = TRACE_ID_SOURCE.set(f);
+}
+
+/// The current trace's id (32 hex digits), when tracing is on.
+pub fn current_trace_id() -> Option<String> {
+    TRACE_ID_SOURCE.get().and_then(|f| f())
 }
 
 /// Whether an argument name looks like it holds a secret.

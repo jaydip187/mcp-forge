@@ -177,6 +177,25 @@ async fn serve(
     tenant_slug: &str,
     slug: &str,
     path_routed: bool,
+    req: Request,
+) -> Response {
+    use tracing::Instrument as _;
+    let span = tracing::info_span!(
+        "mcp.request",
+        "tenant.slug" = %tenant_slug,
+        "project.slug" = %slug,
+        "http.method" = %req.method(),
+    );
+    serve_traced(state, tenant_slug, slug, path_routed, req)
+        .instrument(span)
+        .await
+}
+
+async fn serve_traced(
+    state: HostedState,
+    tenant_slug: &str,
+    slug: &str,
+    path_routed: bool,
     mut req: Request,
 ) -> Response {
     forge_core::metrics::MCP_REQUESTS.inc(&[req.method().as_str()]);

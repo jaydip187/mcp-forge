@@ -301,6 +301,7 @@ impl ForgeMcp {
                     approval: None,
                     api_key: caller.key_name(),
                     parent_id: caller.parent,
+                    trace_id: forge_core::current_trace_id(),
                 };
                 log_call(&self.store, settings, &entry).await;
                 return Err(ErrorData::invalid_params(
@@ -347,6 +348,7 @@ impl ForgeMcp {
                         approval: Some(record),
                         api_key: caller.key_name(),
                         parent_id: caller.parent,
+                        trace_id: forge_core::current_trace_id(),
                     };
                     log_call(&self.store, settings, &entry).await;
                     return Ok(result(true, text));
@@ -375,6 +377,7 @@ impl ForgeMcp {
                         approval: caller.approval.clone(),
                         api_key: caller.key_name(),
                         parent_id: caller.parent,
+                        trace_id: forge_core::current_trace_id(),
                     };
                     log_call(&self.store, settings, &entry).await;
                     return Ok(result(true, text));
@@ -859,6 +862,7 @@ pub async fn run_tool(
         approval: caller.approval.clone(),
         api_key: caller.key_name(),
         parent_id: caller.parent,
+        trace_id: forge_core::current_trace_id(),
     };
     log_call(store, settings, &entry).await;
     Ok(run)
@@ -1655,6 +1659,59 @@ impl ForgeMcp {
     }
 }
 
+impl ForgeMcp {
+    async fn call_tool_traced(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        // Stateless (2026-07-28) clients send their identity per request;
+        // initialize-based sessions sent it once.
+        let client = context
+            .meta
+            .client_info()
+            .or_else(|| context.peer.peer_info().map(|i| i.client_info.clone()))
+            .map(|c| format!("{} {}", c.name, c.version));
+        let mut caller = Caller::mcp(client);
+        caller.key = KeyScope::of(&context.extensions);
+        let (peer, ct) = (&context.peer, &context.ct);
+        let args = request.arguments.unwrap_or_default();
+        let settings = self.settings().await?;
+        let name: &str = request.name.as_ref();
+        let res = if settings.tool_search && name == SEARCH_TOOL {
+            self.search(&args, &settings, caller.key.as_ref()).await
+        } else if settings.tool_search && name == CALL_TOOL {
+            match args.get("name").and_then(Value::as_str) {
+                None => Ok(result(
+                    true,
+                    "Invalid arguments:\n- `name`: required argument is missing".into(),
+                )),
+                Some(SEARCH_TOOL | CALL_TOOL) => {
+                    Ok(result(true, "call_tool can't call the meta-tools".into()))
+                }
+                Some(inner) => match args.get("arguments") {
+                    None | Some(Value::Null) => {
+                        self.call_named(inner, &Map::new(), &settings, &caller, peer, ct)
+                            .await
+                    }
+                    Some(Value::Object(m)) => {
+                        self.call_named(inner, m, &settings, &caller, peer, ct)
+                            .await
+                    }
+                    Some(_) => Ok(result(
+                        true,
+                        "Invalid arguments:\n- `arguments`: expected object".into(),
+                    )),
+                },
+            }
+        } else {
+            self.call_named(name, &args, &settings, &caller, peer, ct)
+                .await
+        };
+        res.map(Into::into)
+    }
+}
+
 impl ServerHandler for ForgeMcp {
     /// The defaults. rmcp calls this synchronously in places, so per-project
     /// branding is applied in `initialize` and `discover` instead.
@@ -1711,50 +1768,15 @@ impl ServerHandler for ForgeMcp {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        // Stateless (2026-07-28) clients send their identity per request;
-        // initialize-based sessions sent it once.
-        let client = context
-            .meta
-            .client_info()
-            .or_else(|| context.peer.peer_info().map(|i| i.client_info.clone()))
-            .map(|c| format!("{} {}", c.name, c.version));
-        let mut caller = Caller::mcp(client);
-        caller.key = KeyScope::of(&context.extensions);
-        let (peer, ct) = (&context.peer, &context.ct);
-        let args = request.arguments.unwrap_or_default();
-        let settings = self.settings().await?;
-        let name: &str = request.name.as_ref();
-        let res = if settings.tool_search && name == SEARCH_TOOL {
-            self.search(&args, &settings, caller.key.as_ref()).await
-        } else if settings.tool_search && name == CALL_TOOL {
-            match args.get("name").and_then(Value::as_str) {
-                None => Ok(result(
-                    true,
-                    "Invalid arguments:\n- `name`: required argument is missing".into(),
-                )),
-                Some(SEARCH_TOOL | CALL_TOOL) => {
-                    Ok(result(true, "call_tool can't call the meta-tools".into()))
-                }
-                Some(inner) => match args.get("arguments") {
-                    None | Some(Value::Null) => {
-                        self.call_named(inner, &Map::new(), &settings, &caller, peer, ct)
-                            .await
-                    }
-                    Some(Value::Object(m)) => {
-                        self.call_named(inner, m, &settings, &caller, peer, ct)
-                            .await
-                    }
-                    Some(_) => Ok(result(
-                        true,
-                        "Invalid arguments:\n- `arguments`: expected object".into(),
-                    )),
-                },
-            }
-        } else {
-            self.call_named(name, &args, &settings, &caller, peer, ct)
-                .await
-        };
-        res.map(Into::into)
+        use tracing::Instrument as _;
+        let span = tracing::info_span!(
+            "mcp.tool_call",
+            "mcp.tool" = %request.name,
+            "project.id" = %self.project_id,
+        );
+        self.call_tool_traced(request, context)
+            .instrument(span)
+            .await
     }
 
     async fn list_resources(
