@@ -98,11 +98,22 @@ async fn setup(h: &Hosted, slug: &str, upstream: &MockServer) -> TenantId {
 
 /// An OAuth access token for `subject` (a member of the tenant) on `shop`.
 async fn signed_in(h: &Hosted, tid: TenantId, subject: &str, email: &str) -> String {
+    signed_in_at(h, tid, "https://idp.test", subject, email).await
+}
+
+/// [`signed_in`], for an identity from `issuer`.
+async fn signed_in_at(
+    h: &Hosted,
+    tid: TenantId,
+    issuer: &str,
+    subject: &str,
+    email: &str,
+) -> String {
     let ident = h
         .state
         .store
         .operator()
-        .upsert_identity("https://idp.test", subject, Some(email), Some("Priya"))
+        .upsert_identity(issuer, subject, Some(email), Some("Priya"))
         .await
         .unwrap();
     let ts = h.state.store.tenant(tid);
@@ -139,12 +150,15 @@ async fn upstream() -> MockServer {
 
 #[tokio::test]
 async fn assertion_reaches_upstream_and_verifies() {
-    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+    // People from the operator's own IdP keep their plain subject.
+    let idp = hosted_common::mock_idp::MockIdp::start().await;
+    let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), true, Some(&idp), |_| {}).await
+    else {
         return;
     };
     let u = upstream().await;
     let tid = setup(&h, "acme", &u).await;
-    let token = signed_in(&h, tid, "idp|priya", "priya@acme.test").await;
+    let token = signed_in_at(&h, tid, &idp.issuer(), "idp|priya", "priya@acme.test").await;
     let c = h.connect("acme", "shop", &token).await;
     let (is_error, text) = call(&c, "list_orders").await;
     assert!(!is_error, "{text}");
@@ -458,7 +472,7 @@ async fn token_exchange_sends_assertion_and_uses_result() {
         Some("sts-client-secret")
     );
     let claims = verify(&h, &form_field(b, "subject_token").unwrap()).await;
-    assert_eq!(claims["sub"], "idp|alice-x");
+    assert_eq!(claims["sub"], "https://idp.test|idp|alice-x");
     assert_eq!(claims["aud"], format!("{}/token", u.uri()));
     assert_eq!(claims["tool"], "list_orders");
     let orders: Vec<_> = reqs.iter().filter(|r| r.url.path() == "/orders").collect();
@@ -477,7 +491,7 @@ async fn token_exchange_sends_assertion_and_uses_result() {
     assert_eq!(tokens.len(), 2);
     assert_eq!(
         verify(&h, &form_field(&tokens[1].body, "subject_token").unwrap()).await["sub"],
-        "idp|bob-x"
+        "https://idp.test|idp|bob-x"
     );
     assert_eq!(
         reqs.last().unwrap().headers["authorization"],

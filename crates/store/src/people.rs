@@ -260,6 +260,8 @@ impl TenantStore {
             for q in [
                 "DELETE FROM portal_sessions WHERE identity_id = $1",
                 "DELETE FROM oauth_grants WHERE subject = $1",
+                // Their upstream connections go with them.
+                "DELETE FROM oauth_tokens WHERE subject = $1",
             ] {
                 sqlx::query(q)
                     .bind(identity.to_string())

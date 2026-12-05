@@ -525,7 +525,8 @@ async fn upstream_identity_end_to_end() {
         .strip_prefix("Bearer ")
         .unwrap();
     let claims = verify(&w.h, jwt).await;
-    assert_eq!(claims["sub"], priya.subject.as_str());
+    // An embed person can't pass for someone at a real IdP.
+    assert_eq!(claims["sub"], format!("embed|{}", priya.subject));
     assert_eq!(claims["email"], priya.email.as_str());
     assert_eq!(claims["aud"], "https://api.acme.test");
     assert_eq!(claims["iss"], format!("https://{BASE}"));
@@ -542,4 +543,137 @@ async fn upstream_identity_end_to_end() {
     assert_eq!(calls.len(), 2);
     let logged = serde_json::to_string(&calls).unwrap();
     assert!(!logged.contains("priya-gh") && !logged.contains(jwt));
+}
+
+/// Review fix: a member who is removed leaves no upstream tokens behind.
+#[tokio::test]
+async fn removing_a_member_forgets_their_tokens() {
+    let Some(w) = world().await else { return };
+    let gone = w.person().await;
+    let auth = w.connections(&gone).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let go = w.start(&gone, &auth).await;
+    w.token_for("gone-code", "gone-up").await;
+    assert_eq!(gone.b.get(&callback(&go, "gone-code")).await.status, 303);
+    let ident =
+        w.h.state
+            .store
+            .operator()
+            .upsert_identity("embed", &gone.subject, None, None)
+            .await
+            .unwrap();
+    let ts = w.h.state.store.tenant(w.tid);
+    let auth_id: Uuid = auth.parse().unwrap();
+    assert!(ts.person_token(auth_id, ident.id).await.unwrap().is_some());
+    let members =
+        w.h.ok(
+            Method::GET,
+            &format!("/tenants/{}/members", w.t),
+            Value::Null,
+        )
+        .await;
+    let id = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["email"] == json!(gone.email))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, _) =
+        w.h.api(
+            Method::DELETE,
+            &format!("/tenants/{}/members/{id}", w.t),
+            hosted_common::BOOT,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 204);
+    assert!(ts.person_token(auth_id, ident.id).await.unwrap().is_none());
+}
+
+/// Review fix: a disconnect or reconnect on another node (the stored token
+/// gone or replaced, this node's cache untouched) takes effect here at once.
+#[tokio::test]
+async fn token_changes_elsewhere_beat_the_cache() {
+    let Some(w) = world().await else { return };
+    let alice = w.person().await;
+    let auth = w.connections(&alice).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let go = w.start(&alice, &auth).await;
+    w.token_for("a1", "first-up").await;
+    assert_eq!(alice.b.get(&callback(&go, "a1")).await.status, 303);
+    let c = w.h.connect(&w.t, "shop", &alice.mcp).await;
+    assert!(!call(&c, "repos").await.0);
+    assert_eq!(w.calls_with("first-up").await, 1);
+
+    let ident =
+        w.h.state
+            .store
+            .operator()
+            .upsert_identity("embed", &alice.subject, None, None)
+            .await
+            .unwrap();
+    let ts = w.h.state.store.tenant(w.tid);
+    let auth_id: Uuid = auth.parse().unwrap();
+    // "Another node" reconnects Alice with a different account.
+    let newer = forge_store::OAuthToken {
+        access_token: "second-up".into(),
+        refresh_token: None,
+        expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+        scope: None,
+        connected_at: chrono::Utc::now() + chrono::Duration::seconds(1),
+        connected_by: None,
+    };
+    w.h.state
+        .exec
+        .tokens
+        .put(&ts, auth_id, Some(ident.id), &newer)
+        .await
+        .unwrap();
+    assert!(!call(&c, "repos").await.0);
+    assert_eq!(
+        w.calls_with("second-up").await,
+        1,
+        "the new connection is used"
+    );
+    // Expired: refreshed here, and the refreshed token is cached.
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .and(body_string_contains("refresh_token=rt-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "refreshed-up", "token_type": "Bearer", "expires_in": 3600
+        })))
+        .mount(&w.provider)
+        .await;
+    let expired = forge_store::OAuthToken {
+        access_token: "second-up".into(),
+        refresh_token: Some("rt-1".into()),
+        expires_at: Some(chrono::Utc::now() - chrono::Duration::minutes(5)),
+        ..newer.clone()
+    };
+    w.h.state
+        .exec
+        .tokens
+        .put(&ts, auth_id, Some(ident.id), &expired)
+        .await
+        .unwrap();
+    assert!(!call(&c, "repos").await.0);
+    assert_eq!(w.calls_with("refreshed-up").await, 1);
+    // ... then disconnects her.
+    w.h.state
+        .exec
+        .tokens
+        .delete(&ts, auth_id, Some(ident.id))
+        .await
+        .unwrap();
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error);
+    assert!(text.contains("isn't connected yet"), "{text}");
 }

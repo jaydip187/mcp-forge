@@ -417,6 +417,15 @@ impl TokenCache {
             .retain(|(id, _, _), _| *id != auth_id);
     }
 
+    /// Drops one person's cached token but keeps its lock, so refreshes
+    /// stay serialized.
+    pub fn drop_cached(&self, auth_id: Uuid, person: Uuid) {
+        self.tokens
+            .lock()
+            .expect("token cache poisoned")
+            .retain(|(id, _, p), _| !(*id == auth_id && *p == Some(person)));
+    }
+
     /// Forgets one person's token of an auth config.
     pub fn forget_person(&self, auth_id: Uuid, person: Uuid) {
         let other = |(id, _, p): &CacheKey| !(*id == auth_id && *p == Some(person));

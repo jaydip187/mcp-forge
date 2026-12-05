@@ -52,8 +52,27 @@ pub async fn access_token(
         }
         AuthKind::OAuth2AuthorizationCode { .. } => {
             let vault = exec.tokens.as_ref();
-            if vault.per_person() && who.person.is_none() {
-                return Err(ExecError::Config(crate::needs_person_error(who.tool)));
+            if vault.per_person() {
+                let Some(person) = who.id() else {
+                    return Err(ExecError::Config(crate::needs_person_error(who.tool)));
+                };
+                // The vault is the truth across nodes: a disconnect or
+                // reconnect elsewhere never reaches this node's cache, so a
+                // usable stored token is used as is, and anything else drops
+                // the cached copy before the (serialized) refresh.
+                let stored = vault
+                    .get(store, cfg.id, Some(person))
+                    .await
+                    .map_err(store_error)?;
+                match stored {
+                    Some(t)
+                        if usable(t.expires_at, Utc::now())
+                            && Some(t.access_token.as_str()) != stale =>
+                    {
+                        return Ok(t.access_token)
+                    }
+                    _ => http.tokens().drop_cached(cfg.id, person),
+                }
             }
             http.tokens()
                 .get_or_fetch_for(cfg, who.id(), stale, || async {

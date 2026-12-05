@@ -301,7 +301,7 @@ async fn oauth_scope(
                     tools: None,
                     person: Some(forge_mcp::Person {
                         identity_id: identity.id,
-                        subject: identity.subject,
+                        subject: upstream_subject(state, &identity.issuer, &identity.subject),
                         email: identity.email.or(m.email),
                         tenant_id: tenant.id.0,
                         tenant: tenant.slug.clone(),
@@ -311,5 +311,16 @@ async fn oauth_scope(
             )))
         }
         _ => Ok(None),
+    }
+}
+
+/// The subject named to upstreams (assertions, token exchange). Only people
+/// from the operator's own IdP keep the bare `sub`; anyone else (embed
+/// sign-ins, whose subject a tenant chooses) is `{issuer}|{sub}`, so they
+/// can never pass for someone at the real IdP.
+fn upstream_subject(state: &HostedState, issuer: &str, subject: &str) -> String {
+    match state.oidc.as_ref() {
+        Some(o) if o.issuer == issuer => subject.to_owned(),
+        _ => format!("{issuer}|{subject}"),
     }
 }
