@@ -98,6 +98,13 @@
       <li><a href="#yaml">Share tools as YAML</a></li>
       <li><a href="#team">Run it for a team</a></li>
       <li><a href="#hosted">Hosted mode (preview)</a></li>
+      <li><a href="#hosted-tenants">Tenants and their policy</a></li>
+      <li><a href="#hosted-templates">Templates and rollouts</a></li>
+      <li><a href="#hosted-signin">Sign-in and connecting apps</a></li>
+      <li><a href="#hosted-upstream">Passing the person upstream</a></li>
+      <li><a href="#hosted-portal">The tenant portal</a></li>
+      <li><a href="#hosted-whitelabel">Domains and branding</a></li>
+      <li><a href="#hosted-ops">Running hosted mode</a></li>
       <li><a href="#cli">CLI reference</a></li>
       <li><a href="#troubleshooting">Troubleshooting</a></li>
     </ol>
@@ -605,20 +612,186 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
 
 <section id="hosted">
   <h2>Hosted mode (preview)</h2>
-  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres. It is a preview on the main branch and not in a release yet; build it with <code>cargo build --release --features hosted</code>. Self-hosted mode is unchanged.</p>
-<pre class="code"><code>mcp-forge migrate                     <span class="c"># as the Postgres owner</span>
+  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview on the main branch and not in a release yet; build it with <code>cargo build --release --features hosted</code>. Self-hosted mode is unchanged.</p>
+<pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
+MCP_FORGE_BASE_DOMAIN=mcp.example.com \
+MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
+MCP_FORGE_UI=console+portal \
 mcp-forge serve --mode hosted --bind 0.0.0.0:7410</code></pre>
-  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain), and an operator manages them through the <code>/operator/v1</code> API or the optional console. What it adds:</p>
+  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <code>/operator/v1</code> API with scoped operator tokens, or from the operator console at <code>/console</code>. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Who</th><th scope="col">Where</th><th scope="col">What they do</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">You, the operator</th><td><code>/operator/v1</code>, <code>/console</code></td><td>Create tenants and their policy, publish templates, read usage and the audit log</td></tr>
+        <tr><th scope="row">Tenant admins</th><td>The tenant portal</td><td>Add members, set secrets, turn tools on and off, issue keys, brand it, build servers</td></tr>
+        <tr><th scope="row">Tenant members</th><td>The portal and their AI app</td><td>Connect Claude and other clients with OAuth, and connect their own accounts</td></tr>
+        <tr><th scope="row">Scripts</th><td>The MCP URL with an access key</td><td>Call tools without a person, within the server's tool list</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="hosted-tenants">
+  <h2>Tenants and their policy</h2>
+  <p>A tenant is a workspace: its projects (MCP servers), sealed secrets, access keys, members and call log. Every row carries the tenant's id and Postgres row-level security keeps each request inside one tenant, so a bug in a query can't read another tenant's data. Secrets are encrypted with the tenant's own data key, which your KMS wraps.</p>
+<pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
+  -H 'content-type: application/json' \
+  -d '{"slug":"acme","name":"Acme Corp","policy":{"capabilities":{"http_tools":true}}}'</code></pre>
+  <p>The policy is what the tenant may do:</p>
   <ul>
-    <li><strong>Tenants</strong> with their own projects, sealed secrets, access keys, rate limits and egress allowlists, kept apart by row-level security.</li>
-    <li><strong>Templates</strong>: versioned projects every tenant gets a copy of, rolled out by hand, automatically, or to canary tenants first.</li>
-    <li><strong>People</strong> who sign in through your OIDC provider or a one-time link from your app, and connect MCP clients with OAuth. Tokens from your own authorization server are accepted too.</li>
-    <li><strong>Identity upstream</strong>: a signed identity assertion, each person's own connected account, or an RFC 8693 token exchange.</li>
-    <li><strong>White-label</strong>: verified custom domains, and each tenant's product name, colours and logo.</li>
-    <li><strong>A portal</strong> for each tenant, where administrators can also build their own MCP servers within your policy.</li>
-    <li><strong>Operations</strong>: several nodes on Redis, hourly usage for billing, webhooks, metrics and traces, and AWS, Vault, Google or Azure key services.</li>
+    <li><strong>Egress</strong>: <code>public</code> (any public host) or an <code>allowlist</code> such as <code>*.acme.com</code>. Private, loopback and link-local addresses are always refused, including after redirects.</li>
+    <li><strong>Capabilities</strong>: <code>http_tools</code>, <code>db_connections</code>, <code>curated_write</code> and <code>run_sql</code>, all off by default. SQLite, DuckDB and <code>full_access</code> are never allowed.</li>
+    <li><strong>Limits</strong>: requests per second and burst (over it gets HTTP 429 with <code>Retry-After</code>), tool calls per minute, concurrent calls, timeout and response size.</li>
   </ul>
-  <p>The <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> covers the database roles, every setting, an operator quick start, the Helm chart and each feature in detail.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com/console / tenants / acme</span></p>
+    <a href="img/hosted/tenant-policy.png"><img src="img/hosted/tenant-policy.png" width="1120" height="890" alt="The operator console's tenant page for Acme Corp: its projects, a Suspend button, and the policy as JSON with egress, capabilities and limits, with a Save policy button." loading="lazy" decoding="async"></a>
+    <figcaption>The console edits the policy as JSON and checks it before saving. Suspending a tenant refuses its MCP traffic until you resume it.</figcaption>
+  </figure>
+
+</section>
+
+<section id="hosted-templates">
+  <h2>Templates and staged rollouts</h2>
+  <p>A template is an MCP server you define once and give to many tenants. It is a bundle file with three extra parts: <strong>variables</strong> (a URL, string or choice per tenant), <strong>secret slots</strong> each tenant fills with its own value, and which fields an instance may <strong>override</strong>. Placeholders are only allowed where they pick where a call goes or which secret it uses, so a variable can never put words in front of an agent.</p>
+<pre class="code"><code>version: 2
+variables:
+  api: { type: url, description: "The customer's API root" }
+secrets:
+  key: { description: "The customer's API key" }
+auth_configs:
+- name: crm
+  kind: { type: api_key, location: header, name: x-api-key }
+  secret_ref: "{{secret.key}}"
+tools:
+- name: list_items
+  description: List items
+  auth: crm
+  kind: { type: http, method: GET, base_url: "{{var.api}}/v1", path_template: /items }</code></pre>
+  <p>Versions start as drafts, are checked when added, and become permanent when published. A template's rollout is <code>manual</code>, <code>auto</code> (every instance moves in the background, 20 at a time) or <code>staged</code>: the canary tenants you name, plus a stable percentage of the rest, get a new version first, and <strong>Promote</strong> sends it to everyone. Connected agents get <code>notifications/tools/list_changed</code>, and an instance can be rolled back to an older version.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com/console / templates / gh</span></p>
+    <a href="img/hosted/template-rollout.png"><img src="img/hosted/template-rollout.png" width="1120" height="525" alt="The operator console's template page for GitHub lookup: rollout staged, latest published version 3, one instance on v2 and one on v3, the text Staged: acme first; the rest wait for Promote, a Promote button, and a list of versions v1 to v3." loading="lazy" decoding="async"></a>
+    <figcaption>Version 3 has reached the canary tenant; the other tenant waits on version 2 until you press Promote.</figcaption>
+  </figure>
+
+</section>
+
+<section id="hosted-signin">
+  <h2>Sign-in and connecting apps</h2>
+  <p>People sign in through your OIDC provider (one client, one redirect URI on the base domain) or through a one-time link your own app asks for with <code>POST /tenants/{t}/embed-sessions</code>, so people already signed in to your product don't sign in twice. Only members can sign in; add them by email or by the provider's subject, as <code>admin</code> or <code>member</code>, and optionally limit them to some MCP servers.</p>
+  <p>Each tenant's site is its own OAuth authorization server, so Claude and other MCP clients connect without access keys: add the server's URL as a custom connector, sign in, and approve the app.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / servers / github</span></p>
+    <a href="img/hosted/server.png"><img src="img/hosted/server.png" width="1120" height="600" alt="The portal page for the GitHub server: a Connect box with tabs for Claude, Claude Code, VS Code and other clients, the MCP URL https://acme.mcp.example.com/mcp/github with a copy button, and the tools list with get_repo switched on." loading="lazy" decoding="async"></a>
+    <figcaption>Each server shows people how to add it to Claude, Claude Code, VS Code and other clients.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / oauth / consent</span></p>
+    <a href="img/hosted/consent.png"><img src="img/hosted/consent.png" width="520" height="435" alt="A consent page branded Acme AI Hub: Allow access? Claude wants to use the GitHub tools in Acme Corp as you, with the app, where it sends you back, the MCP server and who you're signed in as, and Allow and Deny buttons." loading="lazy" decoding="async"></a>
+    <figcaption>The consent page says which app is asking, where it sends you back, which server and who you are. Access tokens last an hour and refresh for 30 days.</figcaption>
+  </figure>
+
+  <p>The client registers itself (rate limited per address and per tenant), uses PKCE, and asks for a token bound to that one MCP server. A tenant can limit which redirect hosts may register, and removing a member revokes every app they connected.</p>
+</section>
+
+<section id="hosted-upstream">
+  <h2>Passing the person upstream</h2>
+  <p>By default a tool reaches its API with the tenant's own credential. When people connect with OAuth, a tool can carry the person instead, in one of three ways:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Auth kind</th><th scope="col">For</th><th scope="col">What the API receives</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>identity_assertion</code></th><td>APIs you run</td><td>A fresh ES256 JWT per call (<code>X-Forge-Identity</code>) with the person's subject, email, tenant, server and tool, verifiable against <code>/.well-known/jwks.json</code></td></tr>
+        <tr><th scope="row"><code>oauth2_authorization_code</code></th><td>GitHub, Google and other services</td><td>The person's own token: each member clicks <strong>Connect</strong> on the portal's Connections page once; tokens are sealed and refreshed</td></tr>
+        <tr><th scope="row"><code>oauth2_token_exchange</code></th><td>Identity providers that trust mcp-forge (Okta, Keycloak, Entra ID)</td><td>An access token from RFC 8693 token exchange, cached per person until it expires</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>A call made with an access key has no person, so these tools refuse it with a message saying to connect with OAuth instead.</p>
+  <h3>Your own authorization server</h3>
+  <p>If you already issue access tokens, set <code>MCP_FORGE_EXTERNAL_AS_ISSUER</code> and MCP clients can present them directly. A token is accepted when it is RS256 or ES256 from that issuer, unexpired, for this server's URL or the tenant's origin, and its tenant claim names this tenant, so a token for one tenant never works at another. The person becomes a member on first use; the built-in server keeps working alongside.</p>
+</section>
+
+<section id="hosted-portal">
+  <h2>The tenant portal</h2>
+  <p>The portal is the web page at the root of each tenant's site. Members see the servers they may use and the apps they've connected. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call log, and, with the <code>http_tools</code> or <code>db_connections</code> capability, build their own MCP servers.</p>
+  <h3>Building a server</h3>
+  <p><strong>MCP servers → New server</strong>, then <strong>Import bundle</strong>: paste a bundle (what <code>mcp-forge export</code> writes) and press <strong>Check</strong> to see what would change before importing. It goes through the same checks as your own imports: the egress allowlist, allowed drivers and capabilities.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / servers / github</span></p>
+    <a href="img/hosted/import-check.png"><img src="img/hosted/import-check.png" width="690" height="720" alt="The Import a bundle dialog with a YAML bundle defining a list_releases tool, and below it the dry-run result listing tools_created: list_releases, with Check and Import buttons." loading="lazy" decoding="async"></a>
+    <figcaption>Check is a dry run: the result lists what would be created or updated. A tool outside the tenant's capabilities is refused with the capability it needs.</figcaption>
+  </figure>
+
+  <h3>Members, keys and apps</h3>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / members</span></p>
+    <a href="img/hosted/members.png"><img src="img/hosted/members.png" width="1120" height="340" alt="The Members page: admin@acme.test as Admin with access to all servers, and dev@acme.test as a Member who hasn't signed in yet, with Servers, Make admin and Remove buttons." loading="lazy" decoding="async"></a>
+    <figcaption>Members are added by email and linked the first time they sign in. An admin can't remove or demote themselves, so a tenant always keeps one.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / keys</span></p>
+    <a href="img/hosted/access-keys.png"><img src="img/hosted/access-keys.png" width="1120" height="400" alt="The Access keys page for the GitHub server, listing a key named qa-script with its prefix, when it was last used and a Revoke button." loading="lazy" decoding="async"></a>
+    <figcaption>Access keys are for scripts and services. The full key is shown once; afterwards only its prefix and when it was last used.</figcaption>
+  </figure>
+
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / apps</span></p>
+    <a href="img/hosted/connected-apps.png"><img src="img/hosted/connected-apps.png" width="1120" height="300" alt="The Connected apps page listing Claude connected to the github server by admin@acme.test, with when it was last used and a Disconnect button." loading="lazy" decoding="async"></a>
+    <figcaption>Every app someone approved, which server it uses and when it was last used. Disconnecting signs it out at once.</figcaption>
+  </figure>
+
+  <h3>Calls</h3>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / calls</span></p>
+    <a href="img/hosted/calls.png"><img src="img/hosted/calls.png" width="1120" height="700" alt="The Calls page for the GitHub server: a table of recent tool calls with time, tool name, the app that made it, an OK or Failed status and how long it took." loading="lazy" decoding="async"></a>
+    <figcaption>The latest tool calls, filterable by server and status. Each logged call keeps its trace id, so it can be found in your tracing backend.</figcaption>
+  </figure>
+
+</section>
+
+<section id="hosted-whitelabel">
+  <h2>Custom domains and branding</h2>
+  <p>A tenant can be served on its own host name, such as <code>mcp.acme.com</code>. An admin adds it on the portal's <strong>Domains</strong> page and publishes the two DNS records shown; <strong>Check now</strong> looks the TXT record up over DNS-over-HTTPS, and unverified domains are checked again every hour for 7 days. Once one tenant verifies a name, nobody else can claim it.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / domains</span></p>
+    <a href="img/hosted/domains.png"><img src="img/hosted/domains.png" width="1120" height="490" alt="The Domains page with a domain marked Not verified, the CNAME and TXT records to publish, Check now and Remove buttons, and the last check's result saying the TXT record isn't there yet." loading="lazy" decoding="async"></a>
+    <figcaption>A failed check says exactly which record is missing. A verified domain serves MCP, the portal, OAuth and sign-in.</figcaption>
+  </figure>
+
+  <p>mcp-forge doesn't issue certificates: put an on-demand-TLS proxy such as Caddy in front and point its <code>ask</code> hook at <code>/internal/domains/allowed</code>.</p>
+  <p>On the <strong>Branding</strong> page an admin sets a product name, a primary and an accent colour, and a logo (PNG or WebP, at most 256 KiB, checked by its bytes; SVG is refused). The portal, sign-in and consent pages pick them up, and their button text switches between light and dark to stay readable on the colour chosen. Only the operator can hide “Powered by mcp-forge”.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / branding</span></p>
+    <a href="img/hosted/branding.png"><img src="img/hosted/branding.png" width="1120" height="690" alt="The Branding page with product name Acme AI Hub, primary colour #0a7c59 in green, accent colour #e85d04 in orange, a Save button, and an uploaded ACME logo with a Remove button. The sidebar is branded Acme AI Hub." loading="lazy" decoding="async"></a>
+    <figcaption>The same settings recolour the portal itself: the green buttons and orange focus rings here are Acme's.</figcaption>
+  </figure>
+
+</section>
+
+<section id="hosted-ops">
+  <h2>Running hosted mode</h2>
+  <h3>Usage, webhooks and the audit log</h3>
+  <p>A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from <code>/operator/v1/usage</code>. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes, or an hour of usage closes; each delivery is signed with HMAC-SHA256 and retried with backoff.</p>
+  <p>The audit log records every change made through the operator API and the portals and every consent-page decision: who, which route and which tenant, never the request body or a value.</p>
+  <figure class="shot">
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com/console / audit</span></p>
+    <a href="img/hosted/audit-log.png"><img src="img/hosted/audit-log.png" width="1120" height="525" alt="The operator console's audit log: time, who (the bootstrap operator token or a person), what (the route, or oauth.approve) and the target, newest first." loading="lazy" decoding="async"></a>
+    <figcaption>Operator changes, portal changes by tenant admins and app approvals, in one log you can filter by tenant.</figcaption>
+  </figure>
+
+  <h3>Keys</h3>
+  <p><code>MCP_FORGE_KMS</code> names the key that wraps every tenant's data key: AWS KMS, Vault Transit, Google Cloud KMS, Azure Key Vault, or a local file for testing. Changing it rewraps every key in the background, and <code>rotate-key</code> gives one tenant a new data key and reseals its secrets.</p>
+  <h3>Several nodes</h3>
+  <p>Any number of identical nodes can share one Postgres and one Redis behind a load balancer. Through Redis they share rate limits, tool-change notices and MCP sessions; if Redis is slow or down they keep serving with per-node limits and report <code>degraded</code>. Run <code>--role api</code> and <code>--role worker</code> separately, or <code>all</code> on one node. The <a href="https://github.com/jaydip187/mcp-forge/tree/master/deploy/helm/mcp-forge">Helm chart</a> runs both with migrations as a hook, and a load generator is included.</p>
+  <h3>Metrics and traces</h3>
+  <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
+  <h3>Not in this preview</h3>
+  <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
 </section>
 
 <section id="cli">

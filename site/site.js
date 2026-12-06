@@ -426,3 +426,17 @@ if (tocList) {
     input.focus();
   });
 }
+
+// Hosted-mode animations run only while they're on screen.
+for (const el of document.querySelectorAll("[data-play]")) {
+  const svg = el.querySelector("svg");
+  const set = (on) => {
+    const play = on && !reduceMotion;
+    el.classList.toggle("is-playing", play);
+    if (svg && svg.pauseAnimations) play ? svg.unpauseAnimations() : svg.pauseAnimations();
+  };
+  if ("IntersectionObserver" in window) {
+    set(false);
+    new IntersectionObserver(([entry]) => set(entry.isIntersecting), { threshold: 0.2 }).observe(el);
+  } else set(true);
+}
