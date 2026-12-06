@@ -171,16 +171,19 @@ async fn resolve(state: &HostedState, (host, path): (String, String)) -> Resolve
 }
 
 /// The tenant a request is for, or the response refusing it.
-pub(crate) async fn active_tenant(state: &HostedState, slug: &str) -> Result<Tenant, Response> {
+pub(crate) async fn active_tenant(
+    state: &HostedState,
+    slug: &str,
+) -> Result<Tenant, Box<Response>> {
     match state.store.operator().tenant_by_slug(slug).await {
         Ok(t) if t.status == TenantStatus::Active => Ok(t),
-        Ok(t) if t.status == TenantStatus::Suspended => Err(error(
+        Ok(t) if t.status == TenantStatus::Suspended => Err(Box::new(error(
             StatusCode::FORBIDDEN,
             "tenant_suspended",
             "this workspace is suspended",
-        )),
-        Ok(_) | Err(StoreError::NotFound(_)) => Err(not_found()),
-        Err(e) => Err(internal(&e, "resolving tenant")),
+        ))),
+        Ok(_) | Err(StoreError::NotFound(_)) => Err(Box::new(not_found())),
+        Err(e) => Err(Box::new(internal(&e, "resolving tenant"))),
     }
 }
 
@@ -213,7 +216,7 @@ async fn serve_traced(
     forge_core::metrics::MCP_REQUESTS.inc(&[req.method().as_str()]);
     let tenant = match active_tenant(&state, tenant_slug).await {
         Ok(t) => t,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let origin = via.origin(&state.cfg, &tenant.slug);
     let metadata = format!("{origin}/.well-known/oauth-protected-resource/mcp/{slug}");

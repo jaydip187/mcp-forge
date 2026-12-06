@@ -65,7 +65,7 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
         Resolved::Subdomain(slug) | Resolved::Custom { slug, .. } => {
             match super::mcp::active_tenant(&s, &slug).await {
                 Ok(_) => page("portal.html", ""),
-                Err(r) => r,
+                Err(r) => *r,
             }
         }
         _ => not_found(),
@@ -86,7 +86,7 @@ async fn portal_path(
             match super::mcp::active_tenant(&s, &slug).await {
                 // Slugs are [a-z0-9-], safe inside the attribute.
                 Ok(t) => page("portal.html", &format!("/t/{}", t.slug)),
-                Err(r) => r,
+                Err(r) => *r,
             }
         }
         _ => not_found(),

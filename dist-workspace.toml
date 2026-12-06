@@ -19,3 +19,7 @@ hosting = "github"
 install-updater = false
 # Build the embedded UI before compiling (steps in .github/build-setup.yml)
 github-build-setup = "../build-setup.yml"
+
+# GitHub retired the macos-14 runner dist picks for Apple Silicon.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"

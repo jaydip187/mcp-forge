@@ -273,7 +273,7 @@ impl FromRequestParts<HostedState> for Site {
                 ))
             }
         };
-        let tenant = super::mcp::active_tenant(s, &slug).await?;
+        let tenant = super::mcp::active_tenant(s, &slug).await.map_err(|r| *r)?;
         Ok(Self {
             tenant,
             path_routed,

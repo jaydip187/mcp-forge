@@ -169,7 +169,7 @@ async fn inserted_site(
     s: &HostedState,
     headers: &HeaderMap,
     tenant: &str,
-) -> Result<Tenant, Response> {
+) -> Result<Tenant, Box<Response>> {
     let host = headers
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
@@ -177,11 +177,11 @@ async fn inserted_site(
     if super::resolve::resolve_tenant(host, "/", &s.cfg.base_domain)
         != super::resolve::Resolved::Base
     {
-        return Err(error(
+        return Err(Box::new(error(
             StatusCode::NOT_FOUND,
             "not_found",
             "no such endpoint",
-        ));
+        )));
     }
     super::mcp::active_tenant(s, tenant).await
 }
@@ -193,7 +193,7 @@ async fn as_metadata_inserted(
 ) -> Response {
     match inserted_site(&s, &headers, &tenant).await {
         Ok(t) => as_document(&path_origin(&s.cfg, &t.slug)).into_response(),
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -204,7 +204,7 @@ async fn resource_metadata_inserted(
 ) -> Response {
     match inserted_site(&s, &headers, &tenant).await {
         Ok(t) => resource_document(&s, &t, &path_origin(&s.cfg, &t.slug), &slug).await,
-        Err(r) => r,
+        Err(r) => *r,
     }
 }
 
@@ -338,7 +338,7 @@ async fn authorize(
     let ts = s.store.tenant(site.tenant.id);
     let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let project = match ts.get_project_by_slug(&c.slug).await {
         Ok(p) => p,
@@ -376,18 +376,20 @@ async fn authorize(
     }
 }
 
-async fn load(s: &HostedState, site: &Site, id: &str) -> Result<Pending, Response> {
+async fn load(s: &HostedState, site: &Site, id: &str) -> Result<Pending, Box<Response>> {
     match s
         .store
         .tenant(site.tenant.id)
         .peek_pending("authorize", id)
         .await
     {
-        Ok(Some(v)) => serde_json::from_value(v).map_err(|_| pages::expired(&site.tenant.name)),
-        Ok(None) => Err(pages::expired(&site.tenant.name)),
+        Ok(Some(v)) => {
+            serde_json::from_value(v).map_err(|_| Box::new(pages::expired(&site.tenant.name)))
+        }
+        Ok(None) => Err(Box::new(pages::expired(&site.tenant.name))),
         Err(e) => {
             tracing::error!(error = %e, "consent");
-            Err(pages::internal(&site.tenant.name))
+            Err(Box::new(pages::internal(&site.tenant.name)))
         }
     }
 }
@@ -410,7 +412,7 @@ async fn consent_page(
     let id = param(&params, "id");
     let p = match load(&s, &site, &id).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let Some(who) = signed_in(&s, &site, &headers).await else {
         return sign_in_first(&s, &site, &format!("{}/oauth/consent/{id}", site.prefix()));
@@ -485,7 +487,7 @@ async fn consent_decide(
     }
     let p = match load(&s, &site, &id).await {
         Ok(p) => p,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     // Checked now, not when the page was shown: access may have changed.
     if !who.member.can_use(p.project_id) {
