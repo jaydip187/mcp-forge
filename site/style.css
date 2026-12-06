@@ -1057,3 +1057,10 @@ pre.code .copy { top: .55rem; right: .55rem; font-size: .78rem; padding: .3rem .
 .usecases + .note, #uses + .note { margin-top: .6rem; }
 @media (min-width: 901px) { .tour-stage { position: sticky; top: 88px; } }
 @media (max-width: 900px) { .tour-list .tour-group { margin: 0; padding: 0 .85rem; border-top: 0; border-left: 1px solid var(--rule); align-self: center; } }
+/* Compact feature list: the description shows on the chosen entry only. */
+.tour-list { gap: .1rem; }
+.tour-list button { padding: .42rem .8rem; }
+.tour-list button strong { font-size: .95rem; }
+.tour-list button span { display: none; }
+.tour-list button[aria-pressed="true"] span { display: block; }
+.tour-list .tour-group { margin: .5rem 0 .1rem; padding-top: .45rem; }
