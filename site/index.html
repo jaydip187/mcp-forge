@@ -35,7 +35,7 @@
       "url": "https://jaydip187.github.io/mcp-forge/",
       "downloadUrl": "https://github.com/jaydip187/mcp-forge/releases/latest",
       "codeRepository": "https://github.com/jaydip187/mcp-forge",
-      "softwareVersion": "0.3.0",
+      "softwareVersion": "0.4.0",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS, Linux, Windows",
       "license": "https://github.com/jaydip187/mcp-forge#license",
@@ -704,7 +704,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
 <section id="hosted" class="wrap section" aria-labelledby="hosted-title">
   <p class="kicker">Hosted mode · preview</p>
   <h2 id="hosted-title">Run it as a service for many teams.</h2>
-  <p class="measure">Built with <code>--features hosted</code>, the same binary runs multi-tenant on Postgres: <code>mcp-forge serve --mode hosted</code>. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Self-hosted mode is unchanged. Hosted mode is a preview on the main branch and isn't in a release yet.</p>
+  <p class="measure">Built with <code>--features hosted</code>, the same binary runs multi-tenant on Postgres: <code>mcp-forge serve --mode hosted</code>. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Self-hosted mode is unchanged. Hosted mode is a preview in 0.4.0; the prebuilt binaries leave it out, so build it from source.</p>
   <div class="hosted-stage">
   <figure class="hosted-flow" data-play>
     <svg viewBox="0 0 720 300" role="img" aria-labelledby="hf-title hf-desc">
@@ -843,7 +843,8 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <h2 id="whatsnew">What's new</h2>
   <p class="note">Full notes for every version are on the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
   <ol class="changelog">
-    <li><time datetime="2026-12-06">Dec 6</time><p><strong>Hosted mode (preview)</strong> on the main branch, not yet released: tenants, templates, sign-in and OAuth, identity upstream, white-label and self-service. <a href="#hosted">What it does</a></p></li>
+    <li><time datetime="2026-12-06">Dec 6</time><p><strong>Release 0.4.0</strong>, with hosted mode as a preview. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.4.0">Release notes</a></p></li>
+    <li><time datetime="2026-12-06">Dec 6</time><p><strong>Hosted mode (preview)</strong>, built with <code>--features hosted</code>: tenants, templates, sign-in and OAuth, identity upstream, white-label and self-service. <a href="#hosted">What it does</a></p></li>
     <li><time datetime="2026-11-02">Nov 2</time><p><strong>Release 0.3.0</strong>, with everything listed here since 0.2.0. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.3.0">Release notes</a></p></li>
     <li><time datetime="2026-11-02">Nov 2</time><p><strong>Guided setup.</strong> Create forms open as step-by-step dialogs, and Next checks each step with the server.</p></li>
     <li><time datetime="2026-11-01">Nov 1</time><p><strong>Description quality.</strong> A score per tool, hints for weak spots, optional wording from Claude.</p></li>
@@ -931,7 +932,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
       <a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue</a>
     </nav>
   </div>
-  <p class="wrap foot-fine">mcp-forge 0.3.0. Licensed MIT or Apache-2.0.</p>
+  <p class="wrap foot-fine">mcp-forge 0.4.0. Licensed MIT or Apache-2.0.</p>
 </footer>
 
 <script src="site.js" defer></script>
