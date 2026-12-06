@@ -1051,3 +1051,9 @@ pre.code .copy { top: .55rem; right: .55rem; font-size: .78rem; padding: .3rem .
 .shot-strip .strip-page img { width: 470px; margin: -8px 0 0 -14px; }
 .shot-strip span { display: block; margin-top: .55rem; color: var(--muted); font-size: .9rem; }
 @media (max-width: 760px) { .shot-strip { grid-template-columns: 1fr; } }
+
+/* Hosted mode entries in the feature tour. */
+.tour-list .tour-group { margin: .9rem 0 .2rem; padding: .55rem .85rem 0; border-top: 1px solid var(--rule); font: 700 .74rem var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--primary); }
+.usecases + .note, #uses + .note { margin-top: .6rem; }
+@media (min-width: 901px) { .tour-stage { position: sticky; top: 88px; } }
+@media (max-width: 900px) { .tour-list .tour-group { margin: 0; padding: 0 .85rem; border-top: 0; border-left: 1px solid var(--rule); align-self: center; } }
