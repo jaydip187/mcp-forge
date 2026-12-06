@@ -100,6 +100,7 @@
       <a href="#features">Features</a>
       <a href="#tour">Tour</a>
       <a href="#security">Security</a>
+      <a href="#hosted">Hosted</a>
       <a href="#new">New</a>
       <a href="docs/">Docs</a>
       <button class="theme-toggle" type="button" aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
@@ -580,6 +581,27 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   </div>
 </section>
 
+<section id="hosted" class="wrap section" aria-labelledby="hosted-title">
+  <p class="kicker">Hosted mode · preview</p>
+  <h2 id="hosted-title">Run it as a service for many teams.</h2>
+  <p class="measure">Built with <code>--features hosted</code>, the same binary runs multi-tenant on Postgres: <code>mcp-forge serve --mode hosted</code>. Self-hosted mode is unchanged. Hosted mode is a preview on the main branch and isn't in a release yet.</p>
+  <ul class="cards grid" data-reveal>
+    <li class="card tone-blue"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><h3>Tenants, kept apart</h3><p>Each team gets its own projects, sealed secrets, keys, rate limits and egress rules, separated by Postgres row-level security.</p><p class="arrow">→ Many teams, one service</p></li>
+    <li class="card tone-purple"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17 15l2 2 3-4"/></svg></span><h3>Templates</h3><p>Define a project once, give every tenant its own copy, and roll new versions out automatically or to canary tenants first.</p><p class="arrow">→ Ship a change to everyone safely</p></li>
+    <li class="card tone-green"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></span><h3>Sign-in and OAuth</h3><p>People sign in through your identity provider and connect Claude with OAuth. Tokens from your own authorization server work too.</p><p class="arrow">→ Every call has a person</p></li>
+    <li class="card tone-orange"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12h6"/></svg></span><h3>Identity upstream</h3><p>Tools can pass the person to your APIs: a signed assertion, their own connected account, or an RFC 8693 token exchange.</p><p class="arrow">→ APIs see who is asking</p></li>
+    <li class="card tone-pink"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><h3>White-label</h3><p>Tenants on their own verified domains, with their own name, colours and logo on the portal and sign-in pages.</p><p class="arrow">→ Your product, their brand</p></li>
+    <li class="card tone-teal"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 14h8"/></svg></span><h3>Portal and console</h3><p>A web portal for each tenant's people, secrets and keys, where admins can build their own servers within your policy.</p><p class="arrow">→ Self-service without losing control</p></li>
+    <li class="card tone-indigo"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V8M10 18V4M16 18v-6M22 18H2"/></svg></span><h3>Usage and observability</h3><p>Hourly usage per tenant and tool for billing, signed webhooks, Prometheus metrics and OpenTelemetry traces.</p><p class="arrow">→ Bill it and run it</p></li>
+    <li class="card tone-red"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><h3>Keys you control</h3><p>Workspace keys wrapped by AWS KMS, Vault Transit, Google Cloud KMS or Azure Key Vault, with rotation.</p><p class="arrow">→ Secrets stay sealed</p></li>
+    <li class="card tone-amber"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v4H4zM4 13h16v4H4z"/><circle cx="7" cy="9" r=".5"/><circle cx="7" cy="15" r=".5"/></svg></span><h3>Several nodes</h3><p>API and worker roles sharing one Postgres and one Redis, with a Helm chart and a load generator.</p><p class="arrow">→ Scale out when you need to</p></li>
+  </ul>
+  <div class="actions">
+    <a class="btn" href="docs/#hosted">Read about hosted mode</a>
+    <a class="btn" href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">Deployment guide</a>
+  </div>
+</section>
+
 <section id="security" class="wrap section">
   <p class="kicker">Security</p>
   <h2>Built to fail closed.</h2>
@@ -647,6 +669,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <h2 id="whatsnew">What's new</h2>
   <p class="note">Full notes for every version are on the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
   <ol class="changelog">
+    <li><time datetime="2026-12-06">Dec 6</time><p><strong>Hosted mode (preview)</strong> on the main branch, not yet released: tenants, templates, sign-in and OAuth, identity upstream, white-label and self-service. <a href="#hosted">What it does</a></p></li>
     <li><time datetime="2026-11-02">Nov 2</time><p><strong>Release 0.3.0</strong>, with everything listed here since 0.2.0. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.3.0">Release notes</a></p></li>
     <li><time datetime="2026-11-02">Nov 2</time><p><strong>Guided setup.</strong> Create forms open as step-by-step dialogs, and Next checks each step with the server.</p></li>
     <li><time datetime="2026-11-01">Nov 1</time><p><strong>Description quality.</strong> A score per tool, hints for weak spots, optional wording from Claude.</p></li>
@@ -718,6 +741,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
       <a href="#features">Features</a>
       <a href="#tour">Tour</a>
       <a href="#security">Security</a>
+      <a href="#hosted">Hosted mode</a>
       <a href="#new">What's new</a>
     </nav>
     <nav aria-label="Resources">

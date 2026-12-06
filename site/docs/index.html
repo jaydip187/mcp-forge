@@ -97,6 +97,7 @@
       <li><a href="#large-apis">Curating large APIs</a></li>
       <li><a href="#yaml">Share tools as YAML</a></li>
       <li><a href="#team">Run it for a team</a></li>
+      <li><a href="#hosted">Hosted mode (preview)</a></li>
       <li><a href="#cli">CLI reference</a></li>
       <li><a href="#troubleshooting">Troubleshooting</a></li>
     </ol>
@@ -600,6 +601,24 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 \
   mcp-forge
 docker logs mcp-forge             <span class="c"># shows the first-run setup code</span></code></pre>
   <p>The container runs as an unprivileged user and keeps data in the <code>/data</code> volume. There is no OS keychain inside a container, so pass secrets as environment variables and reference them as <code>env:NAME</code>.</p>
+</section>
+
+<section id="hosted">
+  <h2>Hosted mode (preview)</h2>
+  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres. It is a preview on the main branch and not in a release yet; build it with <code>cargo build --release --features hosted</code>. Self-hosted mode is unchanged.</p>
+<pre class="code"><code>mcp-forge migrate                     <span class="c"># as the Postgres owner</span>
+mcp-forge serve --mode hosted --bind 0.0.0.0:7410</code></pre>
+  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain), and an operator manages them through the <code>/operator/v1</code> API or the optional console. What it adds:</p>
+  <ul>
+    <li><strong>Tenants</strong> with their own projects, sealed secrets, access keys, rate limits and egress allowlists, kept apart by row-level security.</li>
+    <li><strong>Templates</strong>: versioned projects every tenant gets a copy of, rolled out by hand, automatically, or to canary tenants first.</li>
+    <li><strong>People</strong> who sign in through your OIDC provider or a one-time link from your app, and connect MCP clients with OAuth. Tokens from your own authorization server are accepted too.</li>
+    <li><strong>Identity upstream</strong>: a signed identity assertion, each person's own connected account, or an RFC 8693 token exchange.</li>
+    <li><strong>White-label</strong>: verified custom domains, and each tenant's product name, colours and logo.</li>
+    <li><strong>A portal</strong> for each tenant, where administrators can also build their own MCP servers within your policy.</li>
+    <li><strong>Operations</strong>: several nodes on Redis, hourly usage for billing, webhooks, metrics and traces, and AWS, Vault, Google or Azure key services.</li>
+  </ul>
+  <p>The <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> covers the database roles, every setting, an operator quick start, the Helm chart and each feature in detail.</p>
 </section>
 
 <section id="cli">
