@@ -106,7 +106,7 @@ export function ImportBundle({ slug, onImported }: { slug: string; onImported: (
           <Textarea
             aria-label="Bundle"
             rows={12}
-            className="font-mono text-xs"
+            className="max-h-[45vh] font-mono text-xs"
             placeholder="version: 1&#10;tools: …"
             value={bundle}
             onChange={(e) => {

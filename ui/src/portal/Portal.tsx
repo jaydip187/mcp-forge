@@ -16,7 +16,7 @@ import { Apps } from "./pages/Apps";
 import { Connections } from "./pages/Connections";
 import { Domains } from "./pages/Domains";
 import { Branding } from "./pages/Branding";
-import { brandStyle, type PublicBranding } from "./branding";
+import { brandStyle, pageTitle, type PublicBranding } from "./branding";
 import { Calls } from "./pages/Calls";
 
 function useRoute(): Route {
@@ -79,7 +79,6 @@ export function Portal() {
       .get<Session>("/session")
       .then((s) => {
         client.setCsrf(s.csrf);
-        document.title = s.tenant.name;
         setSession(s);
       })
       .catch((e) => setError(message(e)));
@@ -90,10 +89,13 @@ export function Portal() {
         if (!b) return;
         setBrand(b);
         for (const [k, v] of Object.entries(brandStyle(b))) document.documentElement.style.setProperty(k, v);
-        if (b.product_name) document.title = b.product_name;
       })
       .catch(() => {});
   }, []);
+  // Set from both, so it doesn't matter which answer comes back first.
+  useEffect(() => {
+    document.title = pageTitle(brand, session?.tenant.name ?? null);
+  }, [brand, session]);
   if (error) return <Centered>{error}</Centered>;
   if (!session) return <Centered>Loading…</Centered>;
   const nav = visiblePages(session.pages).map((n) => ({

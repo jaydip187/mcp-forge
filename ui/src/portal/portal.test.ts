@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { connectSnippets } from "./snippets";
 import { makeClient, PortalError } from "./client";
 import { href, parseHash, visiblePages } from "./routes";
-import { brandStyle } from "./branding";
+import { brandStyle, pageTitle } from "./branding";
 
 function fakeFetch(status: number, body: unknown) {
   return vi.fn(async (_url: string, _init?: RequestInit) =>
@@ -155,9 +155,18 @@ describe("branding", () => {
     expect(brandStyle({ primary_color: "#112233", accent_color: "#aabbcc" })).toEqual({
       "--primary": "#112233",
       "--sidebar-primary": "#112233",
+      "--primary-foreground": "#ffffff",
+      "--sidebar-primary-foreground": "#ffffff",
       "--ring": "#aabbcc",
     });
     expect(brandStyle({ primary_color: null, accent_color: null })).toEqual({});
+  });
+
+  it("keeps button text readable on any primary colour", () => {
+    // Dark brand colours get white text, light ones dark text.
+    expect(brandStyle({ primary_color: "#0a7c59", accent_color: null })["--primary-foreground"]).toBe("#ffffff");
+    expect(brandStyle({ primary_color: "#ffd166", accent_color: null })["--primary-foreground"]).toBe("#1b1500");
+    expect(brandStyle({ primary_color: "#ffffff", accent_color: null })["--sidebar-primary-foreground"]).toBe("#1b1500");
   });
 
   it("ignores anything that isn't #rrggbb", () => {
@@ -173,5 +182,15 @@ describe("self-service", () => {
     expect(canBuild({ role: "admin", self_service: { http_tools: false, db_connections: true } })).toBe(true);
     expect(canBuild({ role: "admin", self_service: { http_tools: false, db_connections: false } })).toBe(false);
     expect(canBuild({ role: "member", self_service: null })).toBe(false);
+  });
+});
+
+describe("page title", () => {
+  it("prefers the product name, whichever loads first", () => {
+    expect(pageTitle(null, null)).toBe("Workspace");
+    expect(pageTitle(null, "Acme Corp")).toBe("Acme Corp");
+    expect(pageTitle({ product_name: "Acme AI Hub" }, null)).toBe("Acme AI Hub");
+    expect(pageTitle({ product_name: "Acme AI Hub" }, "Acme Corp")).toBe("Acme AI Hub");
+    expect(pageTitle({ product_name: null }, "Acme Corp")).toBe("Acme Corp");
   });
 });
