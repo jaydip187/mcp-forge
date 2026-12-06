@@ -169,35 +169,43 @@ pub fn check_bundle(
 }
 
 /// What a tenant admin's own bundle (portal self-service) may hold beyond
-/// [`check_bundle`]: HTTP, GraphQL and chain tools and auth configs only
-/// with the `http_tools` capability.
+/// [`check_bundle`]: auth configs and HTTP, GraphQL and chain tools only
+/// with the `http_tools` capability; SQL and NoSQL tools (even on a
+/// connection the project already has) only with `db_connections`.
 pub fn check_self_service(
     auths: &[AuthConfigInput],
     tools: &[BundleTool],
     caps: &forge_core::Capabilities,
 ) -> Vec<PolicyError> {
-    if caps.http_tools {
-        return Vec::new();
-    }
-    let why = "needs the http_tools capability; ask your provider";
-    let mut errs: Vec<PolicyError> = (0..auths.len())
-        .map(|i| PolicyError {
+    let http = "needs the http_tools capability; ask your provider";
+    let db = "needs the db_connections capability; ask your provider";
+    let mut errs: Vec<PolicyError> = Vec::new();
+    if !caps.http_tools {
+        errs.extend((0..auths.len()).map(|i| PolicyError {
             path: format!("auth_configs[{i}]"),
-            message: why.into(),
-        })
-        .collect();
+            message: http.into(),
+        }));
+    }
     for (i, t) in tools.iter().enumerate() {
-        if matches!(
-            t.input.kind,
+        let why = match t.input.kind {
             forge_core::ToolKind::Http(_)
-                | forge_core::ToolKind::Graphql(_)
-                | forge_core::ToolKind::Chain(_)
-        ) {
-            errs.push(PolicyError {
-                path: format!("tools[{i}]"),
-                message: why.into(),
-            });
-        }
+            | forge_core::ToolKind::Graphql(_)
+            | forge_core::ToolKind::Chain(_)
+                if !caps.http_tools =>
+            {
+                http
+            }
+            forge_core::ToolKind::Sql(_) | forge_core::ToolKind::Nosql(_)
+                if !caps.db_connections =>
+            {
+                db
+            }
+            _ => continue,
+        };
+        errs.push(PolicyError {
+            path: format!("tools[{i}]"),
+            message: why.into(),
+        });
     }
     errs
 }

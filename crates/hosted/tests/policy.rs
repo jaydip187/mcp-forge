@@ -251,3 +251,46 @@ fn token_exchange_url_must_be_allowed() {
     assert_eq!(e.len(), 1, "{:?}", messages(&e));
     assert!(e[0].path.ends_with("kind.token_url"), "{:?}", messages(&e));
 }
+
+#[test]
+fn self_service_database_tools_need_db_connections() {
+    use forge_hosted::policy::check_self_service;
+    let nosql = BundleTool {
+        input: serde_json::from_value(json!({
+            "name": "get", "description": "d",
+            "kind": { "type": "nosql", "connection_id": uuid::Uuid::nil(),
+                      "operation": "get", "target": "k" }
+        }))
+        .unwrap(),
+        auth: None,
+        connection: Some("kv".into()),
+        key: None,
+        overridable: None,
+    };
+    let sql = sql_tool(
+        "w",
+        json!({ "type": "query", "sql": "UPDATE t SET a = 1", "params": [] }),
+        "main",
+    );
+    let tools = [sql, nosql];
+    // HTTP tools only: SQL and NoSQL tools on an existing connection are
+    // refused, so no tenant writes its own queries without db_connections.
+    let caps = forge_core::Capabilities {
+        http_tools: true,
+        ..Default::default()
+    };
+    let errs = messages(&check_self_service(&[], &tools, &caps));
+    assert_eq!(
+        errs,
+        vec![
+            "tools[0]: needs the db_connections capability; ask your provider",
+            "tools[1]: needs the db_connections capability; ask your provider",
+        ]
+    );
+    // Connections only: the database tools are fine.
+    let caps = forge_core::Capabilities {
+        db_connections: true,
+        ..Default::default()
+    };
+    assert!(check_self_service(&[], &tools, &caps).is_empty());
+}

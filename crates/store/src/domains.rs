@@ -110,7 +110,9 @@ impl TenantStore {
         Ok(())
     }
 
-    /// Records a check: verified (from now on) or the reason it isn't.
+    /// Records a check: verified (from now on) or the reason it isn't. A
+    /// failed check never un-verifies a domain (a resolver hiccup mustn't
+    /// take it offline); deleting the domain does.
     /// Another tenant already holding it verified is a conflict.
     pub async fn record_domain_check(
         &self,
@@ -122,7 +124,7 @@ impl TenantStore {
         let at = now();
         let row: Option<Row> = sqlx::query_as(&format!(
             "UPDATE tenant_domains SET checked_at = $2, last_error = $3, \
-             verified_at = CASE WHEN $4 THEN COALESCE(verified_at, $2) ELSE NULL END \
+             verified_at = CASE WHEN $4 THEN COALESCE(verified_at, $2) ELSE verified_at END \
              WHERE domain = $1 RETURNING {COLUMNS}"
         ))
         .bind(domain)

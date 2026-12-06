@@ -508,3 +508,27 @@ async fn sign_in_returns_to_the_custom_domain() {
         .await;
     assert_eq!(page.url.host_str(), Some(format!("{t}.{BASE}").as_str()));
 }
+
+#[tokio::test]
+async fn failed_recheck_keeps_a_verified_domain() {
+    let Some(w) = world().await else { return };
+    let d = format!("{}.acme.example", uniq("mcp"));
+    let txt = w.add(&d).await.1["txt_value"].as_str().unwrap().to_owned();
+    w.publish(&d, &txt).await;
+    assert_eq!(w.verify(&d).await["verified"], true);
+    // The resolver breaks, then the record is taken down: checking again
+    // records why but doesn't take a live domain offline (delete it for that).
+    w.doh.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/dns-query"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&w.doh)
+        .await;
+    let r = w.verify(&d).await;
+    assert_eq!(r["verified"], true, "{r}");
+    assert!(r["last_error"].is_string(), "{r}");
+    w.doh.reset().await;
+    w.publish(&d, "something-else").await;
+    assert_eq!(w.verify(&d).await["verified"], true);
+    assert_eq!(w.served(&d).await, 200);
+}

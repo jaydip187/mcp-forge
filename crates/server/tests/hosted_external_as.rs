@@ -306,3 +306,71 @@ async fn metadata_lists_external_issuer() {
         "{m}"
     );
 }
+
+#[tokio::test]
+async fn failing_key_set_is_not_hammered() {
+    // The operator's key set is slow and broken.
+    let jwks = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/jwks"))
+        .respond_with(ResponseTemplate::new(503).set_delay(std::time::Duration::from_millis(300)))
+        .mount(&jwks)
+        .await;
+    let url = format!("{}/jwks", jwks.uri());
+    let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), true, None, |a| {
+        a.external_as_issuer = Some("https://idp.example".into());
+        a.external_as_jwks_url = Some(url);
+    })
+    .await
+    else {
+        return;
+    };
+    let t = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
+        .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop", "bundle": json!({ "version": 1 }).to_string() }),
+    )
+    .await;
+    let host = format!("{t}.{BASE}");
+    let send = || {
+        let (h, host) = (&h, &host);
+        async move {
+            h.http(host)
+                .post(h.url(host, "/mcp/shop"))
+                .bearer_auth("a.b.c")
+                .header("accept", "application/json, text/event-stream")
+                .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    };
+    // Anyone can send three dot-separated parts: together and one after
+    // another, they reach the key set once.
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (c, u) = (h.http(&host), h.url(&host, "/mcp/shop"));
+        set.spawn(async move {
+            c.post(u)
+                .bearer_auth("a.b.c")
+                .header("accept", "application/json, text/event-stream")
+                .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        });
+    }
+    let together = set.join_all().await;
+    assert!(together.iter().all(|s| *s == 401), "{together:?}");
+    for _ in 0..4 {
+        assert_eq!(send().await, 401);
+    }
+    assert_eq!(jwks.received_requests().await.unwrap().len(), 1);
+}

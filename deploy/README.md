@@ -581,7 +581,8 @@ records to publish:
 `POST …/domains/{domain}/verify` (or **Check now**) looks the TXT record up through
 DNS-over-HTTPS (`MCP_FORGE_DOH_URL`, default Cloudflare's JSON API). Unverified domains are checked
 again every hour, and dropped after 7 days. Several tenants may claim a name, but once one verifies
-it, nobody else can. An unverified domain is never served.
+it, nobody else can. An unverified domain is never served. Once verified, a domain stays verified: a later check that
+fails only records why. Delete it to stop serving it.
 
 A verified domain serves everything the subdomain does: MCP, the portal, OAuth (its metadata names
 the domain) and sign-in. Sign-in starts on the tenant's subdomain, because only that can set the
