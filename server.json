@@ -3,7 +3,7 @@
   "name": "io.github.jaydip187/mcp-forge",
   "title": "mcp-forge",
   "description": "Turn HTTP/GraphQL APIs and SQL/NoSQL databases into curated MCP tools. Read-only by default.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "websiteUrl": "https://jaydip187.github.io/mcp-forge/",
   "repository": {
     "url": "https://github.com/jaydip187/mcp-forge",
@@ -13,7 +13,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/jaydip187/mcp-forge:0.4.1",
+      "identifier": "ghcr.io/jaydip187/mcp-forge:0.4.2",
       "runtimeHint": "docker",
       "runtimeArguments": [
         {

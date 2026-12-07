@@ -10,7 +10,8 @@ tenant's administrators and members use the tenant portal on their own site.
 ## What you need
 
 - Postgres 16 or newer.
-- A build with the `hosted` feature: `cargo build --release -p mcp-forge --features hosted`, or
+- A build with the `hosted` feature: the prebuilt release binaries from 0.4.2 on,
+  `cargo build --release -p mcp-forge --features hosted`, or
   `docker build --build-arg FEATURES=hosted -t mcp-forge:hosted .`
 - A key-encryption key (KEK) that wraps each tenant's data key: an AWS KMS key, or a local key
   file for trying it out.

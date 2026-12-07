@@ -74,8 +74,10 @@ ring.workspace = true
 base64 = "0.22"
 
 # Released with cargo-dist even though it isn't published to crates.io.
+# Release binaries include hosted mode, so `migrate` and `serve --mode hosted` work.
 [package.metadata.dist]
 dist = true
+features = ["hosted"]
 
 [[example]]
 name = "loadgen"

@@ -612,7 +612,7 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
 
 <section id="hosted">
   <h2>Hosted mode (preview)</h2>
-  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.1 and the prebuilt binaries leave it out; build it with <code>cargo build --release --features hosted</code>, or the Docker image with <code>--build-arg FEATURES=hosted</code>. Self-hosted mode is unchanged.</p>
+  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0, and the prebuilt binaries include it from 0.4.2; build it yourself with <code>cargo build --release --features hosted</code>, or the Docker image with <code>--build-arg FEATURES=hosted</code>. Self-hosted mode is unchanged.</p>
 <pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
 MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
@@ -847,7 +847,7 @@ mcp-forge user remove NAME</code></pre>
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <p>mcp-forge 0.4.1. Licensed MIT or Apache-2.0.</p>
+    <p>mcp-forge 0.4.2. Licensed MIT or Apache-2.0.</p>
     <nav aria-label="Footer">
       <a href="../">Home</a>
       <a href="https://github.com/jaydip187/mcp-forge">Source</a>
