@@ -382,6 +382,7 @@ async fn upstream_user_agent_is_configurable() {
         json!({ "enabled": true }),
     )
     .await;
+    h.allow_keys(&t).await;
     let key = h
         .ok(
             Method::POST,

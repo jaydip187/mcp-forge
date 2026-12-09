@@ -238,6 +238,7 @@ async fn metering_end_to_end() {
         json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
     )
     .await;
+    h.allow_keys(&slug).await;
     let key = h
         .ok(
             Method::POST,

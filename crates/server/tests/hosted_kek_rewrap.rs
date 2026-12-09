@@ -115,6 +115,7 @@ async fn kek_change_rewraps_tenants() {
         ttl_secs: 60,
         subject: "s".into(),
         email: None,
+        login: None,
         tenant: "acme".into(),
         tenant_id: tid.0,
         project: "p".into(),

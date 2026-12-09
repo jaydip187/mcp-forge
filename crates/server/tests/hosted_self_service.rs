@@ -163,6 +163,7 @@ async fn admin_creates_project_and_imports_within_policy() {
         )
         .await;
     assert_eq!(s, 200);
+    w.h.allow_keys(&w.t).await;
     let key =
         w.h.ok(
             Method::POST,

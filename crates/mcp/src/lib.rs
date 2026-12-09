@@ -782,9 +782,8 @@ pub struct KeyScope {
 /// Who a hosted MCP connection acts for, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
-    /// The identity's id in mcp-forge (stable per issuer and subject).
-    pub identity_id: Uuid,
-    /// The subject at the identity provider.
+    pub kind: PersonKind,
+    /// The subject named upstream (identity assertions, token exchange).
     pub subject: String,
     pub email: Option<String>,
     pub tenant_id: Uuid,
@@ -792,9 +791,63 @@ pub struct Person {
     pub project: String,
 }
 
+/// What kind of person a connection acts for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PersonKind {
+    /// Someone who signs in: the identity's id in mcp-forge (stable per
+    /// issuer and subject).
+    Identity(Uuid),
+    /// A tenant user calling with their own access key. Users never sign
+    /// in, so they have no identity and no per-person upstream tokens.
+    KeyUser { user_id: Uuid, login: String },
+}
+
+impl Person {
+    /// A tenant user acting through their access key: subject
+    /// `user|{user_id}`, no email.
+    pub fn key_user(
+        user_id: Uuid,
+        login: String,
+        tenant_id: Uuid,
+        tenant: String,
+        project: String,
+    ) -> Self {
+        Self {
+            subject: format!("user|{user_id}"),
+            kind: PersonKind::KeyUser { user_id, login },
+            email: None,
+            tenant_id,
+            tenant,
+            project,
+        }
+    }
+
+    /// The signed-in identity, if this person has one.
+    pub fn identity_id(&self) -> Option<Uuid> {
+        match &self.kind {
+            PersonKind::Identity(id) => Some(*id),
+            PersonKind::KeyUser { .. } => None,
+        }
+    }
+
+    /// The user's login, for a key user.
+    pub fn login(&self) -> Option<&str> {
+        match &self.kind {
+            PersonKind::KeyUser { login, .. } => Some(login),
+            PersonKind::Identity(_) => None,
+        }
+    }
+}
+
 /// The error for a tool that needs a person, called with an access key.
 pub fn needs_person_error(tool: &str) -> String {
     format!("tool `{tool}` needs a signed-in person: connect with OAuth sign-in, not an access key")
+}
+
+/// The error for a tool that needs a person's own upstream connection,
+/// called with a user's access key.
+pub fn key_user_error(tool: &str) -> String {
+    format!("tool `{tool}` needs a person who signs in; a user's access key can't use it")
 }
 
 impl KeyScope {
@@ -1071,6 +1124,7 @@ pub(crate) async fn mint(
         ttl_secs,
         subject: p.subject.clone(),
         email: p.email.clone(),
+        login: p.login().map(str::to_owned),
         tenant: p.tenant.clone(),
         tenant_id: p.tenant_id,
         project: p.project.clone(),

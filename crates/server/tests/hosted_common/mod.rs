@@ -144,6 +144,31 @@ impl Hosted {
         v
     }
 
+    /// Lets tenant `slug` take access keys on its MCP endpoints, as
+    /// tenants from before the method switches do (new tenants start with
+    /// keys off).
+    pub async fn allow_keys(&self, slug: &str) {
+        let op = self.state.store.operator();
+        let t = op.tenant_by_slug(slug).await.unwrap();
+        let mut policy = t.policy.clone();
+        policy.inbound.api_key = true;
+        op.update_tenant(
+            t.id,
+            &forge_store::TenantPatch {
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        self.state
+            .store
+            .tenant(t.id)
+            .set_inbound_choice(&forge_core::InboundChoice::all_on())
+            .await
+            .unwrap();
+    }
+
     /// An MCP client on `<tenant>.mcp.test/mcp/<project>`.
     pub async fn connect(&self, tenant: &str, project: &str, key: &str) -> Client {
         self.connect_host(&format!("{tenant}.{BASE}"), project, key)

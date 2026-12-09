@@ -142,6 +142,7 @@ async fn template_lifecycle_end_to_end() {
             json!({ "enabled": true }),
         )
         .await;
+        h.allow_keys(who).await;
         keys.push(
             h.ok(
                 Method::POST,

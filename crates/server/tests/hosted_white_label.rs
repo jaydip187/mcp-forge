@@ -143,6 +143,7 @@ async fn white_label_end_to_end() {
         )
         .await;
     assert_eq!(s, 200, "{v}");
+    h.allow_keys(&t).await;
     let (s, key) = b
         .api(
             Method::POST,

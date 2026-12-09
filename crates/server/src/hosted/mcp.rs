@@ -9,9 +9,9 @@ use axum::extract::{Path, Request, State};
 use axum::http::header::{AUTHORIZATION, HOST, WWW_AUTHENTICATE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
-use forge_core::{Tenant, TenantId, TenantStatus};
-use forge_mcp::{ForgeMcp, KeyScope};
-use forge_store::StoreError;
+use forge_core::{Identity, Member, Tenant, TenantId, TenantStatus, TokenKind};
+use forge_mcp::{ForgeMcp, KeyScope, Person, PersonKind};
+use forge_store::{KeyOwner, StoreError};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use tokio_util::sync::CancellationToken;
@@ -233,30 +233,47 @@ async fn serve_traced(
         .external_as
         .as_ref()
         .filter(|_| super::external_as::looks_like_jwt(&secret));
+    // Each method must be allowed by the operator's ceiling and the
+    // tenant's choice; a refusal looks exactly like a wrong secret.
     let scope = if let Some(ext) = external {
+        // Checked before the token is accepted: accepting it records the
+        // person as a member.
+        match method_on(&ts, &tenant, TokenKind::ExternalJwt).await {
+            Ok(true) => {}
+            Ok(false) => return deny(&metadata),
+            Err(e) => return internal(&e, "reading the sign-in methods"),
+        }
         match super::external_as::scope(&state, ext, &tenant, &origin, slug, &ts, &secret).await {
             Ok(Some(s)) => s,
             Ok(None) => return deny(&metadata),
             Err(e) => return internal(&e, "accepting an external token"),
         }
     } else if secret.starts_with(forge_store::ACCESS_PREFIX) {
-        match oauth_scope(&state, &tenant, slug, &ts, &secret).await {
+        let s = match oauth_scope(&state, &tenant, slug, &ts, &secret).await {
             Ok(Some(s)) => s,
             Ok(None) => return deny(&metadata),
             Err(e) => return internal(&e, "looking up OAuth token"),
+        };
+        match method_on(&ts, &tenant, TokenKind::OAuth).await {
+            Ok(true) => s,
+            Ok(false) => return deny(&metadata),
+            Err(e) => return internal(&e, "reading the sign-in methods"),
         }
     } else {
-        match state.store.operator().resolve_api_key(&secret).await {
-            Ok(Some((t, k))) if t == tenant.id && !k.expired(chrono::Utc::now()) => (
-                k.project_id,
-                KeyScope {
-                    name: k.name,
-                    tools: k.tools,
-                    person: None,
-                },
-            ),
+        let key = match state.store.operator().resolve_api_key(&secret).await {
+            Ok(Some((t, k))) if t == tenant.id && !k.expired(chrono::Utc::now()) => k,
             Ok(_) => return deny(&metadata),
             Err(e) => return internal(&e, "looking up access key"),
+        };
+        match method_on(&ts, &tenant, TokenKind::ApiKey).await {
+            Ok(true) => {}
+            Ok(false) => return deny(&metadata),
+            Err(e) => return internal(&e, "reading the sign-in methods"),
+        }
+        match key_scope(&state, &tenant, slug, &ts, key).await {
+            Ok(Some(s)) => s,
+            Ok(None) => return deny(&metadata),
+            Err(e) => return internal(&e, "checking the access key's owner"),
         }
     };
     let project = match ts.get_project_by_slug(slug).await {
@@ -305,25 +322,117 @@ async fn oauth_scope(
         return Ok(None);
     };
     match ts.member_by_identity(subject).await? {
-        Some(m) if m.can_use(g.project_id) => {
-            let identity = state.store.operator().get_identity(subject).await?;
-            Ok(Some((
-                g.project_id,
-                KeyScope {
-                    name: format!("oauth:{}", g.client_name),
-                    tools: None,
-                    person: Some(forge_mcp::Person {
-                        identity_id: identity.id,
-                        subject: upstream_subject(state, &identity.issuer, &identity.subject),
-                        email: identity.email.or(m.email),
-                        tenant_id: tenant.id.0,
-                        tenant: tenant.slug.clone(),
-                        project: project_slug.to_owned(),
-                    }),
-                },
-            )))
-        }
+        Some(m) if m.can_use(g.project_id) => Ok(Some((
+            g.project_id,
+            KeyScope {
+                name: format!("oauth:{}", g.client_name),
+                tools: None,
+                person: Some(member_person(state, tenant, project_slug, &m, subject).await?),
+            },
+        ))),
         _ => Ok(None),
+    }
+}
+
+/// Whether the operator's ceiling and the tenant's choice both allow `kind`.
+async fn method_on(
+    ts: &forge_store::TenantStore,
+    tenant: &Tenant,
+    kind: TokenKind,
+) -> Result<bool, StoreError> {
+    let choice = ts.inbound_choice().await?;
+    Ok(forge_core::method_allowed(
+        &tenant.policy.inbound,
+        &choice,
+        kind,
+    ))
+}
+
+/// The scope an access key grants, or `None` when its owner is gone or may
+/// no longer use the key's project. A user's key acts as that user; a
+/// member's key as that member's identity (none until they sign in, like
+/// keys without an owner).
+async fn key_scope(
+    state: &HostedState,
+    tenant: &Tenant,
+    project_slug: &str,
+    ts: &forge_store::TenantStore,
+    k: forge_store::ApiKey,
+) -> Result<Option<(Uuid, KeyScope)>, StoreError> {
+    let person = match k.owner {
+        None => None,
+        Some(KeyOwner::User(id)) => match ts.get_user(id).await {
+            Ok(u)
+                if u.projects
+                    .as_ref()
+                    .is_none_or(|p| p.contains(&k.project_id)) =>
+            {
+                Some(Person::key_user(
+                    u.id,
+                    u.login,
+                    tenant.id.0,
+                    tenant.slug.clone(),
+                    project_slug.to_owned(),
+                ))
+            }
+            Ok(_) | Err(StoreError::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        },
+        Some(KeyOwner::Member(id)) => match ts.get_member(id).await {
+            Ok(m) if m.can_use(k.project_id) => match m.identity_id {
+                Some(identity) => {
+                    Some(member_person(state, tenant, project_slug, &m, identity).await?)
+                }
+                None => None,
+            },
+            Ok(_) | Err(StoreError::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        },
+    };
+    Ok(Some((
+        k.project_id,
+        KeyScope {
+            name: k.name,
+            tools: k.tools,
+            person,
+        },
+    )))
+}
+
+/// The person a member with `identity` acts as.
+async fn member_person(
+    state: &HostedState,
+    tenant: &Tenant,
+    project_slug: &str,
+    m: &Member,
+    identity: Uuid,
+) -> Result<Person, StoreError> {
+    let identity = state.store.operator().get_identity(identity).await?;
+    Ok(identity_person(
+        state,
+        tenant,
+        project_slug,
+        identity,
+        m.email.clone(),
+    ))
+}
+
+/// The person a signed-in `identity` acts as; `member_email` when the
+/// identity has none.
+pub(crate) fn identity_person(
+    state: &HostedState,
+    tenant: &Tenant,
+    project_slug: &str,
+    identity: Identity,
+    member_email: Option<String>,
+) -> Person {
+    Person {
+        kind: PersonKind::Identity(identity.id),
+        subject: upstream_subject(state, &identity.issuer, &identity.subject),
+        email: identity.email.or(member_email),
+        tenant_id: tenant.id.0,
+        tenant: tenant.slug.clone(),
+        project: project_slug.to_owned(),
     }
 }
 

@@ -36,6 +36,7 @@ fn claims() -> AssertionClaims {
         ttl_secs: 60,
         subject: "idp|priya".into(),
         email: Some("priya@example.com".into()),
+        login: None,
         tenant: "acme".into(),
         tenant_id: uuid::Uuid::nil(),
         project: "shop".into(),

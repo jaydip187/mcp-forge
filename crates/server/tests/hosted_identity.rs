@@ -209,6 +209,7 @@ async fn access_key_call_needs_a_person() {
     };
     let u = upstream().await;
     setup(&h, "globex", &u).await;
+    h.allow_keys("globex").await;
     let key = h
         .ok(
             Method::POST,
@@ -339,6 +340,7 @@ async fn upstream_oauth_is_per_person() {
         "{text}"
     );
 
+    h.allow_keys("initech").await;
     let key = h
         .ok(
             Method::POST,
@@ -506,6 +508,7 @@ async fn token_exchange_needs_a_person() {
     };
     let u = upstream().await;
     setup_exchange(&h, "hooli", &u).await;
+    h.allow_keys("hooli").await;
     let key = h
         .ok(
             Method::POST,

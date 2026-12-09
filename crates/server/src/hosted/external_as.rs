@@ -168,14 +168,13 @@ pub(crate) async fn scope(
         KeyScope {
             name: "external-as".into(),
             tools: None,
-            person: Some(forge_mcp::Person {
-                identity_id: identity.id,
-                subject: super::mcp::upstream_subject(state, &identity.issuer, &identity.subject),
-                email: identity.email.or(member.email),
-                tenant_id: tenant.id.0,
-                tenant: tenant.slug.clone(),
-                project: project_slug.to_owned(),
-            }),
+            person: Some(super::mcp::identity_person(
+                state,
+                tenant,
+                project_slug,
+                identity,
+                member.email,
+            )),
         },
     )))
 }

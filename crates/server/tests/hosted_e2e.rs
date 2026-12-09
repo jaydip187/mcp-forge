@@ -72,6 +72,7 @@ async fn operator_to_agent_end_to_end() {
         .await;
     assert_eq!(v["enabled"], true);
     // 5. Key.
+    h.allow_keys("acme").await;
     let key = h
         .ok(
             Method::POST,
@@ -105,6 +106,7 @@ async fn operator_to_agent_end_to_end() {
         json!({ "slug": "shop", "name": "Shop", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
+    h.allow_keys("globex").await;
     let other = h
         .ok(
             Method::POST,

@@ -43,6 +43,7 @@ async fn spans_exported_and_trace_id_logged() {
         json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
     )
     .await;
+    h.allow_keys(&t).await;
     let key = h
         .ok(
             Method::POST,

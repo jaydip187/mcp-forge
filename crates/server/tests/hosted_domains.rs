@@ -41,6 +41,7 @@ async fn world() -> Option<World> {
         json!({ "slug": "shop", "name": "Shop", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
+    h.allow_keys(&t).await;
     let key = h
         .ok(
             Method::POST,

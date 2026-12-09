@@ -75,6 +75,7 @@ async fn hosted_ssrf_suite() {
         )
         .await;
     assert_eq!(v["policy"]["needs_setup"], json!([]), "{v}");
+    h.allow_keys("acme").await;
     let key = h
         .ok(
             Method::POST,
@@ -171,6 +172,7 @@ async fn database_connections_cant_reach_private_hosts() {
         )
         .await;
     assert_eq!(v["policy"]["needs_setup"], json!([]), "{v}");
+    h.allow_keys("dbco").await;
     let key = h
         .ok(
             Method::POST,

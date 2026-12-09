@@ -22,7 +22,20 @@ pub struct Who<'a> {
 
 impl Who<'_> {
     fn id(&self) -> Option<Uuid> {
-        self.person.map(|p| p.identity_id)
+        self.person.and_then(crate::Person::identity_id)
+    }
+
+    /// The person, who must be one that signs in: per-person upstream
+    /// tokens and token exchange need an identity, which a user's key
+    /// doesn't have.
+    fn signed_in(&self) -> Result<(&crate::Person, Uuid), ExecError> {
+        let p = self
+            .person
+            .ok_or_else(|| ExecError::Config(crate::needs_person_error(self.tool)))?;
+        let id = p
+            .identity_id()
+            .ok_or_else(|| ExecError::Config(crate::key_user_error(self.tool)))?;
+        Ok((p, id))
     }
 }
 
@@ -53,9 +66,7 @@ pub async fn access_token(
         AuthKind::OAuth2AuthorizationCode { .. } => {
             let vault = exec.tokens.as_ref();
             if vault.per_person() {
-                let Some(person) = who.id() else {
-                    return Err(ExecError::Config(crate::needs_person_error(who.tool)));
-                };
+                let (_, person) = who.signed_in()?;
                 // The vault is the truth across nodes: a disconnect or
                 // reconnect elsewhere never reaches this node's cache, so a
                 // usable stored token is used as is, and anything else drops
@@ -90,9 +101,7 @@ pub async fn access_token(
             if exec.identity.is_none() {
                 return Err(crate::not_hosted());
             }
-            let person = who
-                .person
-                .ok_or_else(|| ExecError::Config(crate::needs_person_error(who.tool)))?;
+            let (person, _) = who.signed_in()?;
             let subject = crate::mint(exec, aud, 60, person, who.tool).await?;
             http.tokens()
                 .get_or_fetch_for(cfg, who.id(), stale, || async {

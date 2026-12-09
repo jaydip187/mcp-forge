@@ -75,6 +75,7 @@ async fn counters_move_after_traffic() {
         json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
     )
     .await;
+    h.allow_keys(&t).await;
     let key = h
         .ok(
             Method::POST,

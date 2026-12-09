@@ -56,6 +56,7 @@ async fn tenant(h: &Hosted) -> (String, String) {
         json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
     )
     .await;
+    h.allow_keys(&t).await;
     let key = h
         .ok(
             Method::POST,
@@ -278,6 +279,7 @@ async fn two_nodes_end_to_end() {
         json!({ "slug": "shop", "name": "Shop", "bundle": bundle }),
     )
     .await;
+    a.allow_keys(&t).await;
     let key = a
         .ok(
             Method::POST,

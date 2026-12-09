@@ -172,6 +172,9 @@ impl Signer {
         if let Some(e) = &c.email {
             claims["email"] = json!(e);
         }
+        if let Some(l) = &c.login {
+            claims["login"] = json!(l);
+        }
         let input = format!(
             "{}.{}",
             b64(header.to_string().as_bytes()),
