@@ -390,7 +390,8 @@ impl OperatorStore {
     }
 
     /// The tenant and key an MCP access key belongs to (expired keys
-    /// included: the caller decides). Records the use.
+    /// included: the caller decides). Doesn't record a use: call
+    /// [`Self::touch_api_key`] once the key is accepted.
     pub async fn resolve_api_key(
         &self,
         secret: &str,
@@ -413,6 +414,11 @@ impl OperatorStore {
         let Some(row) = row else { return Ok(None) };
         let tenant = TenantId(parse_id(&row.tenant_id)?);
         let key = ApiKey::try_from(row.key)?;
+        Ok(Some((tenant, key)))
+    }
+
+    /// Records that `key` was just used (at most once a minute).
+    pub async fn touch_api_key(&self, key: &ApiKey) -> Result<(), StoreError> {
         let ts = now();
         if key
             .last_used_at
@@ -424,7 +430,7 @@ impl OperatorStore {
                 .execute(self.pool())
                 .await?;
         }
-        Ok(Some((tenant, key)))
+        Ok(())
     }
 
     /// Creates an operator token; the returned string is the token, shown once.

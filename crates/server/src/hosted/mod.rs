@@ -273,7 +273,7 @@ pub fn router(state: HostedState) -> Router {
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))
         .fallback(not_found)
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(request_span))
         .with_state(state)
 }
 
@@ -371,6 +371,22 @@ pub(crate) fn error(status: StatusCode, code: &str, message: impl Into<String>) 
         .into_response()
 }
 
+/// Each request's tracing span: method and path. The query is left out:
+/// it can carry one-time link tokens (`/auth/link?token=`).
+fn request_span<B>(req: &axum::http::Request<B>) -> tracing::Span {
+    tracing::debug_span!(
+        "request",
+        method = %req.method(),
+        path = %logged_path(req.uri()),
+        version = ?req.version(),
+    )
+}
+
+/// What the request span shows of `uri`.
+fn logged_path(uri: &axum::http::Uri) -> &str {
+    uri.path()
+}
+
 async fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not_found", "no such endpoint")
 }
@@ -436,3 +452,25 @@ pub async fn serve(
 
 /// How long shutdown waits for queued call rows to be written.
 const CALL_DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[cfg(test)]
+mod span_tests {
+    use super::logged_path;
+
+    #[test]
+    fn logged_path_leaves_out_link_tokens() {
+        for (uri, want) in [
+            ("/auth/link?token=mcpl_secret123", "/auth/link"),
+            (
+                "https://acme.example.com/auth/embed?token=emb_secret123&next=/",
+                "/auth/embed",
+            ),
+            ("/portal/api/session", "/portal/api/session"),
+        ] {
+            let uri: axum::http::Uri = uri.parse().unwrap();
+            let got = logged_path(&uri);
+            assert_eq!(got, want);
+            assert!(!got.contains("secret123"), "{got}");
+        }
+    }
+}

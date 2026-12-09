@@ -327,8 +327,11 @@ async fn removing_a_member_ends_sessions_and_grants() {
         .unwrap()
         .unwrap();
     let (tok, csrf) = ts.create_session(id.id).await.unwrap();
-    let (who, member, c) = ts.session(&tok).await.unwrap().unwrap();
+    let (who, member, c, from_link) = ts.session(&tok).await.unwrap().unwrap();
     assert_eq!((who.id, member.id, c), (id.id, m.id, csrf));
+    assert!(!from_link);
+    let (link_tok, _) = ts.create_link_session(id.id).await.unwrap();
+    assert!(ts.session(&link_tok).await.unwrap().unwrap().3);
     let g = grant(&store, t, p, id.id).await;
 
     ts.remove_member(m.id).await.unwrap();

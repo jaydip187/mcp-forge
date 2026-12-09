@@ -413,30 +413,50 @@ impl TenantStore {
 
     /// Starts a session: `(token, csrf)`, both shown only now.
     pub async fn create_session(&self, identity: Uuid) -> Result<(String, String), StoreError> {
+        self.insert_session(identity, false).await
+    }
+
+    /// Starts a session for someone who just used a password link; like
+    /// [`Self::create_session`], but [`Self::session`] reports it.
+    pub async fn create_link_session(
+        &self,
+        identity: Uuid,
+    ) -> Result<(String, String), StoreError> {
+        self.insert_session(identity, true).await
+    }
+
+    async fn insert_session(
+        &self,
+        identity: Uuid,
+        from_link: bool,
+    ) -> Result<(String, String), StoreError> {
         let token = random_secret(SESSION_PREFIX);
         let csrf = random_secret("");
         let ts = now();
         let mut tx = self.pg_tx().await?;
         sqlx::query(
-            "INSERT INTO portal_sessions (token_hash, identity_id, csrf, created_at, last_seen_at) \
-             VALUES ($1, $2, $3, $4, $4)",
+            "INSERT INTO portal_sessions \
+             (token_hash, identity_id, csrf, created_at, last_seen_at, from_link) \
+             VALUES ($1, $2, $3, $4, $4, $5)",
         )
         .bind(key_hash(&token))
         .bind(identity.to_string())
         .bind(&csrf)
         .bind(ts)
+        .bind(from_link)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok((token, csrf))
     }
 
-    /// The live session for `token` with its person and membership, or
-    /// `None` (unknown, expired, or no longer a member).
+    /// The live session for `token` with its person, membership, CSRF
+    /// token and whether a password link started it, or `None` (unknown,
+    /// expired, or no longer a member).
     pub async fn session(
         &self,
         token: &str,
-    ) -> Result<Option<(Identity, Member, String)>, StoreError> {
+    ) -> Result<Option<(Identity, Member, String, bool)>, StoreError> {
         if !token.starts_with(SESSION_PREFIX) {
             return Ok(None);
         }
@@ -445,13 +465,14 @@ impl TenantStore {
             csrf: String,
             created_at: DateTime<Utc>,
             last_seen_at: DateTime<Utc>,
+            from_link: bool,
             #[sqlx(flatten)]
             identity: IdentityRow,
         }
         let hash = key_hash(token);
         let mut tx = self.pg_tx().await?;
         let row = sqlx::query_as::<_, Row>(
-            "SELECT s.csrf, s.created_at, s.last_seen_at, i.id, i.issuer, i.subject, i.email, i.name \
+            "SELECT s.csrf, s.created_at, s.last_seen_at, s.from_link, i.id, i.issuer, i.subject, i.email, i.name \
              FROM portal_sessions s JOIN identities i ON i.id = s.identity_id \
              WHERE s.token_hash = $1",
         )
@@ -488,7 +509,7 @@ impl TenantStore {
                 .await?;
         }
         tx.commit().await?;
-        Ok(Some((identity, member, row.csrf)))
+        Ok(Some((identity, member, row.csrf, row.from_link)))
     }
 
     pub async fn delete_session(&self, token: &str) -> Result<(), StoreError> {

@@ -814,6 +814,123 @@ async fn renew_keeps_owner_and_tools() {
 }
 
 #[tokio::test]
+async fn renew_keeps_lifetime_of_expiring_key() {
+    let Some(w) = world().await else { return };
+    let thirty = Utc::now() + Duration::days(30);
+    let (s, old) = w
+        .create(json!({ "name": "month", "expires_at": thirty }))
+        .await;
+    assert_eq!(s, 201, "{old}");
+    let (s, month) = w.renew(old["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!(s, 201, "{month}");
+    assert!(!month["expires_at"].is_null(), "{month}");
+    let want = Utc::now() + Duration::days(30);
+    assert!((at(&month) - want).num_seconds().abs() < 60, "{month}");
+
+    // A key without expiry renews to one without expiry.
+    let (_, forever) = w.create(json!({ "name": "forever" })).await;
+    let (s, new) = w.renew(forever["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!(s, 201, "{new}");
+    assert!(new["expires_at"].is_null(), "{new}");
+
+    // A cap shorter than the old lifetime still bounds the new key.
+    w.set_cap(Some(10)).await;
+    let (s, new) = w.renew(month["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!(s, 201, "{new}");
+    let want = Utc::now() + Duration::days(10);
+    assert!((at(&new) - want).num_seconds().abs() < 60, "{new}");
+}
+
+#[tokio::test]
+async fn read_only_token_lists_keys() {
+    let Some(w) = world().await else { return };
+    let (s, _) = w.create(json!({ "name": "listed" })).await;
+    assert_eq!(s, 201);
+    let t =
+        w.h.ok(
+            Method::POST,
+            "/tokens",
+            json!({ "name": uniq("ro-"), "scopes": ["tenants:read"] }),
+        )
+        .await;
+    let token = t["token"].as_str().unwrap();
+    let (s, v) =
+        w.h.api(
+            Method::GET,
+            &format!("/tenants/{}/projects/shop/keys", w.t),
+            token,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert!(
+        v.as_array().unwrap().iter().any(|k| k["name"] == "listed"),
+        "{v}"
+    );
+    assert!(
+        v.as_array().unwrap().iter().all(|k| k.get("key").is_none()),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn expiry_just_past_cap_is_allowed_for_clock_skew() {
+    let Some(w) = world().await else { return };
+    w.set_cap(Some(30)).await;
+    let skewed = Utc::now() + Duration::days(30) + Duration::minutes(2);
+    let (s, k) = w
+        .create(json!({ "name": "skewed", "expires_at": skewed }))
+        .await;
+    assert_eq!(s, 201, "{k}");
+    let late = Utc::now() + Duration::days(30) + Duration::minutes(10);
+    let (s, v) = w
+        .create(json!({ "name": "late", "expires_at": late }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+}
+
+#[tokio::test]
+async fn refused_key_keeps_last_used_at() {
+    let Some(w) = world().await else { return };
+    let user = w.user(None).await;
+    let key = w.key("shop", Some(KeyOwner::User(user.id))).await;
+    let pid = w.project("shop").await;
+    let last_used = || async { w.ts().list_api_keys(pid).await.unwrap()[0].last_used_at };
+    // Keys off: refused, and not marked as used.
+    w.methods([true; 3], [true, true, false]).await;
+    assert_eq!(w.status(&key).await, 401);
+    assert_eq!(last_used().await, None);
+    // Back on, but the owner may no longer reach the project.
+    w.methods([true; 3], [true; 3]).await;
+    let other = w.project("other").await;
+    w.ts()
+        .update_user(
+            user.id,
+            &forge_store::TenantUserPatch {
+                display_name: None,
+                projects: Some(Some(vec![other])),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(w.status(&key).await, 401);
+    assert_eq!(last_used().await, None);
+    // Accepted: now it is.
+    w.ts()
+        .update_user(
+            user.id,
+            &forge_store::TenantUserPatch {
+                display_name: None,
+                projects: Some(None),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(w.status(&key).await, 200);
+    assert!(last_used().await.is_some());
+}
+
+#[tokio::test]
 async fn renew_grace_above_max_is_422() {
     let Some(w) = world().await else { return };
     let (_, old) = w.create(json!({ "name": "agent" })).await;

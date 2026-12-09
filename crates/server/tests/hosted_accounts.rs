@@ -954,6 +954,14 @@ async fn reset_notice_shown_once() {
     // The reset ended the earlier session.
     assert_eq!(session(&old, &site(&t)).await.0, 401);
 
+    // The session the link started doesn't use the notice up: it is for
+    // whoever signs in next with the password.
+    let (s, v) = session(&b, &site(&t)).await;
+    assert_eq!(s, 200, "{v}");
+    assert!(v.get("notice").is_none_or(Value::is_null), "{v}");
+
+    let b = Browser::new(&h, &[&t]);
+    assert!(sign_in(&b, &site(&t), "ann", new_pw).await.status < 400);
     let (s, v) = session(&b, &site(&t)).await;
     assert_eq!(s, 200, "{v}");
     assert!(

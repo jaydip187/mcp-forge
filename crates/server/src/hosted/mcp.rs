@@ -244,6 +244,8 @@ async fn serve_traced(
         .external_as
         .as_ref()
         .filter(|_| super::external_as::looks_like_jwt(&secret));
+    // An access key, recorded as used only once it is accepted.
+    let mut used_key = None;
     // Each method must be allowed by the operator's ceiling and the
     // tenant's choice; a refusal looks exactly like a wrong secret.
     let scope = if let Some(ext) = external {
@@ -281,6 +283,7 @@ async fn serve_traced(
             Ok(false) => return deny(&metadata),
             Err(e) => return internal(&e, "reading the sign-in methods"),
         }
+        used_key = Some(key.clone());
         match key_scope(&state, &tenant, slug, &ts, key).await {
             Ok(Some(s)) => s,
             Ok(None) => return deny(&metadata),
@@ -292,6 +295,11 @@ async fn serve_traced(
         Ok(_) | Err(StoreError::NotFound(_)) => return deny(&metadata),
         Err(e) => return internal(&e, "resolving MCP project"),
     };
+    if let Some(k) = &used_key {
+        if let Err(e) = state.store.operator().touch_api_key(k).await {
+            return internal(&e, "recording an access key's use");
+        }
+    }
     // After the key: requests that can't authenticate don't spend the
     // tenant's budget.
     if let Err(wait) = state

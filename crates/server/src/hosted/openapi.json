@@ -579,7 +579,7 @@
     "/operator/v1/tenants/{tenant}/projects/{project}/keys": {
       "get": {
         "summary": "List a project's access keys (never the keys or their hashes)",
-        "x-scope": "keys:write",
+        "x-scope": "tenants:read",
         "security": [
           {
             "bearer": []

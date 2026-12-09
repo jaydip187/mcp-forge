@@ -269,12 +269,18 @@ fn param(params: &RawPathParams, name: &str) -> String {
 
 async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
     let admin = p.admin().is_ok();
-    // Shown once: who reset this admin's password, and when.
-    let notice = match p.store(&s).take_notice(p.who.member.id).await {
-        Ok(n) => n.map(|(by, at)| json!({ "reset_by": by, "reset_at": at })),
-        Err(e) => {
-            tracing::error!(error = %e, "reading a reset notice");
-            None
+    // Shown once: who reset this admin's password, and when. Not to the
+    // session the reset link itself started: the notice is for whoever
+    // signs in next.
+    let notice = if p.who.from_link {
+        None
+    } else {
+        match p.store(&s).take_notice(p.who.member.id).await {
+            Ok(n) => n.map(|(by, at)| json!({ "reset_by": by, "reset_at": at })),
+            Err(e) => {
+                tracing::error!(error = %e, "reading a reset notice");
+                None
+            }
         }
     };
     Json(json!({

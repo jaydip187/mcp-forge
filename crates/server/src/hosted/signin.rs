@@ -301,6 +301,8 @@ pub(crate) struct Signed {
     pub identity: Identity,
     pub member: Member,
     pub csrf: String,
+    /// The session was started by using a password link.
+    pub from_link: bool,
 }
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -318,10 +320,11 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 pub(crate) async fn signed_in(s: &HostedState, site: &Site, headers: &HeaderMap) -> Option<Signed> {
     let token = cookie(headers, site.cookie_name())?;
     match s.store.tenant(site.tenant.id).session(token).await {
-        Ok(Some((identity, member, csrf))) => Some(Signed {
+        Ok(Some((identity, member, csrf, from_link))) => Some(Signed {
             identity,
             member,
             csrf,
+            from_link,
         }),
         Ok(None) => None,
         Err(e) => {
@@ -663,12 +666,23 @@ async fn new_session(
     site: &Site,
     identity: Uuid,
 ) -> Result<HeaderValue, Response> {
-    match s
-        .store
-        .tenant(site.tenant.id)
-        .create_session(identity)
-        .await
-    {
+    new_session_as(s, site, identity, false).await
+}
+
+/// [`new_session`], marked when a password link started it.
+async fn new_session_as(
+    s: &HostedState,
+    site: &Site,
+    identity: Uuid,
+    from_link: bool,
+) -> Result<HeaderValue, Response> {
+    let ts = s.store.tenant(site.tenant.id);
+    let created = if from_link {
+        ts.create_link_session(identity).await
+    } else {
+        ts.create_session(identity).await
+    };
+    match created {
         Ok((t, _)) => Ok(site.session_cookie(Some(&t))),
         Err(e) => {
             tracing::error!(error = %e, "starting a session");
@@ -1178,17 +1192,22 @@ async fn set_from_link(
     {
         tracing::error!(error = %e, "could not record an audit entry");
     }
-    if json {
-        let cookie = match new_session(s, site, identity).await {
-            Ok(c) => c,
-            Err(r) => return r,
-        };
-        let mut r = Json(json!({ "signed_in": true, "next": format!("{}/", site.prefix()) }))
-            .into_response();
-        r.headers_mut().append(SET_COOKIE, cookie);
-        return r;
-    }
-    start_session(s, site, identity, None).await
+    // Marked, so a reset notice waits for the next sign-in (password,
+    // provider or embed) instead of being used up by this session.
+    let cookie = match new_session_as(s, site, identity, true).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let mut r = if json {
+        Json(json!({ "signed_in": true, "next": format!("{}/", site.prefix()) })).into_response()
+    } else {
+        match landing(site, None) {
+            Some(n) => see_other(&n),
+            None => home(s, site),
+        }
+    };
+    r.headers_mut().append(SET_COOKIE, cookie);
+    r
 }
 
 /// `POST /auth/sign-out-everywhere`: ends every session of the signed-in

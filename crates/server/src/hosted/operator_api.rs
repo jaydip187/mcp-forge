@@ -847,7 +847,7 @@ async fn list_keys(
     State(s): State<HostedState>,
     Path((t, project)): Path<(String, String)>,
 ) -> OpResult<Json<Value>> {
-    op.need("keys:write")?;
+    op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
@@ -946,18 +946,11 @@ pub(crate) async fn create_key_core(
         Some(o) => check_owner(&ts, p, o).await?,
     }
     let mut input = b.input.clone();
-    let cap = s
-        .store
-        .operator()
-        .get_tenant(tenant)
-        .await?
-        .policy
-        .inbound
-        .key_max_days;
+    let cap = key_cap(s, tenant).await?;
     if let Some(days) = cap {
         let latest = Utc::now() + chrono::Duration::days(i64::from(days));
         match input.expires_at {
-            Some(e) if e > latest => {
+            Some(e) if e > latest + chrono::Duration::seconds(CAP_SLACK_SECS) => {
                 return Err(ValidationErrors::single(
                     "expires_at",
                     format!("keys may last at most {days} days"),
@@ -972,6 +965,21 @@ pub(crate) async fn create_key_core(
     let mut v = json!(key);
     v["key"] = json!(secret);
     Ok(v)
+}
+
+/// How far past the tenant's key lifetime cap an expiry may still be: a
+/// browser whose clock runs a little ahead picks "the longest allowed".
+const CAP_SLACK_SECS: i64 = 300;
+
+/// The tenant's longest key lifetime in days, if it sets one.
+async fn key_cap(s: &HostedState, tenant: TenantId) -> OpResult<Option<u32>> {
+    Ok(s.store
+        .operator()
+        .get_tenant(tenant)
+        .await?
+        .policy
+        .inbound
+        .key_max_days)
 }
 
 /// Longest period an old key may keep working after a renewal.
@@ -1033,11 +1041,24 @@ async fn renew_key(
         .map(|n| format!("{base}-r{n}"))
         .find(|c| !keys.iter().any(|k| k.name == *c))
         .expect("an unused suffix");
+    // The new key lasts as long as the old one was meant to, from now,
+    // never past the tenant's cap (no expiry stays none unless capped).
+    let now = Utc::now();
+    let lifetime = old.expires_at.map(|e| e - old.created_at);
+    let capped = key_cap(&s, t.id)
+        .await?
+        .map(|days| chrono::Duration::days(i64::from(days)));
+    let expires_at = match (lifetime, capped) {
+        (Some(l), Some(c)) => Some(now + l.min(c)),
+        (Some(l), None) => Some(now + l),
+        (None, Some(c)) => Some(now + c),
+        (None, None) => None,
+    };
     let body = KeyBody {
         input: ApiKeyInput {
             name,
             tools: old.tools.clone(),
-            expires_at: None,
+            expires_at,
         },
         owner: old.owner,
     };
