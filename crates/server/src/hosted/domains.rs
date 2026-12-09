@@ -352,7 +352,7 @@ async fn allowed(State(s): State<HostedState>, Query(q): Query<AskQuery>) -> Res
     let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     let yes = match resolve_tenant(&host, "/", &s.cfg.base_domain) {
         Resolved::Base => true,
-        Resolved::Subdomain(slug) => super::mcp::active_tenant(&s, &slug).await.is_ok(),
+        Resolved::Subdomain(slug) => super::mcp::active_tenant_on(&s, &slug, true).await.is_ok(),
         _ => match normalize_custom_domain(&host, &s.cfg.base_domain) {
             Ok(d) => s.domains.owner(&s, &d).await.is_some(),
             Err(ValidationErrors { .. }) => false,

@@ -302,33 +302,33 @@ impl Via {
     }
 }
 
-/// Where links for a tenant should point: its first verified custom
-/// domain, else its subdomain.
+/// Where links and endpoints for a tenant should point: its first
+/// verified custom domain (independent of the subdomain switch), else its
+/// subdomain when that is on, else its path on the base domain.
 pub async fn canonical_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
+    let fallback = || tenant_origin(&s.cfg, tenant);
     match s.store.operator().primary_domain(tenant.id).await {
         Ok(Some(d)) => format!("{}://{d}", s.cfg.public_scheme),
-        Ok(None) => public_origin(&s.cfg, &tenant.slug),
+        Ok(None) => fallback(),
         Err(e) => {
             tracing::error!(error = %e, "looking up a tenant's custom domain");
-            public_origin(&s.cfg, &tenant.slug)
+            fallback()
         }
     }
 }
 
-/// Where a credential link for a tenant should point: its first verified
-/// custom domain, else its subdomain when that is on, else its path on the
-/// base domain.
+/// Where a credential link for a tenant should point (see [`canonical_origin`]).
 pub async fn link_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
+    canonical_origin(s, tenant).await
+}
+
+/// The tenant's own origin on the base domain: its subdomain when that is
+/// on, else its path.
+pub fn tenant_origin(cfg: &HostedConfig, tenant: &forge_core::Tenant) -> String {
     if tenant.subdomain_enabled {
-        return canonical_origin(s, tenant).await;
-    }
-    match s.store.operator().primary_domain(tenant.id).await {
-        Ok(Some(d)) => format!("{}://{d}", s.cfg.public_scheme),
-        Ok(None) => path_origin(&s.cfg, &tenant.slug),
-        Err(e) => {
-            tracing::error!(error = %e, "looking up a tenant's custom domain");
-            path_origin(&s.cfg, &tenant.slug)
-        }
+        public_origin(cfg, &tenant.slug)
+    } else {
+        path_origin(cfg, &tenant.slug)
     }
 }
 

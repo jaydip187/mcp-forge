@@ -41,7 +41,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::resolve::{resolve_host, resolve_tenant, Resolved};
-use super::{error, pages, path_origin, public_origin, safe_path, HostedState};
+use super::{error, pages, path_origin, public_origin, safe_path, tenant_origin, HostedState};
 use crate::security::constant_time_eq;
 
 /// Issuer recorded for people signed in through an embed link.
@@ -285,7 +285,9 @@ impl FromRequestParts<HostedState> for Site {
                 ))
             }
         };
-        let tenant = super::mcp::active_tenant(s, &slug).await.map_err(|r| *r)?;
+        let tenant = super::mcp::active_tenant_on(s, &slug, !path_routed && domain.is_none())
+            .await
+            .map_err(|r| *r)?;
         Ok(Self {
             tenant,
             path_routed,
@@ -404,7 +406,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
     if let Some(d) = &site.domain {
         let mut u = match url::Url::parse(&format!(
             "{}/auth/login",
-            public_origin(&s.cfg, &site.tenant.slug)
+            tenant_origin(&s.cfg, &site.tenant)
         )) {
             Ok(u) => u,
             Err(_) => return pages::internal(&site.tenant.name),
@@ -634,7 +636,7 @@ async fn callback(
     let origin = match domain {
         Some(d) => format!("{}://{d}", s.cfg.public_scheme),
         None if path_routed => path_origin(&s.cfg, &tenant.slug),
-        None => public_origin(&s.cfg, &tenant.slug),
+        None => tenant_origin(&s.cfg, &tenant),
     };
     let mut u = match url::Url::parse(&format!("{origin}/auth/handoff")) {
         Ok(u) => u,

@@ -1731,3 +1731,166 @@ async fn user_login_taken_is_409() {
     assert_eq!(fields(&v), ["login"], "{v}");
     assert_eq!(ts.list_users().await.unwrap().len(), 1);
 }
+
+// ---- the subdomain switch (Task 10) --------------------------------------------
+
+/// Status and body of a plain GET of `path` on `host`.
+async fn raw_get(h: &Hosted, host: &str, path: &str) -> (u16, String) {
+    let r = h.http(host).get(h.url(host, path)).send().await.unwrap();
+    (r.status().as_u16(), r.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn switch_off_subdomain_404_path_works() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    // Signed in on the subdomain while it is still on.
+    let (b, _) = signed_admin(&h, &t).await;
+    assert_eq!(session(&b, &site(&t)).await.0, 200);
+    let host = format!("{t}.{BASE}");
+    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+
+    // Switching it off takes effect at once (nothing is cached).
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "subdomain_enabled": false }),
+    )
+    .await;
+
+    // The subdomain now looks like a slug nobody has: same status and body.
+    let ghost = uniq("ghost");
+    let ghost_host = format!("{ghost}.{BASE}");
+    for path in ["/auth/login", "/mcp/shop", "/", "/portal/api/session"] {
+        let off = raw_get(&h, &host, path).await;
+        let unknown = raw_get(&h, &ghost_host, path).await;
+        assert_eq!(off.0, 404, "{path}: {off:?}");
+        assert_eq!(off, unknown, "{path} must look like an unknown tenant");
+    }
+    let (s, _) = session(&b, &site(&t)).await;
+    assert_eq!(s, 404, "the old subdomain session is not reachable");
+
+    // The path form works: sign-in page, MCP (401, not 404), and sign-in.
+    let origin = format!("https://{BASE}/t/{t}");
+    assert_eq!(
+        raw_get(&h, BASE, &format!("/t/{t}/auth/login")).await.0,
+        200
+    );
+    assert_eq!(raw_get(&h, BASE, &format!("/t/{t}/mcp/shop")).await.0, 401);
+    let fresh = Browser::new(&h, &[]);
+    assert_eq!(sign_in(&fresh, &origin, "ann", PW).await.status, 303);
+    assert_eq!(session(&fresh, &origin).await.0, 200);
+
+    // Turning it back on restores the subdomain.
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "subdomain_enabled": true }),
+    )
+    .await;
+    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+    assert_eq!(session(&b, &site(&t)).await.0, 200);
+}
+
+#[tokio::test]
+async fn links_use_path_form_when_off() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, admin) = with_admin(&h, &t, "root").await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "shop", "name": "Shop",
+                "bundle": json!({ "version": 1, "auth_configs": [], "tools": [] }).to_string() }),
+    )
+    .await;
+    let path_origin = format!("https://{BASE}/t/{t}");
+    let sub_origin = site(&t);
+    let endpoint = |v: &Value| v[0]["url"].as_str().unwrap().to_owned();
+    let eps = h
+        .ok(
+            Method::GET,
+            &format!("/tenants/{t}/mcp-endpoints"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(endpoint(&eps), format!("{sub_origin}/mcp/shop"));
+
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "subdomain_enabled": false }),
+    )
+    .await;
+    let eps = h
+        .ok(
+            Method::GET,
+            &format!("/tenants/{t}/mcp-endpoints"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(endpoint(&eps), format!("{path_origin}/mcp/shop"));
+    let v = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{t}/members/{admin}/reset-link"),
+            Value::Null,
+        )
+        .await;
+    token_of(v["url"].as_str().unwrap(), &path_origin);
+
+    // The portal's connect page, reached on the path site, shows the path
+    // form, and so does the OAuth metadata.
+    let v = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{t}/members/{admin}/reset-link"),
+            Value::Null,
+        )
+        .await;
+    let token = token_of(v["url"].as_str().unwrap(), &path_origin);
+    let b = Browser::new(&h, &[]);
+    let r = set_password(&b, &path_origin, &token, PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let (s, v) = b
+        .api(
+            Method::GET,
+            &format!("{path_origin}/portal/api/connect"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v[0]["endpoint"], format!("{path_origin}/mcp/shop"), "{v}");
+    let (s, body) = raw_get(
+        &h,
+        BASE,
+        &format!("/.well-known/oauth-authorization-server/t/{t}"),
+    )
+    .await;
+    assert_eq!(s, 200, "{body}");
+    let doc: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(doc["issuer"], path_origin, "{doc}");
+}
+
+#[tokio::test]
+async fn existing_tenants_default_on() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let v = h
+        .ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
+        .await;
+    assert_eq!(v["subdomain_enabled"], true, "{v}");
+    let got = h
+        .ok(Method::GET, &format!("/tenants/{t}"), Value::Null)
+        .await;
+    assert_eq!(got["subdomain_enabled"], true, "{got}");
+    let host = format!("{t}.{BASE}");
+    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+    assert_eq!(raw_get(&h, &host, "/mcp/shop").await.0, 401);
+    // Both forms work for a tenant with the switch on.
+    assert_eq!(
+        raw_get(&h, BASE, &format!("/t/{t}/auth/login")).await.0,
+        200
+    );
+}
