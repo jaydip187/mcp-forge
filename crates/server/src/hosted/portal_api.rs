@@ -529,12 +529,13 @@ async fn create_key(
     State(s): State<HostedState>,
     p: Portal,
     params: RawPathParams,
-    Json(b): Json<forge_store::ApiKeyInput>,
+    Json(b): Json<super::operator_api::KeyBody>,
 ) -> PortalResult<(StatusCode, Json<Value>)> {
     p.write()?;
     p.admin()?;
     let pr = p.project(&s, &param(&params, "project")).await?;
-    let v = super::operator_api::create_key_core(&p.store(&s), &pr, &b, &p.actor()).await?;
+    let v = super::operator_api::create_key_core(&s, p.site.tenant.id, &pr, &b, true, &p.actor())
+        .await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 

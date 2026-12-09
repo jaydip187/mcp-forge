@@ -11,8 +11,8 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
 use forge_store::{
-    is_valid_secret_name, ApiKeyInput, CallFilter, LinkKind, NewTenant, StoreError, TenantPatch,
-    TenantStore, OPERATOR_SCOPES,
+    is_valid_secret_name, ApiKeyInput, CallFilter, KeyOwner, LinkKind, NewTenant, StoreError,
+    TenantPatch, TenantStore, OPERATOR_SCOPES,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -61,6 +61,10 @@ pub fn router() -> Router<HostedState> {
         .route(
             "/tenants/{tenant}/projects/{project}/keys",
             post(create_key),
+        )
+        .route(
+            "/tenants/{tenant}/projects/{project}/keys/{id}/renew",
+            post(renew_key),
         )
         .route("/tenants/{tenant}/keys/{id}", delete(delete_key))
         .route(
@@ -839,30 +843,184 @@ async fn create_key(
     op: Operator,
     State(s): State<HostedState>,
     Path((t, project)): Path<(String, String)>,
-    Json(b): Json<ApiKeyInput>,
+    Json(b): Json<KeyBody>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("keys:write")?;
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
+    // The operator may still issue ownerless keys.
     Ok((
         StatusCode::CREATED,
-        Json(create_key_core(&ts, &p, &b, &op.creator()).await?),
+        Json(create_key_core(&s, t.id, &p, &b, false, &op.creator()).await?),
     ))
 }
 
+/// A key request: the usual input plus the person it acts for.
+#[derive(Deserialize)]
+pub(crate) struct KeyBody {
+    #[serde(flatten)]
+    pub input: ApiKeyInput,
+    #[serde(default)]
+    pub owner: Option<KeyOwner>,
+}
+
+fn owner_error(msg: &str) -> OpError {
+    ValidationErrors::single("owner", msg).into()
+}
+
+/// Checks that `owner` belongs to the tenant and may reach project `p`.
+async fn check_owner(ts: &TenantStore, p: &forge_core::Project, owner: KeyOwner) -> OpResult<()> {
+    let (found, may_use) = match owner {
+        KeyOwner::User(id) => match ts.get_user(id).await {
+            Ok(u) => (true, u.projects.as_ref().is_none_or(|l| l.contains(&p.id))),
+            Err(StoreError::NotFound(_)) => (false, false),
+            Err(e) => return Err(e.into()),
+        },
+        KeyOwner::Member(id) => match ts.get_member(id).await {
+            Ok(m) => (true, m.can_use(p.id)),
+            Err(StoreError::NotFound(_)) => (false, false),
+            Err(e) => return Err(e.into()),
+        },
+    };
+    if !found {
+        return Err(owner_error("no such user or member in this workspace"));
+    }
+    if !may_use {
+        return Err(owner_error("this person can't use the key's project"));
+    }
+    Ok(())
+}
+
 /// Issues an MCP access key (operator API and portal); the key itself is
-/// in the answer, once.
+/// in the answer, once. `owner_required` is set for the portal.
 pub(crate) async fn create_key_core(
-    ts: &TenantStore,
+    s: &HostedState,
+    tenant: TenantId,
     p: &forge_core::Project,
-    b: &ApiKeyInput,
+    b: &KeyBody,
+    owner_required: bool,
     by: &str,
 ) -> OpResult<Value> {
-    let (key, secret) = ts.create_api_key(p.id, b, Some(by), None).await?;
+    let ts = s.store.tenant(tenant);
+    match b.owner {
+        None if owner_required => {
+            return Err(owner_error("choose the user or member the key acts for"))
+        }
+        None => {}
+        Some(o) => check_owner(&ts, p, o).await?,
+    }
+    let mut input = b.input.clone();
+    let cap = s
+        .store
+        .operator()
+        .get_tenant(tenant)
+        .await?
+        .policy
+        .inbound
+        .key_max_days;
+    if let Some(days) = cap {
+        let latest = Utc::now() + chrono::Duration::days(i64::from(days));
+        match input.expires_at {
+            Some(e) if e > latest => {
+                return Err(ValidationErrors::single(
+                    "expires_at",
+                    format!("keys may last at most {days} days"),
+                )
+                .into())
+            }
+            Some(_) => {}
+            None => input.expires_at = Some(latest),
+        }
+    }
+    let (key, secret) = ts.create_api_key(p.id, &input, Some(by), b.owner).await?;
     let mut v = json!(key);
     v["key"] = json!(secret);
     Ok(v)
+}
+
+/// Longest period an old key may keep working after a renewal.
+const MAX_GRACE_SECS: i64 = 604_800;
+const DEFAULT_GRACE_SECS: i64 = 86_400;
+
+#[derive(Deserialize, Default)]
+struct RenewBody {
+    grace_secs: Option<i64>,
+}
+
+/// `name` without a trailing `-r{n}`.
+fn renew_base(name: &str) -> &str {
+    match name.rsplit_once("-r") {
+        Some((base, n))
+            if !base.is_empty() && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => name,
+    }
+}
+
+async fn renew_key(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, project, id)): Path<(String, String, Uuid)>,
+    body: axum::body::Bytes,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("keys:write")?;
+    let req: RenewBody = if body.iter().all(u8::is_ascii_whitespace) {
+        RenewBody::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| OpError::BadRequest(e.to_string()))?
+    };
+    let grace = req.grace_secs.unwrap_or(DEFAULT_GRACE_SECS);
+    if !(0..=MAX_GRACE_SECS).contains(&grace) {
+        return Err(ValidationErrors::single(
+            "grace_secs",
+            format!("must be between 0 and {MAX_GRACE_SECS}"),
+        )
+        .into());
+    }
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let p = ts.get_project_by_slug(&project).await?;
+    let keys = ts.list_api_keys(p.id).await?;
+    let old = keys
+        .iter()
+        .find(|k| k.id == id)
+        .ok_or(StoreError::NotFound("access key"))?;
+    let base = renew_base(&old.name);
+    let name = (1..)
+        .map(|n| format!("{base}-r{n}"))
+        .find(|c| !keys.iter().any(|k| k.name == *c))
+        .expect("an unused suffix");
+    let body = KeyBody {
+        input: ApiKeyInput {
+            name,
+            tools: old.tools.clone(),
+            expires_at: None,
+        },
+        owner: old.owner,
+    };
+    let new = create_key_core(&s, t.id, &p, &body, false, &op.creator()).await?;
+    let grace_end = Utc::now() + chrono::Duration::seconds(grace);
+    let old_end = old.expires_at.map_or(grace_end, |e| e.min(grace_end));
+    ts.set_api_key_expiry(old.id, Some(old_end)).await?;
+    audit(
+        &s,
+        &op,
+        "key.renewed",
+        t.id,
+        &old.id.to_string(),
+        json!({
+            "project": p.slug,
+            "old_key_id": old.id,
+            "new_key_id": new["id"],
+            "new_name": new["name"],
+            "old_expires_at": old_end,
+        }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(new)))
 }
 
 async fn delete_key(

@@ -578,7 +578,7 @@
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/keys": {
       "post": {
-        "summary": "Issue an MCP access key (shown once)",
+        "summary": "Issue an MCP access key (shown once; optionally for an owner)",
         "x-scope": "keys:write",
         "security": [
           {
@@ -627,6 +627,20 @@
                   "expires_at": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "owner": {
+                    "type": "object",
+                    "description": "The person the key acts for: exactly one of `user` or `member`.",
+                    "properties": {
+                      "user": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "member": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
                   }
                 }
               }
@@ -652,7 +666,88 @@
             },
             "description": "Project slug"
           }
-        ]
+        ],
+        "description": "With a tenant key cap (`policy.inbound.key_max_days`), a missing `expires_at` becomes now plus the cap and a later one is refused (422 on `expires_at`). `owner` is optional here and must be a user or member of the tenant who can use the project (422 on `owner`)."
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/keys/{id}/renew": {
+      "post": {
+        "summary": "Renew an access key: issue a successor, let the old key run out after a grace period",
+        "x-scope": "keys:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created; the new `key` is shown only here"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grace_secs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 604800,
+                    "default": 86400
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project slug"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Key id"
+          }
+        ],
+        "description": "Creates `{name}-r{n}` with the same owner, project and tools and an expiry under the tenant cap; the old key's `expires_at` becomes the earlier of its own and now plus `grace_secs`. The new key is shown once."
       }
     },
     "/operator/v1/tenants/{tenant}/keys/{id}": {

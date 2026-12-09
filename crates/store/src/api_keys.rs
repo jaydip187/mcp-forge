@@ -17,8 +17,9 @@ const SHOWN_CHARS: usize = 12;
 const TOUCH_SECS: i64 = 60;
 
 /// Who a key belongs to; ownerless keys are the older, project-level ones.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+/// JSON: `{"member": id}` or `{"user": id}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum KeyOwner {
     Member(Uuid),
     User(Uuid),
@@ -289,6 +290,26 @@ impl TenantStore {
         .into_iter()
         .map(ApiKey::try_from)
         .collect())
+    }
+
+    /// Sets (or clears) when a key stops working.
+    pub async fn set_api_key_expiry(
+        &self,
+        id: Uuid,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<(), StoreError> {
+        let done = with_db!(self, |conn| sqlx::query(
+            "UPDATE api_keys SET expires_at = $1 WHERE id = $2"
+        )
+        .bind(expires_at)
+        .bind(id.to_string())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        if done == 0 {
+            return Err(StoreError::NotFound("access key"));
+        }
+        Ok(())
     }
 
     pub async fn delete_api_key(&self, project_id: Uuid, id: Uuid) -> Result<(), StoreError> {

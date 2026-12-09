@@ -488,3 +488,360 @@ async fn ownerless_key_works_as_before() {
     let other = w.key("other", None).await;
     assert_eq!(w.status(&other).await, 401);
 }
+
+// ---- key lifetime cap, owners and renew --------------------------------------
+
+use chrono::{DateTime, Duration, Utc};
+use hosted_common::browser::Browser;
+
+impl World {
+    async fn set_cap(&self, days: Option<u32>) {
+        let op = self.h.state.store.operator();
+        let mut policy = op.get_tenant(self.tid).await.unwrap().policy;
+        policy.inbound.key_max_days = days;
+        op.update_tenant(
+            self.tid,
+            &forge_store::TenantPatch {
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Creates a key on `shop` through the operator API.
+    async fn create(&self, body: Value) -> (u16, Value) {
+        self.h
+            .api(
+                Method::POST,
+                &format!("/tenants/{}/projects/shop/keys", self.t),
+                hosted_common::BOOT,
+                body,
+            )
+            .await
+    }
+
+    async fn renew(&self, id: &str, body: Value) -> (u16, Value) {
+        self.h
+            .api(
+                Method::POST,
+                &format!("/tenants/{}/projects/shop/keys/{id}/renew", self.t),
+                hosted_common::BOOT,
+                body,
+            )
+            .await
+    }
+
+    fn portal(&self, path: &str) -> String {
+        format!("https://{}.{BASE}/portal/api{path}", self.t)
+    }
+
+    /// A browser signed in as a tenant administrator: browser, CSRF, member id.
+    async fn portal_admin(&self) -> (Browser, String, String) {
+        let subject = uniq("sub");
+        let email = format!("{subject}@acme.test");
+        let link = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/embed-sessions", self.t),
+                json!({ "subject": subject, "email": email, "role": "admin" }),
+            )
+            .await;
+        let b = Browser::new(&self.h, &[&self.t]);
+        let landed = b.follow(link["url"].as_str().unwrap()).await;
+        assert!(landed.status < 400, "{}", landed.body);
+        let (s, session) = b
+            .api(Method::GET, &self.portal("/session"), None, None)
+            .await;
+        assert_eq!(s, 200, "{session}");
+        let csrf = session["csrf"].as_str().unwrap().to_owned();
+        let members = self
+            .h
+            .ok(
+                Method::GET,
+                &format!("/tenants/{}/members", self.t),
+                Value::Null,
+            )
+            .await;
+        let id = members
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["email"] == json!(email))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (b, csrf, id)
+    }
+}
+
+fn at(v: &Value) -> DateTime<Utc> {
+    v["expires_at"].as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn cap_sets_expiry_when_none_given() {
+    let Some(w) = world().await else { return };
+    w.set_cap(Some(30)).await;
+    let (s, k) = w.create(json!({ "name": "capped" })).await;
+    assert_eq!(s, 201, "{k}");
+    let want = Utc::now() + Duration::days(30);
+    assert!((at(&k) - want).num_seconds().abs() < 60, "{k}");
+}
+
+#[tokio::test]
+async fn expiry_beyond_cap_is_422() {
+    let Some(w) = world().await else { return };
+    w.set_cap(Some(30)).await;
+    let later = Utc::now() + Duration::days(31);
+    let (s, v) = w
+        .create(json!({ "name": "long", "expires_at": later }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("expires_at"), "{v}");
+}
+
+#[tokio::test]
+async fn earlier_expiry_kept() {
+    let Some(w) = world().await else { return };
+    w.set_cap(Some(30)).await;
+    let earlier = Utc::now() + Duration::days(5);
+    let (s, k) = w
+        .create(json!({ "name": "short", "expires_at": earlier }))
+        .await;
+    assert_eq!(s, 201, "{k}");
+    assert!((at(&k) - earlier).num_seconds().abs() < 2, "{k}");
+}
+
+#[tokio::test]
+async fn no_cap_keeps_todays_behaviour() {
+    let Some(w) = world().await else { return };
+    let (s, k) = w.create(json!({ "name": "forever" })).await;
+    assert_eq!(s, 201, "{k}");
+    assert!(k["expires_at"].is_null(), "{k}");
+    assert!(k["owner"].is_null(), "{k}");
+    let far = Utc::now() + Duration::days(900);
+    let (s, k) = w.create(json!({ "name": "far", "expires_at": far })).await;
+    assert_eq!(s, 201, "{k}");
+    assert!((at(&k) - far).num_seconds().abs() < 2);
+}
+
+#[tokio::test]
+async fn portal_key_requires_owner() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, me) = w.portal_admin().await;
+    let url = w.portal("/projects/shop/keys");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "name": "agent" })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    let user = w.user(None).await;
+    let (s, k) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "name": "agent", "owner": { "user": user.id } })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 201, "{k}");
+    assert_eq!(k["owner"], json!({ "user": user.id }));
+    let (s, k) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "name": "mine", "owner": { "member": me } })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 201, "{k}");
+    let (_, list) = b.api(Method::GET, &url, None, None).await;
+    let owners: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k["owner"].clone())
+        .collect();
+    assert!(owners.contains(&json!({ "member": me })), "{list}");
+    assert!(owners.contains(&json!({ "user": user.id })), "{list}");
+}
+
+#[tokio::test]
+async fn owner_from_other_tenant_is_422() {
+    let Some(w) = world().await else { return };
+    let other = uniq("t");
+    let created =
+        w.h.ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": other, "name": other }),
+        )
+        .await;
+    let oid = TenantId(created["id"].as_str().unwrap().parse().unwrap());
+    let stranger =
+        w.h.state
+            .store
+            .tenant(oid)
+            .add_user(
+                &NewTenantUser {
+                    login: uniq("eve-"),
+                    display_name: "Eve".into(),
+                    projects: None,
+                },
+                "test",
+            )
+            .await
+            .unwrap();
+    let (s, v) = w
+        .create(json!({ "name": "x", "owner": { "user": stranger.id } }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    let (s, v) = w
+        .create(json!({ "name": "y", "owner": { "member": Uuid::new_v4() } }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+}
+
+#[tokio::test]
+async fn owner_without_project_access_is_422() {
+    let Some(w) = world().await else { return };
+    let elsewhere = w.user(Some(vec!["other"])).await;
+    let (s, v) = w
+        .create(json!({ "name": "x", "owner": { "user": elsewhere.id } }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    let here = w.user(Some(vec!["shop"])).await;
+    let (s, v) = w
+        .create(json!({ "name": "x", "owner": { "user": here.id } }))
+        .await;
+    assert_eq!(s, 201, "{v}");
+    // A member limited to another project can't own a key here either.
+    let other = w.project("other").await;
+    let m = w
+        .ts()
+        .add_member(
+            &forge_store::NewMember {
+                email: Some(format!("{}@acme.test", uniq("m"))),
+                subject: None,
+                role: MemberRole::Member,
+                projects: Some(vec![other]),
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    let (s, v) = w
+        .create(json!({ "name": "z", "owner": { "member": m.id } }))
+        .await;
+    assert_eq!(s, 422, "{v}");
+}
+
+#[tokio::test]
+async fn renew_old_key_works_in_grace_then_stops() {
+    let Some(w) = world().await else { return };
+    let (s, old) = w.create(json!({ "name": "agent" })).await;
+    assert_eq!(s, 201, "{old}");
+    let old_secret = old["key"].as_str().unwrap().to_owned();
+    let (s, new) = w
+        .renew(old["id"].as_str().unwrap(), json!({ "grace_secs": 2 }))
+        .await;
+    assert_eq!(s, 201, "{new}");
+    let new_secret = new["key"].as_str().unwrap().to_owned();
+    assert_ne!(new_secret, old_secret);
+    assert_eq!(new["name"], "agent-r1");
+    assert_eq!(w.status(&old_secret).await, 200);
+    assert_eq!(w.status(&new_secret).await, 200);
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert_eq!(w.status(&old_secret).await, 401);
+    assert_eq!(w.status(&new_secret).await, 200);
+}
+
+#[tokio::test]
+async fn renew_keeps_owner_and_tools() {
+    let Some(w) = world().await else { return };
+    let user = w.user(None).await;
+    w.set_cap(Some(10)).await;
+    let (s, old) = w
+        .create(json!({ "name": "x", "tools": ["list_orders"], "owner": { "user": user.id } }))
+        .await;
+    assert_eq!(s, 201, "{old}");
+    let id = old["id"].as_str().unwrap();
+    let (s, r1) = w.renew(id, json!({})).await;
+    assert_eq!(s, 201, "{r1}");
+    assert_eq!(r1["owner"], json!({ "user": user.id }));
+    assert_eq!(r1["tools"], json!(["list_orders"]));
+    assert_eq!(r1["project_id"], old["project_id"]);
+    assert_eq!(r1["name"], "x-r1");
+    let want = Utc::now() + Duration::days(10);
+    assert!((at(&r1) - want).num_seconds().abs() < 60, "{r1}");
+    // The old key now ends within a day (default grace), never later than before.
+    let old_now = w
+        .ts()
+        .list_api_keys(w.project("shop").await)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|k| k.id.to_string() == id)
+        .unwrap();
+    let left = old_now.expires_at.unwrap() - Utc::now();
+    assert!(
+        left <= Duration::hours(24) && left > Duration::hours(23),
+        "{left}"
+    );
+    // Renewing again, or the original again, picks the next free suffix.
+    let (_, r2) = w.renew(r1["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!(r2["name"], "x-r2");
+    let (_, r3) = w.renew(id, json!({})).await;
+    assert_eq!(r3["name"], "x-r3");
+}
+
+#[tokio::test]
+async fn renew_grace_above_max_is_422() {
+    let Some(w) = world().await else { return };
+    let (_, old) = w.create(json!({ "name": "agent" })).await;
+    let id = old["id"].as_str().unwrap();
+    let (s, v) = w.renew(id, json!({ "grace_secs": 604_801 })).await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("grace_secs"), "{v}");
+    let (s, v) = w.renew(id, json!({ "grace_secs": 604_800 })).await;
+    assert_eq!(s, 201, "{v}");
+}
+
+#[tokio::test]
+async fn tenant_admin_cannot_renew() {
+    let Some(w) = world().await else { return };
+    let (_, old) = w.create(json!({ "name": "agent" })).await;
+    let id = old["id"].as_str().unwrap();
+    let (b, csrf, _) = w.portal_admin().await;
+    // No portal route renews.
+    let (s, _) = b
+        .api(
+            Method::POST,
+            &w.portal(&format!("/projects/shop/keys/{id}/renew")),
+            Some(json!({})),
+            Some(&csrf),
+        )
+        .await;
+    assert!(s == 404 || s == 405, "{s}");
+    // And the operator route wants an operator token.
+    let (s, _) =
+        w.h.api(
+            Method::POST,
+            &format!("/tenants/{}/projects/shop/keys/{id}/renew", w.t),
+            "not-a-token",
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, 401);
+}

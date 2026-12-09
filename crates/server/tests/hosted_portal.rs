@@ -398,12 +398,13 @@ async fn secrets_are_write_only() {
 #[tokio::test]
 async fn keys_issue_and_revoke() {
     let Some(w) = world().await else { return };
-    let (b, csrf, _) = w.person("admin").await;
+    let (b, csrf, email) = w.person("admin").await;
+    let me = w.member_id(&email).await;
     let (s, k) = b
         .api(
             Method::POST,
             &w.api("/projects/crm/keys"),
-            Some(json!({ "name": "agent" })),
+            Some(json!({ "name": "agent", "owner": { "member": me } })),
             Some(&csrf),
         )
         .await;
@@ -785,5 +786,8 @@ async fn embed_link_requests_are_validated() {
             json!({ "subject": "u-1", "email": " ana@example.com ", "role": "member" }),
         )
         .await;
-    assert!(made["url"].as_str().unwrap().contains("/auth/embed?token="), "{made}");
+    assert!(
+        made["url"].as_str().unwrap().contains("/auth/embed?token="),
+        "{made}"
+    );
 }
