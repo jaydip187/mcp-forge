@@ -1114,3 +1114,593 @@ async fn oauth_consent_accepts_password_sign_in() {
         Some(format!("{}/", site(&t)).as_str())
     );
 }
+
+// ---- portal: admins and users ------------------------------------------------
+
+/// The portal API URL for `path` on tenant `t`'s site.
+fn papi(t: &str, path: &str) -> String {
+    format!("{}/portal/api{path}", site(t))
+}
+
+/// The session's CSRF token.
+async fn csrf(b: &Browser, t: &str) -> String {
+    let (s, v) = session(b, &site(t)).await;
+    assert_eq!(s, 200, "{v}");
+    v["csrf"].as_str().unwrap().to_owned()
+}
+
+/// A browser signed in to `t` by an embed link as a new person with
+/// `role`: (browser, CSRF token).
+async fn embedded(h: &Hosted, t: &str, role: &str) -> (Browser, String) {
+    let subject = uniq("sub");
+    let link = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{t}/embed-sessions"),
+            json!({ "subject": subject, "email": format!("{subject}@acme.test"), "role": role }),
+        )
+        .await;
+    let b = Browser::new(h, &[t]);
+    let landed = b.follow(link["url"].as_str().unwrap()).await;
+    assert!(landed.status < 400, "{}", landed.body);
+    let c = csrf(&b, t).await;
+    (b, c)
+}
+
+#[tokio::test]
+async fn admin_invites_admin() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, _) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    let url = papi(&t, "/members/invite-admin");
+    // CSRF first.
+    let (s, _) = b
+        .api(Method::POST, &url, Some(json!({ "login": "bob" })), None)
+        .await;
+    assert_eq!(s, 403);
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "login": "  bob@x.io " })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    let token = token_of(v["url"].as_str().unwrap(), &site(&t));
+    let expires: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(v["expires_at"].clone()).unwrap();
+    let left = expires - chrono::Utc::now();
+    assert!(
+        left > chrono::Duration::hours(23) && left <= chrono::Duration::hours(24),
+        "{left}"
+    );
+    // Listed as an admin by login; the link is never shown again.
+    let (s, members) = b.api(Method::GET, &papi(&t, "/members"), None, None).await;
+    assert_eq!(s, 200, "{members}");
+    assert!(!members.to_string().contains(&token), "{members}");
+    let bob = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["login"] == "bob@x.io")
+        .unwrap_or_else(|| panic!("{members}"))
+        .clone();
+    assert_eq!(bob["role"], "admin");
+    let log = Value::from(audit(&h, &t).await).to_string();
+    assert!(log.contains("member.admin_invited"), "{log}");
+    assert!(!log.contains(&token) && !log.contains("token="), "{log}");
+
+    // Bob sets his password from the link and is an admin.
+    let bb = Browser::new(&h, &[&t]);
+    assert_eq!(set_password(&bb, &site(&t), &token, PW).await.status, 303);
+    let (s, v) = session(&bb, &site(&t)).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["role"], "admin");
+
+    // Logins are shared with users and members, ignoring case.
+    for taken in ["ANN", "Bob@X.io"] {
+        let (s, v) = b
+            .api(
+                Method::POST,
+                &url,
+                Some(json!({ "login": taken })),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(s, 409, "{taken}: {v}");
+    }
+    h.state
+        .store
+        .tenant(
+            h.state
+                .store
+                .operator()
+                .tenant_by_slug(&t)
+                .await
+                .unwrap()
+                .id,
+        )
+        .add_user(
+            &forge_store::NewTenantUser {
+                login: "dana".into(),
+                display_name: "Dana".into(),
+                projects: None,
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "login": "Dana" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 409, "{v}");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "login": "a\u{7}b" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["login"], "{v}");
+}
+
+#[tokio::test]
+async fn admin_resets_other_admin_not_self() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, ann) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, "/members/invite-admin"),
+            Some(json!({ "login": "bob" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    let invite = token_of(v["url"].as_str().unwrap(), &site(&t));
+    let (_, members) = b.api(Method::GET, &papi(&t, "/members"), None, None).await;
+    let bob = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["login"] == "bob")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Never for oneself.
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, &format!("/members/{ann}/reset-link")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["member"], "{v}");
+
+    // For another admin: a 1 h link that replaces the open invite.
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, &format!("/members/{bob}/reset-link")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let token = token_of(v["url"].as_str().unwrap(), &site(&t));
+    let expires: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(v["expires_at"].clone()).unwrap();
+    let left = expires - chrono::Utc::now();
+    assert!(
+        left > chrono::Duration::minutes(59) && left <= chrono::Duration::hours(1),
+        "{left}"
+    );
+    let bb = Browser::new(&h, &[&t]);
+    assert_ne!(
+        set_password(&bb, &site(&t), &invite, PW).await.status,
+        303,
+        "the older invite was cancelled"
+    );
+    let bb = Browser::new(&h, &[&t]);
+    assert_eq!(set_password(&bb, &site(&t), &token, PW).await.status, 303);
+    assert_eq!(sign_in_json(&h, &t, "bob", PW).await.0, 200);
+    let log = Value::from(audit(&h, &t).await).to_string();
+    assert!(log.contains("member.reset_link_issued"), "{log}");
+    assert!(log.contains("person:"), "{log}");
+    assert!(!log.contains(&token) && !log.contains("token="), "{log}");
+
+    // A member who signs in elsewhere has no password to reset.
+    let (_, _) = embedded(&h, &t, "admin").await;
+    let (_, members) = b.api(Method::GET, &papi(&t, "/members"), None, None).await;
+    let other = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["login"].is_null())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, &format!("/members/{other}/reset-link")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["member"], "{v}");
+    // Unknown member.
+    let (s, _) = b
+        .api(
+            Method::POST,
+            &papi(&t, &format!("/members/{}/reset-link", Uuid::new_v4())),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn last_admin_cannot_be_removed() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, ann) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    let me = papi(&t, &format!("/members/{ann}"));
+    let (s, v) = b.api(Method::DELETE, &me, None, Some(&c)).await;
+    assert_eq!(s, 409, "{v}");
+    assert!(v.to_string().contains("last administrator"), "{v}");
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &me,
+            Some(json!({ "role": "member" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 409, "{v}");
+    assert!(v.to_string().contains("last administrator"), "{v}");
+
+    // With a second admin, that one can be demoted and removed, but not oneself.
+    let (s, _) = b
+        .api(
+            Method::POST,
+            &papi(&t, "/members/invite-admin"),
+            Some(json!({ "login": "bob" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201);
+    let (_, members) = b.api(Method::GET, &papi(&t, "/members"), None, None).await;
+    let bob = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["login"] == "bob")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (s, _) = b.api(Method::DELETE, &me, None, Some(&c)).await;
+    assert_eq!(s, 409);
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &papi(&t, &format!("/members/{bob}")),
+            Some(json!({ "role": "member" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = b
+        .api(
+            Method::DELETE,
+            &papi(&t, &format!("/members/{bob}")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 204, "{v}");
+    let (_, members) = b.api(Method::GET, &papi(&t, "/members"), None, None).await;
+    assert_eq!(members.as_array().unwrap().len(), 1, "{members}");
+}
+
+#[tokio::test]
+async fn member_role_gets_403_on_admin_routes() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    signed_admin(&h, &t).await;
+    let (b, c) = embedded(&h, &t, "member").await;
+    let id = Uuid::new_v4();
+    let calls: Vec<(Method, String, Option<Value>)> = vec![
+        (
+            Method::POST,
+            "/members/invite-admin".into(),
+            Some(json!({ "login": "eve" })),
+        ),
+        (Method::POST, format!("/members/{id}/reset-link"), None),
+        (Method::GET, "/users".into(), None),
+        (
+            Method::POST,
+            "/users".into(),
+            Some(json!({ "login": "eve" })),
+        ),
+        (
+            Method::PATCH,
+            format!("/users/{id}"),
+            Some(json!({ "display_name": "x" })),
+        ),
+        (Method::DELETE, format!("/users/{id}"), None),
+        (Method::GET, "/inbound".into(), None),
+        (
+            Method::PATCH,
+            "/inbound".into(),
+            Some(json!({ "oauth": true })),
+        ),
+        (Method::GET, "/connect".into(), None),
+    ];
+    for (m, path, body) in calls {
+        let (s, v) = b.api(m.clone(), &papi(&t, &path), body, Some(&c)).await;
+        assert_eq!(s, 403, "{m} {path}: {v}");
+        assert_eq!(v["error"]["code"], "forbidden", "{m} {path}: {v}");
+    }
+    // Nothing was made.
+    let ts = h.state.store.tenant(
+        h.state
+            .store
+            .operator()
+            .tenant_by_slug(&t)
+            .await
+            .unwrap()
+            .id,
+    );
+    assert!(ts.list_users().await.unwrap().is_empty());
+    assert!(!ts.login_taken("eve").await.unwrap());
+}
+
+#[tokio::test]
+async fn user_crud_and_cross_tenant_403() {
+    let Some(h) = start().await else { return };
+    let (t, other) = (uniq("t"), uniq("o"));
+    let (b, _) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    signed_admin(&h, &other).await;
+    let op = h.state.store.operator();
+    let ts = h
+        .state
+        .store
+        .tenant(op.tenant_by_slug(&t).await.unwrap().id);
+    let os = h
+        .state
+        .store
+        .tenant(op.tenant_by_slug(&other).await.unwrap().id);
+    for (store, slug) in [(&ts, "shop"), (&ts, "crm"), (&os, "theirs")] {
+        store
+            .create_project(&forge_core::ProjectInput {
+                name: slug.into(),
+                slug: Some(slug.into()),
+            })
+            .await
+            .unwrap();
+    }
+    let users = papi(&t, "/users");
+
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &users,
+            Some(json!({ "login": " dana ", "display_name": "Dana", "projects": ["shop"] })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["login"], "dana");
+    assert_eq!(v["display_name"], "Dana");
+    assert_eq!(v["projects"], json!(["shop"]));
+    let id = v["id"].as_str().unwrap().to_owned();
+    // Without a display name, the login stands in; without projects, all.
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &users,
+            Some(json!({ "login": "erin" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["display_name"], "erin");
+    assert_eq!(v["projects"], Value::Null);
+    let erin = v["id"].as_str().unwrap().to_owned();
+
+    let (s, list) = b.api(Method::GET, &users, None, None).await;
+    assert_eq!(s, 200, "{list}");
+    let logins: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["login"].as_str().unwrap())
+        .collect();
+    assert_eq!(logins, ["dana", "erin"]);
+
+    let one = papi(&t, &format!("/users/{id}"));
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &one,
+            Some(json!({ "display_name": "Dana S", "projects": ["shop", "crm"] })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["display_name"], "Dana S");
+    assert_eq!(v["projects"], json!(["shop", "crm"]));
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &one,
+            Some(json!({ "projects": null })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["projects"], Value::Null);
+    assert_eq!(v["display_name"], "Dana S");
+
+    // Projects only from this tenant.
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &one,
+            Some(json!({ "projects": ["theirs"] })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["projects[0]"], "{v}");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &users,
+            Some(json!({ "login": "fay", "projects": ["theirs"] })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+
+    // Another tenant's users can't be reached from this one, nor this
+    // tenant's from there.
+    let theirs = os
+        .add_user(
+            &forge_store::NewTenantUser {
+                login: "gus".into(),
+                display_name: "Gus".into(),
+                projects: None,
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    let there = papi(&t, &format!("/users/{}", theirs.id));
+    let (s, _) = b
+        .api(
+            Method::PATCH,
+            &there,
+            Some(json!({ "display_name": "x" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = b.api(Method::DELETE, &there, None, Some(&c)).await;
+    assert_eq!(s, 404);
+    assert_eq!(os.get_user(theirs.id).await.unwrap().display_name, "Gus");
+
+    // Removing a user takes their keys with them.
+    let p = ts.get_project_by_slug("shop").await.unwrap();
+    ts.create_api_key(
+        p.id,
+        &forge_store::ApiKeyInput {
+            name: "k".into(),
+            tools: None,
+            expires_at: None,
+        },
+        Some("test"),
+        Some(forge_store::KeyOwner::User(erin.parse().unwrap())),
+    )
+    .await
+    .unwrap();
+    let (s, _) = b
+        .api(
+            Method::DELETE,
+            &papi(&t, &format!("/users/{erin}")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 204);
+    assert!(ts.list_api_keys(p.id).await.unwrap().is_empty());
+    let (s, _) = b
+        .api(
+            Method::DELETE,
+            &papi(&t, &format!("/users/{erin}")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn user_login_taken_is_409() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, _) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    let users = papi(&t, "/users");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &users,
+            Some(json!({ "login": "dana" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    // Another user, an admin's login or a member's email: all taken.
+    let email = "carol@acme.test".to_owned();
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/members"),
+        json!({ "email": email, "role": "member" }),
+    )
+    .await;
+    let ts = h.state.store.tenant(
+        h.state
+            .store
+            .operator()
+            .tenant_by_slug(&t)
+            .await
+            .unwrap()
+            .id,
+    );
+    for taken in ["DANA".to_owned(), "Ann".to_owned(), email.to_uppercase()] {
+        let (s, v) = b
+            .api(
+                Method::POST,
+                &users,
+                Some(json!({ "login": taken })),
+                Some(&c),
+            )
+            .await;
+        assert_eq!(s, 409, "{taken}: {v}");
+        assert_eq!(v["error"]["code"], "conflict", "{v}");
+    }
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &users,
+            Some(json!({ "login": "  " })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["login"], "{v}");
+    assert_eq!(ts.list_users().await.unwrap().len(), 1);
+}

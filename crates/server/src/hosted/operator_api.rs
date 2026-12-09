@@ -381,7 +381,7 @@ async fn create_tenant(
 }
 
 /// `{site}/auth/link?token=…` for a credential link.
-async fn link_url(s: &HostedState, t: &Tenant, secret: &str) -> OpResult<String> {
+pub(crate) async fn link_url(s: &HostedState, t: &Tenant, secret: &str) -> OpResult<String> {
     let mut url = url::Url::parse(&format!("{}/auth/link", super::link_origin(s, t).await))
         .map_err(|e| OpError::Internal(e.to_string()))?;
     url.query_pairs_mut().append_pair("token", secret);
@@ -407,7 +407,7 @@ async fn audit(
     }
 }
 
-fn no_account() -> OpError {
+pub(crate) fn no_account() -> OpError {
     ValidationErrors::single("member", "signs in elsewhere and has no password to reset").into()
 }
 

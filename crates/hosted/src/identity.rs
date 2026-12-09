@@ -159,7 +159,22 @@ impl Signer {
         Ok(json!({ "keys": keys }))
     }
 
+    /// A real assertion for `c`, marked with the claim `sample: true`, for
+    /// admins checking their upstream's verification: the token, its JOSE
+    /// header and its claims.
+    pub async fn sample(&self, c: &AssertionClaims) -> Result<(String, Value, Value), String> {
+        self.sign_marked(c, true).await
+    }
+
     async fn sign(&self, c: &AssertionClaims) -> Result<String, String> {
+        Ok(self.sign_marked(c, false).await?.0)
+    }
+
+    async fn sign_marked(
+        &self,
+        c: &AssertionClaims,
+        sample: bool,
+    ) -> Result<(String, Value, Value), String> {
         let a = self.active().await?;
         let now = Utc::now().timestamp();
         let ttl = c.ttl_secs.clamp(MIN_TTL_SECS, MAX_TTL_SECS);
@@ -175,6 +190,9 @@ impl Signer {
         if let Some(l) = &c.login {
             claims["login"] = json!(l);
         }
+        if sample {
+            claims["sample"] = json!(true);
+        }
         let input = format!(
             "{}.{}",
             b64(header.to_string().as_bytes()),
@@ -184,7 +202,7 @@ impl Signer {
             .pair
             .sign(&self.rng, input.as_bytes())
             .map_err(|_| "could not sign the identity assertion".to_owned())?;
-        Ok(format!("{input}.{}", b64(sig.as_ref())))
+        Ok((format!("{input}.{}", b64(sig.as_ref())), header, claims))
     }
 }
 

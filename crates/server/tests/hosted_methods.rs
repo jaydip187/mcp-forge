@@ -929,3 +929,293 @@ async fn admin_cannot_create_key_for_another_member() {
         .await;
     assert_eq!(s, 201, "{v}");
 }
+
+// ---- portal: method choice, connect and verify guidance ----------------------
+
+impl World {
+    /// The tenant's admin audit log, as text.
+    async fn audit_log(&self) -> String {
+        self.h
+            .ok(
+                Method::GET,
+                &format!("/audit?tenant={}", self.t),
+                Value::Null,
+            )
+            .await
+            .to_string()
+    }
+}
+
+fn field_names(v: &Value) -> Vec<String> {
+    v["error"]["fields"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|f| f["field"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn choice_beyond_ceiling_is_422() {
+    let Some(w) = world().await else { return };
+    w.methods([true, true, false], [true, true, false]).await;
+    let (b, csrf, _) = w.portal_admin().await;
+    let url = w.portal("/inbound");
+    let (s, v) = b.api(Method::GET, &url, None, None).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        v["ceiling"],
+        json!({ "oauth": true, "external_jwt": true, "api_key": false, "key_max_days": null })
+    );
+    assert_eq!(
+        v["choice"],
+        json!({ "oauth": true, "external_jwt": true, "api_key": false })
+    );
+    assert_eq!(v["external_jwt_available"], true);
+
+    // Writes need the CSRF token.
+    let (s, _) = b
+        .api(Method::PATCH, &url, Some(json!({ "oauth": false })), None)
+        .await;
+    assert_eq!(s, 403);
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &url,
+            Some(json!({ "api_key": true })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(field_names(&v), ["api_key"], "{v}");
+    assert!(!w.ts().inbound_choice().await.unwrap().api_key);
+
+    // A partial choice changes only what it names, and is audited.
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &url,
+            Some(json!({ "oauth": false })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        v["choice"],
+        json!({ "oauth": false, "external_jwt": true, "api_key": false })
+    );
+    assert!(!w.ts().inbound_choice().await.unwrap().oauth);
+    let log = w.audit_log().await;
+    assert!(log.contains("tenant.inbound_changed"), "{log}");
+    assert!(log.contains("before") && log.contains("after"), "{log}");
+
+    // Once the operator allows keys, the admin may turn them on.
+    w.methods([true, true, true], [false, true, false]).await;
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &url,
+            Some(json!({ "oauth": true, "external_jwt": true, "api_key": true })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        w.ts().inbound_choice().await.unwrap(),
+        InboundChoice::all_on()
+    );
+    let key = w
+        .key("shop", Some(KeyOwner::User(w.user(None).await.id)))
+        .await;
+    assert_eq!(w.status(&key).await, 200);
+}
+
+#[tokio::test]
+async fn connect_lists_enabled_methods_without_secrets() {
+    let Some(w) = world().await else { return };
+    w.methods([true, true, true], [true, false, true]).await;
+    let key = w
+        .key("shop", Some(KeyOwner::User(w.user(None).await.id)))
+        .await;
+    let (b, _, _) = w.portal_admin().await;
+    let (s, v) = b.api(Method::GET, &w.portal("/connect"), None, None).await;
+    assert_eq!(s, 200, "{v}");
+    let list = v.as_array().unwrap();
+    let shop = list.iter().find(|p| p["project"] == "shop").unwrap();
+    assert_eq!(shop["endpoint"], format!("https://{}.{BASE}/mcp/shop", w.t));
+    assert_eq!(shop["methods"], json!(["oauth", "api_key"]));
+    assert!(list.iter().any(|p| p["project"] == "other"), "{v}");
+    let text = v.to_string();
+    for secret in [key.as_str(), "svc-secret-1"] {
+        assert!(!text.contains(secret), "{text}");
+    }
+    assert!(
+        !text.contains("mcpf_") || text.contains("mcpf_YOUR_KEY"),
+        "{text}"
+    );
+
+    // Both layers count: the ceiling takes away what the choice leaves on.
+    w.methods([false, true, true], [true, true, true]).await;
+    let (_, v) = b.api(Method::GET, &w.portal("/connect"), None, None).await;
+    let shop = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["project"] == "shop")
+        .unwrap()
+        .clone();
+    assert_eq!(shop["methods"], json!(["external_jwt", "api_key"]));
+}
+
+#[tokio::test]
+async fn verify_lists_only_identity_assertion_tools() {
+    let Some(w) = world().await else { return };
+    let (b, _, _) = w.portal_admin().await;
+    let (s, v) = b
+        .api(Method::GET, &w.portal("/projects/shop/verify"), None, None)
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let tools = v.as_array().unwrap();
+    assert_eq!(tools.len(), 1, "{v}");
+    let t = &tools[0];
+    assert_eq!(t["tool"], "list_orders");
+    assert_eq!(t["issuer"], format!("https://{BASE}"));
+    assert_eq!(
+        t["jwks_url"],
+        format!("https://{BASE}/.well-known/jwks.json")
+    );
+    assert_eq!(t["audience"], "https://api.example.com");
+    assert_eq!(t["header"], "X-Forge-Identity");
+    assert_eq!(t["ttl_secs"], 60);
+    let names: Vec<&str> = t["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    for want in [
+        "sub",
+        "iss",
+        "aud",
+        "iat",
+        "exp",
+        "jti",
+        "tenant",
+        "tenant_id",
+        "project",
+        "tool",
+        "email",
+        "login",
+    ] {
+        assert!(names.contains(&want), "{want} in {names:?}");
+    }
+    assert!(!v.to_string().contains("svc-secret-1"), "{v}");
+
+    let (s, v) = b
+        .api(Method::GET, &w.portal("/projects/other/verify"), None, None)
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v, json!([]));
+    let (s, _) = b
+        .api(Method::GET, &w.portal("/projects/nope/verify"), None, None)
+        .await;
+    assert_eq!(s, 404);
+}
+
+/// Checks `jwt` against the server's JWKS; returns (JOSE header, claims).
+async fn verify_jwt(h: &Hosted, jwt: &str) -> (Value, Value) {
+    let set: Value = h
+        .http(BASE)
+        .get(h.url(BASE, "/.well-known/jwks.json"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut parts = jwt.split('.');
+    let (hd, p, s) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let header: Value = serde_json::from_slice(&B64.decode(hd).unwrap()).unwrap();
+    let kid = header["kid"].as_str().unwrap();
+    let key = set["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["kid"] == kid)
+        .expect("the signing key is published");
+    let mut point = vec![4u8];
+    point.extend(B64.decode(key["x"].as_str().unwrap()).unwrap());
+    point.extend(B64.decode(key["y"].as_str().unwrap()).unwrap());
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &point)
+        .verify(format!("{hd}.{p}").as_bytes(), &B64.decode(s).unwrap())
+        .expect("signature verifies");
+    (
+        header,
+        serde_json::from_slice(&B64.decode(p).unwrap()).unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn sample_assertion_verifies_against_jwks_and_is_marked() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, me) = w.portal_admin().await;
+    let url = w.portal("/projects/shop/tools/list_orders/sample-assertion");
+    let (s, _) = b.api(Method::POST, &url, None, None).await;
+    assert_eq!(s, 403, "CSRF first");
+    let (s, v) = b.api(Method::POST, &url, None, Some(&csrf)).await;
+    assert_eq!(s, 200, "{v}");
+    let token = v["token"].as_str().unwrap();
+    let (header, claims) = verify_jwt(&w.h, token).await;
+    assert_eq!(v["header"], header);
+    assert_eq!(v["claims"], claims);
+    assert_eq!(v["http_header"], "X-Forge-Identity");
+    assert_eq!(claims["sample"], true);
+    assert_eq!(claims["iss"], format!("https://{BASE}"));
+    assert_eq!(claims["aud"], "https://api.example.com");
+    assert_eq!(claims["tenant"], json!(w.t));
+    assert_eq!(claims["tenant_id"], json!(w.tid.0));
+    assert_eq!(claims["project"], "shop");
+    assert_eq!(claims["tool"], "list_orders");
+    let ttl = claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap();
+    assert_eq!(ttl, 60);
+    // The subject is the calling admin.
+    let member = w.ts().get_member(me.parse().unwrap()).await.unwrap();
+    let ident =
+        w.h.state
+            .store
+            .operator()
+            .get_identity(member.identity_id.unwrap())
+            .await
+            .unwrap();
+    let email = ident.email.clone().or(member.email);
+    assert!(email.is_some());
+    assert_eq!(claims["email"], json!(email));
+    assert_eq!(claims["sub"], format!("{}|{}", ident.issuer, ident.subject));
+    assert!(claims.get("login").is_none(), "{claims}");
+
+    // Only for identity-assertion tools.
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &w.portal("/projects/shop/tools/exchange_orders/sample-assertion"),
+            None,
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    let (s, _) = b
+        .api(
+            Method::POST,
+            &w.portal("/projects/shop/tools/nope/sample-assertion"),
+            None,
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 404);
+}

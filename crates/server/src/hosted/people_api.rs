@@ -61,7 +61,7 @@ pub(crate) fn check_login(s: &str) -> ValidationErrors {
 }
 
 /// Project slugs (or ids) to ids in this tenant.
-async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<Vec<Uuid>> {
+pub(crate) async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<Vec<Uuid>> {
     let mut out = Vec::with_capacity(keys.len());
     for (i, k) in keys.iter().enumerate() {
         let p = match k.parse::<Uuid>() {
@@ -194,7 +194,7 @@ pub(crate) struct UpdateMember {
 }
 
 /// `Option<Option<T>>` that tells an absent field from `null`.
-mod serde_with_null {
+pub(crate) mod serde_with_null {
     use serde::{Deserialize, Deserializer};
     pub fn deserialize<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
     where

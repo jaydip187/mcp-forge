@@ -15,8 +15,12 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
-use forge_core::{Project, TenantId, ToolDef};
-use forge_store::{StoreError, TenantStore};
+use forge_core::{
+    method_allowed, InboundChoice, MemberRole, Project, TenantId, TokenKind, ToolDef,
+    ValidationErrors,
+};
+use forge_store::{LinkKind, NewTenantUser, StoreError, TenantStore, TenantUser, TenantUserPatch};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::operator_api::OpError;
@@ -42,6 +46,12 @@ impl From<OpError> for PortalError {
 impl From<StoreError> for PortalError {
     fn from(e: StoreError) -> Self {
         Self::Op(OpError::Store(e))
+    }
+}
+
+impl From<ValidationErrors> for PortalError {
+    fn from(e: ValidationErrors) -> Self {
+        Self::Op(OpError::from(e))
     }
 }
 
@@ -229,10 +239,19 @@ pub fn router() -> Router<HostedState> {
             )
             .route(&format!("{p}/keys/{{id}}"), delete(delete_key))
             .route(&format!("{p}/members"), get(list_members).post(add_member))
+            .route(&format!("{p}/members/invite-admin"), post(invite_admin))
             .route(
                 &format!("{p}/members/{{id}}"),
                 patch(update_member).delete(remove_member),
             )
+            .route(&format!("{p}/members/{{id}}/reset-link"), post(reset_link))
+            .route(&format!("{p}/users"), get(list_users).post(add_user))
+            .route(
+                &format!("{p}/users/{{id}}"),
+                patch(update_user).delete(remove_user),
+            )
+            .route(&format!("{p}/inbound"), get(inbound).patch(set_inbound))
+            .route(&format!("{p}/connect"), get(connect))
             .route(&format!("{p}/grants"), get(list_grants))
             .route(&format!("{p}/grants/{{id}}"), delete(revoke_grant))
             .route(&format!("{p}/calls"), get(list_calls));
@@ -617,7 +636,8 @@ async fn update_member(
     p.write()?;
     p.admin()?;
     let id = path_id(&params, "member")?;
-    if b.role.is_some_and(|r| r != forge_core::MemberRole::Admin) {
+    if b.role.is_some_and(|r| r != MemberRole::Admin) {
+        keeps_an_admin(&p.store(&s), id).await?;
         not_self(&p, id, "demote")?;
     }
     Ok(Json(
@@ -633,9 +653,368 @@ async fn remove_member(
     p.write()?;
     p.admin()?;
     let id = path_id(&params, "member")?;
+    keeps_an_admin(&p.store(&s), id).await?;
     not_self(&p, id, "remove")?;
     p.store(&s).remove_member(id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refuses to remove or demote member `id` when they are the tenant's
+/// only administrator.
+async fn keeps_an_admin(ts: &TenantStore, id: uuid::Uuid) -> PortalResult<()> {
+    let members = ts.list_members().await?;
+    let is_admin = |m: &&forge_core::Member| m.role == MemberRole::Admin;
+    let target_is_admin = members.iter().filter(is_admin).any(|m| m.id == id);
+    if target_is_admin && members.iter().filter(is_admin).count() <= 1 {
+        return Err(StoreError::Conflict(
+            "the last administrator can't be removed or demoted; invite another administrator first"
+                .into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Records a portal change in the admin audit log (never secrets).
+async fn record(s: &HostedState, p: &Portal, action: &str, target: &str, details: Value) {
+    if let Err(e) = s
+        .store
+        .operator()
+        .record_audit(
+            &p.actor(),
+            action,
+            Some(p.site.tenant.id),
+            Some(target),
+            &details,
+        )
+        .await
+    {
+        tracing::error!(error = %e, action, "could not record an admin audit entry");
+    }
+}
+
+#[derive(Deserialize)]
+struct InviteAdmin {
+    login: String,
+}
+
+/// Adds an administrator who signs in with a password: a member bound to
+/// its own `local` identity, with a password account and a one-time invite
+/// link (24 h), shown only now.
+async fn invite_admin(
+    State(s): State<HostedState>,
+    p: Portal,
+    Json(b): Json<InviteAdmin>,
+) -> PortalResult<(StatusCode, Json<Value>)> {
+    p.write()?;
+    p.admin()?;
+    super::people_api::check_login(&b.login).into_result()?;
+    let login = b.login.trim();
+    let ts = p.store(&s);
+    // Checked first so a taken login makes no identity; adding the member
+    // checks again under the login lock.
+    if ts.login_taken(login).await? {
+        return Err(
+            StoreError::Conflict("that login is already in use in this tenant".into()).into(),
+        );
+    }
+    let member_id = uuid::Uuid::new_v4();
+    let identity = s
+        .store
+        .operator()
+        .upsert_identity(
+            super::signin::LOCAL_ISSUER,
+            &format!("{}:{member_id}", p.site.tenant.id.0),
+            None,
+            None,
+        )
+        .await?;
+    ts.add_local_member(member_id, identity.id, login, MemberRole::Admin, &p.actor())
+        .await?;
+    let (secret, expires_at) = ts
+        .issue_link(member_id, LinkKind::Invite, &p.actor())
+        .await?;
+    let url = super::operator_api::link_url(&s, &p.site.tenant, &secret).await?;
+    record(
+        &s,
+        &p,
+        "member.admin_invited",
+        &member_id.to_string(),
+        json!({ "member_id": member_id, "login": login, "expires_at": expires_at }),
+    )
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "url": url, "expires_at": expires_at })),
+    ))
+}
+
+/// A one-time password reset link (1 h) for another member with a password
+/// account, shown only now. Never for oneself (422).
+async fn reset_link(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "member")?;
+    let ts = p.store(&s);
+    ts.get_member(id).await?;
+    if id == p.who.member.id {
+        return Err(ValidationErrors::single(
+            "member",
+            "you can't issue a reset link for yourself; ask another administrator",
+        )
+        .into());
+    }
+    let Some(account) = ts.account_for_member(id).await? else {
+        return Err(super::operator_api::no_account().into());
+    };
+    let (secret, expires_at) = match ts.issue_link(id, LinkKind::Reset, &p.actor()).await {
+        Err(StoreError::NotFound("account")) => {
+            return Err(super::operator_api::no_account().into())
+        }
+        r => r?,
+    };
+    record(
+        &s,
+        &p,
+        "member.reset_link_issued",
+        &id.to_string(),
+        json!({ "member_id": id, "login": account.login, "expires_at": expires_at }),
+    )
+    .await;
+    let url = super::operator_api::link_url(&s, &p.site.tenant, &secret).await?;
+    Ok(Json(json!({ "url": url, "expires_at": expires_at })))
+}
+
+// ---- users (key holders) -----------------------------------------------------
+
+/// A user as the portal shows them: projects by slug, `null` for all.
+fn user_json(all: &[Project], u: &TenantUser) -> Value {
+    let projects = u.projects.as_ref().map(|ids| {
+        ids.iter()
+            .filter_map(|id| all.iter().find(|p| p.id == *id).map(|p| p.slug.clone()))
+            .collect::<Vec<_>>()
+    });
+    json!({
+        "id": u.id,
+        "login": u.login,
+        "display_name": u.display_name,
+        "projects": projects,
+        "created_at": u.created_at,
+        "created_by": u.created_by,
+    })
+}
+
+async fn list_users(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let ts = p.store(&s);
+    let all = ts.list_projects().await?;
+    let users: Vec<Value> = ts
+        .list_users()
+        .await?
+        .iter()
+        .map(|u| user_json(&all, u))
+        .collect();
+    Ok(Json(json!(users)))
+}
+
+#[derive(Deserialize)]
+struct AddUser {
+    login: String,
+    #[serde(default)]
+    display_name: Option<String>,
+    /// Project slugs; absent or `null` for every project.
+    #[serde(default)]
+    projects: Option<Vec<String>>,
+}
+
+async fn add_user(
+    State(s): State<HostedState>,
+    p: Portal,
+    Json(b): Json<AddUser>,
+) -> PortalResult<(StatusCode, Json<Value>)> {
+    p.write()?;
+    p.admin()?;
+    super::people_api::check_login(&b.login).into_result()?;
+    let ts = p.store(&s);
+    let projects = match &b.projects {
+        Some(keys) => Some(super::people_api::project_ids(&ts, keys).await?),
+        None => None,
+    };
+    let u = ts
+        .add_user(
+            &NewTenantUser {
+                login: b.login.trim().to_owned(),
+                display_name: b.display_name.unwrap_or_default(),
+                projects,
+            },
+            &p.actor(),
+        )
+        .await?;
+    let all = ts.list_projects().await?;
+    Ok((StatusCode::CREATED, Json(user_json(&all, &u))))
+}
+
+#[derive(Deserialize)]
+struct UpdateUser {
+    display_name: Option<String>,
+    /// Absent: unchanged. `null`: every project.
+    #[serde(
+        default,
+        deserialize_with = "super::people_api::serde_with_null::deserialize"
+    )]
+    projects: Option<Option<Vec<String>>>,
+}
+
+async fn update_user(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+    Json(b): Json<UpdateUser>,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "user")?;
+    let ts = p.store(&s);
+    let projects = match b.projects {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(keys)) => Some(Some(super::people_api::project_ids(&ts, &keys).await?)),
+    };
+    let u = ts
+        .update_user(
+            id,
+            &TenantUserPatch {
+                display_name: b.display_name,
+                projects,
+            },
+        )
+        .await?;
+    let all = ts.list_projects().await?;
+    Ok(Json(user_json(&all, &u)))
+}
+
+/// Removes a user and, with them, their keys.
+async fn remove_user(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "user")?;
+    p.store(&s).remove_user(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- inbound methods and connection guidance ---------------------------------
+
+/// The methods, by name, in the order the API lists them.
+const METHODS: [(TokenKind, &str); 3] = [
+    (TokenKind::OAuth, "oauth"),
+    (TokenKind::ExternalJwt, "external_jwt"),
+    (TokenKind::ApiKey, "api_key"),
+];
+
+/// The operator's ceiling (with its key lifetime cap), the tenant's choice,
+/// and whether the deployment has an external authorization server at all.
+fn inbound_json(s: &HostedState, p: &Portal, choice: &InboundChoice) -> Value {
+    json!({
+        "ceiling": p.site.tenant.policy.inbound,
+        "choice": choice,
+        "external_jwt_available": s.external_as.is_some(),
+    })
+}
+
+async fn inbound(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let choice = p.store(&s).inbound_choice().await?;
+    Ok(Json(inbound_json(&s, &p, &choice)))
+}
+
+/// A full or partial choice; fields left out keep their values.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChoicePatch {
+    oauth: Option<bool>,
+    external_jwt: Option<bool>,
+    api_key: Option<bool>,
+}
+
+async fn set_inbound(
+    State(s): State<HostedState>,
+    p: Portal,
+    Json(b): Json<ChoicePatch>,
+) -> PortalResult<Json<Value>> {
+    p.write()?;
+    p.admin()?;
+    let ceiling = p.site.tenant.policy.inbound;
+    let mut errs = ValidationErrors::default();
+    for (name, wanted, allowed) in [
+        ("oauth", b.oauth, ceiling.oauth),
+        ("external_jwt", b.external_jwt, ceiling.external_jwt),
+        ("api_key", b.api_key, ceiling.api_key),
+    ] {
+        if wanted == Some(true) && !allowed {
+            errs.push(
+                name,
+                "the operator doesn't allow this method for this workspace",
+            );
+        }
+    }
+    errs.into_result()?;
+    let ts = p.store(&s);
+    let before = ts.inbound_choice().await?;
+    let after = InboundChoice {
+        oauth: b.oauth.unwrap_or(before.oauth),
+        external_jwt: b.external_jwt.unwrap_or(before.external_jwt),
+        api_key: b.api_key.unwrap_or(before.api_key),
+    };
+    if after != before {
+        ts.set_inbound_choice(&after).await?;
+        record(
+            &s,
+            &p,
+            "tenant.inbound_changed",
+            &p.site.tenant.slug,
+            json!({ "before": before, "after": after }),
+        )
+        .await;
+    }
+    Ok(Json(inbound_json(&s, &p, &after)))
+}
+
+/// Per project: its MCP endpoint and the methods that work there now
+/// (allowed by both the ceiling and the choice; `external_jwt` only when
+/// the deployment has an external authorization server). No secrets.
+async fn connect(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    p.admin()?;
+    let ts = p.store(&s);
+    let ceiling = p.site.tenant.policy.inbound;
+    let choice = ts.inbound_choice().await?;
+    let methods: Vec<&str> = METHODS
+        .iter()
+        .filter(|(k, _)| method_allowed(&ceiling, &choice, *k))
+        .filter(|(k, _)| *k != TokenKind::ExternalJwt || s.external_as.is_some())
+        .map(|(_, name)| *name)
+        .collect();
+    let out: Vec<Value> = ts
+        .list_projects()
+        .await?
+        .iter()
+        .map(|pr| {
+            json!({
+                "project": pr.slug,
+                "name": pr.name,
+                "endpoint": mcp_url(&s, &p.site, &pr.slug),
+                "methods": methods,
+            })
+        })
+        .collect();
+    Ok(Json(json!(out)))
 }
 
 // ---- connected apps ----------------------------------------------------------
