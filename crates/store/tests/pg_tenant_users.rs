@@ -347,3 +347,78 @@ async fn new_tenant_gets_default_choice() {
         InboundChoice::all_on()
     );
 }
+
+#[tokio::test]
+async fn owner_must_be_in_same_tenant() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let ta = pg_test::new_tenant(&s).await;
+    let tb = pg_test::new_tenant(&s).await;
+    let (a, b) = (s.tenant(ta), s.tenant(tb));
+    let pa = project(&s, ta).await;
+    let ub = b.add_user(&new_user(&uniq("u")), "admin").await.unwrap();
+    let mb = b
+        .add_member(
+            &NewMember {
+                email: Some(format!("{}@x.io", uniq("m"))),
+                subject: None,
+                role: MemberRole::Member,
+                projects: None,
+            },
+            "admin",
+        )
+        .await
+        .unwrap();
+    assert!(a
+        .create_api_key(pa, &key_input(), None, Some(KeyOwner::User(ub.id)))
+        .await
+        .is_err());
+    assert!(a
+        .create_api_key(pa, &key_input(), None, Some(KeyOwner::Member(mb.id)))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn member_login_unique_against_users() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let ts = s.tenant(pg_test::new_tenant(&s).await);
+    let name = uniq("ann");
+    ts.add_user(&new_user(&format!("{name}@x.io")), "admin")
+        .await
+        .unwrap();
+    let member = |email: String| NewMember {
+        email: Some(email),
+        subject: None,
+        role: MemberRole::Member,
+        projects: None,
+    };
+    assert!(matches!(
+        ts.add_member(&member(format!("{}@X.IO", name.to_uppercase())), "admin")
+            .await,
+        Err(StoreError::Conflict(_))
+    ));
+    // Subject-only members share the namespace too.
+    let sub = uniq("sub-");
+    ts.add_user(&new_user(&sub), "admin").await.unwrap();
+    let r = ts
+        .add_member(
+            &NewMember {
+                email: None,
+                subject: Some(sub.to_uppercase()),
+                role: MemberRole::Member,
+                projects: None,
+            },
+            "admin",
+        )
+        .await;
+    assert!(matches!(r, Err(StoreError::Conflict(_))));
+    // Concurrent adds of one login: exactly one wins.
+    let login = format!("{}@x.io", uniq("race"));
+    let (nm, nu) = (member(login.clone()), new_user(&login));
+    let (r1, r2) = tokio::join!(ts.add_member(&nm, "admin"), ts.add_user(&nu, "admin"));
+    assert_eq!(r1.is_ok() as u8 + r2.is_ok() as u8, 1);
+}

@@ -66,7 +66,7 @@ impl TryFrom<UserRow> for TenantUser {
 
 const USER_COLUMNS: &str = "id, login, display_name, projects, created_at, created_by";
 
-fn login_conflict() -> String {
+pub(crate) fn login_conflict() -> String {
     "that login is already in use in this tenant".into()
 }
 
@@ -103,6 +103,24 @@ impl TenantStore {
         Ok(taken)
     }
 
+    /// Serialises writers of the same login in this tenant for the rest of
+    /// `tx`, then refuses the login if it is already in use.
+    pub(crate) async fn claim_login(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+        login: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1 || ':' || lower($2)))")
+            .bind(self.tenant.0.to_string())
+            .bind(login)
+            .execute(&mut **tx)
+            .await?;
+        if login_taken_in(tx, login).await? {
+            return Err(StoreError::Conflict(login_conflict()));
+        }
+        Ok(())
+    }
+
     pub async fn add_user(&self, u: &NewTenantUser, by: &str) -> Result<TenantUser, StoreError> {
         let login = validate_login(&u.login)?;
         let mut display_name = validate_display_name(&u.display_name)?;
@@ -111,9 +129,7 @@ impl TenantStore {
         }
         self.check_projects(&u.projects).await?;
         let mut tx = self.pg_tx().await?;
-        if login_taken_in(&mut tx, &login).await? {
-            return Err(StoreError::Conflict(login_conflict()));
-        }
+        self.claim_login(&mut tx, &login).await?;
         let row = sqlx::query_as::<_, UserRow>(&format!(
             "INSERT INTO tenant_users (id, login, display_name, projects, created_at, created_by) \
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING {USER_COLUMNS}"

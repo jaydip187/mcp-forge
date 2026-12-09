@@ -178,6 +178,10 @@ impl TenantStore {
         errs.into_result()?;
         self.check_projects(&m.projects).await?;
         let mut tx = self.pg_tx().await?;
+        // A member's login is their email, else their subject.
+        if let Some(login) = email.as_deref().or(subject.as_deref()) {
+            self.claim_login(&mut tx, login).await?;
+        }
         let row = sqlx::query_as::<_, MemberRow>(&format!(
             "INSERT INTO tenant_members (id, email, subject, role, projects, created_at, created_by) \
              VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {MEMBER_COLUMNS}"

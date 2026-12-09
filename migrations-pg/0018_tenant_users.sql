@@ -10,13 +10,22 @@ CREATE TABLE tenant_users (
     display_name  text NOT NULL,
     projects      text,
     created_at    timestamptz NOT NULL,
-    created_by    text
+    created_by    text,
+    UNIQUE (tenant_id, id)
 );
 CREATE UNIQUE INDEX tenant_users_login ON tenant_users (tenant_id, lower(login));
 
+-- Owner references carry the tenant, so a key can never belong to a person
+-- of another tenant (foreign key checks bypass row-level security).
+ALTER TABLE tenant_members ADD CONSTRAINT tenant_members_tenant_id_id UNIQUE (tenant_id, id);
+
 ALTER TABLE api_keys
-    ADD COLUMN owner_member_id text REFERENCES tenant_members (id) ON DELETE CASCADE,
-    ADD COLUMN owner_user_id text REFERENCES tenant_users (id) ON DELETE CASCADE,
+    ADD COLUMN owner_member_id text,
+    ADD COLUMN owner_user_id text,
+    ADD CONSTRAINT api_keys_owner_member FOREIGN KEY (tenant_id, owner_member_id)
+        REFERENCES tenant_members (tenant_id, id) ON DELETE CASCADE,
+    ADD CONSTRAINT api_keys_owner_user FOREIGN KEY (tenant_id, owner_user_id)
+        REFERENCES tenant_users (tenant_id, id) ON DELETE CASCADE,
     ADD CONSTRAINT api_keys_one_owner CHECK (owner_member_id IS NULL OR owner_user_id IS NULL);
 CREATE INDEX api_keys_owner_member ON api_keys (owner_member_id) WHERE owner_member_id IS NOT NULL;
 CREATE INDEX api_keys_owner_user ON api_keys (owner_user_id) WHERE owner_user_id IS NOT NULL;
