@@ -2,6 +2,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
+import { ShownOnce, type Once } from "@/components/ShownOnce";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,11 +14,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmButton, projectsValue, removalWarning } from "../confirm";
 import { client, message, useLoad, useSession } from "../context";
-import type { PortalMember, ProjectSummary } from "../types";
+import type { OneTimeLink, PortalMember, ProjectSummary } from "../types";
 import { Loaded } from "./common";
 
-/** Every server, or some: what a member may use. */
-function ServerPicker({
+/** Every server, or some: what a member or user may use. */
+export function ServerPicker({
   servers,
   all,
   chosen,
@@ -115,6 +117,60 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
   );
 }
 
+export const LINK_NOTE = "This link is shown once. Send it yourself — mcp-forge does not email it.";
+
+/** The one-time link dialog's content for an invite or reset answer. */
+export function linkOnce(kind: "invite" | "reset", who: string, l: OneTimeLink): Once {
+  return {
+    title: kind === "invite" ? `Invite link for ${who}` : `Password reset link for ${who}`,
+    label: kind === "invite" ? "Invite link" : "Reset link",
+    value: l.url,
+    expires_at: l.expires_at,
+    note: LINK_NOTE,
+  };
+}
+
+/** A new administrator who signs in with a password they set from a link. */
+function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () => void; onIssued: (o: Once) => void }) {
+  const [login, setLogin] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const l = await client.send<OneTimeLink>("POST", "/members/invite-admin", { login: login.trim() });
+      onIssued(linkOnce("invite", login.trim(), l));
+      setLogin("");
+      onClose();
+    } catch (err) {
+      toast.error(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <form onSubmit={save} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Invite an administrator</DialogTitle>
+            <DialogDescription>They open the link, choose a password and sign in with this login. The link works once, for 24 hours.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="admin-login">Login</Label>
+            <Input id="admin-login" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="a username or email" maxLength={254} required />
+          </div>
+          <DialogFooter>
+            <Button type="submit" disabled={!login.trim() || busy}>
+              Create invite link
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function EditServers({ member, servers, onClose, onSaved }: { member: PortalMember | null; servers: ProjectSummary[]; onClose: () => void; onSaved: () => void }) {
   const [all, setAll] = useState(member?.projects === null);
   const [chosen, setChosen] = useState<string[]>(member?.projects ?? []);
@@ -132,7 +188,7 @@ function EditServers({ member, servers, onClose, onSaved }: { member: PortalMemb
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Servers for {member.email ?? member.subject}</DialogTitle>
+          <DialogTitle>Servers for {member.login ?? member.email ?? member.subject}</DialogTitle>
         </DialogHeader>
         <ServerPicker
           servers={servers}
@@ -157,6 +213,16 @@ export function Members() {
   const projects = useLoad<ProjectSummary[]>("/projects");
   const servers = projects.data ?? [];
   const [inviting, setInviting] = useState(false);
+  const [invitingAdmin, setInvitingAdmin] = useState(false);
+  const [once, setOnce] = useState<Once | null>(null);
+  async function resetLink(m: PortalMember, who: string) {
+    try {
+      const l = await client.send<OneTimeLink>("POST", `/members/${m.id}/reset-link`);
+      setOnce(linkOnce("reset", who, l));
+    } catch (e) {
+      toast.error(message(e));
+    }
+  }
   const [editing, setEditing] = useState<PortalMember | null>(null);
   async function act(m: PortalMember, method: "PATCH" | "DELETE", body?: unknown) {
     try {
@@ -168,7 +234,20 @@ export function Members() {
   }
   return (
     <>
-      <PageHeader title="Members" description="Who can sign in to this workspace, and which servers they can use." actions={<Button onClick={() => setInviting(true)}>Add member</Button>} />
+      <PageHeader title="Members" description="Who can sign in to this workspace, and which servers they can use." actions={
+          <>
+            <Button variant="outline" onClick={() => setInvitingAdmin(true)}>
+              Invite admin
+            </Button>
+            <Button onClick={() => setInviting(true)}>Add member</Button>
+          </>
+        }
+      />
+      {data && data.filter((m) => m.role === "admin").length === 1 && (
+        <Alert>
+          <AlertDescription>You are the only admin. If you lose your password, contact support to get a reset link.</AlertDescription>
+        </Alert>
+      )}
       <Loaded data={data} error={error}>
         {(members) => (
           <Table>
@@ -182,8 +261,8 @@ export function Members() {
             </TableHeader>
             <TableBody>
               {members.map((m) => {
-                const self = m.email !== null && m.email === me.person.email;
-                const who = m.email ?? m.subject ?? m.id;
+                const self = m.id === me.member_id;
+                const who = m.login ?? m.email ?? m.subject ?? m.id;
                 return (
                   <TableRow key={m.id}>
                     <TableCell>
@@ -206,6 +285,11 @@ export function Members() {
                           <Button size="sm" variant="outline" onClick={() => act(m, "PATCH", { role: m.role === "admin" ? "member" : "admin" })}>
                             {m.role === "admin" ? "Make member" : "Make admin"}
                           </Button>
+                          {m.role === "admin" && m.login && (
+                            <Button size="sm" variant="outline" onClick={() => resetLink(m, who)}>
+                              Reset link
+                            </Button>
+                          )}
                           <ConfirmButton label="Remove" title={`Remove ${who}?`} warning={removalWarning("member", who, [])} onConfirm={() => act(m, "DELETE")} />
                         </>
                       )}
@@ -218,6 +302,8 @@ export function Members() {
         )}
       </Loaded>
       <Invite open={inviting} servers={servers} onClose={() => setInviting(false)} onSaved={reload} />
+      <InviteAdmin open={invitingAdmin} onClose={() => setInvitingAdmin(false)} onIssued={setOnce} />
+      <ShownOnce once={once} onClose={() => setOnce(null)} />
       <EditServers key={editing?.id ?? "none"} member={editing} servers={servers} onClose={() => setEditing(null)} onSaved={reload} />
     </>
   );

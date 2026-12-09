@@ -1,7 +1,11 @@
 export interface Session {
   tenant: { slug: string; name: string };
   person: { email: string | null; name: string | null };
+  /** The signed-in member's id (an admin's own keys are owned by it). */
+  member_id: string;
   role: "admin" | "member";
+  /** Shown once: who reset this admin's password, and when. */
+  notice?: { reset_by: string; reset_at: string } | null;
   csrf: string;
   base: string;
   pages: string[];
@@ -47,6 +51,8 @@ export interface PortalMember {
   id: string;
   email: string | null;
   subject: string | null;
+  /** Set for admins who sign in with a password. */
+  login: string | null;
   role: "admin" | "member";
   projects: string[] | null;
   signed_in: boolean;
@@ -62,6 +68,54 @@ export interface AccessKey {
   created_at: string;
   created_by: string | null;
   last_used_at: string | null;
+  /** Who the key acts for; `null` for keys made before owners existed. */
+  owner: KeyOwner | null;
+}
+
+export type KeyOwner = { user: string } | { member: string };
+
+/** Someone who only holds access keys; users never sign in. */
+export interface PortalUser {
+  id: string;
+  login: string;
+  display_name: string;
+  projects: string[] | null;
+  created_at: string;
+  created_by: string | null;
+}
+
+export interface Methods {
+  oauth: boolean;
+  external_jwt: boolean;
+  api_key: boolean;
+}
+
+/** The provider's ceiling, the workspace's choice within it. */
+export interface Inbound {
+  ceiling: Methods & { key_max_days: number | null };
+  choice: Methods;
+  external_jwt_available: boolean;
+}
+
+export interface ConnectEntry {
+  project: string;
+  name: string;
+  endpoint: string;
+  methods: ("oauth" | "external_jwt" | "api_key")[];
+}
+
+/** A one-time link (invite or reset). */
+export interface OneTimeLink {
+  url: string;
+  expires_at: string;
+}
+
+/** A sample identity assertion, made for the calling admin. */
+export interface SampleAssertion {
+  token: string;
+  header: Record<string, unknown>;
+  claims: Record<string, unknown>;
+  http_header: string;
 }
 
 export interface Grant {

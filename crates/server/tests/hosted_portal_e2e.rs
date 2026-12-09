@@ -99,6 +99,19 @@ async fn portal_end_to_end() {
     assert!(landed.body.contains("forge-portal"), "{}", landed.body);
     let (_, session) = alice.api(Method::GET, &api("/session"), None, None).await;
     let acsrf = session["csrf"].as_str().unwrap().to_owned();
+    // The portal names her member id (her own keys' owner) and the admin pages.
+    assert!(
+        session["member_id"]
+            .as_str()
+            .is_some_and(|id| id.parse::<uuid::Uuid>().is_ok()),
+        "{session}"
+    );
+    for page in ["users", "access", "connect", "verify"] {
+        assert!(
+            session["pages"].as_array().unwrap().contains(&json!(page)),
+            "{session}"
+        );
+    }
 
     // The project needs its secret; she sets it and turns the tool on.
     let (_, projects) = alice.api(Method::GET, &api("/projects"), None, None).await;
@@ -165,6 +178,12 @@ async fn portal_end_to_end() {
     assert!(page.body.contains("forge-portal"), "{}", page.body);
     let (_, session) = bob.api(Method::GET, &api("/session"), None, None).await;
     assert_eq!(session["role"], "member", "{session}");
+    for page in ["users", "access", "connect", "verify", "keys"] {
+        assert!(
+            !session["pages"].as_array().unwrap().contains(&json!(page)),
+            "{session}"
+        );
+    }
     let bcsrf = session["csrf"].as_str().unwrap().to_owned();
     let (_, mine) = bob.api(Method::GET, &api("/projects"), None, None).await;
     let slugs: Vec<&str> = mine

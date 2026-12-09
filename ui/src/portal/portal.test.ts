@@ -194,3 +194,84 @@ describe("page title", () => {
     expect(pageTitle({ product_name: null }, "Acme Corp")).toBe("Acme Corp");
   });
 });
+
+import { connectSnippet, verifySnippet, type VerifyInfo } from "./snippets";
+import { expiresAt, expiryHint, inDays } from "./keyLife";
+
+describe("key connect snippets", () => {
+  const url = "https://acme.mcp.example.com/mcp/crm";
+
+  it("curl_snippet_lists_tools", () => {
+    const s = connectSnippet("curl", url);
+    expect(s).toMatch(/^curl /);
+    expect(s).toContain(url);
+    expect(s).toContain('"method":"tools/list"');
+    expect(s).toContain("Authorization: Bearer mcpf_YOUR_KEY");
+  });
+
+  it("snippet_never_invents_secret", () => {
+    for (const kind of ["curl", "claude-desktop", "generic-json"] as const) {
+      const placeholder = connectSnippet(kind, url);
+      expect(placeholder).toContain(url);
+      // The only key-like text is the placeholder.
+      expect(placeholder.match(/mcpf_\w+/g)).toEqual(expect.arrayContaining(["mcpf_YOUR_KEY"]));
+      expect(new Set(placeholder.match(/mcpf_\w+/g))).toEqual(new Set(["mcpf_YOUR_KEY"]));
+      const real = connectSnippet(kind, url, "mcpf_abc123XYZ");
+      expect(real).toContain("mcpf_abc123XYZ");
+      expect(real).not.toContain("mcpf_YOUR_KEY");
+    }
+  });
+});
+
+describe("verify snippets", () => {
+  const v: VerifyInfo = {
+    tool: "lookup",
+    enabled: true,
+    jwks_url: "https://mcp.example.com/.well-known/jwks.json",
+    issuer: "https://mcp.example.com",
+    audience: "https://crm.internal.example",
+    header: "X-Forge-Identity",
+    ttl_secs: 60,
+    claims: [],
+  };
+
+  it("verify_snippet_has_jwks_issuer_audience_header", () => {
+    for (const lang of ["node", "python", "go", "rust", "java"] as const) {
+      const s = verifySnippet(lang, v);
+      expect(s, lang).toContain(v.jwks_url);
+      expect(s, lang).toContain(v.issuer);
+      expect(s, lang).toContain(v.audience);
+      expect(s, lang).toContain(v.header);
+      expect(s, lang).toContain("sample");
+    }
+  });
+});
+
+describe("key lifetime", () => {
+  const now = new Date("2026-12-10T00:00:00Z");
+
+  it("turns days into an expiry", () => {
+    expect(expiresAt("30", now)).toBe("2027-01-09T00:00:00.000Z");
+    expect(expiresAt("", now)).toBeNull();
+    expect(expiresAt("  ", now)).toBeNull();
+  });
+
+  it("says what a blank lifetime means", () => {
+    expect(expiryHint(null)).toBe("Leave blank for a key that doesn't expire.");
+    expect(expiryHint(90)).toBe("At most 90 days. Leave blank and the key lasts 90 days, your provider's limit.");
+  });
+
+  it("counts days left", () => {
+    expect(inDays(null, now)).toBe("Never expires");
+    expect(inDays("2026-12-13T00:00:00Z", now)).toBe("Expires in 3 days");
+    expect(inDays("2026-12-10T12:00:00Z", now)).toBe("Expires today");
+    expect(inDays("2026-12-09T00:00:00Z", now)).toBe("Expired");
+  });
+});
+
+describe("tenant-auth routes", () => {
+  it("routes the new admin pages", () => {
+    for (const p of ["users", "access", "connect", "verify"]) expect(parseHash(`#/${p}`)).toEqual({ page: p });
+    expect(visiblePages(["overview", "servers", "apps", "calls"]).some((p) => ["users", "access", "connect", "verify"].includes(p.id))).toBe(false);
+  });
+});

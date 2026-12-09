@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { LogOutIcon } from "lucide-react";
+import { LogOutIcon, MonitorOffIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Centered, Shell } from "@/shell/Shell";
 import { client, message, SessionProvider } from "./context";
@@ -18,6 +20,10 @@ import { Domains } from "./pages/Domains";
 import { Branding } from "./pages/Branding";
 import { brandStyle, pageTitle, type PublicBranding } from "./branding";
 import { Calls } from "./pages/Calls";
+import { Users } from "./pages/Users";
+import { Access } from "./pages/Access";
+import { Connect } from "./pages/Connect";
+import { Verify } from "./pages/Verify";
 
 function useRoute(): Route {
   const [route, setRoute] = useState(() => parseHash(window.location.hash));
@@ -55,6 +61,14 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Branding />;
     case "calls":
       return <Calls />;
+    case "users":
+      return <Users />;
+    case "access":
+      return <Access />;
+    case "connect":
+      return <Connect />;
+    case "verify":
+      return <Verify />;
   }
 }
 
@@ -66,6 +80,49 @@ function SignOut() {
         <LogOutIcon /> Sign out
       </Button>
     </form>
+  );
+}
+
+/** Ends every session of the signed-in person here, this one included. */
+function SignOutEverywhere({ csrf }: { csrf: string }) {
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try {
+      const r = await fetch(`${siteBase()}/auth/sign-out-everywhere`, {
+        method: "POST",
+        headers: { "x-csrf-token": csrf, accept: "application/json" },
+        credentials: "same-origin",
+      });
+      if (!r.ok) throw new Error(`Couldn't sign out everywhere (${r.status})`);
+      window.location.assign(`${siteBase()}/`);
+    } catch (e) {
+      toast.error(message(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="ghost" size="sm" className="w-full justify-start" onClick={go} disabled={busy}>
+      <MonitorOffIcon /> Sign out everywhere
+    </Button>
+  );
+}
+
+/** Shown once after an admin's password was reset by someone else. */
+function ResetNotice({ notice }: { notice: NonNullable<Session["notice"]> }) {
+  const [open, setOpen] = useState(true);
+  if (!open) return null;
+  const at = new Date(notice.reset_at);
+  const date = Number.isNaN(at.getTime()) ? notice.reset_at : at.toLocaleString();
+  return (
+    <Alert className="mb-4 pr-12" role="status">
+      <AlertDescription>
+        Your password was reset by {notice.reset_by} on {date}. If this wasn't expected, contact support.
+      </AlertDescription>
+      <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="Dismiss" onClick={() => setOpen(false)}>
+        <XIcon />
+      </Button>
+    </Alert>
   );
 }
 
@@ -114,10 +171,12 @@ export function Portal() {
         footer={
           <>
             <SignOut />
+            <SignOutEverywhere csrf={session.csrf} />
             {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}
           </>
         }
       >
+        {session.notice && <ResetNotice notice={session.notice} />}
         <Page route={route} session={session} />
       </Shell>
     </SessionProvider>

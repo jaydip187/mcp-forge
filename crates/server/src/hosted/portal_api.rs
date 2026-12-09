@@ -284,12 +284,14 @@ async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
             "email": p.who.identity.email,
             "name": p.who.identity.name,
         },
+        // The signed-in member: an admin gives keys to themselves by this id.
+        "member_id": p.who.member.id,
         "role": p.who.member.role,
         "csrf": p.who.csrf,
         "base": p.site.prefix(),
         "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
         "pages": if admin {
-            json!(["overview", "servers", "connections", "secrets", "members", "keys", "apps", "calls", "domains", "branding"])
+            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "calls", "domains", "branding"])
         } else {
             json!(["overview", "servers", "connections", "apps", "calls"])
         },

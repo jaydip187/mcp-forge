@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
+import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -90,72 +91,10 @@ function problems(
   return { fields: {}, general: errText(err) };
 }
 
-/** Something shown once (a sign-in link or an access key) with a copy button. */
-interface Once {
-  title: string;
-  label: string;
-  value: string;
-  expires_at: string | null;
-  note: string;
-}
-
 const LINK_NOTE =
   "This link is shown once. Send it to the admin yourself — mcp-forge does not email it.";
 const KEY_NOTE =
   "This key is shown once; mcp-forge keeps only a hash. Put it in the client's config as Authorization: Bearer …";
-
-function ShownOnce({ once, onClose }: { once: Once | null; onClose: () => void }) {
-  return (
-    <Dialog open={once !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        className="max-w-xl"
-        showCloseButton={false}
-        onEscapeKeyDown={(e) => e.preventDefault()}
-        onInteractOutside={(e) => e.preventDefault()}
-      >
-        <DialogHeader>
-          <DialogTitle>{once?.title}</DialogTitle>
-          <DialogDescription>{once?.note}</DialogDescription>
-        </DialogHeader>
-        {once && (
-          <div className="space-y-2">
-            <Label htmlFor="once-value">{once.label}</Label>
-            <div className="flex gap-2">
-              <Input
-                id="once-value"
-                readOnly
-                className="font-mono text-xs"
-                value={once.value}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button
-                variant="outline"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(once.value);
-                    toast.success("Copied");
-                  } catch {
-                    toast.error("Copy failed, select the text.");
-                  }
-                }}
-              >
-                Copy
-              </Button>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {once.expires_at
-                ? `Expires ${when(once.expires_at)}.`
-                : "Does not expire."}
-            </p>
-          </div>
-        )}
-        <DialogFooter>
-          <Button onClick={onClose}>Done</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 const SUBDOMAIN_HINT = (slug: string) =>
   `Off: the tenant is reached only at /t/${slug || "{slug}"}/ (or its custom domain).`;
