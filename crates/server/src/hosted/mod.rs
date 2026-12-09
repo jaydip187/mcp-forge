@@ -225,6 +225,8 @@ pub struct HostedState {
     pub node_id: String,
     /// `/oauth/register` rate limits.
     pub register_limits: Arc<oauth::RegisterLimits>,
+    /// Operator-issued password reset links, per tenant.
+    pub reset_links: Arc<limits::WindowLimit>,
     /// Sends operator webhooks (private addresses refused).
     pub webhooks: Arc<webhooks::WebhookSender>,
     /// Signs identity assertions; its keys are the public JWKS.
@@ -306,6 +308,23 @@ pub async fn canonical_origin(s: &HostedState, tenant: &forge_core::Tenant) -> S
         Err(e) => {
             tracing::error!(error = %e, "looking up a tenant's custom domain");
             public_origin(&s.cfg, &tenant.slug)
+        }
+    }
+}
+
+/// Where a credential link for a tenant should point: its first verified
+/// custom domain, else its subdomain when that is on, else its path on the
+/// base domain.
+pub async fn link_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
+    if tenant.subdomain_enabled {
+        return canonical_origin(s, tenant).await;
+    }
+    match s.store.operator().primary_domain(tenant.id).await {
+        Ok(Some(d)) => format!("{}://{d}", s.cfg.public_scheme),
+        Ok(None) => path_origin(&s.cfg, &tenant.slug),
+        Err(e) => {
+            tracing::error!(error = %e, "looking up a tenant's custom domain");
+            path_origin(&s.cfg, &tenant.slug)
         }
     }
 }

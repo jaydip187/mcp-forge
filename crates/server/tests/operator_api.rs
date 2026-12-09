@@ -556,6 +556,10 @@ async fn openapi_document_lists_every_route() {
         ("post", "/operator/v1/tenants/{tenant}/members"),
         ("patch", "/operator/v1/tenants/{tenant}/members/{id}"),
         ("delete", "/operator/v1/tenants/{tenant}/members/{id}"),
+        (
+            "post",
+            "/operator/v1/tenants/{tenant}/members/{id}/reset-link",
+        ),
         ("get", "/operator/v1/tenants/{tenant}/grants"),
         ("delete", "/operator/v1/tenants/{tenant}/grants/{id}"),
         ("post", "/operator/v1/tenants/{tenant}/embed-sessions"),

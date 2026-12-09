@@ -11,8 +11,8 @@ use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
 use forge_store::{
-    is_valid_secret_name, ApiKeyInput, CallFilter, NewTenant, StoreError, TenantPatch, TenantStore,
-    OPERATOR_SCOPES,
+    is_valid_secret_name, ApiKeyInput, CallFilter, LinkKind, NewTenant, StoreError, TenantPatch,
+    TenantStore, OPERATOR_SCOPES,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -63,6 +63,10 @@ pub fn router() -> Router<HostedState> {
             post(create_key),
         )
         .route("/tenants/{tenant}/keys/{id}", delete(delete_key))
+        .route(
+            "/tenants/{tenant}/members/{id}/reset-link",
+            post(reset_link),
+        )
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::templates::api::router())
@@ -305,15 +309,28 @@ struct CreateTenant {
     external_ref: Option<String>,
     #[serde(default)]
     policy: Option<TenantPolicy>,
+    /// The first admin's login; they get a one-time invite link.
+    #[serde(default)]
+    admin_login: Option<String>,
+    #[serde(default)]
+    subdomain_enabled: Option<bool>,
 }
 
 async fn create_tenant(
     op: Operator,
     State(s): State<HostedState>,
     Json(b): Json<CreateTenant>,
-) -> OpResult<(StatusCode, Json<Tenant>)> {
+) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("tenants:write")?;
-    forge_core::validate_tenant_slug(&b.slug)?;
+    let mut errs = forge_core::validate_new_tenant_slug(&b.slug)
+        .err()
+        .unwrap_or_default();
+    if let Some(login) = &b.admin_login {
+        for e in super::people_api::check_login(login).errors {
+            errs.push("admin_login", e.message);
+        }
+    }
+    errs.into_result()?;
     let (wrapped, kek) = s.deks.new_wrapped_key().await.map_err(OpError::Internal)?;
     let t = s
         .store
@@ -324,7 +341,7 @@ async fn create_tenant(
                 name: b.name,
                 external_ref: b.external_ref,
                 policy: b.policy.unwrap_or_default(),
-                subdomain_enabled: true,
+                subdomain_enabled: b.subdomain_enabled.unwrap_or(true),
                 inbound_choice: forge_core::InboundChoice::default(),
             },
             &wrapped,
@@ -332,7 +349,147 @@ async fn create_tenant(
         )
         .await?;
     tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
-    Ok((StatusCode::CREATED, Json(t)))
+    let mut out = json!(t);
+    if let Some(login) = &b.admin_login {
+        match first_admin(&s, &t, login.trim(), &op).await {
+            Ok(invite) => out["invite"] = invite,
+            Err(e) => {
+                // No tenant without its admin: it goes to the purge.
+                if let Err(e) = s
+                    .store
+                    .operator()
+                    .set_status(t.id, TenantStatus::Deleting)
+                    .await
+                {
+                    tracing::error!(error = %e, "could not drop a tenant whose admin failed");
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// Creates the tenant's first admin, signing in with a password under
+/// `login`: a member bound to its own `local` identity (no email or
+/// subject another sign-in could claim) with an account and a one-time
+/// invite link, returned as `{url, expires_at}`.
+async fn first_admin(s: &HostedState, t: &Tenant, login: &str, op: &Operator) -> OpResult<Value> {
+    let member_id = Uuid::new_v4();
+    let identity = s
+        .store
+        .operator()
+        .upsert_identity(
+            super::signin::LOCAL_ISSUER,
+            &format!("{}:{member_id}", t.id.0),
+            None,
+            None,
+        )
+        .await?;
+    let ts = s.store.tenant(t.id);
+    ts.add_local_member(
+        member_id,
+        identity.id,
+        login,
+        forge_core::MemberRole::Admin,
+        &op.creator(),
+    )
+    .await?;
+    let (secret, expires_at) = ts
+        .issue_link(member_id, LinkKind::Invite, &op.creator())
+        .await?;
+    audit(
+        s,
+        op,
+        "tenant.admin_invited",
+        t.id,
+        &member_id.to_string(),
+        json!({ "member_id": member_id, "login": login, "expires_at": expires_at }),
+    )
+    .await;
+    Ok(json!({ "url": link_url(s, t, &secret).await?, "expires_at": expires_at }))
+}
+
+/// `{site}/auth/link?token=…` for a credential link.
+async fn link_url(s: &HostedState, t: &Tenant, secret: &str) -> OpResult<String> {
+    let mut url = url::Url::parse(&format!("{}/auth/link", super::link_origin(s, t).await))
+        .map_err(|e| OpError::Internal(e.to_string()))?;
+    url.query_pairs_mut().append_pair("token", secret);
+    Ok(url.into())
+}
+
+/// Records an operator change in the admin audit log (never secrets).
+async fn audit(
+    s: &HostedState,
+    op: &Operator,
+    action: &str,
+    t: TenantId,
+    target: &str,
+    details: Value,
+) {
+    if let Err(e) = s
+        .store
+        .operator()
+        .record_audit(&op.creator(), action, Some(t), Some(target), &details)
+        .await
+    {
+        tracing::error!(error = %e, action, "could not record an admin audit entry");
+    }
+}
+
+fn no_account() -> OpError {
+    ValidationErrors::single("member", "signs in elsewhere and has no password to reset").into()
+}
+
+/// Reset links an operator may issue per tenant per hour.
+pub(crate) const RESETS_PER_HOUR: u32 = 10;
+
+/// A one-time password reset link (1 h) for a member with a password
+/// account, for support after they verified the person.
+async fn reset_link(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((key, id)): Path<(String, Uuid)>,
+) -> OpResult<Response> {
+    op.need("credentials:write")?;
+    let t = tenant(&s, &key).await?;
+    let ts = s.store.tenant(t.id);
+    ts.get_member(id).await?;
+    let Some(account) = ts.account_for_member(id).await? else {
+        return Err(no_account());
+    };
+    if let Err(wait) = s.reset_links.take(t.id) {
+        let mut r = super::error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            format!(
+                "at most {RESETS_PER_HOUR} reset links per tenant per hour; retry in {} s",
+                super::limits::retry_secs(wait)
+            ),
+        );
+        if let Ok(v) = super::limits::retry_secs(wait).to_string().parse() {
+            r.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+        }
+        return Ok(r);
+    }
+    let (secret, expires_at) = match ts.issue_link(id, LinkKind::Reset, &op.creator()).await {
+        Err(StoreError::NotFound("account")) => return Err(no_account()),
+        r => r?,
+    };
+    audit(
+        &s,
+        &op,
+        "member.reset_link_issued",
+        t.id,
+        &id.to_string(),
+        json!({ "member_id": id, "login": account.login, "expires_at": expires_at }),
+    )
+    .await;
+    tracing::info!(tenant = %t.slug, member = %id, by = %op.name, "reset link issued");
+    Ok(
+        Json(json!({ "url": link_url(&s, &t, &secret).await?, "expires_at": expires_at }))
+            .into_response(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -420,7 +577,31 @@ async fn patch_tenant(
             .map_err(|e| OpError::from(ValidationErrors::single("policy", e.to_string())))?;
         patch.policy = Some(policy);
     }
+    if let Some(v) = obj.get("subdomain_enabled") {
+        patch.subdomain_enabled = Some(v.as_bool().ok_or_else(|| {
+            OpError::from(ValidationErrors::single(
+                "subdomain_enabled",
+                "must be true or false",
+            ))
+        })?);
+    }
+    let before = (t.policy.clone(), t.subdomain_enabled);
+    let changes_access = patch.policy.is_some() || patch.subdomain_enabled.is_some();
     let t = s.store.operator().update_tenant(t.id, &patch).await?;
+    if changes_access && before != (t.policy.clone(), t.subdomain_enabled) {
+        audit(
+            &s,
+            &op,
+            "tenant.changed",
+            t.id,
+            &t.slug,
+            json!({
+                "before": { "policy": before.0, "subdomain_enabled": before.1 },
+                "after": { "policy": t.policy, "subdomain_enabled": t.subdomain_enabled },
+            }),
+        )
+        .await;
+    }
     Ok(Json(t))
 }
 

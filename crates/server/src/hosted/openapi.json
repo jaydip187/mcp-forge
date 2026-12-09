@@ -75,7 +75,7 @@
     },
     "/operator/v1/tenants": {
       "post": {
-        "summary": "Create a tenant",
+        "summary": "Create a tenant, optionally with its first admin",
         "x-scope": "tenants:write",
         "security": [
           {
@@ -84,11 +84,23 @@
         ],
         "responses": {
           "201": {
-            "description": "Created",
+            "description": "Created; with admin_login, `invite` holds the admin's one-time link, shown only now",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Tenant"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Tenant"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "invite": {
+                          "$ref": "#/components/schemas/CredentialLink"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -211,7 +223,7 @@
         ]
       },
       "patch": {
-        "summary": "Change name, external_ref or policy (JSON merge patch on policy)",
+        "summary": "Change name, external_ref, policy (JSON merge patch on policy) or subdomain_enabled; policy and subdomain changes are audited with before and after values",
         "x-scope": "tenants:write",
         "security": [
           {
@@ -256,6 +268,9 @@
                   },
                   "policy": {
                     "$ref": "#/components/schemas/TenantPolicy"
+                  },
+                  "subdomain_enabled": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -2927,6 +2942,66 @@
           }
         }
       }
+    },
+    "/operator/v1/tenants/{tenant}/members/{id}/reset-link": {
+      "post": {
+        "summary": "Issue a one-time password reset link (1 h) for a member with a password account; older open links stop working. At most 10 per tenant per hour",
+        "x-scope": "credentials:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The link, shown only now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error",
+            "description": "The member has no password account"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Member id"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2984,7 +3059,8 @@
         "properties": {
           "slug": {
             "type": "string",
-            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "Not one of the reserved names admin, api, auth, console, mcp, oauth, operator, static, t, www"
           },
           "name": {
             "type": "string"
@@ -2994,6 +3070,17 @@
           },
           "policy": {
             "$ref": "#/components/schemas/TenantPolicy"
+          },
+          "admin_login": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254,
+            "description": "The first admin's login: any username or email, trimmed, no control characters. Creates an admin with a password account and returns a one-time invite link (24 h)"
+          },
+          "subdomain_enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "Whether {slug}.{base} serves the tenant; /t/{slug} always does"
           }
         }
       },
@@ -3026,6 +3113,9 @@
           },
           "policy": {
             "$ref": "#/components/schemas/TenantPolicy"
+          },
+          "subdomain_enabled": {
+            "type": "boolean"
           },
           "created_at": {
             "type": "string",
@@ -3126,6 +3216,43 @@
                 "description": "Hosts MCP clients may register redirect URIs on (https only); absent for any"
               }
             }
+          },
+          "inbound": {
+            "type": "object",
+            "description": "Which inbound methods the tenant may use at all (the tenant chooses within these). New tenants: oauth and external_jwt on, api_key off",
+            "properties": {
+              "oauth": {
+                "type": "boolean"
+              },
+              "external_jwt": {
+                "type": "boolean"
+              },
+              "api_key": {
+                "type": "boolean"
+              },
+              "key_max_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "description": "Longest lifetime, in days, a new access key may be given; null for no cap"
+              }
+            }
+          }
+        }
+      },
+      "CredentialLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "{site}/auth/link?token=...; shown only now"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

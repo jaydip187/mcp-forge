@@ -42,6 +42,24 @@ pub fn router() -> Router<HostedState> {
 
 // ---- members ----------------------------------------------------------------
 
+/// Longest login, in characters.
+pub(crate) const MAX_LOGIN: usize = 254;
+
+/// The login rule for every login input: once trimmed, 1 to 254
+/// characters without control characters. Any username or email; never
+/// checked as an address. Callers store the trimmed value.
+pub(crate) fn check_login(s: &str) -> ValidationErrors {
+    let mut errs = ValidationErrors::default();
+    let l = s.trim();
+    let n = l.chars().count();
+    if n == 0 || n > MAX_LOGIN {
+        errs.push("login", format!("1 to {MAX_LOGIN} characters"));
+    } else if l.chars().any(char::is_control) {
+        errs.push("login", "no control characters");
+    }
+    errs
+}
+
 /// Project slugs (or ids) to ids in this tenant.
 async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<Vec<Uuid>> {
     let mut out = Vec::with_capacity(keys.len());
@@ -72,9 +90,13 @@ async fn member_json(s: &HostedState, ts: &TenantStore, m: &Member) -> OpResult<
     let (mut email, mut subject) = (m.email.clone(), m.subject.clone());
     if let (Some(id), true) = (m.identity_id, email.is_none() || subject.is_none()) {
         let who = s.store.operator().get_identity(id).await?;
-        email = email.or(who.email);
-        subject = subject.or(Some(who.subject));
+        // A password admin's subject is internal; their login names them.
+        if who.issuer != super::signin::LOCAL_ISSUER {
+            email = email.or(who.email);
+            subject = subject.or(Some(who.subject));
+        }
     }
+    let login = ts.account_for_member(m.id).await?.map(|a| a.login);
     let projects = match &m.projects {
         None => Value::Null,
         Some(ids) => {
@@ -89,6 +111,7 @@ async fn member_json(s: &HostedState, ts: &TenantStore, m: &Member) -> OpResult<
         "id": m.id,
         "email": email,
         "subject": subject,
+        "login": login,
         "role": m.role,
         "projects": projects,
         "signed_in": m.identity_id.is_some(),
@@ -324,7 +347,10 @@ fn check_embed(b: &EmbedBody) -> ValidationErrors {
             || domain.ends_with('.')
             || email.chars().any(|c| c.is_whitespace() || c.is_control())
         {
-            errs.push("email", "an email address such as ana@example.com, at most 254 characters");
+            errs.push(
+                "email",
+                "an email address such as ana@example.com, at most 254 characters",
+            );
         }
     }
     if let Some(name) = b.name.as_deref().map(str::trim) {
@@ -495,6 +521,22 @@ pub(crate) async fn audit_layer(
 }
 
 #[cfg(test)]
+mod login_tests {
+    use super::check_login;
+
+    #[test]
+    fn logins_are_trimmed_bounded_and_printable() {
+        assert!(check_login(" ann ").errors.is_empty());
+        assert!(check_login("not an address").errors.is_empty());
+        assert!(check_login(&"y".repeat(254)).errors.is_empty());
+        for bad in ["", "   ", "a\u{7}b", "a\nb"] {
+            assert_eq!(check_login(bad).errors.len(), 1, "{bad:?}");
+        }
+        assert_eq!(check_login(&"y".repeat(255)).errors[0].field, "login");
+    }
+}
+
+#[cfg(test)]
 mod embed_tests {
     use super::*;
 
@@ -502,7 +544,11 @@ mod embed_tests {
         serde_json::from_value(v).unwrap()
     }
     fn fields(b: Value) -> Vec<String> {
-        check_embed(&body(b)).errors.iter().map(|e| e.field.clone()).collect()
+        check_embed(&body(b))
+            .errors
+            .iter()
+            .map(|e| e.field.clone())
+            .collect()
     }
 
     #[test]
@@ -514,16 +560,40 @@ mod embed_tests {
     #[test]
     fn each_bad_field_is_named() {
         assert_eq!(fields(json!({ "subject": "  " })), ["subject"]);
-        assert_eq!(fields(json!({ "subject": "a
-b" })), ["subject"]);
-        assert_eq!(fields(json!({ "subject": "u", "email": "not-an-email" })), ["email"]);
+        assert_eq!(
+            fields(json!({ "subject": "a
+b" })),
+            ["subject"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "u", "email": "not-an-email" })),
+            ["email"]
+        );
         assert_eq!(fields(json!({ "subject": "u", "email": "a@b" })), ["email"]);
-        assert_eq!(fields(json!({ "subject": "u", "email": "a b@c.com" })), ["email"]);
-        assert_eq!(fields(json!({ "subject": "u", "name": "x".repeat(201) })), ["name"]);
-        assert_eq!(fields(json!({ "subject": "u", "ttl_secs": 0 })), ["ttl_secs"]);
-        assert_eq!(fields(json!({ "subject": "u", "ttl_secs": 301 })), ["ttl_secs"]);
-        assert_eq!(fields(json!({ "subject": "u", "return_to": "//evil.example" })), ["return_to"]);
-        assert_eq!(fields(json!({ "subject": "", "email": "x", "ttl_secs": -1 })), ["subject", "email", "ttl_secs"]);
+        assert_eq!(
+            fields(json!({ "subject": "u", "email": "a b@c.com" })),
+            ["email"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "u", "name": "x".repeat(201) })),
+            ["name"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "u", "ttl_secs": 0 })),
+            ["ttl_secs"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "u", "ttl_secs": 301 })),
+            ["ttl_secs"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "u", "return_to": "//evil.example" })),
+            ["return_to"]
+        );
+        assert_eq!(
+            fields(json!({ "subject": "", "email": "x", "ttl_secs": -1 })),
+            ["subject", "email", "ttl_secs"]
+        );
     }
 
     #[test]

@@ -115,3 +115,39 @@ impl CallGate for HostedGate {
             })
     }
 }
+
+/// At most `max` events per key in each fixed `window`, counted in this
+/// process (operator-issued reset links per tenant).
+pub struct WindowLimit {
+    max: u32,
+    window: Duration,
+    counts: Mutex<std::collections::HashMap<TenantId, (std::time::Instant, u32)>>,
+}
+
+impl WindowLimit {
+    pub fn new(max: u32, window: Duration) -> Self {
+        Self {
+            max,
+            window,
+            counts: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    /// Counts one event for `key`; `Err(wait)` when its window is full.
+    pub fn take(&self, key: TenantId) -> Result<(), Duration> {
+        let now = std::time::Instant::now();
+        let mut m = self.counts.lock().expect("window limit poisoned");
+        if m.len() > forge_hosted::limits::MAX_TRACKED_TENANTS {
+            m.retain(|_, (start, _)| now.duration_since(*start) < self.window);
+        }
+        let e = m.entry(key).or_insert((now, 0));
+        if now.duration_since(e.0) >= self.window {
+            *e = (now, 0);
+        }
+        if e.1 >= self.max {
+            return Err(self.window - now.duration_since(e.0));
+        }
+        e.1 += 1;
+        Ok(())
+    }
+}

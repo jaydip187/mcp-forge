@@ -229,6 +229,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         redis,
         node_id,
         register_limits: Arc::default(),
+        reset_links: Arc::new(super::limits::WindowLimit::new(
+            super::operator_api::RESETS_PER_HOUR,
+            std::time::Duration::from_secs(3600),
+        )),
         webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
         signer: signer.clone(),
         exec: Executors::hosted(secrets.clone())

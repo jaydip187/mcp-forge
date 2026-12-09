@@ -37,6 +37,9 @@ use crate::security::constant_time_eq;
 
 /// Issuer recorded for people signed in through an embed link.
 pub const EMBED_ISSUER: &str = "embed";
+/// Issuer of password-signing admins' identities; their subject is
+/// `{tenant_id}:{member_id}`.
+pub const LOCAL_ISSUER: &str = "local";
 const SUBDOMAIN_COOKIE: &str = "__Host-forge_session";
 const PATH_COOKIE: &str = "forge_session";
 

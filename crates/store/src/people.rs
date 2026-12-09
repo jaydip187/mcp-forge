@@ -360,6 +360,43 @@ impl TenantStore {
         Ok(m)
     }
 
+    /// Adds member `member_id`, bound to `identity` (a `local` identity
+    /// made for it), with a password account under `login` and no
+    /// password yet, in one transaction. The member has no email or
+    /// subject, so no other sign-in can claim it.
+    pub async fn add_local_member(
+        &self,
+        member_id: Uuid,
+        identity: Uuid,
+        login: &str,
+        role: MemberRole,
+        by: &str,
+    ) -> Result<Member, StoreError> {
+        let login = crate::tenant_users::validate_login(login)?;
+        let mut tx = self.pg_tx().await?;
+        self.claim_login(&mut tx, &login).await?;
+        let row = sqlx::query_as::<_, MemberRow>(&format!(
+            "INSERT INTO tenant_members (id, identity_id, role, created_at, created_by) \
+             VALUES ($1, $2, $3, $4, $5) RETURNING {MEMBER_COLUMNS}"
+        ))
+        .bind(member_id.to_string())
+        .bind(identity.to_string())
+        .bind(role.as_str())
+        .bind(now())
+        .bind(by)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| on_unique(e, member_conflict))?;
+        sqlx::query("INSERT INTO local_accounts (member_id, login) VALUES ($1, $2)")
+            .bind(member_id.to_string())
+            .bind(&login)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| on_unique(e, crate::tenant_users::login_conflict))?;
+        tx.commit().await?;
+        row.try_into()
+    }
+
     /// Starts a session: `(token, csrf)`, both shown only now.
     pub async fn create_session(&self, identity: Uuid) -> Result<(String, String), StoreError> {
         let token = random_secret(SESSION_PREFIX);

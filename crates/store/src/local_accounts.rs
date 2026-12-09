@@ -205,6 +205,22 @@ impl TenantStore {
         row.map(AccountRow::into_parts).transpose()
     }
 
+    /// The password account of `member_id`, if it has one.
+    pub async fn account_for_member(
+        &self,
+        member_id: Uuid,
+    ) -> Result<Option<LocalAccount>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let row = sqlx::query_as::<_, AccountRow>(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM local_accounts WHERE member_id = $1"
+        ))
+        .bind(member_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        row.map(|r| r.into_parts().map(|(a, _)| a)).transpose()
+    }
+
     /// Records a sign-in attempt. Success clears the failure count and any
     /// lock; the fifth failure in a row locks the account for 15 minutes.
     pub async fn note_login(
