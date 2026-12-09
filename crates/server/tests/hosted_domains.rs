@@ -533,3 +533,66 @@ async fn failed_recheck_keeps_a_verified_domain() {
     assert_eq!(w.verify(&d).await["verified"], true);
     assert_eq!(w.served(&d).await, 200);
 }
+
+/// With the subdomain off, a sign-in begun on a custom domain still ends
+/// with a session on that domain, at the `next` path.
+#[tokio::test]
+async fn custom_domain_oidc_sign_in_with_subdomain_off() {
+    let idp = hosted_common::mock_idp::MockIdp::start().await;
+    let doh = MockServer::start().await;
+    let url = format!("{}/dns-query", doh.uri());
+    let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, Some(&idp), |a| {
+        a.doh_url = Some(url)
+    })
+    .await
+    else {
+        return;
+    };
+    let t = uniq("t");
+    h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": t, "name": t, "subdomain_enabled": false }),
+    )
+    .await;
+    let email = format!("{}@acme.test", uniq("alice"));
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/members"),
+        json!({ "email": email, "role": "admin" }),
+    )
+    .await;
+    let w = World {
+        h,
+        doh,
+        t: t.clone(),
+        key: String::new(),
+    };
+    let d = format!("{}.acme.example", uniq("mcp"));
+    let token = w.add(&d).await.1["verify_token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
+    assert_eq!(w.verify(&d).await["verified"], true);
+
+    idp.sign_in_as(&uniq("sub"), Some(&email), true);
+    let b = Browser::with_hosts(&w.h, &[], &[&d]);
+    let page = b
+        .follow(&format!("https://{d}/auth/login?via=oidc&next=/auth/me"))
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert_eq!(page.url.host_str(), Some(d.as_str()));
+    assert_eq!(page.url.path(), "/auth/me");
+    let me: Value = serde_json::from_str(&page.body).unwrap();
+    assert_eq!(me["email"], json!(email));
+    let (s, _) = b
+        .api(
+            Method::GET,
+            &format!("https://{d}/portal/api/session"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+}

@@ -420,12 +420,20 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         return see_other(u.as_str());
     }
     // Only one of this tenant's verified domains is a place to return to.
-    let back_to = match q.domain.as_deref().filter(|_| !site.path_routed) {
+    // (Allowed on a path-routed site too: that is where a custom domain's
+    // sign-in begins when the tenant's subdomain is off.)
+    let back_to = match q.domain.as_deref() {
         Some(d) => match forge_core::normalize_custom_domain(d, &s.cfg.base_domain) {
             Ok(d) if s.domains.owner(&s, &d).await.as_deref() == Some(&site.tenant.slug) => Some(d),
             _ => None,
         },
         None => None,
+    };
+    // With a return domain, `next` is a path on that domain, not on this site.
+    let next = if back_to.is_some() {
+        q.next.as_deref().and_then(safe_path).map(str::to_owned)
+    } else {
+        landing(&site, q.next.as_deref())
     };
     let (nonce, verifier) = (random_token(24), random_token(32));
     let pending = s
@@ -434,7 +442,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         .put_pending(
             "login",
             &json!({
-                "next": landing(&site, q.next.as_deref()),
+                "next": next,
                 "nonce": nonce,
                 "verifier": verifier,
                 "path_routed": site.path_routed,
