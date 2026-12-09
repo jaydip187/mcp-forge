@@ -70,7 +70,7 @@ pub(crate) fn login_conflict() -> String {
     "that login is already in use in this tenant".into()
 }
 
-fn validate_login(login: &str) -> Result<String, ValidationErrors> {
+pub(crate) fn validate_login(login: &str) -> Result<String, ValidationErrors> {
     let l = login.trim();
     let n = l.chars().count();
     if n == 0 || n > MAX_LOGIN || l.chars().any(char::is_control) {
@@ -95,7 +95,7 @@ fn validate_display_name(name: &str) -> Result<String, ValidationErrors> {
 
 impl TenantStore {
     /// Whether `login` is already a member's email (else subject) or a
-    /// user's login in this tenant, ignoring case.
+    /// user's or local account's login in this tenant, ignoring case.
     pub async fn login_taken(&self, login: &str) -> Result<bool, StoreError> {
         let mut tx = self.pg_tx().await?;
         let taken = login_taken_in(&mut tx, login.trim()).await?;
@@ -258,7 +258,7 @@ async fn login_taken_in(
 ) -> Result<bool, StoreError> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM tenant_members WHERE lower(coalesce(email, subject)) = lower($1)) \
-         OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1))",
+         OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1))          OR EXISTS (SELECT 1 FROM local_accounts WHERE lower(login) = lower($1))",
     )
     .bind(login)
     .fetch_one(&mut **tx)
