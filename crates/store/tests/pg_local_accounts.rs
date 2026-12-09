@@ -291,3 +291,73 @@ async fn account_login_unique_against_users_and_members() {
     let r = ts.create_account(mem.id, &login).await;
     assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
 }
+
+#[tokio::test]
+async fn lock_expires_and_count_restarts() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&s).await;
+    let ts = s.tenant(t);
+    let (m, _, login) = admin_with_account(&s, t).await;
+    let t0 = Utc::now();
+    for _ in 0..5 {
+        ts.note_login(m, false, t0).await.unwrap();
+    }
+    let t1 = t0 + Duration::minutes(16);
+    ts.note_login(m, false, t1).await.unwrap();
+    let (a, _) = ts.account_for_login(&login).await.unwrap().unwrap();
+    assert_eq!(a.locked_until, None);
+    // Four more at t1 (five in all since expiry) lock again.
+    for _ in 0..4 {
+        ts.note_login(m, false, t1).await.unwrap();
+    }
+    let (a, _) = ts.account_for_login(&login).await.unwrap().unwrap();
+    assert!(a.locked_until.is_some());
+}
+
+#[tokio::test]
+async fn failures_during_lock_do_not_extend_it() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&s).await;
+    let ts = s.tenant(t);
+    let (m, _, login) = admin_with_account(&s, t).await;
+    let t0 = Utc::now();
+    for _ in 0..5 {
+        ts.note_login(m, false, t0).await.unwrap();
+    }
+    let (a, _) = ts.account_for_login(&login).await.unwrap().unwrap();
+    let until = a.locked_until.unwrap();
+    for i in 1..=10 {
+        ts.note_login(m, false, t0 + Duration::minutes(i))
+            .await
+            .unwrap();
+    }
+    let (a, _) = ts.account_for_login(&login).await.unwrap().unwrap();
+    assert_eq!(a.locked_until, Some(until));
+}
+
+#[tokio::test]
+async fn create_account_allows_members_own_email() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&s).await;
+    let ts = s.tenant(t);
+    let email = format!("{}@acme.test", uniq("own"));
+    let mk = |e: &str| NewMember {
+        email: Some(e.into()),
+        subject: None,
+        role: MemberRole::Admin,
+        projects: None,
+    };
+    let me = ts.add_member(&mk(&email), "op").await.unwrap();
+    ts.create_account(me.id, &email).await.unwrap();
+    // Another member's email still conflicts.
+    let other_email = format!("{}@acme.test", uniq("oth"));
+    ts.add_member(&mk(&other_email), "op").await.unwrap();
+    let r = ts.create_account(me.id, &other_email.to_uppercase()).await;
+    assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
+}

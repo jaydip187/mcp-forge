@@ -98,7 +98,7 @@ impl TenantStore {
     /// user's or local account's login in this tenant, ignoring case.
     pub async fn login_taken(&self, login: &str) -> Result<bool, StoreError> {
         let mut tx = self.pg_tx().await?;
-        let taken = login_taken_in(&mut tx, login.trim()).await?;
+        let taken = login_taken_in(&mut tx, login.trim(), None).await?;
         tx.commit().await?;
         Ok(taken)
     }
@@ -110,12 +110,23 @@ impl TenantStore {
         tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
         login: &str,
     ) -> Result<(), StoreError> {
+        self.claim_login_for(tx, login, None).await
+    }
+
+    /// Like [`claim_login`](Self::claim_login), ignoring the login that
+    /// the member `except` already holds (their own email or subject).
+    pub(crate) async fn claim_login_for(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+        login: &str,
+        except: Option<Uuid>,
+    ) -> Result<(), StoreError> {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1 || ':' || lower($2)))")
             .bind(self.tenant.0.to_string())
             .bind(login)
             .execute(&mut **tx)
             .await?;
-        if login_taken_in(tx, login).await? {
+        if login_taken_in(tx, login, except).await? {
             return Err(StoreError::Conflict(login_conflict()));
         }
         Ok(())
@@ -255,12 +266,14 @@ impl TenantStore {
 async fn login_taken_in(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     login: &str,
+    except_member: Option<Uuid>,
 ) -> Result<bool, StoreError> {
     Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM tenant_members WHERE lower(coalesce(email, subject)) = lower($1)) \
+        "SELECT EXISTS (SELECT 1 FROM tenant_members WHERE lower(coalesce(email, subject)) = lower($1) AND id <> $2) \
          OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1))          OR EXISTS (SELECT 1 FROM local_accounts WHERE lower(login) = lower($1))",
     )
     .bind(login)
+    .bind(except_member.map_or_else(String::new, |m| m.to_string()))
     .fetch_one(&mut **tx)
     .await?)
 }

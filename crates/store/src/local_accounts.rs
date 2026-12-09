@@ -84,7 +84,8 @@ impl TenantStore {
     pub async fn create_account(&self, member_id: Uuid, login: &str) -> Result<(), StoreError> {
         let login = validate_login(login)?;
         let mut tx = self.pg_tx().await?;
-        self.claim_login(&mut tx, &login).await?;
+        self.claim_login_for(&mut tx, &login, Some(member_id))
+            .await?;
         sqlx::query("INSERT INTO local_accounts (member_id, login) VALUES ($1, $2)")
             .bind(member_id.to_string())
             .bind(&login)
@@ -216,15 +217,17 @@ impl TenantStore {
         let sql = if ok {
             "UPDATE local_accounts SET failed_count = 0, locked_until = NULL WHERE member_id = $1"
         } else {
-            "UPDATE local_accounts SET failed_count = failed_count + 1, \
-             locked_until = CASE WHEN failed_count + 1 >= $2 THEN $3 ELSE locked_until END \
-             WHERE member_id = $1"
+            // A live lock is left alone (failures during it neither count
+            // nor extend it). Otherwise an expired lock restarts the count,
+            // and the fifth failure locks and zeroes the count.
+            "UPDATE local_accounts SET              failed_count = CASE WHEN (CASE WHEN locked_until IS NULL THEN failed_count ELSE 0 END) + 1 >= $2                  THEN 0 ELSE (CASE WHEN locked_until IS NULL THEN failed_count ELSE 0 END) + 1 END,              locked_until = CASE WHEN (CASE WHEN locked_until IS NULL THEN failed_count ELSE 0 END) + 1 >= $2                  THEN $3 ELSE NULL END              WHERE member_id = $1 AND (locked_until IS NULL OR locked_until <= $4)"
         };
         let mut q = sqlx::query(sql).bind(member_id.to_string());
         if !ok {
             q = q
                 .bind(LOCK_AFTER)
-                .bind(at + Duration::minutes(LOCK_MINUTES));
+                .bind(at + Duration::minutes(LOCK_MINUTES))
+                .bind(at);
         }
         q.execute(&mut *tx).await?;
         tx.commit().await?;
