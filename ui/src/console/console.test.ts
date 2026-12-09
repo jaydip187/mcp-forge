@@ -95,8 +95,12 @@ describe("new tenant form", () => {
     expect(tenantErrors({ ...ok, adminLogin: "not an email" }).admin_login).toBeUndefined();
     expect(tenantErrors({ ...ok, name: " " }).name).toBeTruthy();
   });
+  it("first_admin_login_required", () => {
+    expect(tenantErrors({ ...ok, adminLogin: "" }).admin_login).toMatch(/Required/);
+    expect(tenantErrors({ ...ok, adminLogin: "   " }).admin_login).toMatch(/Required/);
+  });
   it("blank_optional_fields_omitted", () => {
-    expect(tenantBody({ ...ok, adminLogin: "  ", externalRef: "" })).toEqual({ slug: "acme", name: "Acme", subdomain_enabled: true });
+    expect(tenantBody({ ...ok, externalRef: "  " })).toEqual({ slug: "acme", name: "Acme", admin_login: "ana@acme.example", subdomain_enabled: true });
     expect(tenantBody({ ...ok, name: " Acme ", adminLogin: " ana ", externalRef: " crm-7 ", subdomainEnabled: false })).toEqual({
       slug: "acme", name: "Acme", admin_login: "ana", external_ref: "crm-7", subdomain_enabled: false,
     });

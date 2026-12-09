@@ -107,7 +107,12 @@ const KEY_NOTE =
 function ShownOnce({ once, onClose }: { once: Once | null; onClose: () => void }) {
   return (
     <Dialog open={once !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-xl">
+      <DialogContent
+        className="max-w-xl"
+        showCloseButton={false}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>{once?.title}</DialogTitle>
           <DialogDescription>{once?.note}</DialogDescription>
@@ -125,12 +130,14 @@ function ShownOnce({ once, onClose }: { once: Once | null; onClose: () => void }
               />
               <Button
                 variant="outline"
-                onClick={() =>
-                  navigator.clipboard
-                    .writeText(once.value)
-                    .then(() => toast.success("Copied"))
-                    .catch(() => toast.error("Could not copy; select it and copy by hand."))
-                }
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(once.value);
+                    toast.success("Copied");
+                  } catch {
+                    toast.error("Copy failed, select the text.");
+                  }
+                }}
               >
                 Copy
               </Button>
@@ -620,7 +627,7 @@ export function Tenants({ client }: { client: ConsoleClient }) {
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="t-admin">First admin's login (optional)</Label>
+              <Label htmlFor="t-admin">First admin's login</Label>
               <Input
                 id="t-admin"
                 value={f.adminLogin}
@@ -879,11 +886,21 @@ function ResetLink({
   );
 }
 
-interface MadeKey {
+interface KeyRow {
   id: string;
   name: string;
-  project: string;
+  prefix: string;
+  tools: string[] | null;
   expires_at: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  owner: { user: string } | { member: string } | null;
+}
+
+interface UserRow {
+  id: string;
+  login: string;
+  display_name: string;
 }
 
 const GRACE = [
@@ -893,6 +910,8 @@ const GRACE = [
   { secs: 259200, label: "3 days" },
   { secs: 604800, label: "7 days" },
 ];
+
+type Made = { id: string; name: string; key: string; expires_at: string | null };
 
 function AccessKeys({
   client,
@@ -905,38 +924,33 @@ function AccessKeys({
   projects: ProjectRow[];
   members: Member[];
 }) {
-  const [made, setMade] = useState<MadeKey[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const project = (projects.find((p) => p.slug === picked) ?? projects[0])?.slug ?? "";
+  const keys = useOp<KeyRow[]>(
+    client,
+    project ? `${base}/projects/${encodeURIComponent(project)}/keys` : null,
+  );
+  const users = useOp<UserRow[]>(client, `${base}/users`);
   const [once, setOnce] = useState<Once | null>(null);
-  const [mode, setMode] = useState<"new" | "renew" | null>(null);
-  const [project, setProject] = useState(projects[0]?.slug ?? "");
+  const [creating, setCreating] = useState(false);
+  const [renewing, setRenewing] = useState<KeyRow | null>(null);
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("");
-  const [keyId, setKeyId] = useState("");
   const [grace, setGrace] = useState("86400");
   const [server, setServer] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  function open(m: "new" | "renew", k?: MadeKey) {
-    setMode(m);
-    setServer({});
-    setGeneral(null);
-    if (k) {
-      setProject(k.project);
-      setKeyId(k.id);
-    }
-  }
+  const p = encodeURIComponent(project);
   function close() {
-    setMode(null);
+    setCreating(false);
+    setRenewing(null);
     setName("");
     setOwner("");
-    setKeyId("");
     setGrace("86400");
+    setServer({});
+    setGeneral(null);
   }
-  function shown(k: { id: string; name: string; key: string; expires_at: string | null }) {
-    setMade((l) => [
-      { id: k.id, name: k.name, project, expires_at: k.expires_at },
-      ...l,
-    ]);
+  function show(k: Made) {
     setOnce({
       title: `Copy the key for ${k.name}`,
       label: "Access key",
@@ -945,196 +959,237 @@ function AccessKeys({
       note: KEY_NOTE,
     });
   }
-  async function submit(e: React.FormEvent) {
+  function fail(err: unknown) {
+    const pr = problems(err);
+    const { name: n, owner: o, ...rest } = pr.fields;
+    setServer({ ...(n ? { name: n } : {}), ...(o ? { owner: o } : {}) });
+    const other = Object.entries(rest).map(([k, v]) => `${k}: ${v}`);
+    setGeneral(pr.general ?? (other.length ? other.join("; ") : null));
+  }
+  async function create(e: React.FormEvent) {
     e.preventDefault();
     const local: Record<string, string> = {};
-    if (!project) local.project = "Pick a project.";
-    if (mode === "new") {
-      if (!name.trim()) local.name = "Give the key a name.";
-      if (!owner) local.owner = "Choose the member the key acts for.";
-    } else if (!keyId.trim()) local.id = "Paste the key's id.";
+    if (!name.trim()) local.name = "Give the key a name.";
+    if (!owner) local.owner = "Choose who the key acts for.";
     setServer(local);
     setGeneral(null);
     if (Object.keys(local).length > 0) return;
+    const [kind, id] = owner.split(":") as ["member" | "user", string];
     setBusy(true);
-    const p = encodeURIComponent(project);
     try {
-      type Made = { id: string; name: string; key: string; expires_at: string | null };
-      const k =
-        mode === "new"
-          ? await client.send<Made>("POST", `${base}/projects/${p}/keys`, {
-              name: name.trim(),
-              owner: { member: owner },
-            })
-          : await client.send<Made>(
-              "POST",
-              `${base}/projects/${p}/keys/${encodeURIComponent(keyId.trim())}/renew`,
-              { grace_secs: Number(grace) },
-            );
-      if (mode === "renew") {
-        const id = keyId.trim();
-        const end = new Date(Date.now() + Number(grace) * 1000).toISOString();
-        setMade((l) =>
-          l.map((x) =>
-            x.id === id && (!x.expires_at || x.expires_at > end)
-              ? { ...x, expires_at: end }
-              : x,
-          ),
-        );
-      }
+      const k = await client.send<Made>("POST", `${base}/projects/${p}/keys`, {
+        name: name.trim(),
+        owner: { [kind]: id },
+      });
       close();
-      shown(k);
+      show(k);
+      keys.reload();
     } catch (err) {
-      const pr = problems(err);
-      const { name: n, owner: o, ...rest } = pr.fields;
-      setServer({ ...(n ? { name: n } : {}), ...(o ? { owner: o } : {}) });
-      const other = Object.entries(rest).map(([k, v]) => `${k}: ${v}`);
-      setGeneral(pr.general ?? (other.length ? other.join("; ") : null));
+      fail(err);
     } finally {
       setBusy(false);
     }
   }
+  async function renew(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renewing) return;
+    setBusy(true);
+    try {
+      const k = await client.send<Made>(
+        "POST",
+        `${base}/projects/${p}/keys/${encodeURIComponent(renewing.id)}/renew`,
+        { grace_secs: Number(grace) },
+      );
+      close();
+      show(k);
+      keys.reload();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function ownerName(o: KeyRow["owner"]) {
+    if (!o) return "no owner";
+    if ("member" in o) {
+      const m = members.find((x) => x.id === o.member);
+      return m ? `${personName(m)} (member)` : "a member";
+    }
+    const u = users.data?.find((x) => x.id === o.user);
+    return u ? `${u.login} (user)` : "a user";
+  }
   const err = (k: string) =>
     server[k] ? <p className="text-sm text-destructive">{server[k]}</p> : null;
+  const now = new Date().toISOString();
   return (
     <section className="space-y-2">
       <h2 className="text-lg font-bold">Access keys</h2>
       <p className="text-sm text-muted-foreground">
-        Each key acts for one member and is shown once. Renewing issues a
-        successor with the same owner and tools; the old key keeps working for
+        Each key acts for one member or user and is shown once. Renewing issues
+        a successor with the same owner and tools; the old key keeps working for
         the grace period. Keys only work while the tenant allows access keys.
       </p>
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={() => open("new")} disabled={projects.length === 0}>
-          New key
-        </Button>
-        <Button variant="outline" onClick={() => open("renew")} disabled={projects.length === 0}>
-          Renew a key
-        </Button>
-      </div>
-      {made.length > 0 && (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Key made here</TableHead>
-              <TableHead>Project</TableHead>
-              <TableHead>Expires</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {made.map((k) => (
-              <TableRow key={k.id}>
-                <TableCell>
-                  <div>{k.name}</div>
-                  <div className="font-mono text-xs text-muted-foreground">{k.id}</div>
-                </TableCell>
-                <TableCell className="font-mono">{k.project}</TableCell>
-                <TableCell>{k.expires_at ? when(k.expires_at) : "never"}</TableCell>
-                <TableCell className="text-right">
-                  <Button size="sm" variant="ghost" onClick={() => open("renew", k)}>
-                    Renew
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      {projects.length === 0 ? (
+        <p className="text-sm">No projects yet.</p>
+      ) : (
+        <>
+          <div className="flex items-center gap-3">
+            <Select value={project} onValueChange={setPicked}>
+              <SelectTrigger className="w-72" aria-label="Project for keys">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {projects.map((x) => (
+                  <SelectItem key={x.slug} value={x.slug}>
+                    {x.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" onClick={() => setCreating(true)}>
+              New key
+            </Button>
+          </div>
+          <Loaded data={keys.data} error={keys.error}>
+            {(list) =>
+              list.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No keys.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Key</TableHead>
+                      <TableHead>Acts for</TableHead>
+                      <TableHead>Expires</TableHead>
+                      <TableHead>Last used</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {list.map((k) => (
+                      <TableRow key={k.id}>
+                        <TableCell>
+                          <div>{k.name}</div>
+                          <div className="font-mono text-xs text-muted-foreground">
+                            {k.prefix}…
+                          </div>
+                        </TableCell>
+                        <TableCell>{ownerName(k.owner)}</TableCell>
+                        <TableCell>
+                          {k.expires_at
+                            ? `${when(k.expires_at)}${k.expires_at <= now ? " (expired)" : ""}`
+                            : "never"}
+                        </TableCell>
+                        <TableCell>{when(k.last_used_at)}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!k.owner}
+                            title={k.owner ? undefined : "recreate this key with an owner"}
+                            onClick={() => setRenewing(k)}
+                          >
+                            Renew
+                          </Button>
+                          {!k.owner && (
+                            <p className="text-xs text-muted-foreground">
+                              recreate this key with an owner
+                            </p>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )
+            }
+          </Loaded>
+        </>
       )}
-      <Dialog open={mode !== null} onOpenChange={(o) => !o && close()}>
+      <Dialog open={creating || renewing !== null} onOpenChange={(o) => !o && close()}>
         <DialogContent className="max-w-xl">
-          <form onSubmit={submit} className="space-y-3">
-            <DialogHeader>
-              <DialogTitle>{mode === "renew" ? "Renew a key" : "New access key"}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-1">
-              <Label>Project</Label>
-              <Select value={project} onValueChange={setProject}>
-                <SelectTrigger aria-label="Project">
-                  <SelectValue placeholder="Pick a project" />
-                </SelectTrigger>
-                <SelectContent>
-                  {projects.map((p) => (
-                    <SelectItem key={p.slug} value={p.slug}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {err("project")}
-            </div>
-            {mode === "new" ? (
-              <>
-                <div className="space-y-1">
-                  <Label htmlFor="key-name">Name</Label>
-                  <Input
-                    id="key-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    aria-invalid={!!server.name}
-                  />
-                  {err("name")}
-                </div>
-                <div className="space-y-1">
-                  <Label>Acts for</Label>
-                  <Select value={owner} onValueChange={setOwner}>
-                    <SelectTrigger aria-label="Acts for">
-                      <SelectValue placeholder="Pick a member" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {members.map((m) => (
-                        <SelectItem key={m.id} value={m.id}>
-                          {personName(m)} ({m.role})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {err("owner") ?? (
-                    <p className="text-xs text-muted-foreground">
-                      The member must be able to use the project. Key-holding
-                      users are managed in the tenant's portal.
-                    </p>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1">
-                  <Label htmlFor="key-id">Key id</Label>
-                  <Input
-                    id="key-id"
-                    className="font-mono text-xs"
-                    value={keyId}
-                    onChange={(e) => setKeyId(e.target.value)}
-                    aria-invalid={!!server.id}
-                  />
-                  {err("id")}
-                </div>
-                <div className="space-y-1">
-                  <Label>Old key keeps working for</Label>
-                  <Select value={grace} onValueChange={setGrace}>
-                    <SelectTrigger aria-label="Grace period">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {GRACE.map((g) => (
-                        <SelectItem key={g.secs} value={String(g.secs)}>
-                          {g.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {err("owner")}
-              </>
-            )}
-            {general && <p className="text-sm text-destructive">{general}</p>}
-            <DialogFooter>
-              <Button type="submit" disabled={busy}>
-                {mode === "renew" ? "Renew" : "Create key"}
-              </Button>
-            </DialogFooter>
-          </form>
+          {renewing ? (
+            <form onSubmit={renew} className="space-y-3">
+              <DialogHeader>
+                <DialogTitle>Renew {renewing.name}</DialogTitle>
+                <DialogDescription>
+                  A new key with the same owner and tools is shown once. The
+                  old key stops after the grace period (or its own expiry, if
+                  sooner).
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-1">
+                <Label>Old key keeps working for</Label>
+                <Select value={grace} onValueChange={setGrace}>
+                  <SelectTrigger aria-label="Grace period">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {GRACE.map((g) => (
+                      <SelectItem key={g.secs} value={String(g.secs)}>
+                        {g.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {err("owner")}
+              {general && <p className="text-sm text-destructive">{general}</p>}
+              <DialogFooter>
+                <Button type="submit" disabled={busy}>
+                  Renew
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : (
+            <form onSubmit={create} className="space-y-3">
+              <DialogHeader>
+                <DialogTitle>New access key for {project}</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-1">
+                <Label htmlFor="key-name">Name</Label>
+                <Input
+                  id="key-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  aria-invalid={!!server.name}
+                />
+                {err("name")}
+              </div>
+              <div className="space-y-1">
+                <Label>Acts for</Label>
+                <Select value={owner} onValueChange={setOwner}>
+                  <SelectTrigger aria-label="Acts for">
+                    <SelectValue placeholder="Pick a member or user" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {members.map((m) => (
+                      <SelectItem key={m.id} value={`member:${m.id}`}>
+                        {personName(m)} (member, {m.role})
+                      </SelectItem>
+                    ))}
+                    {(users.data ?? []).map((u) => (
+                      <SelectItem key={u.id} value={`user:${u.id}`}>
+                        {u.login} (user)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {err("owner") ?? (
+                  <p className="text-xs text-muted-foreground">
+                    They must be able to use this project. Without an expiry
+                    the tenant's key cap applies.
+                  </p>
+                )}
+              </div>
+              {general && <p className="text-sm text-destructive">{general}</p>}
+              <DialogFooter>
+                <Button type="submit" disabled={busy}>
+                  Create key
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
       <ShownOnce once={once} onClose={() => setOnce(null)} />

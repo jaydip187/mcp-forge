@@ -2,7 +2,7 @@
 export interface TenantForm {
   name: string;
   slug: string;
-  /** The first admin's login; blank = no first admin. */
+  /** The first admin's login (required here; the API also allows none). */
   adminLogin: string;
   externalRef: string;
   subdomainEnabled: boolean;
@@ -42,8 +42,8 @@ export function tenantErrors(f: TenantForm): Record<string, string> {
     e.slug = "Lower-case letters, digits and single dashes, at most 64.";
   else if (RESERVED_SLUGS.includes(f.slug))
     e.slug = "That name is reserved; pick another.";
-  // Blank (after trimming) means no first admin.
-  if (f.adminLogin.trim()) {
+  if (!f.adminLogin.trim()) e.admin_login = "Required.";
+  else {
     const l = loginError(f.adminLogin);
     if (l) e.admin_login = l;
   }
@@ -55,11 +55,15 @@ export function tenantBody(f: TenantForm) {
   const body: {
     slug: string;
     name: string;
-    admin_login?: string;
+    admin_login: string;
     external_ref?: string;
     subdomain_enabled: boolean;
-  } = { slug: f.slug, name: f.name.trim(), subdomain_enabled: f.subdomainEnabled };
-  if (f.adminLogin.trim()) body.admin_login = f.adminLogin.trim();
+  } = {
+    slug: f.slug,
+    name: f.name.trim(),
+    admin_login: f.adminLogin.trim(),
+    subdomain_enabled: f.subdomainEnabled,
+  };
   if (f.externalRef.trim()) body.external_ref = f.externalRef.trim();
   return body;
 }
