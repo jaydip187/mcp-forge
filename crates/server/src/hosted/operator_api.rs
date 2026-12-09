@@ -332,82 +332,48 @@ async fn create_tenant(
     }
     errs.into_result()?;
     let (wrapped, kek) = s.deks.new_wrapped_key().await.map_err(OpError::Internal)?;
-    let t = s
-        .store
-        .operator()
-        .create_tenant(
-            &NewTenant {
-                slug: b.slug,
-                name: b.name,
-                external_ref: b.external_ref,
-                policy: b.policy.unwrap_or_default(),
-                subdomain_enabled: b.subdomain_enabled.unwrap_or(true),
-                inbound_choice: forge_core::InboundChoice::default(),
-            },
+    let new = NewTenant {
+        slug: b.slug,
+        name: b.name,
+        external_ref: b.external_ref,
+        policy: b.policy.unwrap_or_default(),
+        subdomain_enabled: b.subdomain_enabled.unwrap_or(true),
+        inbound_choice: forge_core::InboundChoice::default(),
+    };
+    let op_store = s.store.operator();
+    let Some(login) = b.admin_login.as_deref().map(str::trim) else {
+        let t = op_store.create_tenant(&new, &wrapped, &kek).await?;
+        tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
+        return Ok((StatusCode::CREATED, Json(json!(t))));
+    };
+    // The tenant and its first admin are made together or not at all: the
+    // admin is a member bound to its own `local` identity (no email or
+    // subject another sign-in could claim), with a password account and a
+    // one-time invite link.
+    let (t, member_id, (secret, expires_at)) = op_store
+        .create_tenant_with_admin(
+            &new,
             &wrapped,
             &kek,
-        )
-        .await?;
-    tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
-    let mut out = json!(t);
-    if let Some(login) = &b.admin_login {
-        match first_admin(&s, &t, login.trim(), &op).await {
-            Ok(invite) => out["invite"] = invite,
-            Err(e) => {
-                // No tenant without its admin: it goes to the purge.
-                if let Err(e) = s
-                    .store
-                    .operator()
-                    .set_status(t.id, TenantStatus::Deleting)
-                    .await
-                {
-                    tracing::error!(error = %e, "could not drop a tenant whose admin failed");
-                }
-                return Err(e);
-            }
-        }
-    }
-    Ok((StatusCode::CREATED, Json(out)))
-}
-
-/// Creates the tenant's first admin, signing in with a password under
-/// `login`: a member bound to its own `local` identity (no email or
-/// subject another sign-in could claim) with an account and a one-time
-/// invite link, returned as `{url, expires_at}`.
-async fn first_admin(s: &HostedState, t: &Tenant, login: &str, op: &Operator) -> OpResult<Value> {
-    let member_id = Uuid::new_v4();
-    let identity = s
-        .store
-        .operator()
-        .upsert_identity(
+            login,
             super::signin::LOCAL_ISSUER,
-            &format!("{}:{member_id}", t.id.0),
-            None,
-            None,
+            &op.creator(),
         )
         .await?;
-    let ts = s.store.tenant(t.id);
-    ts.add_local_member(
-        member_id,
-        identity.id,
-        login,
-        forge_core::MemberRole::Admin,
-        &op.creator(),
-    )
-    .await?;
-    let (secret, expires_at) = ts
-        .issue_link(member_id, LinkKind::Invite, &op.creator())
-        .await?;
+    tracing::info!(tenant = %t.slug, by = %op.name, "tenant created with its first admin");
+    let url = link_url(&s, &t, &secret).await?;
     audit(
-        s,
-        op,
+        &s,
+        &op,
         "tenant.admin_invited",
         t.id,
         &member_id.to_string(),
         json!({ "member_id": member_id, "login": login, "expires_at": expires_at }),
     )
     .await;
-    Ok(json!({ "url": link_url(s, t, &secret).await?, "expires_at": expires_at }))
+    let mut out = json!(t);
+    out["invite"] = json!({ "url": url, "expires_at": expires_at });
+    Ok((StatusCode::CREATED, Json(out)))
 }
 
 /// `{site}/auth/link?token=…` for a credential link.

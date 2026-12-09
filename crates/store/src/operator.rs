@@ -193,46 +193,59 @@ impl OperatorStore {
         data_key: &[u8],
         data_key_kek: &str,
     ) -> Result<Tenant, StoreError> {
-        validate_tenant_slug(&t.slug)?;
-        validate_name(&t.name)?;
-        t.policy.validate()?;
-        let ts = now();
-        let tenant = Tenant {
-            id: TenantId(Uuid::new_v4()),
-            slug: t.slug.clone(),
-            name: t.name.trim().to_owned(),
-            status: TenantStatus::Active,
-            external_ref: t.external_ref.clone(),
-            policy: t.policy.clone(),
-            subdomain_enabled: t.subdomain_enabled,
-            created_at: ts,
-            updated_at: ts,
-            suspended_at: None,
-        };
-        sqlx::query(
-            "INSERT INTO tenants (id, slug, name, status, external_ref, policy, data_key, data_key_kek, \
-             created_at, updated_at, subdomain_enabled, inbound_choice) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        )
-        .bind(tenant.id.0.to_string())
-        .bind(&tenant.slug)
-        .bind(&tenant.name)
-        .bind(tenant.status.as_str())
-        .bind(&tenant.external_ref)
-        .bind(to_json(&tenant.policy))
-        .bind(data_key)
-        .bind(data_key_kek)
-        .bind(ts)
-        .bind(ts)
-        .bind(tenant.subdomain_enabled)
-        .bind(to_json(&t.inbound_choice))
-        .execute(self.pool())
-        .await
-        .map_err(|e| {
-            let msg = conflict_msg(&e);
-            on_unique(e, || msg)
-        })?;
+        let tenant = new_tenant_row(t)?;
+        insert_tenant(self.pool(), &tenant, t, data_key, data_key_kek).await?;
         Ok(tenant)
+    }
+
+    /// Creates a tenant and its first admin in one transaction, so a
+    /// failure leaves neither: a member bound to a fresh identity from
+    /// `issuer` with subject `{tenant_id}:{member_id}` (no email or subject
+    /// of its own, so no other sign-in can claim it), a password account
+    /// under `login`, and an invite link. Returns the tenant, the member id
+    /// and the link `(secret, expires_at)`, shown only now.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_tenant_with_admin(
+        &self,
+        t: &NewTenant,
+        data_key: &[u8],
+        data_key_kek: &str,
+        login: &str,
+        issuer: &str,
+        by: &str,
+    ) -> Result<(Tenant, Uuid, (String, DateTime<Utc>)), StoreError> {
+        let tenant = new_tenant_row(t)?;
+        let login = crate::tenant_users::validate_login(login)?;
+        let member_id = Uuid::new_v4();
+        let identity = Uuid::new_v4();
+        let mut tx = self.pool().begin().await?;
+        insert_tenant(&mut *tx, &tenant, t, data_key, data_key_kek).await?;
+        crate::pg::set_tenant(&mut tx, tenant.id).await?;
+        let ts = now();
+        sqlx::query(
+            "INSERT INTO identities (id, issuer, subject, created_at, last_login_at) \
+             VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind(identity.to_string())
+        .bind(issuer)
+        .bind(format!("{}:{member_id}", tenant.id.0))
+        .bind(ts)
+        .execute(&mut *tx)
+        .await?;
+        crate::people::insert_local_member(
+            &mut tx,
+            member_id,
+            identity,
+            &login,
+            forge_core::MemberRole::Admin,
+            by,
+        )
+        .await?;
+        let link =
+            crate::local_accounts::insert_link(&mut tx, member_id, crate::LinkKind::Invite, by)
+                .await?;
+        tx.commit().await?;
+        Ok((tenant, member_id, link))
     }
 
     pub async fn get_tenant(&self, id: TenantId) -> Result<Tenant, StoreError> {
@@ -565,4 +578,57 @@ impl OperatorStore {
         lock.release().await?;
         Ok(Some(out))
     }
+}
+
+/// A new, active tenant from `t`, validated.
+fn new_tenant_row(t: &NewTenant) -> Result<Tenant, StoreError> {
+    validate_tenant_slug(&t.slug)?;
+    validate_name(&t.name)?;
+    t.policy.validate()?;
+    let ts = now();
+    Ok(Tenant {
+        id: TenantId(Uuid::new_v4()),
+        slug: t.slug.clone(),
+        name: t.name.trim().to_owned(),
+        status: TenantStatus::Active,
+        external_ref: t.external_ref.clone(),
+        policy: t.policy.clone(),
+        subdomain_enabled: t.subdomain_enabled,
+        created_at: ts,
+        updated_at: ts,
+        suspended_at: None,
+    })
+}
+
+async fn insert_tenant(
+    db: impl sqlx::PgExecutor<'_>,
+    tenant: &Tenant,
+    t: &NewTenant,
+    data_key: &[u8],
+    data_key_kek: &str,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO tenants (id, slug, name, status, external_ref, policy, data_key, data_key_kek, \
+         created_at, updated_at, subdomain_enabled, inbound_choice) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(tenant.id.0.to_string())
+    .bind(&tenant.slug)
+    .bind(&tenant.name)
+    .bind(tenant.status.as_str())
+    .bind(&tenant.external_ref)
+    .bind(to_json(&tenant.policy))
+    .bind(data_key)
+    .bind(data_key_kek)
+    .bind(tenant.created_at)
+    .bind(tenant.updated_at)
+    .bind(tenant.subdomain_enabled)
+    .bind(to_json(&t.inbound_choice))
+    .execute(db)
+    .await
+    .map_err(|e| {
+        let msg = conflict_msg(&e);
+        on_unique(e, || msg)
+    })?;
+    Ok(())
 }

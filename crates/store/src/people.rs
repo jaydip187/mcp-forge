@@ -123,6 +123,37 @@ async fn member_where(
     .transpose()
 }
 
+/// Inserts a member bound to `identity` and its password account under
+/// `login` (already validated and claimed), in the transaction's tenant.
+pub(crate) async fn insert_local_member(
+    tx: &mut Transaction<'static, Postgres>,
+    member_id: Uuid,
+    identity: Uuid,
+    login: &str,
+    role: MemberRole,
+    by: &str,
+) -> Result<Member, StoreError> {
+    let row = sqlx::query_as::<_, MemberRow>(&format!(
+        "INSERT INTO tenant_members (id, identity_id, role, created_at, created_by) \
+         VALUES ($1, $2, $3, $4, $5) RETURNING {MEMBER_COLUMNS}"
+    ))
+    .bind(member_id.to_string())
+    .bind(identity.to_string())
+    .bind(role.as_str())
+    .bind(now())
+    .bind(by)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| on_unique(e, member_conflict))?;
+    sqlx::query("INSERT INTO local_accounts (member_id, login) VALUES ($1, $2)")
+        .bind(member_id.to_string())
+        .bind(login)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| on_unique(e, crate::tenant_users::login_conflict))?;
+    row.try_into()
+}
+
 /// Deletes `identity`'s grants in this tenant that `member` may no longer use.
 async fn revoke_out_of_reach(
     tx: &mut Transaction<'static, Postgres>,
@@ -375,26 +406,9 @@ impl TenantStore {
         let login = crate::tenant_users::validate_login(login)?;
         let mut tx = self.pg_tx().await?;
         self.claim_login(&mut tx, &login).await?;
-        let row = sqlx::query_as::<_, MemberRow>(&format!(
-            "INSERT INTO tenant_members (id, identity_id, role, created_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5) RETURNING {MEMBER_COLUMNS}"
-        ))
-        .bind(member_id.to_string())
-        .bind(identity.to_string())
-        .bind(role.as_str())
-        .bind(now())
-        .bind(by)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| on_unique(e, member_conflict))?;
-        sqlx::query("INSERT INTO local_accounts (member_id, login) VALUES ($1, $2)")
-            .bind(member_id.to_string())
-            .bind(&login)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| on_unique(e, crate::tenant_users::login_conflict))?;
+        let m = insert_local_member(&mut tx, member_id, identity, &login, role, by).await?;
         tx.commit().await?;
-        row.try_into()
+        Ok(m)
     }
 
     /// Starts a session: `(token, csrf)`, both shown only now.

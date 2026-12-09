@@ -77,6 +77,47 @@ impl AccountRow {
     }
 }
 
+/// Issues a link for the account of `member_id` in the transaction's
+/// tenant, cancelling its older open links: `(secret, expires_at)`.
+pub(crate) async fn insert_link(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    member_id: Uuid,
+    kind: LinkKind,
+    by: &str,
+) -> Result<(String, DateTime<Utc>), StoreError> {
+    let secret = random_secret(LINK_PREFIX);
+    let ts = now();
+    let expires = ts + kind.lifetime();
+    // Locking the account row serialises concurrent issuers.
+    sqlx::query_scalar::<_, String>(
+        "SELECT member_id FROM local_accounts WHERE member_id = $1 FOR UPDATE",
+    )
+    .bind(member_id.to_string())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(StoreError::NotFound("account"))?;
+    sqlx::query(
+        "UPDATE credential_links SET used_at = $2 WHERE member_id = $1 AND used_at IS NULL",
+    )
+    .bind(member_id.to_string())
+    .bind(ts)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO credential_links (id, member_id, kind, token_hash, expires_at, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(member_id.to_string())
+    .bind(kind.as_str())
+    .bind(key_hash(&secret))
+    .bind(expires)
+    .bind(by)
+    .execute(&mut **tx)
+    .await?;
+    Ok((secret, expires))
+}
+
 impl TenantStore {
     /// Gives `member_id` a password account under `login`, without a
     /// password yet. The login shares the tenant's namespace with members
@@ -104,39 +145,10 @@ impl TenantStore {
         kind: LinkKind,
         by: &str,
     ) -> Result<(String, DateTime<Utc>), StoreError> {
-        let secret = random_secret(LINK_PREFIX);
-        let ts = now();
-        let expires = ts + kind.lifetime();
         let mut tx = self.pg_tx().await?;
-        // Locking the account row serialises concurrent issuers.
-        sqlx::query_scalar::<_, String>(
-            "SELECT member_id FROM local_accounts WHERE member_id = $1 FOR UPDATE",
-        )
-        .bind(member_id.to_string())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(StoreError::NotFound("account"))?;
-        sqlx::query(
-            "UPDATE credential_links SET used_at = $2 WHERE member_id = $1 AND used_at IS NULL",
-        )
-        .bind(member_id.to_string())
-        .bind(ts)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO credential_links (id, member_id, kind, token_hash, expires_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(member_id.to_string())
-        .bind(kind.as_str())
-        .bind(key_hash(&secret))
-        .bind(expires)
-        .bind(by)
-        .execute(&mut *tx)
-        .await?;
+        let link = insert_link(&mut tx, member_id, kind, by).await?;
         tx.commit().await?;
-        Ok((secret, expires))
+        Ok(link)
     }
 
     /// Uses a link once: sets the account's password hash. A reset also

@@ -389,3 +389,66 @@ async fn policy_patch_is_audited() {
         &format!("https://{BASE}/t/{t2}"),
     );
 }
+
+/// Makes inserting the password account for login `boom-admin` fail in
+/// this binary's database (a fault for the first-admin step).
+async fn fail_login_boom() {
+    use sqlx::{ConnectOptions, Connection};
+    let url = std::env::var(forge_store::pg_test::ADMIN_URL_VAR).unwrap();
+    let opts: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    let mut c = opts
+        .database(&format!("mcp_forge_test_{}", env!("CARGO_CRATE_NAME")))
+        .connect()
+        .await
+        .unwrap();
+    for sql in [
+        "CREATE OR REPLACE FUNCTION test_fail_boom() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$",
+        "DROP TRIGGER IF EXISTS test_fail_boom ON local_accounts",
+        "CREATE TRIGGER test_fail_boom BEFORE INSERT ON local_accounts FOR EACH ROW \
+         WHEN (NEW.login = 'boom-admin') EXECUTE FUNCTION test_fail_boom()",
+    ] {
+        sqlx::query(sql).execute(&mut c).await.unwrap();
+    }
+    c.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_admin_step_leaves_slug_free() {
+    let Some(h) = start().await else { return };
+    fail_login_boom().await;
+    let t = uniq("t");
+    let (status, v) = h
+        .api(
+            Method::POST,
+            "/tenants",
+            BOOT,
+            json!({ "slug": t, "name": t, "admin_login": "boom-admin" }),
+        )
+        .await;
+    assert_eq!(status, 500, "{v}");
+    // Nothing was left behind: no tenant, no `local` identity.
+    let (status, _) = h
+        .api(Method::GET, &format!("/tenants/{t}"), BOOT, Value::Null)
+        .await;
+    assert_eq!(status, 404);
+    let (left,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM identities i WHERE i.issuer = 'local' \
+         AND NOT EXISTS (SELECT 1 FROM tenant_members m WHERE m.identity_id = i.id)",
+    )
+    .fetch_one(forge_store::pg_test::operator_pool(&h.state.store))
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "orphan local identities");
+    // The same slug works on a retry.
+    let (status, v) = h
+        .api(
+            Method::POST,
+            "/tenants",
+            BOOT,
+            json!({ "slug": t, "name": t, "admin_login": "ann" }),
+        )
+        .await;
+    assert_eq!(status, 201, "{v}");
+    assert!(v["invite"]["url"].is_string(), "{v}");
+}
