@@ -32,8 +32,27 @@ fn call(project_id: Uuid) -> CallEntry {
     }
 }
 
+/// A tenant row as the schema of that time took it (before later columns).
+async fn old_tenant(s: &Store) -> forge_core::TenantId {
+    let id = forge_core::TenantId(Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO tenants (id, slug, name, status, policy, data_key, data_key_kek, created_at, updated_at)          VALUES ($1, $2, 'Old', 'active', '{}', $3, 'test', now(), now())",
+    )
+    .bind(id.0.to_string())
+    .bind(format!("t{}", &Uuid::new_v4().simple().to_string()[..12]))
+    .bind(vec![0u8; 32])
+    .execute(pg_test::operator_pool(s))
+    .await
+    .unwrap();
+    id
+}
+
 async fn project(s: &Store) -> (forge_store::TenantStore, Uuid) {
-    let t = s.tenant(pg_test::new_tenant(s).await);
+    project_of(s, pg_test::new_tenant(s).await).await
+}
+
+async fn project_of(s: &Store, tenant: forge_core::TenantId) -> (forge_store::TenantStore, Uuid) {
+    let t = s.tenant(tenant);
     let p = t
         .create_project(&ProjectInput {
             name: "CRM".into(),
@@ -58,7 +77,7 @@ async fn partitioned_call_log_keeps_rows_and_rls() {
     };
     // A database at the schema before partitioning, with a call in it.
     let (old, owner) = pg_test::store_until(NAME, 4).await.unwrap();
-    let (ot, op) = project(&old).await;
+    let (ot, op) = project_of(&old, old_tenant(&old).await).await;
     // Written as the code of that time did (no later columns).
     let c = call(op);
     sqlx::query(

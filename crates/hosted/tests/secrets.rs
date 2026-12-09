@@ -65,6 +65,8 @@ async fn tenant(e: &Env) -> (TenantId, Uuid) {
                 name: slug,
                 external_ref: None,
                 policy: Default::default(),
+                subdomain_enabled: true,
+                inbound_choice: forge_core::InboundChoice::default(),
             },
             &wrapped,
             &kek_id,

@@ -1,0 +1,250 @@
+//! Key-holding users of a tenant (accounts without admin rights), the
+//! shared login namespace, and the tenant admin's choice of sign-in methods.
+
+use chrono::{DateTime, Utc};
+use forge_core::{InboundChoice, ValidationErrors};
+use uuid::Uuid;
+
+use crate::{from_json, now, on_unique, parse_id, to_json, StoreError, TenantStore};
+
+const MAX_LOGIN: usize = 254;
+const MAX_DISPLAY_NAME: usize = 200;
+
+/// A user who holds access keys but does not manage the tenant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TenantUser {
+    pub id: Uuid,
+    pub login: String,
+    pub display_name: String,
+    /// `None` = every project.
+    pub projects: Option<Vec<Uuid>>,
+    pub created_at: DateTime<Utc>,
+    pub created_by: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewTenantUser {
+    pub login: String,
+    pub display_name: String,
+    pub projects: Option<Vec<Uuid>>,
+}
+
+/// Changes to a user. `projects: Some(None)` means all projects.
+#[derive(Debug, Clone, Default)]
+pub struct TenantUserPatch {
+    pub display_name: Option<String>,
+    pub projects: Option<Option<Vec<Uuid>>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct UserRow {
+    id: String,
+    login: String,
+    display_name: String,
+    projects: Option<String>,
+    created_at: DateTime<Utc>,
+    created_by: Option<String>,
+}
+
+impl TryFrom<UserRow> for TenantUser {
+    type Error = StoreError;
+    fn try_from(r: UserRow) -> Result<Self, StoreError> {
+        Ok(TenantUser {
+            id: parse_id(&r.id)?,
+            login: r.login,
+            display_name: r.display_name,
+            projects: r
+                .projects
+                .as_deref()
+                .map(|p| from_json(p, "user projects"))
+                .transpose()?,
+            created_at: r.created_at,
+            created_by: r.created_by,
+        })
+    }
+}
+
+const USER_COLUMNS: &str = "id, login, display_name, projects, created_at, created_by";
+
+fn login_conflict() -> String {
+    "that login is already in use in this tenant".into()
+}
+
+fn validate_login(login: &str) -> Result<String, ValidationErrors> {
+    let l = login.trim();
+    let n = l.chars().count();
+    if n == 0 || n > MAX_LOGIN || l.chars().any(char::is_control) {
+        return Err(ValidationErrors::single(
+            "login",
+            format!("must be 1 to {MAX_LOGIN} characters, without control characters"),
+        ));
+    }
+    Ok(l.to_owned())
+}
+
+fn validate_display_name(name: &str) -> Result<String, ValidationErrors> {
+    let n = name.trim();
+    if n.chars().count() > MAX_DISPLAY_NAME || n.chars().any(char::is_control) {
+        return Err(ValidationErrors::single(
+            "display_name",
+            format!("at most {MAX_DISPLAY_NAME} characters, without control characters"),
+        ));
+    }
+    Ok(n.to_owned())
+}
+
+impl TenantStore {
+    /// Whether `login` is already a member's email (else subject) or a
+    /// user's login in this tenant, ignoring case.
+    pub async fn login_taken(&self, login: &str) -> Result<bool, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let taken = login_taken_in(&mut tx, login.trim()).await?;
+        tx.commit().await?;
+        Ok(taken)
+    }
+
+    pub async fn add_user(&self, u: &NewTenantUser, by: &str) -> Result<TenantUser, StoreError> {
+        let login = validate_login(&u.login)?;
+        let mut display_name = validate_display_name(&u.display_name)?;
+        if display_name.is_empty() {
+            display_name.clone_from(&login);
+        }
+        self.check_projects(&u.projects).await?;
+        let mut tx = self.pg_tx().await?;
+        if login_taken_in(&mut tx, &login).await? {
+            return Err(StoreError::Conflict(login_conflict()));
+        }
+        let row = sqlx::query_as::<_, UserRow>(&format!(
+            "INSERT INTO tenant_users (id, login, display_name, projects, created_at, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING {USER_COLUMNS}"
+        ))
+        .bind(Uuid::new_v4().to_string())
+        .bind(&login)
+        .bind(&display_name)
+        .bind(u.projects.as_ref().map(to_json))
+        .bind(now())
+        .bind(by)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| on_unique(e, login_conflict))?;
+        tx.commit().await?;
+        row.try_into()
+    }
+
+    pub async fn list_users(&self) -> Result<Vec<TenantUser>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let rows = sqlx::query_as::<_, UserRow>(&format!(
+            "SELECT {USER_COLUMNS} FROM tenant_users ORDER BY created_at, id"
+        ))
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter().map(TenantUser::try_from).collect()
+    }
+
+    pub async fn get_user(&self, id: Uuid) -> Result<TenantUser, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let row = sqlx::query_as::<_, UserRow>(&format!(
+            "SELECT {USER_COLUMNS} FROM tenant_users WHERE id = $1"
+        ))
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        row.ok_or(StoreError::NotFound("user"))?.try_into()
+    }
+
+    pub async fn update_user(
+        &self,
+        id: Uuid,
+        p: &TenantUserPatch,
+    ) -> Result<TenantUser, StoreError> {
+        if let Some(projects) = &p.projects {
+            self.check_projects(projects).await?;
+        }
+        let display_name = p
+            .display_name
+            .as_deref()
+            .map(validate_display_name)
+            .transpose()?;
+        let mut tx = self.pg_tx().await?;
+        let row = sqlx::query_as::<_, UserRow>(&format!(
+            "SELECT {USER_COLUMNS} FROM tenant_users WHERE id = $1 FOR UPDATE"
+        ))
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound("user"))?;
+        let mut u = TenantUser::try_from(row)?;
+        if let Some(n) = display_name {
+            u.display_name = if n.is_empty() { u.login.clone() } else { n };
+        }
+        if let Some(projects) = &p.projects {
+            u.projects = projects.clone();
+        }
+        sqlx::query("UPDATE tenant_users SET display_name = $1, projects = $2 WHERE id = $3")
+            .bind(&u.display_name)
+            .bind(u.projects.as_ref().map(to_json))
+            .bind(id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(u)
+    }
+
+    /// Removes a user; their access keys go with them.
+    pub async fn remove_user(&self, id: Uuid) -> Result<TenantUser, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let row = sqlx::query_as::<_, UserRow>(&format!(
+            "DELETE FROM tenant_users WHERE id = $1 RETURNING {USER_COLUMNS}"
+        ))
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound("user"))?;
+        tx.commit().await?;
+        row.try_into()
+    }
+
+    /// The sign-in methods this tenant's admin switched on (within the
+    /// operator's ceiling, which `TenantPolicy.inbound` holds).
+    pub async fn inbound_choice(&self) -> Result<InboundChoice, StoreError> {
+        let pool = self.store.operator_pool()?;
+        let raw: Option<String> =
+            sqlx::query_scalar("SELECT inbound_choice FROM tenants WHERE id = $1")
+                .bind(self.tenant.0.to_string())
+                .fetch_optional(pool)
+                .await?;
+        from_json(
+            &raw.ok_or(StoreError::NotFound("tenant"))?,
+            "inbound choice",
+        )
+    }
+
+    pub async fn set_inbound_choice(&self, c: &InboundChoice) -> Result<(), StoreError> {
+        let pool = self.store.operator_pool()?;
+        let done = sqlx::query("UPDATE tenants SET inbound_choice = $1 WHERE id = $2")
+            .bind(to_json(c))
+            .bind(self.tenant.0.to_string())
+            .execute(pool)
+            .await?
+            .rows_affected();
+        if done == 0 {
+            return Err(StoreError::NotFound("tenant"));
+        }
+        Ok(())
+    }
+}
+
+async fn login_taken_in(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    login: &str,
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM tenant_members WHERE lower(coalesce(email, subject)) = lower($1)) \
+         OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1))",
+    )
+    .bind(login)
+    .fetch_one(&mut **tx)
+    .await?)
+}

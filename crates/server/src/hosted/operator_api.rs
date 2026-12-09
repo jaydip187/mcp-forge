@@ -324,6 +324,8 @@ async fn create_tenant(
                 name: b.name,
                 external_ref: b.external_ref,
                 policy: b.policy.unwrap_or_default(),
+                subdomain_enabled: true,
+                inbound_choice: forge_core::InboundChoice::default(),
             },
             &wrapped,
             &kek,
@@ -710,7 +712,7 @@ pub(crate) async fn create_key_core(
     b: &ApiKeyInput,
     by: &str,
 ) -> OpResult<Value> {
-    let (key, secret) = ts.create_api_key(p.id, b, Some(by)).await?;
+    let (key, secret) = ts.create_api_key(p.id, b, Some(by), None).await?;
     let mut v = json!(key);
     v["key"] = json!(secret);
     Ok(v)

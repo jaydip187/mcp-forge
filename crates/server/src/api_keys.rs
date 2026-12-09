@@ -60,7 +60,7 @@ async fn create(
     let (key, secret) = s
         .store
         .local()
-        .create_api_key(project_id, &input, by.as_deref())
+        .create_api_key(project_id, &input, by.as_deref(), None)
         .await?;
     tracing::info!(project = %project_id, key = %key.name, "access key created");
     Ok((

@@ -108,6 +108,8 @@ impl Harness {
                     name: slug.clone(),
                     external_ref: None,
                     policy: Default::default(),
+                    subdomain_enabled: true,
+                    inbound_choice: forge_core::InboundChoice::default(),
                 },
                 &wrapped,
                 &kek,
@@ -140,8 +142,8 @@ impl Harness {
             tools: None,
             expires_at: None,
         };
-        let (_, key) = ts.create_api_key(crm.id, &key_input, None).await.unwrap();
-        let (_, other_key) = ts.create_api_key(other.id, &key_input, None).await.unwrap();
+        let (_, key) = ts.create_api_key(crm.id, &key_input, None, None).await.unwrap();
+        let (_, other_key) = ts.create_api_key(other.id, &key_input, None, None).await.unwrap();
         TenantFixture {
             id: t.id,
             slug,

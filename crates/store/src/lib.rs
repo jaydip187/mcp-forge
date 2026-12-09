@@ -158,6 +158,8 @@ mod sync;
 #[cfg(feature = "pg")]
 mod templates;
 mod tenant;
+#[cfg(feature = "pg")]
+mod tenant_users;
 mod token_vault;
 mod tools;
 #[cfg(feature = "pg")]
@@ -166,7 +168,7 @@ mod users;
 #[cfg(feature = "pg")]
 mod webhooks;
 
-pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KEY_PREFIX};
+pub use api_keys::{key_hash, ApiKey, ApiKeyInput, KeyOwner, KEY_PREFIX};
 pub use audit::MAX_AUDIT_PAGE;
 #[cfg(feature = "pg")]
 pub use branding::Logo;
@@ -200,6 +202,8 @@ pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 #[cfg(feature = "pg")]
 pub use templates::NewTemplate;
 pub use tenant::TenantStore;
+#[cfg(feature = "pg")]
+pub use tenant_users::{NewTenantUser, TenantUser, TenantUserPatch};
 pub use token_vault::{LocalTokens, SealedToken, TokenVault, VaultFuture};
 #[cfg(feature = "pg")]
 pub use usage::{

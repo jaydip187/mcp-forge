@@ -1210,7 +1210,7 @@ async fn api_keys_are_hashed_and_scoped() {
     };
     let (key, secret) = s
         .local()
-        .create_api_key(p.id, &input, Some("alice"))
+        .create_api_key(p.id, &input, Some("alice"), None)
         .await
         .unwrap();
     assert!(secret.starts_with("mcpf_") && secret.len() == 5 + 43);
@@ -1237,7 +1237,7 @@ async fn api_keys_are_hashed_and_scoped() {
     );
 
     assert!(matches!(
-        s.local().create_api_key(p.id, &input, None).await,
+        s.local().create_api_key(p.id, &input, None, None).await,
         Err(StoreError::Conflict(_))
     ));
     let soon = chrono::Utc::now() + chrono::Duration::hours(1);
@@ -1250,6 +1250,7 @@ async fn api_keys_are_hashed_and_scoped() {
                 tools: None,
                 expires_at: Some(soon),
             },
+            None,
             None,
         )
         .await

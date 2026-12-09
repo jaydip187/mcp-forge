@@ -143,7 +143,10 @@ async fn revoke_out_of_reach(
 }
 
 impl TenantStore {
-    async fn check_projects(&self, projects: &Option<Vec<Uuid>>) -> Result<(), StoreError> {
+    pub(crate) async fn check_projects(
+        &self,
+        projects: &Option<Vec<Uuid>>,
+    ) -> Result<(), StoreError> {
         for (i, p) in projects.iter().flatten().enumerate() {
             if let Err(StoreError::NotFound(_)) = self.ensure_project(*p).await {
                 return Err(ValidationErrors::single(

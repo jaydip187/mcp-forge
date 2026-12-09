@@ -124,6 +124,8 @@ pub async fn new_tenant(store: &Store) -> TenantId {
                 name: slug,
                 external_ref: None,
                 policy: Default::default(),
+                subdomain_enabled: true,
+                inbound_choice: forge_core::InboundChoice::default(),
             },
             &[0u8; 32],
             "test",

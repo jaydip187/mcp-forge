@@ -12,7 +12,7 @@ use forge_core::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::api_keys::{random_secret, KeyRow, COLUMNS as KEY_COLUMNS};
+use crate::api_keys::{random_secret, KeyRow, PG_COLUMNS as KEY_COLUMNS};
 use crate::{from_json, key_hash, now, on_unique, parse_id, to_json, ApiKey, Store, StoreError};
 
 /// Every operator token starts with this.
@@ -43,6 +43,9 @@ pub struct NewTenant {
     pub name: String,
     pub external_ref: Option<String>,
     pub policy: TenantPolicy,
+    pub subdomain_enabled: bool,
+    /// The tenant admin's starting choice of sign-in methods.
+    pub inbound_choice: forge_core::InboundChoice,
 }
 
 /// Fields to change on a tenant; `None` keeps the current value.
@@ -52,6 +55,7 @@ pub struct TenantPatch {
     /// `Some(None)` clears it.
     pub external_ref: Option<Option<String>>,
     pub policy: Option<TenantPolicy>,
+    pub subdomain_enabled: Option<bool>,
 }
 
 /// A control-plane credential (never the token itself).
@@ -80,6 +84,7 @@ struct TenantRow {
     status: String,
     external_ref: Option<String>,
     policy: String,
+    subdomain_enabled: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     suspended_at: Option<DateTime<Utc>>,
@@ -95,6 +100,7 @@ impl TryFrom<TenantRow> for Tenant {
             status: r.status.parse().map_err(StoreError::Corrupt)?,
             external_ref: r.external_ref,
             policy: from_json(&r.policy, "tenant policy")?,
+            subdomain_enabled: r.subdomain_enabled,
             created_at: r.created_at,
             updated_at: r.updated_at,
             suspended_at: r.suspended_at,
@@ -103,7 +109,7 @@ impl TryFrom<TenantRow> for Tenant {
 }
 
 const TENANT_COLUMNS: &str =
-    "id, slug, name, status, external_ref, policy, created_at, updated_at, suspended_at";
+    "id, slug, name, status, external_ref, policy, subdomain_enabled, created_at, updated_at, suspended_at";
 
 #[derive(sqlx::FromRow)]
 struct TokenRow {
@@ -197,13 +203,15 @@ impl OperatorStore {
             status: TenantStatus::Active,
             external_ref: t.external_ref.clone(),
             policy: t.policy.clone(),
+            subdomain_enabled: t.subdomain_enabled,
             created_at: ts,
             updated_at: ts,
             suspended_at: None,
         };
         sqlx::query(
             "INSERT INTO tenants (id, slug, name, status, external_ref, policy, data_key, data_key_kek, \
-             created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             created_at, updated_at, subdomain_enabled, inbound_choice) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(tenant.id.0.to_string())
         .bind(&tenant.slug)
@@ -215,6 +223,8 @@ impl OperatorStore {
         .bind(data_key_kek)
         .bind(ts)
         .bind(ts)
+        .bind(tenant.subdomain_enabled)
+        .bind(to_json(&t.inbound_choice))
         .execute(self.pool())
         .await
         .map_err(|e| {
@@ -283,15 +293,20 @@ impl OperatorStore {
             pol.validate()?;
             t.policy = pol.clone();
         }
+        if let Some(on) = p.subdomain_enabled {
+            t.subdomain_enabled = on;
+        }
         t.updated_at = now();
         sqlx::query(
-            "UPDATE tenants SET name = $1, external_ref = $2, policy = $3, updated_at = $4 WHERE id = $5",
+            "UPDATE tenants SET name = $1, external_ref = $2, policy = $3, updated_at = $4, \
+             subdomain_enabled = $6 WHERE id = $5",
         )
         .bind(&t.name)
         .bind(&t.external_ref)
         .bind(to_json(&t.policy))
         .bind(t.updated_at)
         .bind(id.0.to_string())
+        .bind(t.subdomain_enabled)
         .execute(self.pool())
         .await
         .map_err(|e| {

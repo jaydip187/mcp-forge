@@ -21,9 +21,16 @@ pub struct Tenant {
     /// The operator's own id for this customer.
     pub external_ref: Option<String>,
     pub policy: TenantPolicy,
+    /// Whether projects are also reachable on `{project}.{tenant}` host names.
+    #[serde(default = "default_true")]
+    pub subdomain_enabled: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub suspended_at: Option<DateTime<Utc>>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

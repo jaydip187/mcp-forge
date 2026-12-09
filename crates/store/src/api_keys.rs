@@ -16,6 +16,14 @@ const SHOWN_CHARS: usize = 12;
 /// `last_used_at` is only rewritten when older than this, to spare writes.
 const TOUCH_SECS: i64 = 60;
 
+/// Who a key belongs to; ownerless keys are the older, project-level ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+pub enum KeyOwner {
+    Member(Uuid),
+    User(Uuid),
+}
+
 /// An access key for one project's `/mcp` endpoint (never the key itself).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ApiKey {
@@ -30,6 +38,8 @@ pub struct ApiKey {
     pub created_at: DateTime<Utc>,
     pub created_by: Option<String>,
     pub last_used_at: Option<DateTime<Utc>>,
+    /// Hosted mode only; `None` on self-hosted installs.
+    pub owner: Option<KeyOwner>,
 }
 
 impl ApiKey {
@@ -126,6 +136,11 @@ pub(crate) struct KeyRow {
     created_at: DateTime<Utc>,
     created_by: Option<String>,
     last_used_at: Option<DateTime<Utc>>,
+    // Only Postgres has these columns.
+    #[sqlx(default)]
+    owner_member_id: Option<String>,
+    #[sqlx(default)]
+    owner_user_id: Option<String>,
 }
 
 impl TryFrom<KeyRow> for ApiKey {
@@ -145,12 +160,21 @@ impl TryFrom<KeyRow> for ApiKey {
             created_at: r.created_at,
             created_by: r.created_by,
             last_used_at: r.last_used_at,
+            owner: match (r.owner_member_id, r.owner_user_id) {
+                (Some(m), _) => Some(KeyOwner::Member(parse_id(&m)?)),
+                (None, Some(u)) => Some(KeyOwner::User(parse_id(&u)?)),
+                (None, None) => None,
+            },
         })
     }
 }
 
 pub(crate) const COLUMNS: &str =
     "id, project_id, name, prefix, tools, expires_at, created_at, created_by, last_used_at";
+/// [`COLUMNS`] plus the owner columns of the Postgres schema.
+#[cfg_attr(not(feature = "pg"), allow(dead_code))]
+pub(crate) const PG_COLUMNS: &str = "id, project_id, name, prefix, tools, expires_at, created_at, \
+     created_by, last_used_at, owner_member_id, owner_user_id";
 
 impl Store {
     /// The key `secret` belongs to, if any (expired keys included: the
@@ -190,6 +214,7 @@ impl TenantStore {
         project_id: Uuid,
         input: &ApiKeyInput,
         created_by: Option<&str>,
+        owner: Option<KeyOwner>,
     ) -> Result<(ApiKey, String), StoreError> {
         let ts = now();
         input.validate(ts)?;
@@ -205,31 +230,49 @@ impl TenantStore {
             created_at: ts,
             created_by: created_by.map(str::to_owned),
             last_used_at: None,
+            owner,
+        };
+        let (owner_member, owner_user) = match owner {
+            Some(KeyOwner::Member(id)) => (Some(id.to_string()), None),
+            Some(KeyOwner::User(id)) => (None, Some(id.to_string())),
+            None => (None, None),
         };
         with_db!(self, |conn| {
-            sqlx::query(&format!(
-            "INSERT INTO api_keys ({COLUMNS}, key_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
-        ))
-        .bind(key.id.to_string())
-        .bind(project_id.to_string())
-        .bind(&key.name)
-        .bind(&key.prefix)
-        .bind(key.tools.as_ref().map(to_json))
-        .bind(key.expires_at)
-        .bind(key.created_at)
-        .bind(&key.created_by)
-        .bind(key.last_used_at)
-        .bind(key_hash(&secret))
-        .execute(&mut *conn)
-        .await
-        .map_err(|e| {
-            on_unique(e, || {
-                format!(
-                    "a key named `{}` already exists in this project",
-                    input.name
-                )
-            })
-        })?.rows_affected()
+            let sql = if PG {
+                "INSERT INTO api_keys (id, project_id, name, prefix, tools, expires_at, created_at, \
+                 created_by, last_used_at, key_hash, owner_member_id, owner_user_id) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
+            } else {
+                "INSERT INTO api_keys (id, project_id, name, prefix, tools, expires_at, created_at, \
+                 created_by, last_used_at, key_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
+            };
+            let q = sqlx::query(sql)
+                .bind(key.id.to_string())
+                .bind(project_id.to_string())
+                .bind(&key.name)
+                .bind(&key.prefix)
+                .bind(key.tools.as_ref().map(to_json))
+                .bind(key.expires_at)
+                .bind(key.created_at)
+                .bind(&key.created_by)
+                .bind(key.last_used_at)
+                .bind(key_hash(&secret));
+            let q = if PG {
+                q.bind(&owner_member).bind(&owner_user)
+            } else {
+                q
+            };
+            q.execute(&mut *conn)
+                .await
+                .map_err(|e| {
+                    on_unique(e, || {
+                        format!(
+                            "a key named `{}` already exists in this project",
+                            input.name
+                        )
+                    })
+                })?
+                .rows_affected()
         });
         Ok((key, secret))
     }
@@ -237,7 +280,8 @@ impl TenantStore {
     pub async fn list_api_keys(&self, project_id: Uuid) -> Result<Vec<ApiKey>, StoreError> {
         self.ensure_project(project_id).await?;
         with_db!(self, |conn| sqlx::query_as::<_, KeyRow>(&format!(
-            "SELECT {COLUMNS} FROM api_keys WHERE project_id = $1 ORDER BY lower(name)"
+            "SELECT {} FROM api_keys WHERE project_id = $1 ORDER BY lower(name)",
+            if PG { PG_COLUMNS } else { COLUMNS }
         ))
         .bind(project_id.to_string())
         .fetch_all(&mut *conn)
