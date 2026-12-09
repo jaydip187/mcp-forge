@@ -14,6 +14,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -45,7 +46,17 @@ import {
   suggestSlug,
   type ProjectForm,
 } from "./addProject";
+import { ConsoleError } from "./client";
 import { embedBody, embedErrors, type EmbedForm } from "./embed";
+import {
+  accessBody,
+  accessErrors,
+  fieldErrors,
+  tenantBody,
+  tenantErrors,
+  type AccessForm,
+  type TenantForm,
+} from "./tenantForm";
 import { errText, useOp } from "./useOp";
 
 interface Tenant {
@@ -55,8 +66,92 @@ interface Tenant {
   status: "active" | "suspended" | "deleting";
   external_ref: string | null;
   policy: unknown;
+  subdomain_enabled: boolean;
   created_at: string;
 }
+
+interface Member {
+  id: string;
+  email: string | null;
+  subject: string | null;
+  /** Set for members with a password account (password admins). */
+  login: string | null;
+  role: string;
+  signed_in: boolean;
+}
+
+/** A 422's field messages (keyed through `map`) and whatever else went wrong. */
+function problems(
+  err: unknown,
+  map: Record<string, string> = {},
+): { fields: Record<string, string>; general: string | null } {
+  if (err instanceof ConsoleError && err.fields.length > 0)
+    return { fields: fieldErrors(err.fields, map), general: null };
+  return { fields: {}, general: errText(err) };
+}
+
+/** Something shown once (a sign-in link or an access key) with a copy button. */
+interface Once {
+  title: string;
+  label: string;
+  value: string;
+  expires_at: string | null;
+  note: string;
+}
+
+const LINK_NOTE =
+  "This link is shown once. Send it to the admin yourself — mcp-forge does not email it.";
+const KEY_NOTE =
+  "This key is shown once; mcp-forge keeps only a hash. Put it in the client's config as Authorization: Bearer …";
+
+function ShownOnce({ once, onClose }: { once: Once | null; onClose: () => void }) {
+  return (
+    <Dialog open={once !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{once?.title}</DialogTitle>
+          <DialogDescription>{once?.note}</DialogDescription>
+        </DialogHeader>
+        {once && (
+          <div className="space-y-2">
+            <Label htmlFor="once-value">{once.label}</Label>
+            <div className="flex gap-2">
+              <Input
+                id="once-value"
+                readOnly
+                className="font-mono text-xs"
+                value={once.value}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <Button
+                variant="outline"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(once.value)
+                    .then(() => toast.success("Copied"))
+                    .catch(() => toast.error("Could not copy; select it and copy by hand."))
+                }
+              >
+                Copy
+              </Button>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {once.expires_at
+                ? `Expires ${when(once.expires_at)}.`
+                : "Does not expire."}
+            </p>
+          </div>
+        )}
+        <DialogFooter>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const SUBDOMAIN_HINT = (slug: string) =>
+  `Off: the tenant is reached only at /t/${slug || "{slug}"}/ (or its custom domain).`;
 
 interface ProjectRow {
   slug: string;
@@ -354,21 +449,64 @@ export function Tenants({ client }: { client: ConsoleClient }) {
     client,
     `/tenants?limit=50${after ? `&after=${encodeURIComponent(after)}` : ""}`,
   );
+  const blank: TenantForm = {
+    name: "",
+    slug: "",
+    adminLogin: "",
+    externalRef: "",
+    subdomainEnabled: true,
+  };
   const [open, setOpen] = useState(false);
-  const [slug, setSlug] = useState("");
-  const [name, setName] = useState("");
+  const [f, setF] = useState<TenantForm>(blank);
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [server, setServer] = useState<Record<string, string>>({});
+  const [invite, setInvite] = useState<Once | null>(null);
+  const errs = tenantErrors(f);
+  const set = (p: Partial<TenantForm>, field?: string) => {
+    setF((x) => ({ ...x, ...p }));
+    if (field) setServer(({ [field]: _, ...rest }) => rest);
+  };
+  function close() {
+    setOpen(false);
+    setF(blank);
+    setSlugEdited(false);
+    setShown(false);
+    setServer({});
+  }
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    setShown(true);
+    if (Object.keys(errs).length > 0) return;
+    setBusy(true);
     try {
-      await client.send("POST", "/tenants", { slug, name });
-      setOpen(false);
-      setSlug("");
-      setName("");
+      const t = await client.send<
+        Tenant & { invite?: { url: string; expires_at: string } }
+      >("POST", "/tenants", tenantBody(f));
+      if (t?.invite)
+        setInvite({
+          title: `Invite link for ${f.adminLogin.trim()}`,
+          label: "Invite link (works once)",
+          value: t.invite.url,
+          expires_at: t.invite.expires_at,
+          note: LINK_NOTE,
+        });
+      close();
       reload();
     } catch (err) {
-      toast.error(errText(err));
+      const p = problems(err);
+      setServer(p.fields);
+      if (p.general) toast.error(p.general);
+    } finally {
+      setBusy(false);
     }
   }
+  const msg = (k: string) => {
+    const m = server[k] ?? (shown ? errs[k] : undefined);
+    return m ? <p className="text-sm text-destructive">{m}</p> : null;
+  };
+  const bad = (k: string) => !!server[k] || (shown && !!errs[k]);
   return (
     <>
       <PageHeader
@@ -437,39 +575,570 @@ export function Tenants({ client }: { client: ConsoleClient }) {
           </>
         )}
       </Loaded>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+      <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
+        <DialogContent className="max-w-xl">
           <form onSubmit={create} className="space-y-4">
             <DialogHeader>
               <DialogTitle>New tenant</DialogTitle>
             </DialogHeader>
-            <div className="space-y-2">
+            <div className="space-y-1">
               <Label htmlFor="t-name">Name</Label>
               <Input
                 id="t-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
+                value={f.name}
+                onChange={(e) =>
+                  set(
+                    {
+                      name: e.target.value,
+                      ...(slugEdited
+                        ? {}
+                        : { slug: suggestSlug(e.target.value) }),
+                    },
+                    "name",
+                  )
+                }
+                aria-invalid={bad("name")}
               />
+              {msg("name")}
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="t-slug">
-                Slug (lower-case letters, digits, dashes; becomes the subdomain)
-              </Label>
+            <div className="space-y-1">
+              <Label htmlFor="t-slug">Slug</Label>
               <Input
                 id="t-slug"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                required
+                value={f.slug}
+                onChange={(e) => (
+                  setSlugEdited(true),
+                  set({ slug: e.target.value }, "slug")
+                )}
+                aria-invalid={bad("slug")}
+              />
+              {msg("slug") ?? (
+                <p className="text-xs text-muted-foreground">
+                  Lower-case letters, digits and dashes. Part of the tenant's
+                  address.
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="t-admin">First admin's login (optional)</Label>
+              <Input
+                id="t-admin"
+                value={f.adminLogin}
+                autoComplete="off"
+                onChange={(e) =>
+                  set({ adminLogin: e.target.value }, "admin_login")
+                }
+                aria-invalid={bad("admin_login")}
+              />
+              {msg("admin_login") ?? (
+                <p className="text-xs text-muted-foreground">
+                  Any username or email. They get a one-time invite link to set
+                  a password; you send it to them.
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="t-ref">Your reference (optional)</Label>
+              <Input
+                id="t-ref"
+                value={f.externalRef}
+                onChange={(e) =>
+                  set({ externalRef: e.target.value }, "external_ref")
+                }
+                aria-invalid={bad("external_ref")}
+              />
+              {msg("external_ref")}
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <Label htmlFor="t-subdomain">Subdomain</Label>
+                <p className="text-xs text-muted-foreground">
+                  {SUBDOMAIN_HINT(f.slug)}
+                </p>
+              </div>
+              <Switch
+                id="t-subdomain"
+                checked={f.subdomainEnabled}
+                onCheckedChange={(v) => set({ subdomainEnabled: v })}
               />
             </div>
+            {msg("subdomain_enabled")}
             <DialogFooter>
-              <Button type="submit">Create</Button>
+              <Button type="submit" disabled={busy}>
+                Create
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+      <ShownOnce once={invite} onClose={() => setInvite(null)} />
     </>
+  );
+}
+
+function AccessCard({
+  client,
+  tenant,
+  onSaved,
+}: {
+  client: ConsoleClient;
+  tenant: Tenant;
+  onSaved: () => void;
+}) {
+  const inbound =
+    (
+      tenant.policy as {
+        inbound?: {
+          oauth?: boolean;
+          external_jwt?: boolean;
+          api_key?: boolean;
+          key_max_days?: number | null;
+        };
+      } | null
+    )?.inbound ?? {};
+  const [a, setA] = useState<AccessForm>({
+    oauth: inbound.oauth ?? true,
+    externalJwt: inbound.external_jwt ?? true,
+    apiKey: inbound.api_key ?? false,
+    keyMaxDays: inbound.key_max_days == null ? "" : String(inbound.key_max_days),
+  });
+  const [shown, setShown] = useState(false);
+  const [server, setServer] = useState<Record<string, string>>({});
+  const [general, setGeneral] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const errs = accessErrors(a);
+  const set = (p: Partial<AccessForm>) => {
+    setA((x) => ({ ...x, ...p }));
+    setServer({});
+    setGeneral(null);
+  };
+  async function save() {
+    setShown(true);
+    if (Object.keys(errs).length > 0) return;
+    setBusy(true);
+    try {
+      await client.send(
+        "PATCH",
+        `/tenants/${encodeURIComponent(tenant.slug)}`,
+        accessBody(a),
+      );
+      toast.success("Access saved");
+      onSaved();
+    } catch (e) {
+      const p = problems(e, { key_max_days: "keyMaxDays" });
+      const { keyMaxDays, ...rest } = p.fields;
+      setServer(keyMaxDays ? { keyMaxDays } : {});
+      const other = Object.entries(rest).map(([k, v]) => `${k}: ${v}`);
+      setGeneral(p.general ?? (other.length ? other.join("; ") : null));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const capErr = server.keyMaxDays ?? (shown ? errs.keyMaxDays : undefined);
+  const row = (id: string, label: string, hint: string, key: "oauth" | "externalJwt" | "apiKey") => (
+    <div className="flex items-start justify-between gap-4">
+      <div className="space-y-0.5">
+        <Label htmlFor={id}>{label}</Label>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <Switch
+        id={id}
+        checked={a[key]}
+        onCheckedChange={(v) => set({ [key]: v } as Partial<AccessForm>)}
+      />
+    </div>
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Access</CardTitle>
+        <CardDescription>
+          The ways people and programs may reach this tenant's MCP servers. The
+          tenant's admins choose among the ones you allow.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {row("acc-oauth", "OAuth sign-in", "MCP clients sign people in through the tenant's portal.", "oauth")}
+        {row("acc-jwt", "External tokens", "Tokens issued by the tenant's own identity provider.", "externalJwt")}
+        {row("acc-key", "Access keys", "Long-lived keys for programs that can't sign in.", "apiKey")}
+        <div className="space-y-1">
+          <Label htmlFor="acc-cap">Key lifetime cap (days)</Label>
+          <Input
+            id="acc-cap"
+            className="w-40"
+            inputMode="numeric"
+            value={a.keyMaxDays}
+            onChange={(e) => set({ keyMaxDays: e.target.value })}
+            aria-invalid={!!capErr}
+          />
+          {capErr ? (
+            <p className="text-sm text-destructive">{capErr}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Blank = no cap. New keys without an expiry get this many days.
+            </p>
+          )}
+        </div>
+        {general && <p className="text-sm text-destructive">{general}</p>}
+        <Button onClick={save} disabled={busy}>
+          Save access
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SubdomainCard({
+  client,
+  tenant,
+  onSaved,
+}: {
+  client: ConsoleClient;
+  tenant: Tenant;
+  onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function toggle(v: boolean) {
+    setBusy(true);
+    try {
+      await client.send(
+        "PATCH",
+        `/tenants/${encodeURIComponent(tenant.slug)}`,
+        { subdomain_enabled: v },
+      );
+      toast.success(v ? "Subdomain on" : "Subdomain off");
+      onSaved();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Address</CardTitle>
+      </CardHeader>
+      <CardContent className="flex items-start justify-between gap-4">
+        <div className="space-y-0.5">
+          <Label htmlFor="t-sub-setting">Subdomain</Label>
+          <p className="text-xs text-muted-foreground">
+            {SUBDOMAIN_HINT(tenant.slug)}
+          </p>
+        </div>
+        <Switch
+          id="t-sub-setting"
+          checked={tenant.subdomain_enabled}
+          disabled={busy}
+          onCheckedChange={toggle}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+const personName = (m: Member) => m.login ?? m.email ?? m.subject ?? m.id;
+
+function ResetLink({
+  client,
+  base,
+  member,
+  onIssued,
+}: {
+  client: ConsoleClient;
+  base: string;
+  member: Member;
+  onIssued: (o: Once) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  async function issue() {
+    setBusy(true);
+    try {
+      const r = await client.send<{ url: string; expires_at: string }>(
+        "POST",
+        `${base}/members/${encodeURIComponent(member.id)}/reset-link`,
+      );
+      onIssued({
+        title: `Password reset link for ${member.login}`,
+        label: "Reset link (works once)",
+        value: r.url,
+        expires_at: r.expires_at,
+        note: LINK_NOTE,
+      });
+    } catch (e) {
+      const p = problems(e);
+      toast.error(p.general ?? Object.values(p.fields).join(" "));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button size="sm" variant="ghost" disabled={busy} onClick={issue}>
+      Reset link
+    </Button>
+  );
+}
+
+interface MadeKey {
+  id: string;
+  name: string;
+  project: string;
+  expires_at: string | null;
+}
+
+const GRACE = [
+  { secs: 0, label: "None (stops now)" },
+  { secs: 3600, label: "1 hour" },
+  { secs: 86400, label: "1 day" },
+  { secs: 259200, label: "3 days" },
+  { secs: 604800, label: "7 days" },
+];
+
+function AccessKeys({
+  client,
+  base,
+  projects,
+  members,
+}: {
+  client: ConsoleClient;
+  base: string;
+  projects: ProjectRow[];
+  members: Member[];
+}) {
+  const [made, setMade] = useState<MadeKey[]>([]);
+  const [once, setOnce] = useState<Once | null>(null);
+  const [mode, setMode] = useState<"new" | "renew" | null>(null);
+  const [project, setProject] = useState(projects[0]?.slug ?? "");
+  const [name, setName] = useState("");
+  const [owner, setOwner] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [grace, setGrace] = useState("86400");
+  const [server, setServer] = useState<Record<string, string>>({});
+  const [general, setGeneral] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  function open(m: "new" | "renew", k?: MadeKey) {
+    setMode(m);
+    setServer({});
+    setGeneral(null);
+    if (k) {
+      setProject(k.project);
+      setKeyId(k.id);
+    }
+  }
+  function close() {
+    setMode(null);
+    setName("");
+    setOwner("");
+    setKeyId("");
+    setGrace("86400");
+  }
+  function shown(k: { id: string; name: string; key: string; expires_at: string | null }) {
+    setMade((l) => [
+      { id: k.id, name: k.name, project, expires_at: k.expires_at },
+      ...l,
+    ]);
+    setOnce({
+      title: `Copy the key for ${k.name}`,
+      label: "Access key",
+      value: k.key,
+      expires_at: k.expires_at,
+      note: KEY_NOTE,
+    });
+  }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const local: Record<string, string> = {};
+    if (!project) local.project = "Pick a project.";
+    if (mode === "new") {
+      if (!name.trim()) local.name = "Give the key a name.";
+      if (!owner) local.owner = "Choose the member the key acts for.";
+    } else if (!keyId.trim()) local.id = "Paste the key's id.";
+    setServer(local);
+    setGeneral(null);
+    if (Object.keys(local).length > 0) return;
+    setBusy(true);
+    const p = encodeURIComponent(project);
+    try {
+      type Made = { id: string; name: string; key: string; expires_at: string | null };
+      const k =
+        mode === "new"
+          ? await client.send<Made>("POST", `${base}/projects/${p}/keys`, {
+              name: name.trim(),
+              owner: { member: owner },
+            })
+          : await client.send<Made>(
+              "POST",
+              `${base}/projects/${p}/keys/${encodeURIComponent(keyId.trim())}/renew`,
+              { grace_secs: Number(grace) },
+            );
+      if (mode === "renew") {
+        const id = keyId.trim();
+        const end = new Date(Date.now() + Number(grace) * 1000).toISOString();
+        setMade((l) =>
+          l.map((x) =>
+            x.id === id && (!x.expires_at || x.expires_at > end)
+              ? { ...x, expires_at: end }
+              : x,
+          ),
+        );
+      }
+      close();
+      shown(k);
+    } catch (err) {
+      const pr = problems(err);
+      const { name: n, owner: o, ...rest } = pr.fields;
+      setServer({ ...(n ? { name: n } : {}), ...(o ? { owner: o } : {}) });
+      const other = Object.entries(rest).map(([k, v]) => `${k}: ${v}`);
+      setGeneral(pr.general ?? (other.length ? other.join("; ") : null));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const err = (k: string) =>
+    server[k] ? <p className="text-sm text-destructive">{server[k]}</p> : null;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-bold">Access keys</h2>
+      <p className="text-sm text-muted-foreground">
+        Each key acts for one member and is shown once. Renewing issues a
+        successor with the same owner and tools; the old key keeps working for
+        the grace period. Keys only work while the tenant allows access keys.
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => open("new")} disabled={projects.length === 0}>
+          New key
+        </Button>
+        <Button variant="outline" onClick={() => open("renew")} disabled={projects.length === 0}>
+          Renew a key
+        </Button>
+      </div>
+      {made.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Key made here</TableHead>
+              <TableHead>Project</TableHead>
+              <TableHead>Expires</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {made.map((k) => (
+              <TableRow key={k.id}>
+                <TableCell>
+                  <div>{k.name}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{k.id}</div>
+                </TableCell>
+                <TableCell className="font-mono">{k.project}</TableCell>
+                <TableCell>{k.expires_at ? when(k.expires_at) : "never"}</TableCell>
+                <TableCell className="text-right">
+                  <Button size="sm" variant="ghost" onClick={() => open("renew", k)}>
+                    Renew
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <Dialog open={mode !== null} onOpenChange={(o) => !o && close()}>
+        <DialogContent className="max-w-xl">
+          <form onSubmit={submit} className="space-y-3">
+            <DialogHeader>
+              <DialogTitle>{mode === "renew" ? "Renew a key" : "New access key"}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-1">
+              <Label>Project</Label>
+              <Select value={project} onValueChange={setProject}>
+                <SelectTrigger aria-label="Project">
+                  <SelectValue placeholder="Pick a project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map((p) => (
+                    <SelectItem key={p.slug} value={p.slug}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {err("project")}
+            </div>
+            {mode === "new" ? (
+              <>
+                <div className="space-y-1">
+                  <Label htmlFor="key-name">Name</Label>
+                  <Input
+                    id="key-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    aria-invalid={!!server.name}
+                  />
+                  {err("name")}
+                </div>
+                <div className="space-y-1">
+                  <Label>Acts for</Label>
+                  <Select value={owner} onValueChange={setOwner}>
+                    <SelectTrigger aria-label="Acts for">
+                      <SelectValue placeholder="Pick a member" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {members.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {personName(m)} ({m.role})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {err("owner") ?? (
+                    <p className="text-xs text-muted-foreground">
+                      The member must be able to use the project. Key-holding
+                      users are managed in the tenant's portal.
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <Label htmlFor="key-id">Key id</Label>
+                  <Input
+                    id="key-id"
+                    className="font-mono text-xs"
+                    value={keyId}
+                    onChange={(e) => setKeyId(e.target.value)}
+                    aria-invalid={!!server.id}
+                  />
+                  {err("id")}
+                </div>
+                <div className="space-y-1">
+                  <Label>Old key keeps working for</Label>
+                  <Select value={grace} onValueChange={setGrace}>
+                    <SelectTrigger aria-label="Grace period">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {GRACE.map((g) => (
+                        <SelectItem key={g.secs} value={String(g.secs)}>
+                          {g.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {err("owner")}
+              </>
+            )}
+            {general && <p className="text-sm text-destructive">{general}</p>}
+            <DialogFooter>
+              <Button type="submit" disabled={busy}>
+                {mode === "renew" ? "Renew" : "Create key"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <ShownOnce once={once} onClose={() => setOnce(null)} />
+    </section>
   );
 }
 
@@ -727,15 +1396,8 @@ export function TenantPage({
 }) {
   const base = `/tenants/${encodeURIComponent(slug)}`;
   const t = useOp<Tenant>(client, base);
-  const members = useOp<
-    {
-      id: string;
-      email: string | null;
-      subject: string | null;
-      role: string;
-      signed_in: boolean;
-    }[]
-  >(client, `${base}/members`);
+  const members = useOp<Member[]>(client, `${base}/members`);
+  const [once, setOnce] = useState<Once | null>(null);
   const grants = useOp<
     {
       id: string;
@@ -792,6 +1454,21 @@ export function TenantPage({
           {tenant.status === "active" && (
             <EmbedLink client={client} base={base} slug={tenant.slug} />
           )}
+          <AccessCard
+            key={`access-${JSON.stringify(tenant.policy)}`}
+            client={client}
+            tenant={tenant}
+            onSaved={t.reload}
+          />
+          <SubdomainCard client={client} tenant={tenant} onSaved={t.reload} />
+          {projects.data && members.data && (
+            <AccessKeys
+              client={client}
+              base={base}
+              projects={projects.data}
+              members={members.data}
+            />
+          )}
           <PolicyEditor
             key={JSON.stringify(tenant.policy)}
             client={client}
@@ -808,14 +1485,32 @@ export function TenantPage({
                       <TableHead>Person</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Signed in</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {list.map((m) => (
                       <TableRow key={m.id}>
-                        <TableCell>{m.email ?? m.subject}</TableCell>
+                        <TableCell>
+                          {personName(m)}
+                          {m.login && (
+                            <Badge variant="secondary" className="ml-2">
+                              password
+                            </Badge>
+                          )}
+                        </TableCell>
                         <TableCell>{m.role}</TableCell>
                         <TableCell>{m.signed_in ? "Yes" : "Not yet"}</TableCell>
+                        <TableCell className="text-right">
+                          {m.login && (
+                            <ResetLink
+                              client={client}
+                              base={base}
+                              member={m}
+                              onIssued={setOnce}
+                            />
+                          )}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -864,6 +1559,7 @@ export function TenantPage({
               }
             </Loaded>
           </section>
+          <ShownOnce once={once} onClose={() => setOnce(null)} />
         </>
       )}
     </Loaded>

@@ -75,3 +75,46 @@ describe("add project form", () => {
     expect(projectBody({ ...ok, source: "template", template: "crm" })).toEqual({ slug: "catalog", name: "Catalog", template: "crm" });
   });
 });
+
+import { accessBody, accessErrors, fieldErrors, tenantBody, tenantErrors, type AccessForm, type TenantForm } from "./tenantForm";
+
+describe("new tenant form", () => {
+  const ok: TenantForm = { name: "Acme", slug: "acme", adminLogin: "ana@acme.example", externalRef: "", subdomainEnabled: true };
+  it("reserved_slug_flagged", () => {
+    expect(tenantErrors(ok)).toEqual({});
+    for (const s of ["admin", "api", "auth", "console", "mcp", "oauth", "operator", "static", "t", "www"])
+      expect(tenantErrors({ ...ok, slug: s }).slug).toMatch(/reserved/);
+    expect(tenantErrors({ ...ok, slug: "Bad Slug" }).slug).toBeTruthy();
+    expect(tenantErrors({ ...ok, slug: "a".repeat(65) }).slug).toBeTruthy();
+    expect(tenantErrors({ ...ok, slug: "www-2" }).slug).toBeUndefined();
+  });
+  it("bad_login_flagged", () => {
+    expect(tenantErrors({ ...ok, adminLogin: "a\u0007b" }).admin_login).toBeTruthy();
+    expect(tenantErrors({ ...ok, adminLogin: "x".repeat(255) }).admin_login).toBeTruthy();
+    expect(tenantErrors({ ...ok, adminLogin: ` ${"x".repeat(254)} ` }).admin_login).toBeUndefined();
+    expect(tenantErrors({ ...ok, adminLogin: "not an email" }).admin_login).toBeUndefined();
+    expect(tenantErrors({ ...ok, name: " " }).name).toBeTruthy();
+  });
+  it("blank_optional_fields_omitted", () => {
+    expect(tenantBody({ ...ok, adminLogin: "  ", externalRef: "" })).toEqual({ slug: "acme", name: "Acme", subdomain_enabled: true });
+    expect(tenantBody({ ...ok, name: " Acme ", adminLogin: " ana ", externalRef: " crm-7 ", subdomainEnabled: false })).toEqual({
+      slug: "acme", name: "Acme", admin_login: "ana", external_ref: "crm-7", subdomain_enabled: false,
+    });
+  });
+});
+
+describe("access card", () => {
+  const ok: AccessForm = { oauth: true, externalJwt: true, apiKey: false, keyMaxDays: "" };
+  it("key_cap_range", () => {
+    expect(accessErrors(ok)).toEqual({});
+    for (const v of ["1", "3650", " 90 "]) expect(accessErrors({ ...ok, keyMaxDays: v })).toEqual({});
+    for (const v of ["0", "3651", "1.5", "-3", "ten"]) expect(accessErrors({ ...ok, keyMaxDays: v }).keyMaxDays).toBeTruthy();
+    expect(accessBody(ok)).toEqual({ policy: { inbound: { oauth: true, external_jwt: true, api_key: false, key_max_days: null } } });
+    expect(accessBody({ ...ok, apiKey: true, keyMaxDays: "90" }).policy.inbound).toMatchObject({ api_key: true, key_max_days: 90 });
+  });
+  it("maps server field errors onto form fields", () => {
+    expect(fieldErrors([{ field: "inbound.key_max_days", message: "must be between 1 and 3650" }, { field: "slug", message: "is a reserved name" }], { key_max_days: "keyMaxDays" })).toEqual({
+      keyMaxDays: "must be between 1 and 3650", slug: "is a reserved name",
+    });
+  });
+});

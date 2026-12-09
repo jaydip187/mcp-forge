@@ -6,6 +6,8 @@ export class ConsoleError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** A 422's per-field problems. */
+    readonly fields: { field: string; message: string }[] = [],
   ) {
     super(message);
   }
@@ -38,12 +40,14 @@ export function makeConsoleClient(opts: {
     if (r.status === 204) return null as T;
     const data = await r.json().catch(() => null);
     if (!r.ok) {
-      const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+      const err = (
+        data as { error?: { code?: string; message?: string; fields?: { field: string; message: string }[] } } | null
+      )?.error;
       if (r.status === 401) {
         store.removeItem(KEY);
         opts.onSignedOut();
       }
-      throw new ConsoleError(r.status, err?.code ?? "error", err?.message ?? `Request failed (${r.status})`);
+      throw new ConsoleError(r.status, err?.code ?? "error", err?.message ?? `Request failed (${r.status})`, err?.fields ?? []);
     }
     return data as T;
   }
