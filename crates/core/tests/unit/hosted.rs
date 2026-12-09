@@ -61,3 +61,75 @@ fn status_serializes_snake_case() {
         TenantStatus::Active
     );
 }
+
+#[test]
+fn method_allowed_needs_both_layers() {
+    // Every ceiling (3 bits) against every choice (3 bits), for each kind.
+    for pb in 0..8u8 {
+        for cb in 0..8u8 {
+            let p = InboundPolicy {
+                oauth: pb & 1 != 0,
+                external_jwt: pb & 2 != 0,
+                api_key: pb & 4 != 0,
+                key_max_days: None,
+            };
+            let c = InboundChoice {
+                oauth: cb & 1 != 0,
+                external_jwt: cb & 2 != 0,
+                api_key: cb & 4 != 0,
+            };
+            assert_eq!(method_allowed(&p, &c, TokenKind::OAuth), p.oauth && c.oauth);
+            assert_eq!(
+                method_allowed(&p, &c, TokenKind::ExternalJwt),
+                p.external_jwt && c.external_jwt
+            );
+            assert_eq!(
+                method_allowed(&p, &c, TokenKind::ApiKey),
+                p.api_key && c.api_key
+            );
+        }
+    }
+}
+
+#[test]
+fn default_inbound_policy_has_keys_off() {
+    let p = InboundPolicy::default();
+    assert!(p.oauth && p.external_jwt && !p.api_key);
+    assert_eq!(p.key_max_days, None);
+    let c = InboundChoice::default();
+    assert!(c.oauth && c.external_jwt && !c.api_key);
+    let a = InboundChoice::all_on();
+    assert!(a.oauth && a.external_jwt && a.api_key);
+}
+
+#[test]
+fn policy_without_inbound_deserializes_to_default() {
+    let p: TenantPolicy =
+        serde_json::from_str(r#"{"egress":{"mode":"public","hosts":[]}}"#).unwrap();
+    assert_eq!(p.inbound, InboundPolicy::default());
+    let json = serde_json::to_value(TenantPolicy::default()).unwrap();
+    assert!(json.get("inbound").is_some());
+}
+
+#[test]
+fn key_max_days_out_of_range_is_invalid() {
+    for bad in [0u32, 3651] {
+        let mut p = TenantPolicy::default();
+        p.inbound.key_max_days = Some(bad);
+        let e = p.validate().unwrap_err();
+        assert!(e.has("inbound.key_max_days"), "{bad}");
+    }
+    for ok in [1u32, 3650] {
+        let mut p = TenantPolicy::default();
+        p.inbound.key_max_days = Some(ok);
+        assert!(p.validate().is_ok());
+    }
+}
+
+#[test]
+fn reserved_slug_only_refused_for_new_tenants() {
+    assert!(validate_new_tenant_slug("api").is_err());
+    assert!(validate_tenant_slug("api").is_ok());
+    assert!(validate_new_tenant_slug("acme").is_ok());
+    assert!(validate_new_tenant_slug("Bad Slug").is_err());
+}

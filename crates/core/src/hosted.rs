@@ -67,6 +67,75 @@ pub struct TenantPolicy {
     pub limits: Limits,
     #[serde(skip_serializing_if = "OAuthPolicy::is_default")]
     pub oauth: OAuthPolicy,
+    pub inbound: InboundPolicy,
+}
+
+/// Which sign-in methods a tenant allows at all (the operator's ceiling).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InboundPolicy {
+    pub oauth: bool,
+    pub external_jwt: bool,
+    pub api_key: bool,
+    /// Longest lifetime, in days, a new API key may be given.
+    pub key_max_days: Option<u32>,
+}
+
+impl Default for InboundPolicy {
+    fn default() -> Self {
+        Self {
+            oauth: true,
+            external_jwt: true,
+            api_key: false,
+            key_max_days: None,
+        }
+    }
+}
+
+/// The methods a tenant admin switched on, within the ceiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InboundChoice {
+    pub oauth: bool,
+    pub external_jwt: bool,
+    pub api_key: bool,
+}
+
+impl Default for InboundChoice {
+    fn default() -> Self {
+        Self {
+            oauth: true,
+            external_jwt: true,
+            api_key: false,
+        }
+    }
+}
+
+impl InboundChoice {
+    pub fn all_on() -> Self {
+        Self {
+            oauth: true,
+            external_jwt: true,
+            api_key: true,
+        }
+    }
+}
+
+/// How a request proved who it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenKind {
+    OAuth,
+    ExternalJwt,
+    ApiKey,
+}
+
+/// A method works only when the operator ceiling and the tenant choice agree.
+pub fn method_allowed(p: &InboundPolicy, c: &InboundChoice, k: TokenKind) -> bool {
+    match k {
+        TokenKind::OAuth => p.oauth && c.oauth,
+        TokenKind::ExternalJwt => p.external_jwt && c.external_jwt,
+        TokenKind::ApiKey => p.api_key && c.api_key,
+    }
 }
 
 /// How MCP clients may sign in to a tenant.
@@ -86,7 +155,16 @@ impl OAuthPolicy {
 
 impl TenantPolicy {
     pub fn validate(&self) -> Result<(), ValidationErrors> {
-        self.limits.validate()
+        let mut errs = ValidationErrors::default();
+        if let Err(e) = self.limits.validate() {
+            errs.errors.extend(e.errors);
+        }
+        if let Some(d) = self.inbound.key_max_days {
+            if !(1..=3650).contains(&d) {
+                errs.push("inbound.key_max_days", "must be between 1 and 3650");
+            }
+        }
+        errs.into_result()
     }
 }
 
@@ -202,6 +280,21 @@ pub fn validate_tenant_slug(slug: &str) -> Result<(), ValidationErrors> {
             "must be lowercase letters and digits separated by single dashes, at most 64 characters",
         ))
     }
+}
+
+/// Names a new tenant may not take, because they would shadow platform paths.
+const RESERVED_SLUGS: [&str; 10] = [
+    "admin", "api", "auth", "console", "mcp", "oauth", "operator", "static", "t", "www",
+];
+
+/// Creation-time slug rule: `validate_tenant_slug` plus the reserved names.
+/// Existing tenants keep resolving under `validate_tenant_slug`.
+pub fn validate_new_tenant_slug(slug: &str) -> Result<(), ValidationErrors> {
+    validate_tenant_slug(slug)?;
+    if RESERVED_SLUGS.contains(&slug) {
+        return Err(ValidationErrors::single("slug", "is a reserved name"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
