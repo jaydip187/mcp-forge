@@ -8,6 +8,7 @@ pub mod identity;
 pub mod keys;
 pub mod limits;
 pub mod oidc;
+pub mod password;
 pub mod policy;
 pub mod redis;
 pub mod rollout;

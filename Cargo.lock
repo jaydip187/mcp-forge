@@ -1814,6 +1814,8 @@ dependencies = [
 name = "forge-hosted"
 version = "0.4.2"
 dependencies = [
+ "anyhow",
+ "argon2",
  "base64 0.22.1",
  "chrono",
  "forge-core",
