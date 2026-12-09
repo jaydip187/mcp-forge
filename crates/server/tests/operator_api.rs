@@ -529,6 +529,94 @@ async fn keys_issue_and_revoke() {
 }
 
 #[tokio::test]
+async fn operator_lists_keys_without_secrets() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let slug = h.tenant().await;
+    let owner = h.owner(&slug).await;
+    let made = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{slug}/projects/crm/keys"),
+            json!({ "name": "agent", "owner": owner, "expires_at": "2099-01-01T00:00:00Z" }),
+        )
+        .await;
+    let secret = made["key"].as_str().unwrap().to_owned();
+    let list = h
+        .ok(
+            Method::GET,
+            &format!("/tenants/{slug}/projects/crm/keys"),
+            Value::Null,
+        )
+        .await;
+    let keys = list.as_array().unwrap();
+    assert_eq!(keys.len(), 1, "{list}");
+    let k = &keys[0];
+    assert_eq!(k["id"], made["id"]);
+    assert_eq!(k["name"], "agent");
+    assert_eq!(k["owner"], owner);
+    assert!(
+        k["expires_at"].as_str().unwrap().starts_with("2099-01-01"),
+        "{k}"
+    );
+    assert!(k.get("key").is_none(), "{k}");
+    let text = list.to_string();
+    assert!(!text.contains(&secret), "the secret leaked: {text}");
+    assert!(!text.contains("hash"), "a hash field leaked: {text}");
+    let hash = forge_store::key_hash(&secret);
+    assert!(!text.contains(&hash), "the hash leaked: {text}");
+    // Another tenant's project is not reachable through this tenant.
+    let other = format!("t{}", &Uuid::new_v4().simple().to_string()[..10]);
+    h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": other, "name": "Other" }),
+    )
+    .await;
+    let (s, _) = h
+        .api(
+            Method::GET,
+            &format!("/tenants/{other}/projects/crm/keys"),
+            BOOT,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn operator_lists_users() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let slug = h.tenant().await;
+    let empty = h
+        .ok(Method::GET, &format!("/tenants/{slug}/users"), Value::Null)
+        .await;
+    assert_eq!(empty, json!([]));
+    let owner = h.owner(&slug).await;
+    let list = h
+        .ok(Method::GET, &format!("/tenants/{slug}/users"), Value::Null)
+        .await;
+    let users = list.as_array().unwrap();
+    assert_eq!(users.len(), 1, "{list}");
+    assert_eq!(users[0]["id"], owner["user"]);
+    assert!(users[0]["login"]
+        .as_str()
+        .unwrap()
+        .starts_with("key-owner-"));
+    assert!(users[0]["projects"].is_null(), "{list}");
+    assert!(users[0]["created_at"].is_string(), "{list}");
+    // Users don't cross tenants.
+    let other = h.tenant().await;
+    let none = h
+        .ok(Method::GET, &format!("/tenants/{other}/users"), Value::Null)
+        .await;
+    assert_eq!(none, json!([]));
+}
+
+#[tokio::test]
 async fn mcp_endpoints_use_canonical_origin() {
     let Some(h) = Harness::start().await else {
         return;
@@ -597,6 +685,11 @@ async fn openapi_document_lists_every_route() {
             "/operator/v1/tenants/{tenant}/projects/{project}/keys",
         ),
         ("delete", "/operator/v1/tenants/{tenant}/keys/{id}"),
+        (
+            "get",
+            "/operator/v1/tenants/{tenant}/projects/{project}/keys",
+        ),
+        ("get", "/operator/v1/tenants/{tenant}/users"),
         ("get", "/operator/v1/tenants/{tenant}/mcp-endpoints"),
         ("get", "/operator/v1/tenants/{tenant}/calls"),
         ("post", "/operator/v1/tenants/{tenant}/projects"),

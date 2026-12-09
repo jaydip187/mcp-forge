@@ -577,6 +577,49 @@
       }
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/keys": {
+      "get": {
+        "summary": "List a project's access keys (never the keys or their hashes)",
+        "x-scope": "keys:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Keys: id, name, prefix, tools, expires_at, created_at, created_by, last_used_at, owner (`{\"user\": id}`, `{\"member\": id}` or null)"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Project slug"
+          }
+        ]
+      },
       "post": {
         "summary": "Issue an MCP access key (shown once; optionally for an owner)",
         "x-scope": "keys:write",
@@ -1795,6 +1838,42 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/users": {
+      "get": {
+        "summary": "List the tenant's key-holding users",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Users: id, login, display_name, projects (slugs; null = every project), created_at, created_by"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          }
+        ]
       }
     },
     "/operator/v1/tenants/{tenant}/members": {

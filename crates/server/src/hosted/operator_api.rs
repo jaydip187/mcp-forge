@@ -60,13 +60,14 @@ pub fn router() -> Router<HostedState> {
         )
         .route(
             "/tenants/{tenant}/projects/{project}/keys",
-            post(create_key),
+            post(create_key).get(list_keys),
         )
         .route(
             "/tenants/{tenant}/projects/{project}/keys/{id}/renew",
             post(renew_key),
         )
         .route("/tenants/{tenant}/keys/{id}", delete(delete_key))
+        .route("/tenants/{tenant}/users", get(list_users))
         .route(
             "/tenants/{tenant}/members/{id}/reset-link",
             post(reset_link),
@@ -837,6 +838,38 @@ async fn list_secrets(
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
     Ok(Json(json!(s.store.tenant(t.id).list_secrets().await?)))
+}
+
+/// A project's access keys (never the keys themselves: the store keeps
+/// only their hashes, and this answer carries no hash either).
+async fn list_keys(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, project)): Path<(String, String)>,
+) -> OpResult<Json<Value>> {
+    op.need("keys:write")?;
+    let t = tenant(&s, &t).await?;
+    let ts = s.store.tenant(t.id);
+    let p = ts.get_project_by_slug(&project).await?;
+    Ok(Json(json!(ts.list_api_keys(p.id).await?)))
+}
+
+/// The tenant's key-holding users.
+async fn list_users(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    let all = ts.list_projects().await?;
+    let users: Vec<Value> = ts
+        .list_users()
+        .await?
+        .iter()
+        .map(|u| super::portal_api::user_json(&all, u))
+        .collect();
+    Ok(Json(json!(users)))
 }
 
 async fn create_key(

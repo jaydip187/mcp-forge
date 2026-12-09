@@ -799,7 +799,7 @@ async fn reset_link(
 // ---- users (key holders) -----------------------------------------------------
 
 /// A user as the portal shows them: projects by slug, `null` for all.
-fn user_json(all: &[Project], u: &TenantUser) -> Value {
+pub(crate) fn user_json(all: &[Project], u: &TenantUser) -> Value {
     let projects = u.projects.as_ref().map(|ids| {
         ids.iter()
             .filter_map(|id| all.iter().find(|p| p.id == *id).map(|p| p.slug.clone()))
