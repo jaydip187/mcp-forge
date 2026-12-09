@@ -526,6 +526,13 @@ async fn operator_lists_projects_and_deletes_secrets() {
         .find(|p| p["slug"] == "crm")
         .unwrap();
     assert_eq!(crm["template"]["version"], 1, "{list}");
+    let tool = crm["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "list_items")
+        .unwrap_or_else(|| panic!("no list_items tool: {list}"));
+    assert!(tool["enabled"].is_boolean(), "{list}");
     w.h.ok(
         Method::PUT,
         &format!("/tenants/{}/secrets/key", w.t),
@@ -755,4 +762,28 @@ async fn calls_respect_reach() {
     assert_eq!(s, 404);
     let (s, _) = b.api(Method::GET, &w.api("/calls"), None, None).await;
     assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn embed_link_requests_are_validated() {
+    let Some(w) = world().await else { return };
+    let (s, v) =
+        w.h.api(
+            Method::POST,
+            &format!("/tenants/{}/embed-sessions", w.t),
+            hosted_common::BOOT,
+            json!({ "subject": "u-1", "email": "not-an-email", "ttl_secs": 9999 }),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    let text = v.to_string();
+    assert!(text.contains("email") && text.contains("ttl_secs"), "{v}");
+    let made =
+        w.h.ok(
+            Method::POST,
+            &format!("/tenants/{}/embed-sessions", w.t),
+            json!({ "subject": "u-1", "email": " ana@example.com ", "role": "member" }),
+        )
+        .await;
+    assert!(made["url"].as_str().unwrap().contains("/auth/embed?token="), "{made}");
 }

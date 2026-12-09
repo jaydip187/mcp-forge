@@ -45,3 +45,33 @@ describe("console client", () => {
     expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
   });
 });
+
+import { embedBody, embedErrors, type EmbedForm } from "./embed";
+
+describe("embed link form", () => {
+  const ok: EmbedForm = { subject: "u-1", email: "ana@example.com", name: "Ana", role: "member", ttl: 120, returnTo: "/servers" };
+  it("accepts a good form and sends only what was filled in", () => {
+    expect(embedErrors(ok)).toEqual({});
+    expect(embedBody({ ...ok, email: " ", name: "", returnTo: "" })).toEqual({ subject: "u-1", role: "member", ttl_secs: 120 });
+  });
+  it("names each bad field", () => {
+    expect(Object.keys(embedErrors({ ...ok, subject: " ", email: "nope", returnTo: "//evil.example" })).sort()).toEqual(["email", "returnTo", "subject"]);
+    expect(embedErrors({ ...ok, email: "a@b" }).email).toBeTruthy();
+  });
+});
+
+import { projectBody, projectErrors, type ProjectForm } from "./addProject";
+
+describe("add project form", () => {
+  const ok: ProjectForm = { name: "Catalog", slug: "catalog", source: "empty", bundle: "", template: "" };
+  it("accepts a good form and starts empty with a valid bundle", () => {
+    expect(projectErrors(ok, [])).toEqual({});
+    expect(projectBody(ok)).toEqual({ slug: "catalog", name: "Catalog", bundle: "version: 1\ntools: []\n" });
+  });
+  it("names each problem", () => {
+    expect(Object.keys(projectErrors({ ...ok, name: " ", slug: "Bad Slug", source: "bundle" }, [])).sort()).toEqual(["bundle", "name", "slug"]);
+    expect(projectErrors(ok, ["catalog"]).slug).toMatch(/already/);
+    expect(projectErrors({ ...ok, source: "template" }, []).template).toBeTruthy();
+    expect(projectBody({ ...ok, source: "template", template: "crm" })).toEqual({ slug: "catalog", name: "Catalog", template: "crm" });
+  });
+});

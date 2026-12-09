@@ -2077,13 +2077,19 @@
                 "type": "object",
                 "properties": {
                   "subject": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255,
+                    "description": "Your platform's id for this person. The same subject is always the same person"
                   },
                   "email": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 200
                   },
                   "role": {
                     "type": "string",

@@ -664,7 +664,13 @@ async fn list_projects(
             }
             None => Value::Null,
         };
-        out.push(json!({ "slug": p.slug, "name": p.name, "id": p.id, "template": template }));
+        let tools: Vec<Value> = ts
+            .list_tools(p.id)
+            .await?
+            .into_iter()
+            .map(|t| json!({ "name": t.name, "description": t.description, "enabled": t.enabled }))
+            .collect();
+        out.push(json!({ "slug": p.slug, "name": p.name, "id": p.id, "template": template, "tools": tools }));
     }
     out.sort_by(|a, b| a["slug"].as_str().cmp(&b["slug"].as_str()));
     Ok(Json(json!(out)))

@@ -303,18 +303,34 @@ struct EmbedBody {
     return_to: Option<String>,
 }
 
-async fn embed_session(
-    op: Operator,
-    State(s): State<HostedState>,
-    Path(t): Path<String>,
-    Json(b): Json<EmbedBody>,
-) -> OpResult<(StatusCode, Json<Value>)> {
-    op.need("members:write")?;
-    let t = tenant(&s, &t).await?;
+/// Every problem with an embed-link request, by field.
+fn check_embed(b: &EmbedBody) -> ValidationErrors {
     let mut errs = ValidationErrors::default();
+    let bad_char = |t: &str| t.chars().any(char::is_control);
     let subject = b.subject.trim();
     if subject.is_empty() || subject.len() > 255 {
         errs.push("subject", "1 to 255 characters");
+    } else if bad_char(subject) {
+        errs.push("subject", "no control characters");
+    }
+    if let Some(email) = b.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
+        let one_at = email.matches('@').count() == 1;
+        let (local, domain) = email.split_once('@').unwrap_or(("", ""));
+        if email.len() > 254
+            || !one_at
+            || local.is_empty()
+            || !domain.contains('.')
+            || domain.starts_with('.')
+            || domain.ends_with('.')
+            || email.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            errs.push("email", "an email address such as ana@example.com, at most 254 characters");
+        }
+    }
+    if let Some(name) = b.name.as_deref().map(str::trim) {
+        if name.chars().count() > 200 || bad_char(name) {
+            errs.push("name", "at most 200 characters, no control characters");
+        }
     }
     let ttl = b.ttl_secs.unwrap_or(EMBED_DEFAULT_SECS);
     if !(1..=EMBED_MAX_SECS).contains(&ttl) {
@@ -329,14 +345,30 @@ async fn embed_session(
             "a path on the tenant's host, starting with one /",
         );
     }
+    errs
+}
+
+async fn embed_session(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    Json(b): Json<EmbedBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("members:write")?;
+    let t = tenant(&s, &t).await?;
+    let errs = check_embed(&b);
     errs.into_result()?;
+    let subject = b.subject.trim();
+    let email = b.email.as_deref().map(str::trim).filter(|e| !e.is_empty());
+    let name = b.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    let ttl = b.ttl_secs.unwrap_or(EMBED_DEFAULT_SECS);
     let token = s
         .store
         .tenant(t.id)
         .put_pending(
             "embed",
             &json!({
-                "subject": subject, "email": b.email, "name": b.name,
+                "subject": subject, "email": email, "name": name,
                 "role": b.role, "return_to": b.return_to, "by": op.creator(),
             }),
             Duration::seconds(ttl),
@@ -460,4 +492,42 @@ pub(crate) async fn audit_layer(
         tracing::error!(error = %e, "could not record an admin audit entry");
     }
     resp
+}
+
+#[cfg(test)]
+mod embed_tests {
+    use super::*;
+
+    fn body(v: Value) -> EmbedBody {
+        serde_json::from_value(v).unwrap()
+    }
+    fn fields(b: Value) -> Vec<String> {
+        check_embed(&body(b)).errors.iter().map(|e| e.field.clone()).collect()
+    }
+
+    #[test]
+    fn a_plain_request_is_fine() {
+        assert!(fields(json!({ "subject": "u-1", "email": "ana@example.com", "name": "Ana", "role": "member", "ttl_secs": 60, "return_to": "/servers" })).is_empty());
+        assert!(fields(json!({ "subject": "u-1" })).is_empty());
+    }
+
+    #[test]
+    fn each_bad_field_is_named() {
+        assert_eq!(fields(json!({ "subject": "  " })), ["subject"]);
+        assert_eq!(fields(json!({ "subject": "a
+b" })), ["subject"]);
+        assert_eq!(fields(json!({ "subject": "u", "email": "not-an-email" })), ["email"]);
+        assert_eq!(fields(json!({ "subject": "u", "email": "a@b" })), ["email"]);
+        assert_eq!(fields(json!({ "subject": "u", "email": "a b@c.com" })), ["email"]);
+        assert_eq!(fields(json!({ "subject": "u", "name": "x".repeat(201) })), ["name"]);
+        assert_eq!(fields(json!({ "subject": "u", "ttl_secs": 0 })), ["ttl_secs"]);
+        assert_eq!(fields(json!({ "subject": "u", "ttl_secs": 301 })), ["ttl_secs"]);
+        assert_eq!(fields(json!({ "subject": "u", "return_to": "//evil.example" })), ["return_to"]);
+        assert_eq!(fields(json!({ "subject": "", "email": "x", "ttl_secs": -1 })), ["subject", "email", "ttl_secs"]);
+    }
+
+    #[test]
+    fn a_blank_email_or_name_counts_as_not_given() {
+        assert!(fields(json!({ "subject": "u", "email": "  ", "name": "" })).is_empty());
+    }
 }
