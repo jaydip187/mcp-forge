@@ -53,7 +53,10 @@ async fn oidc_sign_in_sets_a_session() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     let b = Browser::new(&h, &[&t]);
     let page = b
-        .follow(&format!("https://{}/auth/login?next=/auth/me", host(&t)))
+        .follow(&format!(
+            "https://{}/auth/login?via=oidc&next=/auth/me",
+            host(&t)
+        ))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert_eq!(page.url.host_str(), Some(host(&t).as_str()));
@@ -106,7 +109,10 @@ async fn non_member_is_refused() {
     idp.sign_in_as(&uniq("bob"), Some("bob@elsewhere.test"), true);
     let b = Browser::new(&h, &[&t]);
     let page = b
-        .follow(&format!("https://{}/auth/login?next=/auth/me", host(&t)))
+        .follow(&format!(
+            "https://{}/auth/login?via=oidc&next=/auth/me",
+            host(&t)
+        ))
         .await;
     assert_eq!(page.status, 403, "{}", page.body);
     assert!(page.body.contains("have access"), "{}", page.body);
@@ -124,7 +130,9 @@ async fn unverified_email_isnt_linked() {
     member(&h, &t, json!({ "email": email, "role": "admin" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), false);
     let b = Browser::new(&h, &[&t]);
-    let page = b.follow(&format!("https://{}/auth/login", host(&t))).await;
+    let page = b
+        .follow(&format!("https://{}/auth/login?via=oidc", host(&t)))
+        .await;
     assert_eq!(page.status, 403, "{}", page.body);
 }
 
@@ -190,7 +198,7 @@ async fn one_time_codes_work_once() {
     // The callback (OIDC state) can't be replayed.
     let b = Browser::new(&h, &[&t]);
     let at_callback = b
-        .follow_until(&format!("https://{}/auth/login", host(&t)), |u| {
+        .follow_until(&format!("https://{}/auth/login?via=oidc", host(&t)), |u| {
             u.path() == "/auth/oidc/callback"
         })
         .await;
@@ -227,7 +235,7 @@ async fn return_to_only_same_host_paths() {
     ] {
         idp.sign_in_as(&sub, Some(&email), true);
         let b = Browser::new(&h, &[&t]);
-        let mut u = url::Url::parse(&format!("https://{}/auth/login", host(&t))).unwrap();
+        let mut u = url::Url::parse(&format!("https://{}/auth/login?via=oidc", host(&t))).unwrap();
         u.query_pairs_mut().append_pair("next", next);
         let page = b.follow(u.as_str()).await;
         assert_eq!(page.status, 200, "{next}: {}", page.body);
@@ -253,7 +261,7 @@ async fn path_routing_session_is_tenant_bound() {
     let b = Browser::new(&h, &[&a, &other]);
     let page = b
         .follow(&format!(
-            "https://{BASE}/t/{a}/auth/login?next=/t/{a}/auth/me"
+            "https://{BASE}/t/{a}/auth/login?via=oidc&next=/t/{a}/auth/me"
         ))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
@@ -304,7 +312,7 @@ async fn callback_needs_the_browser_that_started() {
     // The attacker signs in but doesn't finish; the victim gets the link.
     let attacker = Browser::new(&h, &[&t]);
     let at_callback = attacker
-        .follow_until(&format!("https://{t}.{BASE}/auth/login"), |u| {
+        .follow_until(&format!("https://{t}.{BASE}/auth/login?via=oidc"), |u| {
             u.path() == "/auth/oidc/callback"
         })
         .await;
@@ -317,7 +325,9 @@ async fn callback_needs_the_browser_that_started() {
         .is_none());
     // In the browser that started it, the same kind of link works.
     let b = Browser::new(&h, &[&t]);
-    let page = b.follow(&format!("https://{t}.{BASE}/auth/login")).await;
+    let page = b
+        .follow(&format!("https://{t}.{BASE}/auth/login?via=oidc"))
+        .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(b
         .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")

@@ -278,7 +278,7 @@ async fn revoke(
 
 /// The address a request came from: the peer, or, when the peer is a
 /// trusted proxy, the last `X-Forwarded-For` address that isn't one.
-fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpAddr]) -> IpAddr {
+pub(crate) fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted: &[IpAddr]) -> IpAddr {
     if !trusted.contains(&peer) {
         return peer;
     }
@@ -314,15 +314,7 @@ fn see_other(location: &str) -> Response {
 }
 
 /// Where someone who isn't signed in goes to sign in and come back.
-fn sign_in_first(s: &HostedState, site: &Site, back: &str) -> Response {
-    if s.oidc.is_none() {
-        return pages::message(
-            StatusCode::UNAUTHORIZED,
-            &site.tenant.name,
-            "Sign in through your app",
-            "Open this workspace from your app first, then connect again.",
-        );
-    }
+fn sign_in_first(site: &Site, back: &str) -> Response {
     let mut u = format!("{}/auth/login?next=", site.prefix());
     u.push_str(&url::form_urlencoded::byte_serialize(back.as_bytes()).collect::<String>());
     see_other(&u)
@@ -372,7 +364,7 @@ async fn authorize(
     if signed_in(&s, &site, &headers).await.is_some() {
         see_other(&consent)
     } else {
-        sign_in_first(&s, &site, &consent)
+        sign_in_first(&site, &consent)
     }
 }
 
@@ -415,7 +407,7 @@ async fn consent_page(
         Err(r) => return *r,
     };
     let Some(who) = signed_in(&s, &site, &headers).await else {
-        return sign_in_first(&s, &site, &format!("{}/oauth/consent/{id}", site.prefix()));
+        return sign_in_first(&site, &format!("{}/oauth/consent/{id}", site.prefix()));
     };
     if !who.member.can_use(p.project_id) {
         return not_allowed(&site);

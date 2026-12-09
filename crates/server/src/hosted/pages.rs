@@ -88,7 +88,7 @@ pub(crate) fn page(status: StatusCode, look: impl Into<Look>, title: &str, body:
         ""
     };
     let html = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">         <title>{title} · {tenant}</title>         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.5rem;color:#1f2933}}         .t{{color:#52606d;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;gap:.6rem}}         h1{{font-size:1.3rem;margin:.2rem 0 1rem}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}}         dt{{color:#52606d}}button{{font:inherit;padding:.5rem 1.1rem;border-radius:6px;border:1px solid #9aa5b1;         background:#fff;cursor:pointer;margin-right:.5rem}}button.p{{background:{primary};color:{on_primary};border-color:{primary}}}         .f{{margin-top:3rem;color:#9aa5b1;font-size:.8rem}}</style>         <p class=\"t\">{logo}{tenant}</p><h1>{title}</h1>{body}{footer}</html>",
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">         <title>{title} · {tenant}</title>         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.5rem;color:#1f2933}}         .t{{color:#52606d;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;gap:.6rem}}         h1{{font-size:1.3rem;margin:.2rem 0 1rem}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}}         dt{{color:#52606d}}button{{font:inherit;padding:.5rem 1.1rem;border-radius:6px;border:1px solid #9aa5b1;         background:#fff;cursor:pointer;margin-right:.5rem}}button.p{{background:{primary};color:{on_primary};border-color:{primary}}}         .f{{margin-top:3rem;color:#9aa5b1;font-size:.8rem}}label{{display:block;margin:.8rem 0}}         input{{font:inherit;display:block;width:100%;box-sizing:border-box;margin-top:.25rem;padding:.45rem .6rem;         border:1px solid #9aa5b1;border-radius:6px}}input[hidden]{{display:none}}.e{{color:#b42318}}</style>         <p class=\"t\">{logo}{tenant}</p><h1>{title}</h1>{body}{footer}</html>",
         title = escape(title),
         tenant = escape(&look.name),
         primary = escape(primary),
@@ -139,6 +139,88 @@ pub(crate) fn signed_in(look: impl Into<Look>) -> Response {
     let look = look.into();
     let text = format!("You're signed in to {}. You can close this tab.", look.name);
     message(StatusCode::OK, look, "You're signed in", &text)
+}
+
+/// The password sign-in page, posting to `{prefix}/auth/password`, with a
+/// link to the identity provider when there is one (`oidc_href`). `next`
+/// is a checked site path; `failed` shows the one sign-in error there is.
+pub(crate) fn sign_in(
+    status: StatusCode,
+    look: impl Into<Look>,
+    prefix: &str,
+    next: Option<&str>,
+    oidc_href: Option<&str>,
+    failed: bool,
+) -> Response {
+    let error = if failed {
+        "<p class=\"e\" role=\"alert\">That login and password didn't work.</p>"
+    } else {
+        ""
+    };
+    let next = next
+        .map(|n| {
+            format!(
+                "<input type=\"hidden\" name=\"next\" value=\"{}\">",
+                escape(n)
+            )
+        })
+        .unwrap_or_default();
+    let oidc = oidc_href
+        .map(|h| {
+            format!(
+                "<p>Or <a class=\"oidc\" href=\"{}\">sign in with your organization's account</a>.</p>",
+                escape(h)
+            )
+        })
+        .unwrap_or_default();
+    let body = format!(
+        "{error}<form method=\"post\" action=\"{action}\">{next}         <label>Login<input name=\"login\" autocomplete=\"username\" maxlength=\"254\" required autofocus></label>         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>         <button class=\"p\">Sign in</button></form>{oidc}",
+        action = escape(&format!("{prefix}/auth/password")),
+    );
+    page(status, look, "Sign in", &body)
+}
+
+/// The page a password link opens: a form posting the link's `token` and
+/// the new password back to `{prefix}/auth/link`. The token is the
+/// credential, so the page is never cached and sends no referrer.
+pub(crate) fn set_password(
+    status: StatusCode,
+    look: impl Into<Look>,
+    prefix: &str,
+    token: &str,
+    login: &str,
+    errors: &[String],
+) -> Response {
+    let errors: String = errors
+        .iter()
+        .map(|e| format!("<p class=\"e\" role=\"alert\">Password {}.</p>", escape(e)))
+        .collect();
+    let body = format!(
+        "<p>Choose a password for <strong>{login}</strong>: at least 12 characters,          not a common password and not your login.</p>{errors}         <form method=\"post\" action=\"{action}\">         <input type=\"hidden\" name=\"token\" value=\"{token}\">         <input type=\"text\" name=\"login\" value=\"{login}\" autocomplete=\"username\" hidden readonly>         <label>New password<input type=\"password\" name=\"password\" autocomplete=\"new-password\" minlength=\"12\" required autofocus></label>         <button class=\"p\">Set password</button></form>",
+        login = escape(login),
+        token = escape(token),
+        action = escape(&format!("{prefix}/auth/link")),
+    );
+    no_referrer(page(status, look, "Set your password", &body))
+}
+
+/// A password link that is unknown, used, cancelled or expired (410).
+pub(crate) fn link_gone(look: impl Into<Look>) -> Response {
+    no_referrer(message(
+        StatusCode::GONE,
+        look,
+        "This link no longer works",
+        "This link is no longer valid: it was already used, replaced by a newer one, or it expired. Ask an administrator for a new link.",
+    ))
+}
+
+/// Sends no `Referer` from the page (its URL holds a secret).
+pub(crate) fn no_referrer(mut r: Response) -> Response {
+    r.headers_mut().insert(
+        axum::http::header::REFERRER_POLICY,
+        "no-referrer".parse().expect("static header"),
+    );
+    r
 }
 
 pub(crate) fn internal(tenant_name: &str) -> Response {

@@ -137,7 +137,8 @@ fn query(url: &str) -> std::collections::HashMap<String, String> {
 
 /// Browses from authorize to the consent page (signing in at the IdP).
 async fn to_consent(b: &Browser, origin: &str, client: &str, project: &str, p: &Pkce) -> Page {
-    b.follow(&authorize_url(origin, client, project, p)).await
+    b.follow_idp(&authorize_url(origin, client, project, p))
+        .await
 }
 
 async fn decide(b: &Browser, consent: &Page, decision: &str) -> Page {
@@ -497,7 +498,7 @@ async fn client_from_acme_unknown_at_globex() {
     let client = register(&h, &origin(&a)).await;
     let b = Browser::new(&h, &[&g]);
     let page = b
-        .follow(&authorize_url(&origin(&g), &client, "crm", &pkce()))
+        .follow_idp(&authorize_url(&origin(&g), &client, "crm", &pkce()))
         .await;
     assert_eq!(page.status, 400, "{}", page.body);
     assert!(page.body.contains("unknown client_id"), "{}", page.body);

@@ -501,6 +501,18 @@ impl TenantStore {
         Ok(())
     }
 
+    /// Ends every session of `identity` in this tenant; how many there were.
+    pub async fn delete_sessions_of(&self, identity: Uuid) -> Result<u64, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let n = sqlx::query("DELETE FROM portal_sessions WHERE identity_id = $1")
+            .bind(identity.to_string())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(n)
+    }
+
     /// Stores a one-time value of `kind`; returns its id (shown only now).
     pub async fn put_pending(
         &self,

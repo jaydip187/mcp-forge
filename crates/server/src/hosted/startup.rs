@@ -233,6 +233,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
             super::operator_api::RESETS_PER_HOUR,
             std::time::Duration::from_secs(3600),
         )),
+        sign_in_limits: Arc::default(),
         webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
         signer: signer.clone(),
         exec: Executors::hosted(secrets.clone())

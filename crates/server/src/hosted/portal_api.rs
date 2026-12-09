@@ -248,9 +248,18 @@ fn param(params: &RawPathParams, name: &str) -> String {
         .unwrap_or_default()
 }
 
-async fn session(p: Portal) -> Json<Value> {
+async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
     let admin = p.admin().is_ok();
+    // Shown once: who reset this admin's password, and when.
+    let notice = match p.store(&s).take_notice(p.who.member.id).await {
+        Ok(n) => n.map(|(by, at)| json!({ "reset_by": by, "reset_at": at })),
+        Err(e) => {
+            tracing::error!(error = %e, "reading a reset notice");
+            None
+        }
+    };
     Json(json!({
+        "notice": notice,
         "tenant": { "slug": p.site.tenant.slug, "name": p.site.tenant.name },
         "person": {
             "email": p.who.identity.email,

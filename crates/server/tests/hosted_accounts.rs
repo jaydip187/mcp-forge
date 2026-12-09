@@ -1,11 +1,14 @@
 //! The operator creates tenants with a first admin (a password account and
 //! a one-time invite link), changes their method ceiling and subdomain
-//! switch, and issues reset links.
+//! switch, and issues reset links. Admins set their password from a link
+//! and sign in with it.
 #![cfg(feature = "hosted")]
 
 mod hosted_common;
 
 use forge_core::{MemberRole, TenantId};
+use hosted_common::browser::{Browser, Page};
+use hosted_common::mock_idp::MockIdp;
 use hosted_common::{Hosted, BASE, BOOT};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -451,4 +454,663 @@ async fn failed_admin_step_leaves_slug_free() {
         .await;
     assert_eq!(status, 201, "{v}");
     assert!(v["invite"]["url"].is_string(), "{v}");
+}
+
+// ---- password sign-in (Task 8) ------------------------------------------------
+
+fn enc(pairs: &[(&str, &str)]) -> String {
+    url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs.iter())
+        .finish()
+}
+
+const PW: &str = "correct horse battery staple";
+const REDIRECT: &str = "https://claude.ai/api/mcp/auth_callback";
+
+fn site(t: &str) -> String {
+    format!("https://{t}.{BASE}")
+}
+
+/// A new tenant `t` whose first admin is `login`: (admin member id, invite token).
+async fn invited(h: &Hosted, t: &str, login: &str) -> (Uuid, String) {
+    let (created, id) = with_admin(h, t, login).await;
+    let token = token_of(created["invite"]["url"].as_str().unwrap(), &site(t));
+    (id, token)
+}
+
+/// Uses a link on `origin` the way its page's form does.
+async fn set_password(b: &Browser, origin: &str, token: &str, pw: &str) -> Page {
+    b.send(
+        Method::POST,
+        &format!("{origin}/auth/link"),
+        Some(&[("token", token), ("password", pw)]),
+    )
+    .await
+}
+
+/// Signs in on `origin` the way the sign-in page's form does.
+async fn sign_in(b: &Browser, origin: &str, login: &str, pw: &str) -> Page {
+    b.send(
+        Method::POST,
+        &format!("{origin}/auth/password"),
+        Some(&[("login", login), ("password", pw)]),
+    )
+    .await
+}
+
+/// The same sign-in as a JSON API call: status and body.
+async fn sign_in_json(h: &Hosted, t: &str, login: &str, pw: &str) -> (u16, Value) {
+    let host = format!("{t}.{BASE}");
+    let r = h
+        .http(&host)
+        .post(h.url(&host, "/auth/password"))
+        .json(&json!({ "login": login, "password": pw }))
+        .send()
+        .await
+        .unwrap();
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+async fn session(b: &Browser, origin: &str) -> (u16, Value) {
+    b.api(
+        Method::GET,
+        &format!("{origin}/portal/api/session"),
+        None,
+        None,
+    )
+    .await
+}
+
+/// A tenant `t` whose admin `ann` has set password [`PW`], and a browser
+/// signed in as her: (browser, admin member id).
+async fn signed_admin(h: &Hosted, t: &str) -> (Browser, Uuid) {
+    let (id, token) = invited(h, t, "ann").await;
+    let b = Browser::new(h, &[t]);
+    let r = set_password(&b, &site(t), &token, PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    (b, id)
+}
+
+/// The value of hidden input `name` in a page's form (HTML-unescaped).
+fn hidden(page: &Page, name: &str) -> String {
+    let pat = format!("name=\"{name}\" value=\"");
+    let i = page
+        .body
+        .find(&pat)
+        .unwrap_or_else(|| panic!("no {name} in {}", page.body))
+        + pat.len();
+    page.body[i..i + page.body[i..].find('"').unwrap()]
+        .replace("&amp;", "&")
+        .replace("&#x2F;", "/")
+        .replace("&#47;", "/")
+}
+
+#[tokio::test]
+async fn invite_link_sets_password_and_signs_in() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann@x.io").await;
+    let b = Browser::new(&h, &[&t]);
+    let page = b
+        .get(&format!("{}/auth/link?token={token}", site(&t)))
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page.body.contains("name=\"password\""), "{}", page.body);
+    assert!(page.body.contains("ann@x.io"), "{}", page.body);
+    assert_eq!(page.headers["referrer-policy"], "no-referrer");
+    assert_eq!(page.headers["cache-control"], "no-store");
+
+    let r = set_password(&b, &site(&t), &hidden(&page, "token"), PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(
+        r.location.as_deref(),
+        Some(format!("{}/", site(&t)).as_str())
+    );
+    assert_eq!(r.headers["referrer-policy"], "no-referrer");
+    let (s, v) = session(&b, &site(&t)).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["role"], "admin");
+
+    // The password now signs in from another browser.
+    let other = Browser::new(&h, &[&t]);
+    let r = sign_in(&other, &site(&t), "  ANN@x.io ", PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(session(&other, &site(&t)).await.0, 200);
+
+    // A tenant with the subdomain off does the same under /t/{slug}.
+    let t2 = uniq("t");
+    let v2 = h
+        .ok(
+            Method::POST,
+            "/tenants",
+            json!({ "slug": t2, "name": t2, "admin_login": "root", "subdomain_enabled": false }),
+        )
+        .await;
+    let origin = format!("https://{BASE}/t/{t2}");
+    let token = token_of(v2["invite"]["url"].as_str().unwrap(), &origin);
+    let b = Browser::new(&h, &[]);
+    let r = set_password(&b, &origin, &token, PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(r.location.as_deref(), Some(format!("{origin}/").as_str()));
+    assert_eq!(session(&b, &origin).await.0, 200);
+    let fresh = Browser::new(&h, &[]);
+    assert_eq!(sign_in(&fresh, &origin, "root", PW).await.status, 303);
+    assert_eq!(session(&fresh, &origin).await.0, 200);
+}
+
+#[tokio::test]
+async fn link_second_use_refused() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann").await;
+    let b = Browser::new(&h, &[&t]);
+    assert_eq!(set_password(&b, &site(&t), &token, PW).await.status, 303);
+    let again = Browser::new(&h, &[&t]);
+    let r = set_password(&again, &site(&t), &token, "another long passphrase").await;
+    assert_eq!(r.status, 410, "{}", r.body);
+    assert!(r.body.contains("no longer"), "{}", r.body);
+    assert!(again
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_none());
+    let page = again
+        .get(&format!("{}/auth/link?token={token}", site(&t)))
+        .await;
+    assert_eq!(page.status, 410, "{}", page.body);
+    let page = again
+        .get(&format!("{}/auth/link?token=fl_nonsense", site(&t)))
+        .await;
+    assert_eq!(page.status, 410, "{}", page.body);
+    // The first password still stands.
+    assert_eq!(sign_in(&again, &site(&t), "ann", PW).await.status, 303);
+    assert_eq!(
+        sign_in(
+            &Browser::new(&h, &[&t]),
+            &site(&t),
+            "ann",
+            "another long passphrase"
+        )
+        .await
+        .status,
+        401
+    );
+}
+
+#[tokio::test]
+async fn weak_password_is_422() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "administrator1").await;
+    let b = Browser::new(&h, &[&t]);
+    for pw in ["too short", "administrator1", "ADMINISTRATOR1"] {
+        let r = set_password(&b, &site(&t), &token, pw).await;
+        assert_eq!(r.status, 422, "{pw}: {}", r.body);
+        assert!(r.body.contains("name=\"password\""), "{}", r.body);
+    }
+    // The API form names the field.
+    let host = format!("{t}.{BASE}");
+    let r = h
+        .http(&host)
+        .post(h.url(&host, "/auth/link"))
+        .json(&json!({ "token": token, "password": "short" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 422);
+    assert_eq!(fields(&r.json().await.unwrap()), ["password"]);
+    // A refused password didn't use the link up.
+    assert_eq!(set_password(&b, &site(&t), &token, PW).await.status, 303);
+}
+
+#[tokio::test]
+async fn unknown_login_and_wrong_password_identical() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    signed_admin(&h, &t).await;
+    let b = Browser::new(&h, &[&t]);
+    let unknown = sign_in(&b, &site(&t), "nobody", PW).await;
+    let wrong = sign_in(&b, &site(&t), "ann", "not the password at all").await;
+    assert_eq!(unknown.status, 401, "{}", unknown.body);
+    assert_eq!(wrong.status, 401, "{}", wrong.body);
+    assert_eq!(unknown.body, wrong.body);
+    assert!(b
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_none());
+
+    let failed = json!({ "error": "sign_in_failed" });
+    assert_eq!(
+        sign_in_json(&h, &t, "nobody", PW).await,
+        (401, failed.clone())
+    );
+    assert_eq!(
+        sign_in_json(&h, &t, "ann", "not the password at all").await,
+        (401, failed.clone())
+    );
+    // An admin who hasn't set a password yet, and a key user, get the same.
+    let tid = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&t)
+        .await
+        .unwrap()
+        .id;
+    h.state
+        .store
+        .tenant(tid)
+        .add_user(
+            &forge_store::NewTenantUser {
+                login: "bob@x.io".into(),
+                display_name: "Bob".into(),
+                projects: None,
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sign_in_json(&h, &t, "bob@x.io", PW).await,
+        (401, failed.clone())
+    );
+    let t2 = uniq("t");
+    invited(&h, &t2, "ann").await;
+    assert_eq!(sign_in_json(&h, &t2, "ann", PW).await, (401, failed));
+    // A form posted from another site is refused before anything is checked.
+    let host = format!("{t}.{BASE}");
+    let r = h
+        .http(&host)
+        .post(h.url(&host, "/auth/password"))
+        .header("origin", "https://evil.example")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(enc(&[("login", "ann"), ("password", PW)]))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let r = h
+        .http(&host)
+        .post(h.url(&host, "/auth/password"))
+        .header("origin", site(&t))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(enc(&[("login", "ann"), ("password", PW)]))
+        .send()
+        .await
+        .unwrap();
+    // (reqwest followed the 303 into the portal.)
+    assert_eq!(r.status().as_u16(), 200);
+}
+
+#[tokio::test]
+async fn lockout_after_five_failures() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    signed_admin(&h, &t).await;
+    let b = Browser::new(&h, &[&t]);
+    let failed = sign_in(&b, &site(&t), "nobody", PW).await.body;
+    for i in 0..5 {
+        let r = sign_in(&b, &site(&t), "ann", "wrong password here").await;
+        assert_eq!(r.status, 401, "{i}");
+    }
+    // Locked: the right password is refused, the same way.
+    let r = sign_in(&b, &site(&t), "ann", PW).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    assert_eq!(r.body, failed);
+    assert!(b
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_none());
+    let tid = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&t)
+        .await
+        .unwrap()
+        .id;
+    let (acct, _) = h
+        .state
+        .store
+        .tenant(tid)
+        .account_for_login("ann")
+        .await
+        .unwrap()
+        .unwrap();
+    let until = acct.locked_until.expect("locked");
+    assert!(until > chrono::Utc::now() + chrono::Duration::minutes(14));
+    assert!(until <= chrono::Utc::now() + chrono::Duration::minutes(15));
+    // Ten attempts a minute from one address (and for one login), then 429.
+    for _ in 0..3 {
+        assert_eq!(sign_in(&b, &site(&t), "ann", PW).await.status, 401);
+    }
+    let r = sign_in(&b, &site(&t), "ann", PW).await;
+    assert_eq!(r.status, 429, "{}", r.body);
+    assert!(r.headers.contains_key("retry-after"));
+    assert_eq!(sign_in_json(&h, &t, "someone-else", PW).await.0, 429);
+}
+
+#[tokio::test]
+async fn portal_cookie_does_not_authenticate_mcp() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, _) = signed_admin(&h, &t).await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "crm", "name": "crm", "bundle": json!({ "version": 1 }).to_string() }),
+    )
+    .await;
+    let host = format!("{t}.{BASE}");
+    let cookie = b.cookie(&host, "__Host-forge_session").expect("signed in");
+    let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": { "name": "t", "version": "1" } } });
+    let send = |req: reqwest::RequestBuilder| {
+        let init = init.clone();
+        async move {
+            req.header("accept", "application/json, text/event-stream")
+                .json(&init)
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    };
+    let url = h.url(&host, "/mcp/crm");
+    let http = h.http(&host);
+    assert_eq!(
+        send(
+            http.post(&url)
+                .header("cookie", format!("__Host-forge_session={cookie}"))
+        )
+        .await,
+        401
+    );
+    assert_eq!(send(http.post(&url).bearer_auth(&cookie)).await, 401);
+    assert_eq!(send(http.post(&url)).await, 401);
+}
+
+#[tokio::test]
+async fn session_of_one_tenant_unknown_at_another() {
+    let Some(h) = start().await else { return };
+    let (a, other) = (uniq("a"), uniq("b"));
+    let (b, _) = signed_admin(&h, &a).await;
+    signed_admin(&h, &other).await;
+    let cookie = b
+        .cookie(&format!("{a}.{BASE}"), "__Host-forge_session")
+        .expect("signed in");
+    assert_eq!(session(&b, &site(&a)).await.0, 200);
+    let thief = Browser::new(&h, &[&other]);
+    thief.plant(
+        &format!("{other}.{BASE}"),
+        "/",
+        "__Host-forge_session",
+        &cookie,
+    );
+    assert_eq!(session(&thief, &site(&other)).await.0, 401);
+    thief.plant(BASE, &format!("/t/{other}"), "forge_session", &cookie);
+    assert_eq!(
+        session(&thief, &format!("https://{BASE}/t/{other}"))
+            .await
+            .0,
+        401
+    );
+    // The same login at the other tenant is a different account.
+    assert_eq!(
+        sign_in_json(&h, &other, "ann", "not ann's password!")
+            .await
+            .0,
+        401
+    );
+}
+
+#[tokio::test]
+async fn oidc_email_equal_to_user_login_does_not_sign_in() {
+    let idp = MockIdp::start().await;
+    let Some(h) = Hosted::start_oidc(env!("CARGO_CRATE_NAME"), &idp).await else {
+        return;
+    };
+    let t = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
+        .await;
+    let tid = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&t)
+        .await
+        .unwrap()
+        .id;
+    h.state
+        .store
+        .tenant(tid)
+        .add_user(
+            &forge_store::NewTenantUser {
+                login: "ann@x.io".into(),
+                display_name: "Ann".into(),
+                projects: None,
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+
+    // With a provider, the sign-in page offers both.
+    let b = Browser::new(&h, &[&t]);
+    let page = b
+        .get(&format!("{}/auth/login?next=/auth/me", site(&t)))
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(
+        page.body.contains("action=\"/auth/password\""),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("via=oidc"), "{}", page.body);
+
+    // The provider vouches for ann@x.io: no session for anyone.
+    idp.sign_in_as(&uniq("sub"), Some("ann@x.io"), true);
+    let page = b
+        .follow(&format!("{}/auth/login?via=oidc&next=/auth/me", site(&t)))
+        .await;
+    assert_eq!(page.status, 403, "{}", page.body);
+    assert!(b
+        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .is_none());
+    assert_eq!(session(&b, &site(&t)).await.0, 401);
+    // Nor does the password form know the user.
+    assert_eq!(sign_in(&b, &site(&t), "ann@x.io", PW).await.status, 401);
+    assert!(h
+        .state
+        .store
+        .tenant(tid)
+        .list_members()
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn reset_notice_shown_once() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (old, admin) = signed_admin(&h, &t).await;
+    let (_, v) = session(&old, &site(&t)).await;
+    assert!(v.get("notice").is_none_or(Value::is_null), "{v}");
+
+    let link = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{t}/members/{admin}/reset-link"),
+            Value::Null,
+        )
+        .await;
+    let token = token_of(link["url"].as_str().unwrap(), &site(&t));
+    let b = Browser::new(&h, &[&t]);
+    let new_pw = "a brand new long passphrase";
+    assert_eq!(
+        set_password(&b, &site(&t), &token, new_pw).await.status,
+        303
+    );
+    // The reset ended the earlier session.
+    assert_eq!(session(&old, &site(&t)).await.0, 401);
+
+    let (s, v) = session(&b, &site(&t)).await;
+    assert_eq!(s, 200, "{v}");
+    assert!(
+        v["notice"]["reset_by"]
+            .as_str()
+            .is_some_and(|by| by.starts_with("operator")),
+        "{v}"
+    );
+    let at: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(v["notice"]["reset_at"].clone()).unwrap();
+    assert!(chrono::Utc::now() - at < chrono::Duration::minutes(1));
+    let (_, again) = session(&b, &site(&t)).await;
+    assert!(again.get("notice").is_none_or(Value::is_null), "{again}");
+    // The old password is gone.
+    assert_eq!(sign_in_json(&h, &t, "ann", PW).await.0, 401);
+    assert_eq!(sign_in_json(&h, &t, "ann", new_pw).await.0, 200);
+}
+
+#[tokio::test]
+async fn sign_out_everywhere_ends_all_sessions() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (one, _) = signed_admin(&h, &t).await;
+    let two = Browser::new(&h, &[&t]);
+    assert_eq!(sign_in(&two, &site(&t), "ann", PW).await.status, 303);
+    let url = format!("{}/auth/sign-out-everywhere", site(&t));
+
+    let (s, _) = one.api(Method::POST, &url, None, None).await;
+    assert_eq!(s, 403, "needs the CSRF token");
+    assert_eq!(session(&two, &site(&t)).await.0, 200);
+    let (s, _) = Browser::new(&h, &[&t])
+        .api(Method::POST, &url, None, Some("x"))
+        .await;
+    assert_eq!(s, 401, "needs a session");
+
+    let (_, v) = session(&one, &site(&t)).await;
+    let csrf = v["csrf"].as_str().unwrap().to_owned();
+    let (s, v) = one.api(Method::POST, &url, None, Some(&csrf)).await;
+    assert!((200..300).contains(&s), "{s} {v}");
+    assert_eq!(session(&one, &site(&t)).await.0, 401);
+    assert_eq!(session(&two, &site(&t)).await.0, 401);
+}
+
+#[tokio::test]
+async fn oauth_consent_accepts_password_sign_in() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann").await;
+    assert_eq!(
+        set_password(&Browser::new(&h, &[&t]), &site(&t), &token, PW)
+            .await
+            .status,
+        303
+    );
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/projects?dry_run=false"),
+        json!({ "slug": "crm", "name": "crm", "bundle": json!({ "version": 1 }).to_string() }),
+    )
+    .await;
+    let host = format!("{t}.{BASE}");
+    let reg: Value = h
+        .http(&host)
+        .post(h.url(&host, "/oauth/register"))
+        .json(
+            &json!({ "client_name": "Claude", "redirect_uris": [REDIRECT],
+                       "token_endpoint_auth_method": "none" }),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let client = reg["client_id"].as_str().unwrap().to_owned();
+    let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let mut u = url::Url::parse(&format!("{}/oauth/authorize", site(&t))).unwrap();
+    u.query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client)
+        .append_pair("redirect_uri", REDIRECT)
+        .append_pair("state", "st-1")
+        .append_pair(
+            "code_challenge",
+            &forge_exec_http::oauth::pkce_challenge(&verifier),
+        )
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("resource", &format!("{}/mcp/crm", site(&t)));
+
+    // Not signed in: authorize sends the browser to the sign-in page.
+    let b = Browser::new(&h, &[&t]);
+    let login = b.follow(u.as_str()).await;
+    assert_eq!(login.status, 200, "{}", login.body);
+    assert_eq!(login.url.path(), "/auth/login");
+    let next = hidden(&login, "next");
+    assert!(next.starts_with("/oauth/consent/"), "{next}");
+    let r = b
+        .send(
+            Method::POST,
+            &format!("{}/auth/password", site(&t)),
+            Some(&[("login", "ann"), ("password", PW), ("next", &next)]),
+        )
+        .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(
+        r.location.as_deref(),
+        Some(format!("{}{next}", site(&t)).as_str())
+    );
+    let consent = b.get(r.location.as_deref().unwrap()).await;
+    assert_eq!(consent.status, 200, "{}", consent.body);
+    let csrf = hidden(&consent, "csrf");
+    let done = b
+        .send(
+            Method::POST,
+            consent.url.as_str(),
+            Some(&[("csrf", &csrf), ("decision", "approve")]),
+        )
+        .await;
+    assert_eq!(done.status, 303, "{}", done.body);
+    let back = url::Url::parse(done.location.as_deref().unwrap()).unwrap();
+    let q: std::collections::HashMap<String, String> = back.query_pairs().into_owned().collect();
+    assert_eq!(q["state"], "st-1");
+    let tok: Value = h
+        .http(&host)
+        .post(h.url(&host, "/oauth/token"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(enc(&[
+            ("grant_type", "authorization_code"),
+            ("code", q["code"].as_str()),
+            ("redirect_uri", REDIRECT),
+            ("client_id", &client),
+            ("code_verifier", &verifier),
+        ]))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(tok["access_token"].is_string(), "{tok}");
+
+    // A `next` off the site is ignored.
+    let c = Browser::new(&h, &[&t]);
+    let r = c
+        .send(
+            Method::POST,
+            &format!("{}/auth/password", site(&t)),
+            Some(&[
+                ("login", "ann"),
+                ("password", PW),
+                ("next", "//evil.example/x"),
+            ]),
+        )
+        .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(
+        r.location.as_deref(),
+        Some(format!("{}/", site(&t)).as_str())
+    );
 }

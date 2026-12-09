@@ -227,6 +227,8 @@ pub struct HostedState {
     pub register_limits: Arc<oauth::RegisterLimits>,
     /// Operator-issued password reset links, per tenant.
     pub reset_links: Arc<limits::WindowLimit>,
+    /// Password sign-in attempts per client address and per login.
+    pub sign_in_limits: Arc<limits::SignInLimits>,
     /// Sends operator webhooks (private addresses refused).
     pub webhooks: Arc<webhooks::WebhookSender>,
     /// Signs identity assertions; its keys are the public JWKS.

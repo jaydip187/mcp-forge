@@ -117,14 +117,14 @@ impl CallGate for HostedGate {
 }
 
 /// At most `max` events per key in each fixed `window`, counted in this
-/// process (operator-issued reset links per tenant).
-pub struct WindowLimit {
+/// process (operator-issued reset links per tenant, password sign-ins).
+pub struct WindowLimit<K = TenantId> {
     max: u32,
     window: Duration,
-    counts: Mutex<std::collections::HashMap<TenantId, (std::time::Instant, u32)>>,
+    counts: Mutex<std::collections::HashMap<K, (std::time::Instant, u32)>>,
 }
 
-impl WindowLimit {
+impl<K: Eq + std::hash::Hash> WindowLimit<K> {
     pub fn new(max: u32, window: Duration) -> Self {
         Self {
             max,
@@ -134,7 +134,7 @@ impl WindowLimit {
     }
 
     /// Counts one event for `key`; `Err(wait)` when its window is full.
-    pub fn take(&self, key: TenantId) -> Result<(), Duration> {
+    pub fn take(&self, key: K) -> Result<(), Duration> {
         let now = std::time::Instant::now();
         let mut m = self.counts.lock().expect("window limit poisoned");
         if m.len() > forge_hosted::limits::MAX_TRACKED_TENANTS {
@@ -149,5 +149,43 @@ impl WindowLimit {
         }
         e.1 += 1;
         Ok(())
+    }
+}
+
+/// Password sign-in attempts allowed per client address, and per login,
+/// in each minute.
+pub const SIGN_IN_PER_MINUTE: u32 = 10;
+
+/// Password sign-in attempts, counted per client address and per login
+/// (in this process).
+pub struct SignInLimits {
+    per_ip: WindowLimit<std::net::IpAddr>,
+    per_login: WindowLimit<(TenantId, String)>,
+}
+
+impl Default for SignInLimits {
+    fn default() -> Self {
+        let minute = Duration::from_secs(60);
+        Self {
+            per_ip: WindowLimit::new(SIGN_IN_PER_MINUTE, minute),
+            per_login: WindowLimit::new(SIGN_IN_PER_MINUTE, minute),
+        }
+    }
+}
+
+impl SignInLimits {
+    /// Counts one attempt from `ip` for `login` at `tenant`; `Err(wait)`
+    /// when either is over its limit.
+    pub fn take(
+        &self,
+        ip: std::net::IpAddr,
+        tenant: TenantId,
+        login: &str,
+    ) -> Result<(), Duration> {
+        self.per_ip.take(ip)?;
+        // Logins are at most 254 characters; longer input is cut so it
+        // can't grow the table.
+        let key: String = login.trim().to_lowercase().chars().take(256).collect();
+        self.per_login.take((tenant, key))
     }
 }

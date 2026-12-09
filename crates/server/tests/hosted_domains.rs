@@ -484,7 +484,7 @@ async fn sign_in_returns_to_the_custom_domain() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     let b = Browser::with_hosts(&w.h, &[&t], &[&d]);
     let page = b
-        .follow(&format!("https://{d}/auth/login?next=/auth/me"))
+        .follow(&format!("https://{d}/auth/login?via=oidc&next=/auth/me"))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert_eq!(page.url.host_str(), Some(d.as_str()));

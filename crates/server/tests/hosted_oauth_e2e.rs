@@ -299,7 +299,7 @@ async fn sign_in_and_connect_end_to_end() {
     idp.sign_in_as("alice-sub", Some("alice@acme.test"), true);
     let b = Browser::new(&h, &["acme", "globex"]);
     let a = attempt(&c, "acme");
-    let consent = b.follow(&a.url).await;
+    let consent = b.follow_idp(&a.url).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
     assert!(consent.body.contains("Claude") && consent.body.contains("CRM"));
     let access = finish(&h, "acme", &c, &a, &b, &consent).await;
@@ -313,7 +313,7 @@ async fn sign_in_and_connect_end_to_end() {
     // Bob isn't a member: he gets no consent form.
     let bob = Browser::new(&h, &["acme"]);
     idp.sign_in_as("bob-sub", Some("bob@elsewhere.test"), true);
-    let refused = bob.follow(&attempt(&c, "acme").url).await;
+    let refused = bob.follow_idp(&attempt(&c, "acme").url).await;
     assert_eq!(refused.status, 403, "{}", refused.body);
     assert!(!refused.body.contains("name=\"csrf\""));
 

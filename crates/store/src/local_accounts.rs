@@ -201,6 +201,22 @@ impl TenantStore {
         Ok(row.into_parts()?.0)
     }
 
+    /// The account an open link (unused, not cancelled, not expired) is
+    /// for, without using the link.
+    pub async fn link_account(&self, secret: &str) -> Result<Option<LocalAccount>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let row = sqlx::query_as::<_, AccountRow>(
+            "SELECT a.member_id, a.login, a.password_hash, a.locked_until, a.reset_by, a.reset_at \
+             FROM credential_links l JOIN local_accounts a ON a.member_id = l.member_id \
+             WHERE l.token_hash = $1 AND l.used_at IS NULL AND l.expires_at > now()",
+        )
+        .bind(key_hash(secret))
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        row.map(|r| r.into_parts().map(|(a, _)| a)).transpose()
+    }
+
     /// The account with this login (case-insensitive) and its stored hash.
     pub async fn account_for_login(
         &self,

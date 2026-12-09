@@ -158,7 +158,9 @@ async fn portal_end_to_end() {
     // Bob signs in through the identity provider with his verified email.
     idp.sign_in_as(&uniq("bob"), Some("bob@acme.test"), true);
     let bob = Browser::new(&h, &[&t]);
-    let page = bob.follow(&format!("https://{t}.{BASE}/auth/login")).await;
+    let page = bob
+        .follow(&format!("https://{t}.{BASE}/auth/login?via=oidc"))
+        .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("forge-portal"), "{}", page.body);
     let (_, session) = bob.api(Method::GET, &api("/session"), None, None).await;
