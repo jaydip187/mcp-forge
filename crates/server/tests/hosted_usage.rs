@@ -243,7 +243,7 @@ async fn metering_end_to_end() {
         .ok(
             Method::POST,
             &format!("/tenants/{slug}/projects/shop/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&slug).await }),
         )
         .await["key"]
         .as_str()

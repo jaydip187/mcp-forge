@@ -148,7 +148,7 @@ async fn white_label_end_to_end() {
         .api(
             Method::POST,
             &api("/projects/weather/keys"),
-            Some(json!({ "name": "agent" })),
+            Some(json!({ "name": "agent", "owner": h.owner(&t).await })),
             Some(&csrf),
         )
         .await;

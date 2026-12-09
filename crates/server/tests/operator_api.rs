@@ -112,6 +112,33 @@ impl Harness {
         slug
     }
 
+    /// An access-key owner for tenant `slug`: a new user who may use every
+    /// project.
+    async fn owner(&self, slug: &str) -> Value {
+        let t = self
+            .state
+            .store
+            .operator()
+            .tenant_by_slug(slug)
+            .await
+            .unwrap();
+        let user = self
+            .state
+            .store
+            .tenant(t.id)
+            .add_user(
+                &forge_store::NewTenantUser {
+                    login: format!("key-owner-{}", Uuid::new_v4().simple()),
+                    display_name: "Key owner".into(),
+                    projects: None,
+                },
+                "test",
+            )
+            .await
+            .unwrap();
+        json!({ "user": user.id })
+    }
+
     /// Lets tenant `slug` take access keys on its MCP endpoints, as
     /// tenants from before the method switches do (new tenants start with
     /// keys off).
@@ -341,7 +368,7 @@ async fn suspend_blocks_live_key_and_session() {
         .ok(
             Method::POST,
             &format!("/tenants/{slug}/projects/crm/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&slug).await }),
         )
         .await["key"]
         .as_str()
@@ -453,7 +480,7 @@ async fn keys_issue_and_revoke() {
             Method::POST,
             &format!("/tenants/{slug}/projects/crm/keys"),
             BOOT,
-            json!({ "name": "agent", "tools": ["ping"] }),
+            json!({ "name": "agent", "owner": h.owner(&slug).await, "tools": ["ping"] }),
         )
         .await;
     assert_eq!(s, 201, "{k}");
@@ -464,7 +491,7 @@ async fn keys_issue_and_revoke() {
             Method::POST,
             &format!("/tenants/{slug}/projects/crm/keys"),
             BOOT,
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&slug).await }),
         )
         .await;
     assert_eq!(s, 409);
@@ -740,7 +767,7 @@ async fn bundle_policy_and_dry_run() {
         .ok(
             Method::POST,
             &format!("/tenants/{slug}/projects/shop/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&slug).await }),
         )
         .await["key"]
         .as_str()

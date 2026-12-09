@@ -849,10 +849,9 @@ async fn create_key(
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
-    // The operator may still issue ownerless keys.
     Ok((
         StatusCode::CREATED,
-        Json(create_key_core(&s, t.id, &p, &b, false, &op.creator()).await?),
+        Json(create_key_core(&s, t.id, &p, &b, None, &op.creator()).await?),
     ))
 }
 
@@ -893,21 +892,24 @@ async fn check_owner(ts: &TenantStore, p: &forge_core::Project, owner: KeyOwner)
 }
 
 /// Issues an MCP access key (operator API and portal); the key itself is
-/// in the answer, once. `owner_required` is set for the portal.
+/// in the answer, once. Every new key has an owner. `only_member` limits
+/// member owners to that one member (the portal admin acting).
 pub(crate) async fn create_key_core(
     s: &HostedState,
     tenant: TenantId,
     p: &forge_core::Project,
     b: &KeyBody,
-    owner_required: bool,
+    only_member: Option<Uuid>,
     by: &str,
 ) -> OpResult<Value> {
     let ts = s.store.tenant(tenant);
     match b.owner {
-        None if owner_required => {
-            return Err(owner_error("choose the user or member the key acts for"))
+        None => return Err(owner_error("choose the user or member the key acts for")),
+        Some(KeyOwner::Member(id)) if only_member.is_some_and(|me| me != id) => {
+            return Err(owner_error(
+                "you can give a key to a user or to yourself, not to another member",
+            ))
         }
-        None => {}
         Some(o) => check_owner(&ts, p, o).await?,
     }
     let mut input = b.input.clone();
@@ -988,6 +990,11 @@ async fn renew_key(
         .iter()
         .find(|k| k.id == id)
         .ok_or(StoreError::NotFound("access key"))?;
+    if old.owner.is_none() {
+        return Err(owner_error(
+            "this key has no owner; recreate this key with an owner",
+        ));
+    }
     let base = renew_base(&old.name);
     let name = (1..)
         .map(|n| format!("{base}-r{n}"))
@@ -1001,7 +1008,7 @@ async fn renew_key(
         },
         owner: old.owner,
     };
-    let new = create_key_core(&s, t.id, &p, &body, false, &op.creator()).await?;
+    let new = create_key_core(&s, t.id, &p, &body, None, &op.creator()).await?;
     let grace_end = Utc::now() + chrono::Duration::seconds(grace);
     let old_end = old.expires_at.map_or(grace_end, |e| e.min(grace_end));
     ts.set_api_key_expiry(old.id, Some(old_end)).await?;

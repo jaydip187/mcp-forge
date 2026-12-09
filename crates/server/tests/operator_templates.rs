@@ -135,7 +135,7 @@ async fn draft_publish_instantiate() {
         t.h.ok(
             Method::POST,
             &t.p("crm", "/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": t.h.owner(&t.tenant).await }),
         )
         .await["key"]
             .as_str()

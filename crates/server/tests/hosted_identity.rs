@@ -210,16 +210,7 @@ async fn access_key_call_needs_a_person() {
     let u = upstream().await;
     setup(&h, "globex", &u).await;
     h.allow_keys("globex").await;
-    let key = h
-        .ok(
-            Method::POST,
-            "/tenants/globex/projects/shop/keys",
-            json!({ "name": "agent" }),
-        )
-        .await["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let key = h.legacy_key("globex", "shop").await;
     let c = h.connect("globex", "shop", &key).await;
     let (is_error, text) = call(&c, "list_orders").await;
     c.cancel().await.unwrap();
@@ -341,16 +332,7 @@ async fn upstream_oauth_is_per_person() {
     );
 
     h.allow_keys("initech").await;
-    let key = h
-        .ok(
-            Method::POST,
-            "/tenants/initech/projects/shop/keys",
-            json!({ "name": "agent" }),
-        )
-        .await["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let key = h.legacy_key("initech", "shop").await;
     let c = h.connect("initech", "shop", &key).await;
     let (is_error, text) = call(&c, "repos").await;
     c.cancel().await.unwrap();
@@ -509,16 +491,7 @@ async fn token_exchange_needs_a_person() {
     let u = upstream().await;
     setup_exchange(&h, "hooli", &u).await;
     h.allow_keys("hooli").await;
-    let key = h
-        .ok(
-            Method::POST,
-            "/tenants/hooli/projects/shop/keys",
-            json!({ "name": "agent" }),
-        )
-        .await["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let key = h.legacy_key("hooli", "shop").await;
     let c = h.connect("hooli", "shop", &key).await;
     let (is_error, text) = call(&c, "list_orders").await;
     c.cancel().await.unwrap();

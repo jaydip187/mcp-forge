@@ -510,8 +510,16 @@ impl World {
         .unwrap();
     }
 
-    /// Creates a key on `shop` through the operator API.
-    async fn create(&self, body: Value) -> (u16, Value) {
+    /// Creates a key on `shop` through the operator API, for a new user
+    /// unless the body names an owner.
+    async fn create(&self, mut body: Value) -> (u16, Value) {
+        if body.get("owner").is_none() {
+            body["owner"] = self.h.owner(&self.t).await;
+        }
+        self.create_raw(body).await
+    }
+
+    async fn create_raw(&self, body: Value) -> (u16, Value) {
         self.h
             .api(
                 Method::POST,
@@ -622,7 +630,6 @@ async fn no_cap_keeps_todays_behaviour() {
     let (s, k) = w.create(json!({ "name": "forever" })).await;
     assert_eq!(s, 201, "{k}");
     assert!(k["expires_at"].is_null(), "{k}");
-    assert!(k["owner"].is_null(), "{k}");
     let far = Utc::now() + Duration::days(900);
     let (s, k) = w.create(json!({ "name": "far", "expires_at": far })).await;
     assert_eq!(s, 201, "{k}");
@@ -844,4 +851,81 @@ async fn tenant_admin_cannot_renew() {
         )
         .await;
     assert_eq!(s, 401);
+}
+
+#[tokio::test]
+async fn operator_key_requires_owner() {
+    let Some(w) = world().await else { return };
+    let (s, v) = w.create_raw(json!({ "name": "agent" })).await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    let (s, v) = w
+        .create_raw(json!({ "name": "agent", "owner": w.h.owner(&w.t).await }))
+        .await;
+    assert_eq!(s, 201, "{v}");
+}
+
+#[tokio::test]
+async fn renew_of_ownerless_key_is_422() {
+    let Some(w) = world().await else { return };
+    let (key, _) = w
+        .ts()
+        .create_api_key(
+            w.project("shop").await,
+            &ApiKeyInput {
+                name: "legacy".into(),
+                tools: None,
+                expires_at: None,
+            },
+            Some("test"),
+            None,
+        )
+        .await
+        .unwrap();
+    let (s, v) = w.renew(&key.id.to_string(), json!({})).await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    assert!(v.to_string().contains("recreate"), "{v}");
+    // Still listed and revocable.
+    let (s, _) =
+        w.h.api(
+            Method::DELETE,
+            &format!("/tenants/{}/keys/{}", w.t, key.id),
+            hosted_common::BOOT,
+            Value::Null,
+        )
+        .await;
+    assert_eq!(s, 204);
+}
+
+#[tokio::test]
+async fn admin_cannot_create_key_for_another_member() {
+    let Some(w) = world().await else { return };
+    let (b, csrf, me) = w.portal_admin().await;
+    let (_, _, other) = w.portal_admin().await;
+    let url = w.portal("/projects/shop/keys");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "name": "theirs", "owner": { "member": other } })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(v.to_string().contains("owner"), "{v}");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "name": "mine", "owner": { "member": me } })),
+            Some(&csrf),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    // The operator may still name any member.
+    let (s, v) = w
+        .create(json!({ "name": "by-operator", "owner": { "member": other } }))
+        .await;
+    assert_eq!(s, 201, "{v}");
 }

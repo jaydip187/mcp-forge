@@ -77,7 +77,7 @@ async fn operator_to_agent_end_to_end() {
         .ok(
             Method::POST,
             "/tenants/acme/projects/shop/keys",
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner("acme").await }),
         )
         .await["key"]
         .as_str()
@@ -111,7 +111,7 @@ async fn operator_to_agent_end_to_end() {
         .ok(
             Method::POST,
             "/tenants/globex/projects/shop/keys",
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner("globex").await }),
         )
         .await["key"]
         .as_str()

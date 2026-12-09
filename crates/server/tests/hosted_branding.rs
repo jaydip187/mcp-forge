@@ -387,7 +387,7 @@ async fn upstream_user_agent_is_configurable() {
         .ok(
             Method::POST,
             &format!("/tenants/{t}/projects/p/keys"),
-            json!({ "name": "k" }),
+            json!({ "name": "k", "owner": h.owner(&t).await }),
         )
         .await;
     let c = h.connect(&t, "p", key["key"].as_str().unwrap()).await;

@@ -148,7 +148,7 @@ async fn portal_end_to_end() {
         .api(
             Method::POST,
             &api("/projects/crm/keys"),
-            Some(json!({ "name": "ci" })),
+            Some(json!({ "name": "ci", "owner": h.owner(&t).await })),
             Some(&acsrf),
         )
         .await;

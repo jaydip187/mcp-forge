@@ -147,7 +147,7 @@ async fn template_lifecycle_end_to_end() {
             h.ok(
                 Method::POST,
                 &format!("/tenants/{who}/projects/crm/keys"),
-                json!({ "name": "agent" }),
+                json!({ "name": "agent", "owner": h.owner(&who).await }),
             )
             .await["key"]
                 .as_str()

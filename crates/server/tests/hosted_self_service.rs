@@ -168,7 +168,7 @@ async fn admin_creates_project_and_imports_within_policy() {
         w.h.ok(
             Method::POST,
             &format!("/tenants/{}/projects/mine/keys", w.t),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": w.h.owner(&w.t).await }),
         )
         .await["key"]
             .as_str()

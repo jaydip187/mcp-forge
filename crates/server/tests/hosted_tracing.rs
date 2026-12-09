@@ -48,7 +48,7 @@ async fn spans_exported_and_trace_id_logged() {
         .ok(
             Method::POST,
             &format!("/tenants/{t}/projects/shop/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&t).await }),
         )
         .await["key"]
         .as_str()

@@ -144,6 +144,60 @@ impl Hosted {
         v
     }
 
+    /// An access-key owner for tenant `slug`: a new user who may use every
+    /// project, as the `owner` of a key request.
+    pub async fn owner(&self, slug: &str) -> Value {
+        let t = self
+            .state
+            .store
+            .operator()
+            .tenant_by_slug(slug)
+            .await
+            .unwrap();
+        let user = self
+            .state
+            .store
+            .tenant(t.id)
+            .add_user(
+                &forge_store::NewTenantUser {
+                    login: format!("key-owner-{}", uuid::Uuid::new_v4().simple()),
+                    display_name: "Key owner".into(),
+                    projects: None,
+                },
+                "test",
+            )
+            .await
+            .unwrap();
+        serde_json::json!({ "user": user.id })
+    }
+
+    /// An ownerless key like those issued before keys had owners (the
+    /// API no longer creates them): its secret.
+    pub async fn legacy_key(&self, slug: &str, project: &str) -> String {
+        let t = self
+            .state
+            .store
+            .operator()
+            .tenant_by_slug(slug)
+            .await
+            .unwrap();
+        let ts = self.state.store.tenant(t.id);
+        let p = ts.get_project_by_slug(project).await.unwrap();
+        ts.create_api_key(
+            p.id,
+            &forge_store::ApiKeyInput {
+                name: "agent".into(),
+                tools: None,
+                expires_at: None,
+            },
+            Some("test"),
+            None,
+        )
+        .await
+        .unwrap()
+        .1
+    }
+
     /// Lets tenant `slug` take access keys on its MCP endpoints, as
     /// tenants from before the method switches do (new tenants start with
     /// keys off).

@@ -80,7 +80,7 @@ async fn counters_move_after_traffic() {
         .ok(
             Method::POST,
             &format!("/tenants/{t}/projects/shop/keys"),
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner(&t).await }),
         )
         .await["key"]
         .as_str()

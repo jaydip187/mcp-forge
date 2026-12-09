@@ -80,7 +80,7 @@ async fn hosted_ssrf_suite() {
         .ok(
             Method::POST,
             "/tenants/acme/projects/p/keys",
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner("acme").await }),
         )
         .await["key"]
         .as_str()
@@ -177,7 +177,7 @@ async fn database_connections_cant_reach_private_hosts() {
         .ok(
             Method::POST,
             "/tenants/dbco/projects/p/keys",
-            json!({ "name": "agent" }),
+            json!({ "name": "agent", "owner": h.owner("dbco").await }),
         )
         .await["key"]
         .as_str()

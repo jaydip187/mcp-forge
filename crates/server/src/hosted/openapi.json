@@ -612,7 +612,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "name"
+                  "name",
+                  "owner"
                 ],
                 "properties": {
                   "name": {
@@ -667,7 +668,7 @@
             "description": "Project slug"
           }
         ],
-        "description": "With a tenant key cap (`policy.inbound.key_max_days`), a missing `expires_at` becomes now plus the cap and a later one is refused (422 on `expires_at`). `owner` is optional here and must be a user or member of the tenant who can use the project (422 on `owner`)."
+        "description": "With a tenant key cap (`policy.inbound.key_max_days`), a missing `expires_at` becomes now plus the cap and a later one is refused (422 on `expires_at`). `owner` is required (422 on `owner` when missing) and must be a user or member of the tenant who can use the project (422 on `owner`)."
       }
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/keys/{id}/renew": {

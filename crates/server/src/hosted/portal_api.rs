@@ -534,8 +534,15 @@ async fn create_key(
     p.write()?;
     p.admin()?;
     let pr = p.project(&s, &param(&params, "project")).await?;
-    let v = super::operator_api::create_key_core(&s, p.site.tenant.id, &pr, &b, true, &p.actor())
-        .await?;
+    let v = super::operator_api::create_key_core(
+        &s,
+        p.site.tenant.id,
+        &pr,
+        &b,
+        Some(p.who.member.id),
+        &p.actor(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
