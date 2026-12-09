@@ -130,6 +130,7 @@ async fn draft_publish_instantiate() {
         t.h.ok(Method::POST, &t.p("crm", "/update"), json!({}))
             .await;
     assert_eq!((up["from"].as_i64(), up["to"].as_i64()), (Some(1), Some(1)));
+    t.h.allow_keys(&t.tenant).await;
     let key =
         t.h.ok(
             Method::POST,

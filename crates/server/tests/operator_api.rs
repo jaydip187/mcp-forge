@@ -112,6 +112,31 @@ impl Harness {
         slug
     }
 
+    /// Lets tenant `slug` take access keys on its MCP endpoints, as
+    /// tenants from before the method switches do (new tenants start with
+    /// keys off).
+    async fn allow_keys(&self, slug: &str) {
+        let op = self.state.store.operator();
+        let t = op.tenant_by_slug(slug).await.unwrap();
+        let mut policy = t.policy.clone();
+        policy.inbound.api_key = true;
+        op.update_tenant(
+            t.id,
+            &forge_store::TenantPatch {
+                policy: Some(policy),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        self.state
+            .store
+            .tenant(t.id)
+            .set_inbound_choice(&forge_core::InboundChoice::all_on())
+            .await
+            .unwrap();
+    }
+
     async fn mcp_status(&self, slug: &str, key: &str) -> (u16, String) {
         let host = format!("{slug}.{BASE}");
         let r = self
@@ -311,6 +336,7 @@ async fn suspend_blocks_live_key_and_session() {
         return;
     };
     let slug = h.tenant().await;
+    h.allow_keys(&slug).await;
     let key = h
         .ok(
             Method::POST,
@@ -421,6 +447,7 @@ async fn keys_issue_and_revoke() {
         return;
     };
     let slug = h.tenant().await;
+    h.allow_keys(&slug).await;
     let (s, k) = h
         .api(
             Method::POST,
@@ -708,6 +735,7 @@ async fn bundle_policy_and_dry_run() {
     let mut input = tool.input();
     input.enabled = true;
     ts.update_tool(shop.id, tool.id, &input).await.unwrap();
+    h.allow_keys(&slug).await;
     let key = h
         .ok(
             Method::POST,
