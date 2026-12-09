@@ -1108,9 +1108,21 @@ async fn verify_lists_only_identity_assertion_tools() {
         "tool",
         "email",
         "login",
+        "sample",
     ] {
         assert!(names.contains(&want), "{want} in {names:?}");
     }
+    // Upstreams are told to refuse the portal's sample assertions.
+    let sample = t["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "sample")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(sample.contains("refuse"), "{sample}");
     assert!(!v.to_string().contains("svc-secret-1"), "{v}");
 
     let (s, v) = b
@@ -1118,6 +1130,24 @@ async fn verify_lists_only_identity_assertion_tools() {
         .await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v, json!([]));
+
+    // The lifetime shown is the one the signer applies (30 to 300 s), even
+    // when the stored setting is outside that range.
+    for (stored, shown) in [(900, 300), (5, 30)] {
+        sqlx::query(
+            "UPDATE auth_configs SET kind = (kind::jsonb || jsonb_build_object('ttl_secs', $2::int))::text              WHERE tenant_id = $1 AND name = 'who'",
+        )
+        .bind(w.tid.0.to_string())
+        .bind(stored)
+        .execute(forge_store::pg_test::operator_pool(&w.h.state.store))
+        .await
+        .unwrap();
+        let (s, v) = b
+            .api(Method::GET, &w.portal("/projects/shop/verify"), None, None)
+            .await;
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v[0]["ttl_secs"], shown, "{stored}: {v}");
+    }
     let (s, _) = b
         .api(Method::GET, &w.portal("/projects/nope/verify"), None, None)
         .await;
@@ -1218,4 +1248,15 @@ async fn sample_assertion_verifies_against_jwks_and_is_marked() {
         )
         .await;
     assert_eq!(s, 404);
+
+    // Not for a tool that is turned off: 409.
+    w.h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/projects/shop/tools/list_orders", w.t),
+        json!({ "enabled": false }),
+    )
+    .await;
+    let (s, v) = b.api(Method::POST, &url, None, Some(&csrf)).await;
+    assert_eq!(s, 409, "{v}");
+    assert!(v.get("token").is_none(), "{v}");
 }

@@ -64,7 +64,7 @@ async fn rotate(op: Operator, State(s): State<HostedState>) -> OpResult<Json<Val
 // ---- portal guidance -----------------------------------------------------------
 
 /// The claims an assertion carries, for upstream developers.
-const CLAIMS: [(&str, &str); 12] = [
+const CLAIMS: [(&str, &str); 13] = [
     ("sub", "who the call is for: `user|{id}` for a user's key, `local|{tenant_id}:{member_id}` for a password admin, else the person's identity"),
     ("iss", "the issuer below"),
     ("aud", "the audience below"),
@@ -77,6 +77,7 @@ const CLAIMS: [(&str, &str); 12] = [
     ("tool", "the tool's name"),
     ("email", "the person's email, when they have one (people who sign in)"),
     ("login", "the user's login (keys held by users only)"),
+    ("sample", "present, and true, only on test assertions made from the portal; refuse any assertion that carries it in production"),
 ];
 
 /// A tool's identity-assertion settings: (header, audience, lifetime).
@@ -87,7 +88,15 @@ fn assertion_of(t: &ToolDef, auths: &[AuthConfig]) -> Option<(String, String, u3
             header,
             audience,
             ttl_secs,
-        } => Some((header.clone(), audience.clone(), *ttl_secs)),
+        } => Some((
+            header.clone(),
+            audience.clone(),
+            // As the signer applies it.
+            (*ttl_secs).clamp(
+                forge_hosted::identity::MIN_TTL_SECS,
+                forge_hosted::identity::MAX_TTL_SECS,
+            ),
+        )),
         _ => None,
     }
 }
@@ -157,6 +166,12 @@ async fn sample(
     let Some((header, audience, ttl_secs)) = assertion_of(&tool, &auths) else {
         return Err(ValidationErrors::single("tool", "doesn't send an identity assertion").into());
     };
+    if !tool.enabled {
+        return Err(StoreError::Conflict(
+            "the tool is turned off; turn it on before making a sample assertion".into(),
+        )
+        .into());
+    }
     let person = super::mcp::identity_person(
         &s,
         &p.site.tenant,

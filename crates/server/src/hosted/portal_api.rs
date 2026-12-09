@@ -749,8 +749,8 @@ async fn invite_admin(
     ))
 }
 
-/// A one-time password reset link (1 h) for another member with a password
-/// account, shown only now. Never for oneself (422).
+/// A one-time password reset link (1 h) for another administrator with a
+/// password account, shown only now. Never for oneself or a non-admin (422).
 async fn reset_link(
     State(s): State<HostedState>,
     p: Portal,
@@ -760,11 +760,18 @@ async fn reset_link(
     p.admin()?;
     let id = path_id(&params, "member")?;
     let ts = p.store(&s);
-    ts.get_member(id).await?;
+    let target = ts.get_member(id).await?;
     if id == p.who.member.id {
         return Err(ValidationErrors::single(
             "member",
             "you can't issue a reset link for yourself; ask another administrator",
+        )
+        .into());
+    }
+    if target.role != MemberRole::Admin {
+        return Err(ValidationErrors::single(
+            "member",
+            "reset links are for administrators; this member isn't one",
         )
         .into());
     }

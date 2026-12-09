@@ -1346,6 +1346,27 @@ async fn admin_resets_other_admin_not_self() {
         .await;
     assert_eq!(s, 422, "{v}");
     assert_eq!(fields(&v), ["member"], "{v}");
+
+    // Only for administrators: once demoted, Bob gets none.
+    let (s, v) = b
+        .api(
+            Method::PATCH,
+            &papi(&t, &format!("/members/{bob}")),
+            Some(json!({ "role": "member" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, &format!("/members/{bob}/reset-link")),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(fields(&v), ["member"], "{v}");
     // Unknown member.
     let (s, _) = b
         .api(
@@ -1456,6 +1477,12 @@ async fn member_role_gets_403_on_admin_routes() {
             Some(json!({ "oauth": true })),
         ),
         (Method::GET, "/connect".into(), None),
+        (Method::GET, "/projects/shop/verify".into(), None),
+        (
+            Method::POST,
+            "/projects/shop/tools/list_orders/sample-assertion".into(),
+            None,
+        ),
     ];
     for (m, path, body) in calls {
         let (s, v) = b.api(m.clone(), &papi(&t, &path), body, Some(&c)).await;
