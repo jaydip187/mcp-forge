@@ -878,14 +878,18 @@ fn is_json(headers: &HeaderMap) -> bool {
         })
 }
 
-/// Whether a post may have come from this site's own pages: browsers name
-/// the page's origin in `Origin` (and `Sec-Fetch-Site`), so a form on
-/// another site (login CSRF) is refused. Clients that send neither (API
-/// callers) are let through; they carry no victim's cookies.
+/// Whether a post may have come from this site's own pages, so a form on
+/// another site (login CSRF) is refused: `Sec-Fetch-Site` decides when
+/// present (`same-origin` or `none`), else `Origin` must be absent or this
+/// site's. Clients that send neither (API callers) are let through; they
+/// carry no victim's cookies.
 fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
-    let fetch_site = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok());
-    if fetch_site == Some("cross-site") {
-        return false;
+    // Browsers that send `Sec-Fetch-Site` are believed first: a page sent
+    // with `Referrer-Policy: no-referrer` (the link page) posts its form
+    // with `Origin: null`. `same-site` is refused too: other tenants'
+    // subdomains are the same site.
+    if let Some(fetch_site) = headers.get("sec-fetch-site") {
+        return matches!(fetch_site.to_str(), Ok("same-origin" | "none"));
     }
     let Some(origin) = headers.get(ORIGIN) else {
         return true;

@@ -1894,3 +1894,150 @@ async fn existing_tenants_default_on() {
         200
     );
 }
+
+/// A raw form post to `path` on tenant `t`'s site with these extra headers:
+/// its status (redirects not followed).
+async fn post_with(
+    h: &Hosted,
+    t: &str,
+    path: &str,
+    form: &[(&str, &str)],
+    extra: &[(&str, &str)],
+) -> u16 {
+    let host = format!("{t}.{BASE}");
+    let client = reqwest::Client::builder()
+        .resolve(&host, h.addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let mut req = client
+        .post(h.url(&host, path))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(enc(form));
+    for (k, v) in extra {
+        req = req.header(*k, *v);
+    }
+    req.send().await.unwrap().status().as_u16()
+}
+
+#[tokio::test]
+async fn link_form_with_origin_null_and_same_origin_fetch_site_works() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann").await;
+    // What Chrome sends from the no-referrer link page.
+    let browser = [("origin", "null"), ("sec-fetch-site", "same-origin")];
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/link",
+        &[("token", &token), ("password", PW)],
+        &browser,
+    )
+    .await;
+    assert_eq!(s, 303);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &browser,
+    )
+    .await;
+    assert_eq!(s, 303);
+    // Typed into the address bar / bookmarked: `none`.
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &[("sec-fetch-site", "none")],
+    )
+    .await;
+    assert_eq!(s, 303);
+}
+
+#[tokio::test]
+async fn origin_null_without_fetch_site_refused() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann").await;
+    let null = [("origin", "null")];
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/link",
+        &[("token", &token), ("password", PW)],
+        &null,
+    )
+    .await;
+    assert_eq!(s, 403);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &null,
+    )
+    .await;
+    assert_eq!(s, 403);
+    // The link is still usable from the site itself.
+    let ours = site(&t);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/link",
+        &[("token", &token), ("password", PW)],
+        &[("origin", ours.as_str())],
+    )
+    .await;
+    assert_eq!(s, 303);
+}
+
+#[tokio::test]
+async fn same_site_fetch_site_refused() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann").await;
+    // Another tenant's subdomain is the same site, not the same origin.
+    let other = format!("https://{}.{BASE}", uniq("o"));
+    let sibling = [("origin", other.as_str()), ("sec-fetch-site", "same-site")];
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/link",
+        &[("token", &token), ("password", PW)],
+        &sibling,
+    )
+    .await;
+    assert_eq!(s, 403);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &sibling,
+    )
+    .await;
+    assert_eq!(s, 403);
+    // Even if it claimed this site's origin.
+    let ours = site(&t);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &[("origin", ours.as_str()), ("sec-fetch-site", "same-site")],
+    )
+    .await;
+    assert_eq!(s, 403);
+    let s = post_with(
+        &h,
+        &t,
+        "/auth/password",
+        &[("login", "ann"), ("password", PW)],
+        &[("sec-fetch-site", "cross-site")],
+    )
+    .await;
+    assert_eq!(s, 403);
+}
