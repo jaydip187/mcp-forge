@@ -6,7 +6,7 @@ use std::time::Duration;
 use forge_core::{Limits, Lru, TenantId, ToolDef};
 use forge_exec_http::CallLimits;
 use forge_hosted::limits::TenantLimits;
-use forge_mcp::{CallGate, CallPermit, GateFuture};
+use forge_mcp::{CallGate, CallPermit, GateFuture, Refusal};
 use forge_store::Store;
 use uuid::Uuid;
 
@@ -50,7 +50,11 @@ impl HostedGate {
         }
     }
 
-    async fn admit(&self, project_id: Uuid) -> Result<CallPermit, String> {
+    async fn admit(&self, project_id: Uuid) -> Result<CallPermit, Refusal> {
+        let internal = || Refusal {
+            text: "internal error; see server logs".to_owned(),
+            retry_after: None,
+        };
         let op = self.store.operator();
         let known = self
             .projects
@@ -62,13 +66,13 @@ impl HostedGate {
             Some(t) => t,
             None => op.project_tenant(project_id).await.map_err(|e| {
                 tracing::error!(error = %e, "resolving a project's tenant");
-                "internal error; see server logs".to_owned()
+                internal()
             })?,
         };
         // Read fresh: a policy change applies to the next call.
         let t = op.get_tenant(tenant_id).await.map_err(|e| {
             tracing::error!(error = %e, "reading tenant limits");
-            "internal error; see server logs".to_owned()
+            internal()
         })?;
         let l = t.policy.limits;
         self.projects.lock().expect("gate cache poisoned").insert(
@@ -84,7 +88,10 @@ impl HostedGate {
             .await
             .map_err(|wait| {
                 forge_core::metrics::RATE_LIMITED.inc(&["tool_call"]);
-                rate_limited_text(wait)
+                Refusal {
+                    text: rate_limited_text(wait),
+                    retry_after: Some(wait),
+                }
             })?;
         let slot = self
             .limits
@@ -92,7 +99,11 @@ impl HostedGate {
             .await
             .ok_or_else(|| {
                 forge_core::metrics::RATE_LIMITED.inc(&["concurrency"]);
-                TOO_MANY_RUNNING.to_owned()
+                Refusal {
+                    text: TOO_MANY_RUNNING.to_owned(),
+                    // Slots free as calls finish; try again shortly.
+                    retry_after: Some(Duration::from_secs(1)),
+                }
             })?;
         Ok(CallPermit::holding(slot))
     }

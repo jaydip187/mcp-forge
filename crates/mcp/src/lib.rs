@@ -146,8 +146,18 @@ impl CallPermit {
     }
 }
 
+/// Why a [`CallGate`] turned a call away.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    /// What the agent (or the test console) is told.
+    pub text: String,
+    /// How long to wait when a limit was hit; `None` when the gate itself
+    /// failed.
+    pub retry_after: Option<Duration>,
+}
+
 pub type GateFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<CallPermit, String>> + Send + 'a>>;
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<CallPermit, Refusal>> + Send + 'a>>;
 
 /// Decides whether a tool call may run now, after any approval. A refusal's
 /// text becomes the tool's error result.
@@ -386,35 +396,11 @@ impl ForgeMcp {
             }
         }
         // After approval: waiting for a person doesn't hold a slot.
-        let _permit = match &self.exec.gate {
-            Some(g) => match g.enter(self.project_id, &tool).await {
+        let _permit =
+            match enter_gate(&self.store, &self.exec, &tool, args, settings, &caller).await {
                 Ok(p) => p,
-                Err(text) => {
-                    let entry = CallEntry {
-                        id: Uuid::new_v4(),
-                        project_id: self.project_id,
-                        ts: chrono::Utc::now(),
-                        tool_id: Some(tool.id),
-                        tool_name: tool.name.clone(),
-                        origin: caller.origin.to_owned(),
-                        client: caller.client.clone(),
-                        arguments: logged_arguments(args),
-                        status: CallStatus::Limited,
-                        duration_ms: 0,
-                        response_chars: text.chars().count() as u64,
-                        upstream_status: None,
-                        error: Some(logged_error(&text)),
-                        approval: caller.approval.clone(),
-                        api_key: caller.key_name(),
-                        parent_id: caller.parent,
-                        trace_id: forge_core::current_trace_id(),
-                    };
-                    log_call(&self.store, settings, &entry).await;
-                    return Ok(result(true, text));
-                }
-            },
-            None => CallPermit::none(),
-        };
+                Err(r) => return Ok(result(true, r.text)),
+            };
         let run = run_tool(&self.store, &self.exec, &tool, args, settings, &caller)
             .await
             .map_err(internal)?;
@@ -916,6 +902,49 @@ pub async fn log_call(store: &TenantStore, settings: &ProjectSettings, entry: &C
     }
     if let Err(e) = store.append_call(entry).await {
         tracing::error!(error = %e, tool = %entry.tool_name, "could not write call log entry");
+    }
+}
+
+/// Asks the executors' gate (hosted mode) to admit a call to `tool`; the
+/// permit holds its concurrency slot until dropped. A refusal is logged as
+/// a limited call. Always admitted without a gate (self-hosted). Call it
+/// before [`run_tool`], which then applies the gate's ceilings.
+pub async fn enter_gate(
+    store: &TenantStore,
+    exec: &Executors,
+    tool: &ToolDef,
+    args: &Map<String, Value>,
+    settings: &ProjectSettings,
+    caller: &Caller,
+) -> Result<CallPermit, Refusal> {
+    let Some(g) = &exec.gate else {
+        return Ok(CallPermit::none());
+    };
+    match g.enter(tool.project_id, tool).await {
+        Ok(p) => Ok(p),
+        Err(r) => {
+            let entry = CallEntry {
+                id: Uuid::new_v4(),
+                project_id: tool.project_id,
+                ts: chrono::Utc::now(),
+                tool_id: Some(tool.id),
+                tool_name: tool.name.clone(),
+                origin: caller.origin.to_owned(),
+                client: caller.client.clone(),
+                arguments: logged_arguments(args),
+                status: CallStatus::Limited,
+                duration_ms: 0,
+                response_chars: r.text.chars().count() as u64,
+                upstream_status: None,
+                error: Some(logged_error(&r.text)),
+                approval: caller.approval.clone(),
+                api_key: caller.key_name(),
+                parent_id: caller.parent,
+                trace_id: forge_core::current_trace_id(),
+            };
+            log_call(store, settings, &entry).await;
+            Err(r)
+        }
     }
 }
 

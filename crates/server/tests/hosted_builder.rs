@@ -1021,3 +1021,179 @@ async fn tenant_isolation_spec_id() {
     assert!(got.updated_at.is_none());
     assert_eq!(bs.list_specs(b_pid).await.unwrap().len(), 1);
 }
+
+/// An HTTP tool calling `url` (with auth config `auth`), made in the store.
+async fn http_tool(h: &Hosted, id: TenantId, pid: Uuid, url: &str, auth: Option<Uuid>) -> Uuid {
+    let input: ToolInput = serde_json::from_value(json!({
+        "name": uniq("call"), "description": "Call the upstream",
+        "kind": { "type": "http", "method": "GET", "base_url": url, "path_template": "/", "auth_ref": auth }
+    }))
+    .unwrap();
+    h.state
+        .store
+        .tenant(id)
+        .create_tool(pid, &input)
+        .await
+        .unwrap()
+        .id
+}
+
+/// Runs a tool from the test console: status, body and `Retry-After`.
+async fn test_run(h: &Hosted, t: &str, pid: Uuid, tool: Uuid) -> (u16, Value, Option<String>) {
+    let path = format!("/operator/v1/tenants/{t}/api/projects/{pid}/tools/{tool}/test");
+    let r = h
+        .http(BASE)
+        .post(h.url(BASE, &path))
+        .bearer_auth(BOOT)
+        .json(&json!({ "arguments": {} }))
+        .send()
+        .await
+        .unwrap();
+    let retry = r
+        .headers()
+        .get("retry-after")
+        .map(|v| v.to_str().unwrap().to_owned());
+    (
+        r.status().as_u16(),
+        r.json().await.unwrap_or(Value::Null),
+        retry,
+    )
+}
+
+/// The project's call log once it holds `n` entries (it is written in batches).
+async fn calls_until(h: &Hosted, id: TenantId, pid: Uuid, n: usize) -> Vec<forge_core::CallEntry> {
+    let ts = h.state.store.tenant(id);
+    let mut got = Vec::new();
+    for _ in 0..60 {
+        got = ts
+            .list_calls(pid, &forge_store::CallFilter::default(), 50)
+            .await
+            .unwrap();
+        if got.len() >= n {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    got
+}
+
+#[tokio::test]
+async fn test_run_counts_against_limits_before_any_mcp_call() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    let op = h.state.store.operator();
+    let mut policy = op.get_tenant(id).await.unwrap().policy;
+    policy.limits.tool_calls_per_min = 1;
+    op.update_tenant(
+        id,
+        &forge_store::TenantPatch {
+            policy: Some(policy),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    // Loopback: refused at once by hosted egress, but still a counted call.
+    let tool = http_tool(&h, id, pid, "http://127.0.0.1:9", None).await;
+    let (st, v, _) = test_run(&h, &t, pid, tool).await;
+    assert_eq!(st, 200, "{v}");
+    let (st, v, retry) = test_run(&h, &t, pid, tool).await;
+    assert_eq!(st, 429, "{v}");
+    assert_eq!(code(&v), "rate_limited", "{v}");
+    let secs: u64 = retry.expect("Retry-After").parse().unwrap();
+    assert!((1..=60).contains(&secs), "{secs}");
+    // Both logged as self-hosted logs console runs, by the operator.
+    let me = h.ok(Method::GET, "/whoami", Value::Null).await;
+    let calls = calls_until(&h, id, pid, 2).await;
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls
+        .iter()
+        .all(|c| c.origin == "console" && c.client.as_deref() == me["name"].as_str()));
+    assert!(calls
+        .iter()
+        .any(|c| c.status == forge_core::CallStatus::Limited));
+}
+
+#[tokio::test]
+async fn test_run_uses_tenant_secret() {
+    use wiremock::matchers::header;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let upstream = MockServer::start().await;
+    Mock::given(header("authorization", "Bearer s3cret-value"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("pong"))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+    let (t, id, pid, _) = tenant(&h).await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{t}/secrets/GH"),
+        json!({ "value": "s3cret-value" }),
+    )
+    .await;
+    let auth: AuthConfigInput = serde_json::from_value(
+        json!({ "name": "gh", "kind": { "type": "bearer" }, "secret_ref": "sealed:GH" }),
+    )
+    .unwrap();
+    let aid = h
+        .state
+        .store
+        .tenant(id)
+        .create_auth_config(pid, &auth)
+        .await
+        .unwrap()
+        .id;
+    let tool = http_tool(&h, id, pid, &upstream.uri(), Some(aid)).await;
+    let (st, v, _) = test_run(&h, &t, pid, tool).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["agent_view"]["is_error"], false, "{v}");
+    assert_eq!(v["response"]["status"], 200, "{v}");
+}
+
+#[tokio::test]
+async fn test_run_blocks_private_egress() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let Some(h) = start().await else { return };
+    let trap = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&trap)
+        .await;
+    let (t, id, pid, _) = tenant(&h).await;
+    let tool = http_tool(&h, id, pid, &trap.uri(), None).await;
+    let (st, v, _) = test_run(&h, &t, pid, tool).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["agent_view"]["is_error"], true, "{v}");
+    assert_eq!(v["error"]["kind"], "request", "{v}");
+}
+
+#[tokio::test]
+async fn test_run_applies_egress_allowlist() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    // Loopback reachable, so only the tenant's allowlist stops the call.
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let upstream = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&upstream)
+        .await;
+    let (t, id, pid, _) = tenant(&h).await;
+    let tool = http_tool(&h, id, pid, &upstream.uri(), None).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "egress": { "mode": "allowlist", "hosts": ["api.example.com"] } }),
+    )
+    .await;
+    let (st, v, _) = test_run(&h, &t, pid, tool).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["agent_view"]["is_error"], true, "{v}");
+    assert!(v.to_string().contains("egress allowlist"), "{v}");
+}

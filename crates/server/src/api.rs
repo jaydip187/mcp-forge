@@ -129,6 +129,14 @@ pub enum ApiError {
     Forbidden,
     /// A self-hosted-only operation asked for in hosted mode.
     NotAvailableInHostedMode,
+    /// A tenant limit was reached (hosted test console): 429 with
+    /// `Retry-After`.
+    Limited {
+        message: String,
+        retry_after: std::time::Duration,
+    },
+    /// Something failed on our side; the details are in the server log.
+    Internal(String),
     Store(StoreError),
 }
 
@@ -153,6 +161,34 @@ impl From<PathRejection> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, body) = match self {
+            ApiError::Limited {
+                message,
+                retry_after,
+            } => {
+                // Whole seconds, at least one.
+                let secs = retry_after.as_millis().div_ceil(1000).max(1) as u64;
+                let mut r = (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({ "error": {
+                        "code": "rate_limited",
+                        "message": message,
+                        "retry_after_secs": secs,
+                    } })),
+                )
+                    .into_response();
+                r.headers_mut().insert(
+                    axum::http::header::RETRY_AFTER,
+                    axum::http::HeaderValue::from(secs),
+                );
+                return r;
+            }
+            ApiError::Internal(msg) => {
+                tracing::error!(error = %msg, "internal error");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "code": "internal", "message": "internal error; see server logs" }),
+                )
+            }
             ApiError::BadRequest(msg) => (
                 StatusCode::BAD_REQUEST,
                 json!({ "code": "bad_request", "message": msg }),
@@ -936,6 +972,24 @@ async fn test_tool(
     let settings = ws.store.get_project(project_id).await?.settings;
     // No user when the admin token was used (or sign-in is off).
     let caller = forge_mcp::Caller::console(ws.actor.name());
+    // Hosted: counted against the tenant's limits like an MCP call, and
+    // run under its ceilings and egress rules. No gate self-hosted.
+    let _permit = forge_mcp::enter_gate(
+        &ws.store,
+        &ws.exec,
+        &tool,
+        &req.arguments,
+        &settings,
+        &caller,
+    )
+    .await
+    .map_err(|r| match r.retry_after {
+        Some(retry_after) => ApiError::Limited {
+            message: r.text,
+            retry_after,
+        },
+        None => ApiError::Internal(r.text),
+    })?;
     let run = forge_mcp::run_tool(
         &ws.store,
         &ws.exec,
