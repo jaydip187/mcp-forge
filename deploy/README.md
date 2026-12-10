@@ -362,16 +362,17 @@ and `scopes`, never the secret.
 The builder's API is mirrored for each tenant at `/operator/v1/tenants/{tenant}/api/...`, with
 the same sub-paths as the self-hosted `/api`. It takes an operator bearer token only. Rules:
 
-- Writes are checked against the tenant's policy: secrets must be sealed references, auth and
-  token URLs must pass the egress allowlist, and capability flags apply. A violation is a 422
+- Writes are checked against the tenant's policy: secrets must be sealed references, tool, auth
+  and token URLs must pass the egress allowlist, and capability flags apply. A violation is a 422
   naming the field. A project's slug can't change (422 `slug`).
-- A suspended tenant is read-only: writes get 409.
+- A suspended or deleting tenant is read-only: writes get 409.
 - Test runs count against the tenant's limits (429 with `Retry-After`), and private addresses
   are blocked.
 - Every write is recorded in the operator audit log with the token's id and name, without
   bodies or secrets.
-- Not available for tenants (404 `not_available_in_hosted_mode`): local file import, access
-  keys, connected apps and upstream OAuth on the Connect tab, and Improve with Claude. The
+- OpenAPI and GraphQL spec import and re-import work for tenants; specs fetched by URL can't
+  reach private addresses.
+- Not available for tenants (404 `not_available_in_hosted_mode`): access keys, connected apps and upstream OAuth on the Connect tab, and Improve with Claude. The
   Users and Approvals pages are hidden. Tool approvals work only through clients that can ask
   (elicitation); others are refused at once.
 
