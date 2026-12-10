@@ -112,8 +112,8 @@ impl TenantStore {
             created_at: now(),
             updated_at: None,
         };
-        let mut tx = self.store.sqlite("specs")?.begin().await?;
-        sqlx::query(
+        with_db!(self, |conn| {
+            sqlx::query(
             "INSERT INTO specs (id, project_id, kind, title, version, source_url, filename, raw, options, created_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
@@ -127,21 +127,21 @@ impl TenantStore {
         .bind(&spec.raw)
         .bind(to_json(&record.options))
         .bind(record.created_at)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
 
-        let mut created = Vec::with_capacity(tools.len());
-        for (input, op_id) in tools {
-            let tool = new_tool_def(
-                project_id,
-                input,
-                source_for(&spec.kind, record.id, op_id.clone()),
-            );
-            insert_tool!(&mut *tx, &tool);
-            created.push(tool);
-        }
-        tx.commit().await?;
-        Ok((record, created))
+            let mut created = Vec::with_capacity(tools.len());
+            for (input, op_id) in tools {
+                let tool = new_tool_def(
+                    project_id,
+                    input,
+                    source_for(&spec.kind, record.id, op_id.clone()),
+                );
+                insert_tool!(&mut *conn, &tool);
+                created.push(tool);
+            }
+            Ok((record, created))
+        })
     }
 
     /// Applies a re-import in one transaction: replaces the stored spec, then
@@ -181,8 +181,8 @@ impl TenantStore {
         record.options = spec.options.clone();
         record.updated_at = Some(now());
 
-        let mut tx = self.store.sqlite("specs")?.begin().await?;
-        sqlx::query(
+        with_db!(self, |conn| {
+            sqlx::query(
             "UPDATE specs SET kind = $1, title = $2, version = $3, source_url = $4, filename = $5, raw = $6, \
              options = $7, updated_at = $8 WHERE project_id = $9 AND id = $10",
         )
@@ -196,75 +196,79 @@ impl TenantStore {
         .bind(record.updated_at)
         .bind(project_id.to_string())
         .bind(spec_id.to_string())
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
 
-        let mut result = ReimportResult::default();
-        for id in deletes {
-            let done = sqlx::query(
-                "DELETE FROM tools WHERE project_id = $1 AND id = $2 AND json_extract(source, '$.spec_id') = $3",
-            )
-            .bind(project_id.to_string())
-            .bind(id.to_string())
-            .bind(spec_id.to_string())
-            .execute(&mut *tx)
-            .await?;
-            if done.rows_affected() == 1 {
-                result.deleted.push(*id);
+            let delete = if PG {
+                "DELETE FROM tools WHERE project_id = $1 AND id = $2 AND source::jsonb ->> 'spec_id' = $3"
+            } else {
+                "DELETE FROM tools WHERE project_id = $1 AND id = $2 AND json_extract(source, '$.spec_id') = $3"
+            };
+            let mut result = ReimportResult::default();
+            for id in deletes {
+                let done = sqlx::query(delete)
+                    .bind(project_id.to_string())
+                    .bind(id.to_string())
+                    .bind(spec_id.to_string())
+                    .execute(&mut *conn)
+                    .await?;
+                if done.rows_affected() == 1 {
+                    result.deleted.push(*id);
+                }
             }
-        }
-        for (mut tool, (_, input, op_id)) in current.into_iter().zip(updates) {
-            apply_input(&mut tool, input);
-            tool.source = source_for(&spec.kind, spec_id, op_id.clone());
-            write_tool!(&mut *tx, &tool);
-            result.updated.push(tool);
-        }
-        for (input, op_id) in inserts {
-            let tool = new_tool_def(
-                project_id,
-                input,
-                source_for(&spec.kind, spec_id, op_id.clone()),
-            );
-            insert_tool!(&mut *tx, &tool);
-            result.created.push(tool);
-        }
-        tx.commit().await?;
-        Ok((record, result))
+            for (mut tool, (_, input, op_id)) in current.into_iter().zip(updates) {
+                apply_input(&mut tool, input);
+                tool.source = source_for(&spec.kind, spec_id, op_id.clone());
+                write_tool!(&mut *conn, &tool);
+                result.updated.push(tool);
+            }
+            for (input, op_id) in inserts {
+                let tool = new_tool_def(
+                    project_id,
+                    input,
+                    source_for(&spec.kind, spec_id, op_id.clone()),
+                );
+                insert_tool!(&mut *conn, &tool);
+                result.created.push(tool);
+            }
+            Ok((record, result))
+        })
     }
 
     pub async fn list_specs(&self, project_id: Uuid) -> Result<Vec<SpecRecord>, StoreError> {
         self.ensure_project(project_id).await?;
-        sqlx::query_as::<_, SpecRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, SpecRow>(&format!(
             "SELECT {COLUMNS} FROM specs WHERE project_id = $1 ORDER BY created_at DESC"
         ))
         .bind(project_id.to_string())
-        .fetch_all(self.store.sqlite("specs")?)
+        .fetch_all(&mut *conn)
         .await?
         .into_iter()
         .map(SpecRecord::try_from)
-        .collect()
+        .collect())
     }
 
     pub async fn get_spec(&self, project_id: Uuid, id: Uuid) -> Result<SpecRecord, StoreError> {
-        sqlx::query_as::<_, SpecRow>(&format!(
+        with_db!(self, |conn| sqlx::query_as::<_, SpecRow>(&format!(
             "SELECT {COLUMNS} FROM specs WHERE project_id = $1 AND id = $2"
         ))
         .bind(project_id.to_string())
         .bind(id.to_string())
-        .fetch_optional(self.store.sqlite("specs")?)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or(StoreError::NotFound("spec"))?
-        .try_into()
+        .try_into())
     }
 
     /// The raw text of a stored spec.
     pub async fn get_spec_raw(&self, project_id: Uuid, id: Uuid) -> Result<String, StoreError> {
-        let row: Option<(String,)> =
-            sqlx::query_as("SELECT raw FROM specs WHERE project_id = $1 AND id = $2")
-                .bind(project_id.to_string())
-                .bind(id.to_string())
-                .fetch_optional(self.store.sqlite("specs")?)
-                .await?;
+        let row: Option<(String,)> = with_db!(self, |conn| sqlx::query_as(
+            "SELECT raw FROM specs WHERE project_id = $1 AND id = $2"
+        )
+        .bind(project_id.to_string())
+        .bind(id.to_string())
+        .fetch_optional(&mut *conn)
+        .await?);
         row.map(|(r,)| r).ok_or(StoreError::NotFound("spec"))
     }
 
@@ -284,10 +288,12 @@ impl TenantStore {
 
     /// Names of all tools in the project, for picking non-clashing import names.
     pub async fn tool_names(&self, project_id: Uuid) -> Result<Vec<String>, StoreError> {
-        let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM tools WHERE project_id = $1")
-            .bind(project_id.to_string())
-            .fetch_all(self.store.sqlite("specs")?)
-            .await?;
+        let rows: Vec<(String,)> = with_db!(self, |conn| sqlx::query_as(
+            "SELECT name FROM tools WHERE project_id = $1"
+        )
+        .bind(project_id.to_string())
+        .fetch_all(&mut *conn)
+        .await?);
         Ok(rows.into_iter().map(|(n,)| n).collect())
     }
 

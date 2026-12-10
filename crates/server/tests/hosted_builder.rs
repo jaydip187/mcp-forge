@@ -818,6 +818,174 @@ async fn slug_change_refused() {
     assert_eq!(st, 201, "{v}");
 }
 
+/// A small OpenAPI document served from `server`.
+fn users_spec(server: &str) -> Value {
+    json!({
+        "openapi": "3.0.3",
+        "info": { "title": "Users", "version": "1.0" },
+        "servers": [{ "url": server }],
+        "paths": {
+            "/users": { "get": { "operationId": "listUsers", "summary": "List users" } },
+            "/users/{id}": {
+                "get": {
+                    "operationId": "getUser", "summary": "Get a user",
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }]
+                }
+            }
+        }
+    })
+}
+
+fn users_spec_v2(server: &str) -> Value {
+    let mut v = users_spec(server);
+    v["info"]["version"] = json!("2.0");
+    v["paths"]["/users/{id}"]["get"]["summary"] = json!("Fetch one user");
+    v["paths"]["/users"]["post"] =
+        json!({ "operationId": "createUser", "summary": "Create a user" });
+    v
+}
+
+#[tokio::test]
+async fn hosted_spec_import_and_reimport() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "egress": { "mode": "allowlist", "hosts": ["api.example.com"] } }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let ok_spec = users_spec("https://api.example.com").to_string();
+
+    let pv = h
+        .ok(
+            Method::POST,
+            &p("/import/openapi/preview"),
+            json!({ "content": ok_spec }),
+        )
+        .await;
+    assert_eq!(pv["operations"].as_array().unwrap().len(), 2, "{pv}");
+    let done = h
+        .ok(
+            Method::POST,
+            &p("/import/openapi"),
+            json!({
+                "content": ok_spec,
+                "operations": [{ "key": "GET /users" }, { "key": "GET /users/{id}" }]
+            }),
+        )
+        .await;
+    let spec_id = done["spec"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(done["created"].as_array().unwrap().len(), 2, "{done}");
+    let specs = h.ok(Method::GET, &p("/specs"), Value::Null).await;
+    assert_eq!(specs.as_array().unwrap().len(), 1, "{specs}");
+    let ts = h.state.store.tenant(id);
+    let names: Vec<String> = ts
+        .list_tools(pid)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert!(
+        names.contains(&"listUsers".to_owned()) && names.contains(&"getUser".to_owned()),
+        "{names:?}"
+    );
+
+    // Re-import: preview, then apply.
+    let v2 = users_spec_v2("https://api.example.com").to_string();
+    let reimport = p(&format!("/specs/{spec_id}/reimport"));
+    let pv = h
+        .ok(
+            Method::POST,
+            &format!("{reimport}/preview"),
+            json!({ "content": v2 }),
+        )
+        .await;
+    assert_eq!(pv["changed"].as_array().unwrap().len(), 1, "{pv}");
+    assert_eq!(pv["added"][0]["key"], "POST /users", "{pv}");
+    let res = h
+        .ok(
+            Method::POST,
+            &reimport,
+            json!({ "content": v2, "add": ["POST /users"] }),
+        )
+        .await;
+    assert_eq!(res["spec"]["version"], "2.0", "{res}");
+    assert_eq!(res["result"]["created"][0]["name"], "createUser", "{res}");
+    assert_eq!(res["result"]["updated"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ts.get_tool_by_name(pid, "getUser")
+            .await
+            .unwrap()
+            .description,
+        "Fetch one user"
+    );
+
+    // A spec whose servers the tenant may not reach is refused, on import
+    // and on re-import.
+    let evil = users_spec("https://evil.example.net").to_string();
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/import/openapi"),
+            BOOT,
+            json!({ "content": evil, "operations": [{ "key": "GET /users" }] }),
+        )
+        .await;
+    assert_eq!(st, 422, "{v}");
+    assert!(
+        fields(&v).iter().any(|f| f.starts_with("operations[0]")),
+        "{v}"
+    );
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &reimport,
+            BOOT,
+            json!({ "content": users_spec_v2("https://evil.example.net").to_string(), "base_url": "" }),
+        )
+        .await;
+    refused_on(st, &v, "base_url");
+    assert_eq!(ts.list_specs(pid).await.unwrap().len(), 1);
+    let kept = ts.get_tool_by_name(pid, "getUser").await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&kept.kind).unwrap()["base_url"],
+        "https://api.example.com"
+    );
+}
+
+#[tokio::test]
+async fn spec_url_fetch_blocks_private() {
+    let Some(h) = start().await else { return };
+    let (t, _, pid, _) = tenant(&h).await;
+    // A reachable local server holding a spec: hosted mode must not fetch it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let body = users_spec("https://api.example.com").to_string();
+    let app = axum::Router::new().route(
+        "/openapi.json",
+        axum::routing::get(move || {
+            let b = body.clone();
+            async move { b }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let url = format!("http://{addr}/openapi.json");
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/import/openapi/preview"),
+            BOOT,
+            json!({ "url": url }),
+        )
+        .await;
+    assert_eq!(st, 400, "{v}");
+    assert!(v.to_string().contains("private"), "{v}");
+}
+
 #[tokio::test]
 async fn tenant_isolation_spec_id() {
     let Some(h) = start().await else { return };
@@ -830,18 +998,11 @@ async fn tenant_isolation_spec_id() {
         version: "1".into(),
         source_url: None,
         filename: None,
-        raw: json!({ "openapi": "3.0.0", "info": { "title": "B", "version": "1" }, "paths": {} })
-            .to_string(),
+        raw: users_spec("https://api.example.com").to_string(),
         options: json!({}),
     };
-    // The Postgres store doesn't keep specs yet; then no id of B's can
-    // exist, and any id must still be refused under A.
-    let b_spec = match bs.import_tools(b_pid, &spec, &[]).await {
-        Ok((s, _)) => Some(s.id),
-        Err(forge_store::StoreError::Unsupported(_)) => None,
-        Err(e) => panic!("{e}"),
-    };
-    let id = b_spec.unwrap_or_else(Uuid::new_v4);
+    let (b_spec, _) = bs.import_tools(b_pid, &spec, &[]).await.unwrap();
+    let id = b_spec.id;
     let under_a = |p: &str| format!("/tenants/{a}/api/projects/{a_pid}{p}");
     for path in [
         format!("/specs/{id}/reimport/preview"),
@@ -850,7 +1011,13 @@ async fn tenant_isolation_spec_id() {
         let (st, v) = h.api(Method::POST, &under_a(&path), BOOT, json!({})).await;
         assert_eq!(st, 404, "POST {path}: {v}");
     }
-    if b_spec.is_some() {
-        assert_eq!(bs.list_specs(b_pid).await.unwrap().len(), 1);
-    }
+    let (st, v) = h
+        .api(Method::GET, &under_a("/specs"), BOOT, Value::Null)
+        .await;
+    assert_eq!(st, 200, "{v}");
+    assert!(v.as_array().unwrap().is_empty(), "{v}");
+    let got = bs.get_spec(b_pid, id).await.unwrap();
+    assert_eq!(got.title, "B");
+    assert!(got.updated_at.is_none());
+    assert_eq!(bs.list_specs(b_pid).await.unwrap().len(), 1);
 }

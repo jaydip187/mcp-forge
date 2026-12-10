@@ -165,7 +165,7 @@ impl IntoResponse for ApiError {
                 StatusCode::FORBIDDEN,
                 json!({ "code": "forbidden", "message": "your account doesn't have permission for this (ask an admin)" }),
             ),
-            ApiError::NotAvailableInHostedMode | ApiError::Store(StoreError::Unsupported(_)) => (
+            ApiError::NotAvailableInHostedMode => (
                 StatusCode::NOT_FOUND,
                 json!({ "code": "not_available_in_hosted_mode", "message": "this isn't available in hosted mode" }),
             ),
