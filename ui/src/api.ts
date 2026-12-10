@@ -181,24 +181,34 @@ export interface Whoami {
   scopes: string[];
 }
 
+/** A GET on the operator API itself (not a tenant's builder API), with the operator auth. */
+async function operatorGet<T>(path: string): Promise<T> {
+  const a = authHeaders({ kind: "operator", tenant: "" });
+  let resp: Response;
+  try {
+    resp = await fetch(`/operator/v1${path}`, { headers: { Accept: "application/json", ...a.headers }, credentials: a.credentials });
+  } catch {
+    throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
+  }
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+    if (resp.status === 401) unauthorized({ kind: "operator", tenant: "" });
+    throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`);
+  }
+  return data as T;
+}
+
+/** A tenant project's MCP endpoint, on the tenant's canonical origin. */
+export interface McpEndpoint {
+  project: string;
+  url: string;
+}
+
 export const operator = {
-  /** Not under a tenant, so it takes the operator auth directly. */
-  whoami: async (): Promise<Whoami> => {
-    const a = authHeaders({ kind: "operator", tenant: "" });
-    let resp: Response;
-    try {
-      resp = await fetch("/operator/v1/whoami", { headers: { Accept: "application/json", ...a.headers }, credentials: a.credentials });
-    } catch {
-      throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
-    }
-    const data = await resp.json().catch(() => null);
-    if (!resp.ok) {
-      const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
-      if (resp.status === 401) unauthorized({ kind: "operator", tenant: "" });
-      throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`);
-    }
-    return data as Whoami;
-  },
+  whoami: () => operatorGet<Whoami>("/whoami"),
+  /** Every project's MCP URL for a tenant (custom domain, else subdomain, else `/t/{slug}`). */
+  mcpEndpoints: (tenant: string) => operatorGet<McpEndpoint[]>(`/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`),
 };
 
 /** Operators may change a tenant's projects only with `projects:write`. */

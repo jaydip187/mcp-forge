@@ -1,13 +1,22 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ChevronRightIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, PlusIcon, ShieldCheckIcon, UsersIcon } from "lucide-react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import {
+  BuildingIcon,
+  ChevronRightIcon,
+  LayersIcon,
+  LayoutGridIcon,
+  Loader2Icon,
+  LogOutIcon,
+  PlusIcon,
+  ScrollTextIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+} from "lucide-react";
 
 import { api, ApiError, auth, canWriteFrom, operator, setUnauthorizedHandler, type Whoami } from "@/api";
 import { AuthLayout } from "@/components/AuthLayout";
 import { Field } from "@/components/FormSection";
 import { PasswordInput } from "@/components/PasswordInput";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
@@ -34,10 +43,15 @@ import {
 } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Audit } from "@/console/Audit";
+import { makeConsoleClient, type ConsoleClient } from "@/console/client";
+import { Templates, TemplatePage } from "@/console/Templates";
+import { Tenants, TenantPage } from "@/console/Tenants";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
+import { consoleHref, mainNav, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
-import { href, navigate, useRoute, type ProjectTab, type Route } from "@/lib/router";
+import { href, useRoute, type ProjectTab, type Route } from "@/lib/router";
 import { isOperatorMode, OPERATOR_TOKEN_KEY, setTarget } from "@/lib/target";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
@@ -109,12 +123,13 @@ function SelfHostedApp() {
   );
 }
 
-function Down({ message }: { message: string }) {
+function Down({ message, children }: { message: string; children?: ReactNode }) {
   return (
     <main className="grid min-h-svh place-items-center p-6 text-center">
       <div className="max-w-md space-y-2">
         <h1 className="text-lg font-semibold">The mcp-forge server isn't answering</h1>
         <p className="text-sm text-muted-foreground">{message}</p>
+        {children}
       </div>
     </main>
   );
@@ -127,14 +142,18 @@ type OperatorGate =
   | { state: "down"; message: string };
 
 /**
- * Operator mode: no `/api/info` or `/auth/status`. `whoami` says who the
- * token is and whether it may write; opening a tenant (`#/t/{slug}/...`)
- * points every builder call at that tenant's builder API.
+ * Operator mode (the hosted console, `{base}/console`): no `/api/info` or
+ * `/auth/status`. `whoami` says who the token is and whether it may write.
+ * The console pages (Tenants, Templates, Audit) talk to the operator API;
+ * opening a tenant (`#/t/{slug}/...`) points every builder call at that
+ * tenant's builder API.
  */
 function OperatorApp() {
   const [gate, setGate] = useState<OperatorGate>(() =>
     sessionStorage.getItem(OPERATOR_TOKEN_KEY) ? { state: "checking" } : { state: "token" },
   );
+  // The console pages' client. It shares the token and drops it on a 401.
+  const [client] = useState(() => makeConsoleClient({ onSignedOut: () => setGate({ state: "token" }) }));
 
   async function check() {
     try {
@@ -147,14 +166,14 @@ function OperatorApp() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setGate({ state: "token" }));
-    if (sessionStorage.getItem(OPERATOR_TOKEN_KEY)) void check();
-  }, []);
+    if (client.signedIn()) void check();
+  }, [client]);
 
   // Signed out or not checked yet: no tenant, so nothing in flight carries on.
   if (gate.state !== "ready") setTarget({ kind: "none" });
 
   const forget = () => {
-    sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+    client.signOut();
     setGate({ state: "token" });
   };
 
@@ -164,14 +183,14 @@ function OperatorApp() {
       {gate.state === "token" && (
         <OperatorSignIn
           onToken={(t) => {
-            sessionStorage.setItem(OPERATOR_TOKEN_KEY, t.trim());
+            client.signIn(t);
             setGate({ state: "checking" });
             void check();
           }}
         />
       )}
       {gate.state === "down" && <Down message={gate.message} />}
-      {gate.state === "ready" && <OperatorTenant who={gate.who} onForget={forget} />}
+      {gate.state === "ready" && <OperatorRoutes who={gate.who} client={client} onForget={forget} />}
       <Toaster position="bottom-right" />
     </TooltipProvider>
   );
@@ -185,36 +204,79 @@ function Loading() {
   );
 }
 
-/** The builder for the tenant in the hash, loaded through its builder API. */
-function OperatorTenant({ who, onForget }: { who: Whoami; onForget: () => void }) {
-  const route = useRoute();
-  const tenant = route.tenant ?? null;
+function useHash(): string {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return hash;
+}
+
+/** A console page, or a tenant's builder. */
+function OperatorRoutes({ who, client, onForget }: { who: Whoami; client: ConsoleClient; onForget: () => void }) {
+  const r = parseOperatorRoute(useHash());
+  if (r.area === "tenant") return <OperatorTenant key={r.tenant} tenant={r.tenant} who={who} onForget={onForget} />;
+  // No tenant open: builder calls are refused before they're sent, never sent to /api.
+  setTarget({ kind: "none" });
+  return <ConsolePages route={r.route} who={who} client={client} onForget={onForget} />;
+}
+
+function ConsolePages({ route, who, client, onForget }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onForget: () => void }) {
+  const active: NavId = route.page === "tenant" || route.page === "tenants" ? "tenants" : route.page === "template" || route.page === "templates" ? "templates" : "audit";
+  const crumbs: Crumb[] =
+    route.page === "tenant"
+      ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: route.slug }]
+      : route.page === "template"
+        ? [{ label: "Templates", href: consoleHref.templates() }, { label: route.slug }]
+        : [{ label: route.page === "audit" ? "Audit log" : route.page === "templates" ? "Templates" : "Tenants" }];
+  return (
+    <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
+      <Frame sidebar={<AppSidebar active={active} activeProject={null} user={null} onSignedOut={onForget} operator={who} />} crumbs={crumbs}>
+        <div className="space-y-8">
+          {route.page === "tenants" && <Tenants client={client} />}
+          {route.page === "tenant" && <TenantPage key={route.slug} client={client} slug={route.slug} />}
+          {route.page === "templates" && <Templates client={client} />}
+          {route.page === "template" && <TemplatePage key={route.slug} client={client} slug={route.slug} />}
+          {route.page === "audit" && <Audit client={client} />}
+        </div>
+      </Frame>
+    </PermissionsProvider>
+  );
+}
+
+/** The builder for one tenant, loaded through its builder API. */
+function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami; onForget: () => void }) {
   // Set while rendering, so the pages' first calls already go to this tenant.
-  // With no tenant open nothing is sent: operator mode never falls back to /api.
-  setTarget(tenant ? { kind: "operator", tenant } : { kind: "none" });
-  const [info, setInfo] = useState<{ tenant: string; info: ServerInfo } | { tenant: string; error: string } | null>(null);
+  setTarget({ kind: "operator", tenant });
+  const [info, setInfo] = useState<{ info: ServerInfo } | { error: string } | null>(null);
 
   useEffect(() => {
-    if (!tenant) return;
     let live = true;
     api.info().then(
-      (i) => live && setInfo({ tenant, info: i }),
-      (e) => live && setInfo({ tenant, error: e instanceof Error ? e.message : String(e) }),
+      (i) => live && setInfo({ info: i }),
+      (e) => live && setInfo({ error: e instanceof Error ? e.message : String(e) }),
     );
     return () => {
       live = false;
     };
-  }, [tenant]);
+  }, []);
 
-  if (!tenant) return <PickTenant who={who} onForget={onForget} />;
-  if (!info || info.tenant !== tenant) return <Loading />;
-  if ("error" in info) return <Down message={info.error} />;
+  if (!info) return <Loading />;
+  if ("error" in info)
+    return (
+      <Down message={info.error}>
+        <a href={consoleHref.tenants()} className="text-sm underline underline-offset-2">
+          Back to tenants
+        </a>
+      </Down>
+    );
+  // No Approvals here: hosted has no people waiting to approve calls.
   return (
-    <PermissionsProvider key={tenant} user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
+    <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
       <ProjectsProvider>
-        <ApprovalsProvider>
-          <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} />
-        </ApprovalsProvider>
+        <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} tenant={tenant} />
       </ProjectsProvider>
     </PermissionsProvider>
   );
@@ -242,37 +304,6 @@ function OperatorSignIn({ onToken }: { onToken: (t: string) => void }) {
   );
 }
 
-/** Operator mode with no tenant open yet. The console pages join the app later. */
-function PickTenant({ who, onForget }: { who: Whoami; onForget: () => void }) {
-  const [slug, setSlug] = useState("");
-  return (
-    <AuthLayout title="Open a tenant" description={`Signed in as ${who.name}. Enter the tenant to build for.`}>
-      <form
-        className="grid gap-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          navigate(`#/t/${encodeURIComponent(slug.trim())}/`);
-        }}
-      >
-        <Field id="tenant-slug" label="Tenant">
-          <Input id="tenant-slug" autoCapitalize="none" spellCheck={false} value={slug} onChange={(e) => setSlug(e.target.value)} autoFocus required />
-        </Field>
-        {!canWriteFrom(who) && (
-          <Alert>
-            <AlertDescription>This token can look but not change anything (no projects:write scope).</AlertDescription>
-          </Alert>
-        )}
-        <Button type="submit" size="lg" disabled={!slug.trim()}>
-          Open
-        </Button>
-        <Button type="button" variant="ghost" onClick={onForget}>
-          <LogOutIcon /> Forget token
-        </Button>
-      </form>
-    </AuthLayout>
-  );
-}
-
 const SECTION: Record<ProjectTab, string> = {
   tools: "Tools",
   specs: "Specs",
@@ -286,30 +317,11 @@ const SECTION: Record<ProjectTab, string> = {
   settings: "Settings",
 };
 
-function Shell({
-  info,
-  user,
-  onSignedOut,
-  operator,
-}: {
-  info: ServerInfo;
-  user: User | null;
-  onSignedOut: () => void;
-  operator?: Whoami;
-}) {
-  const route = useRoute();
-  const activeProject = "projectId" in route ? route.projectId : null;
-
+/** The app's frame: sidebar, top bar with breadcrumbs, page. */
+function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crumb[]; children: ReactNode }) {
   return (
     <SidebarProvider>
-      <AppSidebar
-        activeProject={activeProject}
-        version={info.version}
-        user={user}
-        onSignedOut={onSignedOut}
-        operator={operator}
-        tenant={info.tenant?.slug}
-      />
+      {sidebar}
       <SidebarInset className="relative isolate min-w-0">
         <div aria-hidden="true" className="ribbons top">
           <i />
@@ -319,23 +331,62 @@ function Shell({
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 self-center data-[orientation=vertical]:h-5" />
-          <Breadcrumbs route={route} />
+          <Breadcrumbs crumbs={crumbs} />
           <div className="ml-auto">
             <ThemeToggle />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-          <Page route={route} info={info} user={user} />
-        </main>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );
 }
 
-/** Where you are: Projects › project › section. */
-function Breadcrumbs({ route }: { route: Route }) {
+function Shell({
+  info,
+  user,
+  onSignedOut,
+  operator,
+  tenant,
+}: {
+  info: ServerInfo;
+  user: User | null;
+  onSignedOut: () => void;
+  operator?: Whoami;
+  /** Operator mode: the tenant being built for. */
+  tenant?: string;
+}) {
+  const route = useRoute();
+  const activeProject = "projectId" in route ? route.projectId : null;
+  const crumbs = useBuilderCrumbs(route);
+  const active: NavId | null = operator ? null : route.name === "home" ? "projects" : route.name === "approvals" ? "approvals" : route.name === "users" ? "users" : null;
+
+  return (
+    <Frame
+      sidebar={
+        <AppSidebar
+          active={active}
+          activeProject={activeProject}
+          version={info.version}
+          user={user}
+          onSignedOut={onSignedOut}
+          operator={operator}
+          tenant={tenant}
+        />
+      }
+      crumbs={tenant ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: tenant, href: consoleHref.tenant(tenant) }, ...crumbs] : crumbs}
+    >
+      <Page route={route} info={info} user={user} />
+    </Frame>
+  );
+}
+
+type Crumb = { label: ReactNode; href?: string };
+
+/** Where you are in the builder: Projects › project › section. */
+function useBuilderCrumbs(route: Route): Crumb[] {
   const { projects, error } = useProjects();
-  const crumbs: { label: ReactNode; href?: string }[] =
+  const crumbs: Crumb[] =
     route.name === "approvals"
       ? [{ label: "Approvals" }]
       : route.name === "consent"
@@ -370,6 +421,10 @@ function Breadcrumbs({ route }: { route: Route }) {
         break;
     }
   }
+  return crumbs;
+}
+
+function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
   const last = crumbs.length - 1;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
@@ -398,6 +453,20 @@ function Breadcrumbs({ route }: { route: Route }) {
 }
 
 function Page({ route, info, user }: { route: Route; info: ServerInfo; user: User | null }) {
+  const { operator } = usePermissions();
+  // Hidden in operator mode, also when the hash is typed by hand.
+  if (!pageAvailable(route, operator))
+    return (
+      <div className="grid place-items-center py-16 text-center">
+        <div className="max-w-md space-y-2">
+          <h1 className="text-lg font-semibold">Not available here</h1>
+          <p className="text-sm text-muted-foreground">This page is for self-hosted mcp-forge. A tenant's people and keys are managed in the console.</p>
+          <a href={href.home()} className="text-sm underline underline-offset-2">
+            Back to projects
+          </a>
+        </div>
+      </div>
+    );
   switch (route.name) {
     case "home":
       return <Home />;
@@ -457,7 +526,28 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
   }
 }
 
+const NAV_ICON: Record<NavId, ComponentType> = {
+  projects: LayoutGridIcon,
+  approvals: ShieldCheckIcon,
+  users: UsersIcon,
+  tenants: BuildingIcon,
+  templates: LayersIcon,
+  audit: ScrollTextIcon,
+};
+
+/** Calls waiting for approval (self-hosted only, under the approvals poll). */
+function ApprovalsBadge() {
+  const { pending } = useApprovals();
+  if (pending.length === 0) return null;
+  return (
+    <SidebarMenuBadge className="bg-warning/15 font-semibold text-warning" aria-label={`${pending.length} waiting`}>
+      {pending.length}
+    </SidebarMenuBadge>
+  );
+}
+
 function AppSidebar({
+  active,
   activeProject,
   version,
   user,
@@ -465,109 +555,63 @@ function AppSidebar({
   operator,
   tenant,
 }: {
+  /** The highlighted top link. */
+  active: NavId | null;
   activeProject: string | null;
-  version: string;
+  /** The server's version; unknown on the console pages. */
+  version?: string;
   user: User | null;
   onSignedOut: () => void;
   operator?: Whoami;
+  /** Operator mode: the open tenant, whose projects are listed. */
   tenant?: string;
 }) {
-  const { projects } = useProjects();
-  const { pending } = useApprovals();
   const { isAdmin } = usePermissions();
-  const route = useRoute();
   const { setOpenMobile } = useSidebar();
   // On phones the sidebar is a sheet; close it once a link is followed.
   const close = () => setOpenMobile(false);
+  const nav = mainNav({ operator: !!operator, isAdmin });
+  // The console pages have no tenant open, so no project list.
+  const showProjects = !operator || !!tenant;
   return (
     <Sidebar>
       <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
         <a
-          href={href.home()}
+          href={operator ? consoleHref.tenants() : href.home()}
           onClick={close}
           className="flex items-center gap-2.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo className="size-7" />
-          <span className="font-heading font-extrabold tracking-tight">mcp-forge</span>
+          {operator ? (
+            <span className="min-w-0">
+              <span className="block font-heading font-extrabold tracking-tight">mcp-forge</span>
+              <span className="block truncate text-xs text-muted-foreground">Operator console</span>
+            </span>
+          ) : (
+            <span className="font-heading font-extrabold tracking-tight">mcp-forge</span>
+          )}
         </a>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={route.name === "home"}>
-                <a href={href.home()} onClick={close}>
-                  <LayoutGridIcon />
-                  <span>All projects</span>
-                </a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={route.name === "approvals"}>
-                <a href={href.approvals()} onClick={close}>
-                  <ShieldCheckIcon />
-                  <span>Approvals</span>
-                </a>
-              </SidebarMenuButton>
-              {pending.length > 0 && (
-                <SidebarMenuBadge className="bg-warning/15 font-semibold text-warning" aria-label={`${pending.length} waiting`}>
-                  {pending.length}
-                </SidebarMenuBadge>
-              )}
-            </SidebarMenuItem>
-            {isAdmin && !operator && (
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={route.name === "users"}>
-                  <a href={href.users()} onClick={close}>
-                    <UsersIcon />
-                    <span>Users</span>
-                  </a>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>Projects</SidebarGroupLabel>
-          {isAdmin && (
-            <SidebarGroupAction asChild title="New project">
-              <a href={`${href.home()}?new`} onClick={close} aria-label="New project">
-                <PlusIcon />
-              </a>
-            </SidebarGroupAction>
-          )}
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {projects === null &&
-                Array.from({ length: 3 }, (_, i) => (
-                  <SidebarMenuItem key={i}>
-                    <SidebarMenuSkeleton />
-                  </SidebarMenuItem>
-                ))}
-              {projects?.map((p) => (
-                <SidebarMenuItem key={p.id}>
-                  <SidebarMenuButton asChild isActive={p.id === activeProject} size="lg" className="h-auto py-1.5">
-                    <a href={href.project(p.id)} onClick={close}>
-                      <span
-                        aria-hidden="true"
-                        className="grid size-7 shrink-0 place-items-center rounded-md border bg-background text-xs font-semibold text-primary uppercase"
-                      >
-                        {p.name.slice(0, 1)}
-                      </span>
-                      <span className="grid min-w-0 leading-tight">
-                        <span className="truncate">{p.name}</span>
-                        <span className="truncate font-mono text-[11px] text-muted-foreground">/mcp/{p.slug}</span>
-                      </span>
+            {nav.map((n) => {
+              const Icon = NAV_ICON[n.id];
+              return (
+                <SidebarMenuItem key={n.id}>
+                  <SidebarMenuButton asChild isActive={n.id === active}>
+                    <a href={n.href} onClick={close}>
+                      <Icon />
+                      <span>{n.label}</span>
                     </a>
                   </SidebarMenuButton>
+                  {n.id === "approvals" && <ApprovalsBadge />}
                 </SidebarMenuItem>
-              ))}
-              {projects?.length === 0 && (
-                <p className="px-2 py-1 text-xs leading-relaxed text-muted-foreground">No projects yet. Use + to create one.</p>
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
+              );
+            })}
+          </SidebarMenu>
         </SidebarGroup>
+        {showProjects && <ProjectsGroup activeProject={activeProject} tenant={tenant} close={close} />}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
         {operator ? (
@@ -576,17 +620,78 @@ function AppSidebar({
               <span className="font-medium text-foreground">{operator.name}</span>
               {tenant && <> on {tenant}</>}
             </p>
-            <p>Version {version}</p>
+            {!canWriteFrom(operator) && <p>Read only (no projects:write)</p>}
+            {version && <p>Version {version}</p>}
             <Button type="button" variant="ghost" size="sm" className="justify-start px-0" onClick={onSignedOut}>
               <LogOutIcon /> Forget token
             </Button>
           </div>
         ) : user ? (
-          <UserMenu user={user} version={version} onSignedOut={onSignedOut} />
+          <UserMenu user={user} version={version ?? ""} onSignedOut={onSignedOut} />
         ) : (
           <p className="px-2 text-xs text-muted-foreground">Version {version}</p>
         )}
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+/** The projects of this server, or of the open tenant. */
+function ProjectsGroup({ activeProject, tenant, close }: { activeProject: string | null; tenant?: string; close: () => void }) {
+  const { projects } = useProjects();
+  const { isAdmin } = usePermissions();
+  const route = useRoute();
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>{tenant ? `Projects in ${tenant}` : "Projects"}</SidebarGroupLabel>
+      {isAdmin && (
+        <SidebarGroupAction asChild title="New project">
+          <a href={`${href.home()}?new`} onClick={close} aria-label="New project">
+            <PlusIcon />
+          </a>
+        </SidebarGroupAction>
+      )}
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {tenant && (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild isActive={route.name === "home"}>
+                <a href={href.home()} onClick={close}>
+                  <LayoutGridIcon />
+                  <span>All projects</span>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
+          {projects === null &&
+            Array.from({ length: 3 }, (_, i) => (
+              <SidebarMenuItem key={i}>
+                <SidebarMenuSkeleton />
+              </SidebarMenuItem>
+            ))}
+          {projects?.map((p) => (
+            <SidebarMenuItem key={p.id}>
+              <SidebarMenuButton asChild isActive={p.id === activeProject} size="lg" className="h-auto py-1.5">
+                <a href={href.project(p.id)} onClick={close}>
+                  <span
+                    aria-hidden="true"
+                    className="grid size-7 shrink-0 place-items-center rounded-md border bg-background text-xs font-semibold text-primary uppercase"
+                  >
+                    {p.name.slice(0, 1)}
+                  </span>
+                  <span className="grid min-w-0 leading-tight">
+                    <span className="truncate">{p.name}</span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">/mcp/{p.slug}</span>
+                  </span>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+          {projects?.length === 0 && (
+            <p className="px-2 py-1 text-xs leading-relaxed text-muted-foreground">No projects yet. Use + to create one.</p>
+          )}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
   );
 }

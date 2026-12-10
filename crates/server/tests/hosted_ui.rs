@@ -45,7 +45,7 @@ async fn ui_served_only_where_configured() {
     // Console: the base domain only.
     let (s, _, body) = get(&h, BASE, "/console").await;
     assert_eq!(s, 200);
-    assert!(body.contains("forge-console"), "{body}");
+    assert!(body.contains("content=\"operator\""), "{body}");
     assert_eq!(get(&h, &site, "/console").await.0, 404);
     assert_eq!(get(&h, BASE, "/").await.0, 404);
     // An unknown tenant has no portal.
@@ -88,6 +88,28 @@ async fn ui_served_only_where_configured() {
     let t = tenant(&h).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
     assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 404);
+}
+
+#[tokio::test]
+async fn console_serves_app_with_operator_marker() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let (s, hd, body) = get(&h, BASE, "/console").await;
+    assert_eq!(s, 200);
+    assert_eq!(hd["cache-control"], "no-store");
+    // The one app (index.html's root), told it is in operator mode.
+    assert!(body.contains("<div id=\"root\">"), "{body}");
+    assert!(
+        body.contains("<meta name=\"forge-mode\" content=\"operator\">"),
+        "{body}"
+    );
+    assert_eq!(body.matches("name=\"forge-mode\"").count(), 1, "{body}");
+    assert!(!body.contains("forge-console"), "{body}");
+    // The tenant portal is not in operator mode.
+    let t = tenant(&h).await;
+    let (_, _, portal) = get(&h, &format!("{t}.{BASE}"), "/").await;
+    assert!(!portal.contains("forge-mode"), "{portal}");
 }
 
 #[tokio::test]

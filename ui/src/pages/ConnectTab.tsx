@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KeyRoundIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { api, ApiError } from "@/api";
+import { api, ApiError, operator } from "@/api";
 import { CopyBlock } from "@/components/CopyBlock";
 import { checkError, StepDialog } from "@/components/StepDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -14,8 +14,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { WriteGuard } from "@/lib/permissions";
+import { consoleHref } from "@/lib/nav";
+import { useFeatures, WriteGuard } from "@/lib/permissions";
 import { fieldError } from "@/lib/projects";
 import { buildSnippets } from "@/lib/snippets";
 import type { ApiKey, ConnectedApp, Project, ServerInfo, Tool } from "@/types";
@@ -33,6 +35,91 @@ const EXPIRY: { value: string; label: string; days: number | null }[] = [
 ];
 
 export function ConnectTab({ project, info, onSaved }: { project: Project; info: ServerInfo; onSaved: (p: Project) => void }) {
+  const { connectAsPerson } = useFeatures();
+  if (!connectAsPerson && info.tenant) return <HostedConnect project={project} tenant={info.tenant.slug} />;
+  return <SelfHostedConnect project={project} info={info} onSaved={onSaved} />;
+}
+
+/** A tenant project's MCP URL, from the operator API (the console's origin isn't the tenant's). */
+export function useTenantEndpoint(tenant: string, slug: string): { url: string | null; error: string | null } {
+  const [state, setState] = useState<{ key: string; url: string | null; error: string | null } | null>(null);
+  const key = `${tenant}/${slug}`;
+  useEffect(() => {
+    let live = true;
+    operator.mcpEndpoints(tenant).then(
+      (list) => {
+        if (!live) return;
+        const e = list.find((x) => x.project === slug);
+        setState({ key, url: e?.url ?? null, error: e ? null : "This project has no MCP endpoint yet." });
+      },
+      (e) => live && setState({ key, url: null, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tenant, slug, key]);
+  return state?.key === key ? { url: state.url, error: state.error } : { url: null, error: null };
+}
+
+/**
+ * Operator mode: the tenant's MCP endpoint for this project (on its custom
+ * domain, else its subdomain, else `/t/{slug}`). Keys and sign-in belong to
+ * the tenant, so they're managed in the console, not here.
+ */
+function HostedConnect({ project, tenant }: { project: Project; tenant: string }) {
+  const { url, error } = useTenantEndpoint(tenant, project.slug);
+  return (
+    <div className="space-y-6">
+      <p className="max-w-prose text-sm text-muted-foreground">
+        AI clients connect to the tenant's endpoint. They sign in as one of the tenant's people, or use one of the
+        tenant's access keys.
+      </p>
+      {error ? (
+        <Alert variant="destructive">
+          <TriangleAlertIcon />
+          <AlertTitle>Couldn't load the endpoint</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : url === null ? (
+        <Skeleton className="h-10 w-full" />
+      ) : (
+        <div className="grid gap-6 xl:grid-cols-2">
+          <section className="min-w-0 space-y-2">
+            <div>
+              <h3 className="text-sm font-medium">MCP endpoint</h3>
+              <p className="text-xs text-muted-foreground">Paste into any MCP client that speaks HTTP.</p>
+            </div>
+            <CopyBlock code={url} label="MCP endpoint" />
+          </section>
+          <section className="min-w-0 space-y-2">
+            <div>
+              <h3 className="text-sm font-medium">Claude Code (HTTP)</h3>
+              <p className="text-xs text-muted-foreground">Run in your terminal.</p>
+            </div>
+            <CopyBlock code={`claude mcp add --transport http ${project.slug} ${url}`} label="Claude Code (HTTP)" />
+          </section>
+        </div>
+      )}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <KeyRoundIcon className="size-4" /> Access keys
+          </CardTitle>
+          <CardDescription>
+            The tenant's access keys for this project are in the console, with the rest of its access settings.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline">
+            <a href={consoleHref.tenant(tenant)}>Open {tenant}'s access keys</a>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function SelfHostedConnect({ project, info, onSaved }: { project: Project; info: ServerInfo; onSaved: (p: Project) => void }) {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
   const loadKeys = useCallback(async () => setKeys(await api.listKeys(project.id)), [project.id]);
   useEffect(() => {

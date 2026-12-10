@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCanWrite } from "@/lib/permissions";
+import { useCanWrite, useFeatures } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import type { Improvement, LintReport, Project, Tool, ToolKind } from "@/types";
 
@@ -35,6 +35,8 @@ export function withParamDescriptions(kind: ToolKind, descs: Record<string, stri
 /** How well tools describe themselves to agents, with fixes. */
 export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
   const canWrite = useCanWrite(project.id);
+  // Hidden in operator mode: the key would be a tenant secret spent by the operator.
+  const { improveWithClaude } = useFeatures();
   const [report, setReport] = useState<LintReport | null>(null);
   const [keyRef, setKeyRef] = useState(project.settings.anthropic_key_ref ?? "");
   const [keyErr, setKeyErr] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
             agents can see.
           </CardDescription>
         </CardHeader>
+        {improveWithClaude && (
         <CardContent className="grid gap-1.5 sm:max-w-xl">
           <Label htmlFor="q-key">Improve with Claude (optional)</Label>
           <div className="flex gap-2">
@@ -124,6 +127,7 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
             </p>
           )}
         </CardContent>
+        )}
       </Card>
 
       {report.tools.length === 0 ? (
@@ -141,7 +145,7 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
                   <Badge variant={t.score >= 90 ? "secondary" : t.score >= 60 ? "outline" : "destructive"}>{t.score}</Badge>
                   {!t.enabled && <span className="text-xs text-muted-foreground">turned off</span>}
                   <span className="flex-1" />
-                  {report.improve_available && canWrite && t.findings.length > 0 && (
+                  {improveWithClaude && report.improve_available && canWrite && t.findings.length > 0 && (
                     <Button size="sm" variant="outline" onClick={() => void improve(t.id)} disabled={improving !== null}>
                       <SparklesIcon /> {improving === t.id ? "Asking Claude…" : "Improve with Claude"}
                     </Button>
@@ -199,7 +203,7 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
           })}
         </ul>
       )}
-      {!report.improve_available && report.tools.some((t) => t.findings.length > 0) && (
+      {improveWithClaude && !report.improve_available && report.tools.some((t) => t.findings.length > 0) && (
         <Alert>
           <AlertDescription>Fix tools in their editors, or add an Anthropic key reference above to get suggested wording.</AlertDescription>
         </Alert>

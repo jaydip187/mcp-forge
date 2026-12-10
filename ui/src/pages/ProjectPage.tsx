@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { AuditTab } from "@/pages/AuditTab";
 import { CallsTab } from "@/pages/CallsTab";
 import { AuthTab } from "@/pages/AuthTab";
-import { ConnectTab, mcpUrl } from "@/pages/ConnectTab";
+import { ConnectTab, mcpUrl, useTenantEndpoint } from "@/pages/ConnectTab";
 import { ContextTab } from "@/pages/ContextTab";
 import { QualityTab } from "@/pages/QualityTab";
 import { DatabasesTab } from "@/pages/DatabasesTab";
@@ -74,7 +74,11 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
     <div className="space-y-6">
       <PageHeader title={project.name} description="Agents connect to every visible tool in this project at one URL.">
         <div className="max-w-2xl">
-          <McpAddress url={mcpUrl(project.slug)} />
+          {info.tenant ? (
+            <TenantAddress tenant={info.tenant.slug} slug={project.slug} />
+          ) : (
+            <McpAddress url={mcpUrl(project.slug)} />
+          )}
         </div>
       </PageHeader>
 
@@ -127,4 +131,10 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
       </div>
     </div>
   );
+}
+
+/** Operator mode: the project's URL on the tenant's own origin. */
+function TenantAddress({ tenant, slug }: { tenant: string; slug: string }) {
+  const { url } = useTenantEndpoint(tenant, slug);
+  return url ? <McpAddress url={url} /> : <Skeleton className="h-10 w-full" />;
 }

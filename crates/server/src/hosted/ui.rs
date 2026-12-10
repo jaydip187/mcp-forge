@@ -1,6 +1,8 @@
 //! The tenant portal (`{site}/`) and operator console (`{base}/console`)
 //! pages and their built assets, when `MCP_FORGE_UI` turns them on. Both
 //! are single pages with hash routing, so only these paths are served.
+//! The console is the mcp-forge app itself (`index.html`), marked so it
+//! starts in operator mode.
 
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, HOST};
@@ -33,8 +35,12 @@ fn host(headers: &HeaderMap) -> &str {
         .unwrap_or_default()
 }
 
-/// A built page with the site's path prefix filled in.
-fn page(file: &str, base: &str) -> Response {
+/// Tells the app (`index.html`) to start in operator mode.
+const OPERATOR_MARKER: &str = "<meta name=\"forge-mode\" content=\"operator\">";
+
+/// A built page with the site's path prefix filled in, and `head` added
+/// at the end of its `<head>`.
+fn page(file: &str, base: &str, head: &str) -> Response {
     let Some((body, _)) = assets::file(file) else {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -42,10 +48,15 @@ fn page(file: &str, base: &str) -> Response {
             "the web UI isn't built into this binary (npm --prefix ui run build)",
         );
     };
-    let html = String::from_utf8_lossy(&body).replace(
+    let mut html = String::from_utf8_lossy(&body).replace(
         "<meta name=\"forge-base\" content=\"\">",
         &format!("<meta name=\"forge-base\" content=\"{base}\">"),
     );
+    if !head.is_empty() {
+        if let Some(at) = html.find("</head>") {
+            html.insert_str(at, head);
+        }
+    }
     let mut r = assets::with_headers(
         html.into_bytes(),
         "text/html; charset=utf-8",
@@ -69,7 +80,7 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
                 _ => unreachable!(),
             };
             match super::mcp::active_tenant_on(&s, &slug, on_subdomain).await {
-                Ok(_) => page("portal.html", ""),
+                Ok(_) => page("portal.html", "", ""),
                 Err(r) => *r,
             }
         }
@@ -90,7 +101,7 @@ async fn portal_path(
         Resolved::Path(slug) if slug == tenant => {
             match super::mcp::active_tenant(&s, &slug).await {
                 // Slugs are [a-z0-9-], safe inside the attribute.
-                Ok(t) => page("portal.html", &format!("/t/{}", t.slug)),
+                Ok(t) => page("portal.html", &format!("/t/{}", t.slug), ""),
                 Err(r) => *r,
             }
         }
@@ -103,7 +114,7 @@ async fn console(State(s): State<HostedState>, headers: HeaderMap) -> Response {
         return not_found();
     }
     match resolve_tenant(host(&headers), "/console", &s.cfg.base_domain) {
-        Resolved::Base => page("console.html", ""),
+        Resolved::Base => page("index.html", "", OPERATOR_MARKER),
         _ => not_found(),
     }
 }

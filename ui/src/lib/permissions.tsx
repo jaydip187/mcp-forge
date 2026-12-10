@@ -2,6 +2,8 @@ import { createContext, useContext, type ReactNode } from "react";
 
 import type { Access, User } from "@/types";
 
+import { features, type Features } from "./nav";
+
 interface Permissions {
   user: User | null;
   /** Admins, and servers with sign-in off, can do everything. */
@@ -45,6 +47,11 @@ export function PermissionsProvider({
 
 export function usePermissions(): Permissions {
   return useContext(Ctx);
+}
+
+/** Which self-hosted-only features this mode shows (none in operator mode). */
+export function useFeatures(): Features {
+  return features(usePermissions().operator);
 }
 
 /** Whether the signed-in account may change the project. */

@@ -14,12 +14,13 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
-    // The self-hosted app, the hosted tenant portal and the operator console.
+    // The app (self-hosted builder, and the hosted operator console at
+    // {base}/console, which the server marks as operator mode) and the
+    // hosted tenant portal.
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, "index.html"),
         portal: path.resolve(__dirname, "portal.html"),
-        console: path.resolve(__dirname, "console.html"),
       },
     },
   },

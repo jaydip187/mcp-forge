@@ -45,7 +45,10 @@ function Nav({ items, active }: { items: ShellNav[]; active: string }) {
   );
 }
 
-/** The portal's and console's frame: sidebar, top bar, page. */
+/**
+ * The tenant portal's frame: sidebar, top bar, page. The operator console
+ * is the main app in operator mode and uses the builder's frame (App.tsx).
+ */
 export function Shell({
   title,
   logo,

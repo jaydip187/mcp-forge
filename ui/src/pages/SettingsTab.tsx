@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { splitTags } from "@/lib/toolForm";
-import { usePermissions } from "@/lib/permissions";
+import { useFeatures, usePermissions } from "@/lib/permissions";
 import { fieldError, useProjects } from "@/lib/projects";
 import { href, navigate } from "@/lib/router";
 import type { Project, ProjectPerson, ProjectSettings } from "@/types";
@@ -20,6 +20,8 @@ import type { Project, ProjectPerson, ProjectSettings } from "@/types";
 export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
   const { reload } = useProjects();
   const { isAdmin } = usePermissions();
+  // Operator mode: no approvals or People here, and the slug is the tenant's live MCP URL.
+  const { approvals, users, slugChange } = useFeatures();
   const [name, setName] = useState(project.name);
   const [slug, setSlug] = useState(project.slug);
   const [err, setErr] = useState<unknown>(null);
@@ -66,7 +68,8 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="s-slug">Slug</Label>
-              <Input id="s-slug" value={slug} onChange={(e) => setSlug(e.target.value)} className="font-mono" aria-invalid={!!fieldError(err, "slug")} />
+              <Input id="s-slug" value={slug} onChange={(e) => setSlug(e.target.value)} className="font-mono" aria-invalid={!!fieldError(err, "slug")} disabled={!slugChange} />
+              {!slugChange && <p className="text-xs text-muted-foreground">Hosted projects keep their slug: it is part of the tenant's live MCP URL.</p>}
               {fieldError(err, "slug") && <p className="text-xs text-destructive">{fieldError(err, "slug")}</p>}
             </div>
             <Button type="submit" className="w-fit" disabled={name === project.name && slug === project.slug}>
@@ -82,11 +85,11 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
 
       <CallLogCard project={project} onSaved={onSaved} />
 
-      <ApprovalsCard project={project} onSaved={onSaved} />
+      {approvals && <ApprovalsCard project={project} onSaved={onSaved} />}
 
       <BundleCard project={project} onImported={reload} />
 
-      <PeopleCard project={project} />
+      {users && <PeopleCard project={project} />}
 
       {isAdmin && (
       <Card className="border-destructive/40">

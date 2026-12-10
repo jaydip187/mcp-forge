@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFeatures } from "@/lib/permissions";
 import { fieldError } from "@/lib/projects";
 import type { AuthConfig, AuthConfigInput, AuthKind, OAuthClientAuth, OAuthStatus } from "@/types";
 
@@ -50,12 +51,14 @@ export function AuthTab({ projectId }: { projectId: string }) {
   const [oauth, setOauth] = useState<OAuthStatus[]>([]);
   const [editing, setEditing] = useState<AuthConfig | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // Operator mode: operators aren't the tenant's people, so no upstream sign-in.
+  const { connectAsPerson } = useFeatures();
 
   const load = useCallback(async () => {
-    const [list, status] = await Promise.all([api.listAuth(projectId), api.oauthStatus(projectId)]);
+    const [list, status] = await Promise.all([api.listAuth(projectId), connectAsPerson ? api.oauthStatus(projectId) : []]);
     setConfigs(list);
     setOauth(status);
-  }, [projectId]);
+  }, [projectId, connectAsPerson]);
 
   async function connect(c: AuthConfig) {
     try {
@@ -121,11 +124,11 @@ export function AuthTab({ projectId }: { projectId: string }) {
                 <p className="font-medium">{c.name}</p>
                 <p className="text-sm text-muted-foreground">{describeAuth(c.kind)}</p>
                 <p className="font-mono text-xs text-muted-foreground">{c.secret_ref}</p>
-                {c.kind.type === "oauth2_authorization_code" && (
+                {connectAsPerson && c.kind.type === "oauth2_authorization_code" && (
                   <ConnectionLine status={oauth.find((o) => o.auth_config_id === c.id)} />
                 )}
               </div>
-              {c.kind.type === "oauth2_authorization_code" && confirmDelete !== c.id && (
+              {connectAsPerson && c.kind.type === "oauth2_authorization_code" && confirmDelete !== c.id && (
                 <div className="flex gap-2">
                   {oauth.some((o) => o.auth_config_id === c.id) ? (
                     <>

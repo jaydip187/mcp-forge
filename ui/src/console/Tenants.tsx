@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { consoleHref } from "@/lib/nav";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { Badge } from "@/components/ui/badge";
@@ -1420,16 +1421,22 @@ export function TenantPage({
             back={{ href: "#/tenants", label: "Tenants" }}
             description={`${tenant.slug} · ${tenant.status}`}
             actions={
-              tenant.status === "active" ? (
-                <Button
-                  variant="outline"
-                  onClick={() => act(`${base}/suspend`)}
-                >
-                  Suspend
+              <>
+                {/* The tenant's projects in the full builder. */}
+                <Button asChild>
+                  <a href={consoleHref.builder(tenant.slug)}>Open builder</a>
                 </Button>
-              ) : tenant.status === "suspended" ? (
-                <Button onClick={() => act(`${base}/resume`)}>Resume</Button>
-              ) : null
+                {tenant.status === "active" ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => act(`${base}/suspend`)}
+                  >
+                    Suspend
+                  </Button>
+                ) : tenant.status === "suspended" ? (
+                  <Button onClick={() => act(`${base}/resume`)}>Resume</Button>
+                ) : null}
+              </>
             }
           />
           <section className="space-y-2">
