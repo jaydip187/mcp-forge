@@ -43,13 +43,7 @@ import type {
   ToolInput,
   User,
 } from "./types";
-
-/**
- * Sent on every call. The server rejects state-changing requests without it,
- * so other sites can't forge them with the session cookie (custom headers
- * need a CORS preflight, which the server never grants).
- */
-const CSRF_HEADER = "X-Mcp-Forge";
+import { apiUrl, authHeaders, getTarget, OPERATOR_TOKEN_KEY, type Target } from "./lib/target";
 
 export class ApiError extends Error {
   constructor(
@@ -57,6 +51,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fields: FieldError[] = [],
+    /** On a 429: how long until the limit lets the next call through. */
+    readonly retryAfterSecs: number | null = null,
   ) {
     super(message);
   }
@@ -68,17 +64,34 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
+/** A 401: an operator token the API refused is dropped from the tab. */
+function unauthorized(target: Target) {
+  if (target.kind === "operator" && typeof sessionStorage !== "undefined") sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+  onUnauthorized();
+}
+
+/** Seconds from the error body, else the `Retry-After` header. */
+function retryAfter(resp: Response, fromBody: number | undefined): number | null {
+  if (typeof fromBody === "number") return fromBody;
+  const h = Number(resp.headers.get("Retry-After"));
+  return Number.isFinite(h) && h > 0 ? h : null;
+}
+
+/** The common part of every call: the current target's URL and auth. */
+function send(target: Target, method: string, path: string, headers: Record<string, string>, body?: string) {
+  const a = authHeaders(target);
+  return fetch(apiUrl(target, path), { method, headers: { ...headers, ...a.headers }, credentials: a.credentials, body });
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json", [CSRF_HEADER]: "1" };
+  // Sign-in calls are the local server's own; they never go to a tenant.
+  const target: Target = path.startsWith("/auth/") ? { kind: "self" } : getTarget();
+  const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let resp: Response;
   try {
-    resp = await fetch(`/api${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    resp = await send(target, method, path, headers, body === undefined ? undefined : JSON.stringify(body));
   } catch {
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
@@ -91,13 +104,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     data = null;
   }
   if (!resp.ok) {
-    const err = (data as { error?: { code?: string; message?: string; fields?: FieldError[] } } | null)?.error;
-    if (resp.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
+    const err = (
+      data as { error?: { code?: string; message?: string; fields?: FieldError[]; retry_after_secs?: number } } | null
+    )?.error;
+    if (resp.status === 401 && !path.startsWith("/auth/")) unauthorized(target);
     throw new ApiError(
       resp.status,
       err?.code ?? "http_error",
       err?.message ?? `The server answered ${resp.status}.`,
       err?.fields ?? [],
+      resp.status === 429 ? retryAfter(resp, err?.retry_after_secs) : null,
     );
   }
   return data as T;
@@ -105,8 +121,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 /** Like `request`, for endpoints that answer with plain text (YAML export). */
 async function requestText(method: string, path: string): Promise<string> {
-  const resp = await fetch(`/api${path}`, { method, headers: { [CSRF_HEADER]: "1" } });
-  if (resp.status === 401) onUnauthorized();
+  const target = getTarget();
+  const resp = await send(target, method, path, {});
+  if (resp.status === 401) unauthorized(target);
   if (!resp.ok) throw new ApiError(resp.status, "http_error", `The server answered ${resp.status}.`);
   return resp.text();
 }
@@ -140,7 +157,38 @@ export const auth = {
     request<void>("POST", "/auth/password", input),
 };
 
+/** Who the operator token in this tab belongs to, and what it may do. */
+export interface Whoami {
+  name: string;
+  token_id: string;
+  scopes: string[];
+}
+
+export const operator = {
+  /** Not under a tenant, so it takes the operator auth directly. */
+  whoami: async (): Promise<Whoami> => {
+    const a = authHeaders({ kind: "operator", tenant: "" });
+    let resp: Response;
+    try {
+      resp = await fetch("/operator/v1/whoami", { headers: { Accept: "application/json", ...a.headers }, credentials: a.credentials });
+    } catch {
+      throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
+    }
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+      if (resp.status === 401) unauthorized({ kind: "operator", tenant: "" });
+      throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`);
+    }
+    return data as Whoami;
+  },
+};
+
+/** Operators may change a tenant's projects only with `projects:write`. */
+export const canWriteFrom = (w: Whoami) => w.scopes.includes("projects:write");
+
 export const api = {
+  /** Self-hosted `/api/info`, or the tenant's hosted info in operator mode. */
   info: () => request<ServerInfo>("GET", "/info"),
 
   listProjects: () => request<Project[]>("GET", "/projects"),

@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 
-/** Hash routes, so the server never needs an SPA fallback. */
-export type Route =
+import { hashPrefix } from "./target";
+
+/**
+ * Hash routes, so the server never needs an SPA fallback. In operator mode
+ * they carry the tenant: `#/t/{slug}/p/{id}/tools`.
+ */
+export type Route = Page & { tenant?: string };
+
+type Page =
   | { name: "home" }
   | { name: "approvals" }
   | { name: "consent"; requestId: string }
@@ -18,6 +25,14 @@ const TABS: ProjectTab[] = ["tools", "specs", "auth", "databases", "context", "q
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "t" && parts[1]) {
+    const tenant = parts[1];
+    return { ...parsePage(parts.slice(2)), tenant };
+  }
+  return parsePage(parts);
+}
+
+function parsePage(parts: string[]): Page {
   const [a, pid, b, tid, c] = parts;
   if (a === "approvals") return { name: "approvals" };
   if (a === "users") return { name: "users" };
@@ -39,16 +54,18 @@ export function parseRoute(hash: string): Route {
   return { name: "home" };
 }
 
+/** Links within the current target (a tenant's routes in operator mode). */
 export const href = {
-  home: () => "#/",
-  approvals: () => "#/approvals",
-  users: () => "#/users",
+  home: () => `${hashPrefix()}/`,
+  approvals: () => `${hashPrefix()}/approvals`,
+  users: () => `${hashPrefix()}/users`,
   project: (pid: string, tab: ProjectTab = "tools") =>
-    tab === "tools" ? `#/p/${encodeURIComponent(pid)}` : `#/p/${encodeURIComponent(pid)}/${tab}`,
+    tab === "tools" ? `${hashPrefix()}/p/${encodeURIComponent(pid)}` : `${hashPrefix()}/p/${encodeURIComponent(pid)}/${tab}`,
   tool: (pid: string, tid: string | null, kind: ToolEditorKind = "http") =>
-    `#/p/${encodeURIComponent(pid)}/tools/${tid ?? (kind === "http" ? "new" : `new-${kind}`)}`,
-  import: (pid: string) => `#/p/${encodeURIComponent(pid)}/import`,
-  reimport: (pid: string, sid: string) => `#/p/${encodeURIComponent(pid)}/specs/${encodeURIComponent(sid)}/reimport`,
+    `${hashPrefix()}/p/${encodeURIComponent(pid)}/tools/${tid ?? (kind === "http" ? "new" : `new-${kind}`)}`,
+  import: (pid: string) => `${hashPrefix()}/p/${encodeURIComponent(pid)}/import`,
+  reimport: (pid: string, sid: string) =>
+    `${hashPrefix()}/p/${encodeURIComponent(pid)}/specs/${encodeURIComponent(sid)}/reimport`,
 };
 
 export function navigate(to: string) {

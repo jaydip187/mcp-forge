@@ -53,7 +53,13 @@ export function TestConsole({ projectId, toolId, version, dirty }: { projectId: 
     try {
       setRun(await api.testTool(projectId, toolId, args));
     } catch (err) {
-      setFailure(err instanceof ApiError ? err.message : String(err));
+      setFailure(
+        err instanceof ApiError && err.status === 429
+          ? `Tenant limit reached — try again in ${err.retryAfterSecs ?? 1} s`
+          : err instanceof ApiError
+            ? err.message
+            : String(err),
+      );
     } finally {
       setBusy(false);
     }

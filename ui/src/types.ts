@@ -464,9 +464,15 @@ export interface ProjectPerson {
 
 export interface ServerInfo {
   version: string;
-  exe: string | null;
-  data_dir: string | null;
+  /** Absent from a tenant's hosted info. */
+  exe?: string | null;
+  data_dir?: string | null;
   auth_required: boolean;
+  /** Set only by a tenant's builder API under the operator API. */
+  mode?: "hosted";
+  tenant?: { id: string; slug: string; status: string };
+  operator?: { name: string | null; token_id: string | null };
+  can_write?: boolean;
 }
 
 export interface ImportOperation {

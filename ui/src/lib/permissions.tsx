@@ -8,25 +8,37 @@ interface Permissions {
   isAdmin: boolean;
   /** `write`, `read`, or null (no access) for a project. */
   access: (projectId: string) => Access | null;
+  /** Signed in with an operator token, working on a tenant's projects. */
+  operator: boolean;
 }
 
-const Ctx = createContext<Permissions>({ user: null, isAdmin: true, access: () => "write" });
+const Ctx = createContext<Permissions>({ user: null, isAdmin: true, access: () => "write", operator: false });
 
-/** What the signed-in account may do. The server enforces it; this only hides what it would refuse. */
+/**
+ * What the signed-in account may do. The server enforces it; this only hides
+ * what it would refuse. In operator mode the answer comes from `whoami`
+ * (`operatorCanWrite`: the token has `projects:write`), not from a user.
+ */
 export function PermissionsProvider({
   user,
   access,
+  operatorCanWrite,
   children,
 }: {
   user: User | null;
   access: Record<string, Access> | null;
+  operatorCanWrite?: boolean;
   children: ReactNode;
 }) {
-  const isAdmin = !user || user.role === "admin";
+  const operator = operatorCanWrite !== undefined;
+  const isAdmin = operator ? operatorCanWrite : !user || user.role === "admin";
   const value: Permissions = {
     user,
     isAdmin,
-    access: (pid) => (isAdmin ? "write" : (access?.[pid] ?? null)),
+    access: operator
+      ? () => (operatorCanWrite ? "write" : "read")
+      : (pid) => (isAdmin ? "write" : (access?.[pid] ?? null)),
+    operator,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

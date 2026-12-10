@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronRightIcon, LayoutGridIcon, PlusIcon, ShieldCheckIcon, UsersIcon } from "lucide-react";
+import { ChevronRightIcon, LayoutGridIcon, Loader2Icon, LogOutIcon, PlusIcon, ShieldCheckIcon, UsersIcon } from "lucide-react";
 
-import { api, ApiError, auth, setUnauthorizedHandler } from "@/api";
+import { api, ApiError, auth, canWriteFrom, operator, setUnauthorizedHandler, type Whoami } from "@/api";
+import { AuthLayout } from "@/components/AuthLayout";
+import { Field } from "@/components/FormSection";
+import { PasswordInput } from "@/components/PasswordInput";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
@@ -31,7 +37,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
-import { href, useRoute, type ProjectTab, type Route } from "@/lib/router";
+import { href, navigate, useRoute, type ProjectTab, type Route } from "@/lib/router";
+import { isOperatorMode, OPERATOR_TOKEN_KEY, setTarget } from "@/lib/target";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { ConsentPage } from "@/pages/ConsentPage";
@@ -57,6 +64,11 @@ type Gate =
   | { state: "down"; message: string };
 
 export default function App() {
+  const [operatorMode] = useState(isOperatorMode);
+  return operatorMode ? <OperatorApp /> : <SelfHostedApp />;
+}
+
+function SelfHostedApp() {
   const [gate, setGate] = useState<Gate>({ state: "checking" });
 
   async function check() {
@@ -82,14 +94,7 @@ export default function App() {
     <TooltipProvider>
       {gate.state === "setup" && <Setup onSignedIn={() => void check()} />}
       {gate.state === "login" && <Login onSignedIn={() => void check()} />}
-      {gate.state === "down" && (
-        <main className="grid min-h-svh place-items-center p-6 text-center">
-          <div className="max-w-md space-y-2">
-            <h1 className="text-lg font-semibold">The mcp-forge server isn't answering</h1>
-            <p className="text-sm text-muted-foreground">{gate.message}</p>
-          </div>
-        </main>
-      )}
+      {gate.state === "down" && <Down message={gate.message} />}
       {gate.state === "ready" && (
         <PermissionsProvider user={gate.user} access={gate.access}>
           <ProjectsProvider>
@@ -101,6 +106,166 @@ export default function App() {
       )}
       <Toaster position="bottom-right" />
     </TooltipProvider>
+  );
+}
+
+function Down({ message }: { message: string }) {
+  return (
+    <main className="grid min-h-svh place-items-center p-6 text-center">
+      <div className="max-w-md space-y-2">
+        <h1 className="text-lg font-semibold">The mcp-forge server isn't answering</h1>
+        <p className="text-sm text-muted-foreground">{message}</p>
+      </div>
+    </main>
+  );
+}
+
+type OperatorGate =
+  | { state: "checking" }
+  | { state: "token" }
+  | { state: "ready"; who: Whoami }
+  | { state: "down"; message: string };
+
+/**
+ * Operator mode: no `/api/info` or `/auth/status`. `whoami` says who the
+ * token is and whether it may write; opening a tenant (`#/t/{slug}/...`)
+ * points every builder call at that tenant's builder API.
+ */
+function OperatorApp() {
+  const [gate, setGate] = useState<OperatorGate>(() =>
+    sessionStorage.getItem(OPERATOR_TOKEN_KEY) ? { state: "checking" } : { state: "token" },
+  );
+
+  async function check() {
+    try {
+      setGate({ state: "ready", who: await operator.whoami() });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setGate({ state: "token" });
+      else setGate({ state: "down", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setGate({ state: "token" }));
+    if (sessionStorage.getItem(OPERATOR_TOKEN_KEY)) void check();
+  }, []);
+
+  const forget = () => {
+    sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+    setGate({ state: "token" });
+  };
+
+  return (
+    <TooltipProvider>
+      {gate.state === "checking" && <Loading />}
+      {gate.state === "token" && (
+        <OperatorSignIn
+          onToken={(t) => {
+            sessionStorage.setItem(OPERATOR_TOKEN_KEY, t.trim());
+            setGate({ state: "checking" });
+            void check();
+          }}
+        />
+      )}
+      {gate.state === "down" && <Down message={gate.message} />}
+      {gate.state === "ready" && <OperatorTenant who={gate.who} onForget={forget} />}
+      <Toaster position="bottom-right" />
+    </TooltipProvider>
+  );
+}
+
+function Loading() {
+  return (
+    <main className="grid min-h-svh place-items-center p-6" aria-busy="true">
+      <Loader2Icon className="size-6 animate-spin text-muted-foreground" aria-label="Loading" />
+    </main>
+  );
+}
+
+/** The builder for the tenant in the hash, loaded through its builder API. */
+function OperatorTenant({ who, onForget }: { who: Whoami; onForget: () => void }) {
+  const route = useRoute();
+  const tenant = route.tenant ?? null;
+  // Set while rendering, so the pages' first calls already go to this tenant.
+  setTarget(tenant ? { kind: "operator", tenant } : { kind: "self" });
+  const [info, setInfo] = useState<{ tenant: string; info: ServerInfo } | { tenant: string; error: string } | null>(null);
+
+  useEffect(() => {
+    if (!tenant) return;
+    let live = true;
+    api.info().then(
+      (i) => live && setInfo({ tenant, info: i }),
+      (e) => live && setInfo({ tenant, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tenant]);
+
+  if (!tenant) return <PickTenant who={who} onForget={onForget} />;
+  if (!info || info.tenant !== tenant) return <Loading />;
+  if ("error" in info) return <Down message={info.error} />;
+  return (
+    <PermissionsProvider key={tenant} user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
+      <ProjectsProvider>
+        <ApprovalsProvider>
+          <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} />
+        </ApprovalsProvider>
+      </ProjectsProvider>
+    </PermissionsProvider>
+  );
+}
+
+function OperatorSignIn({ onToken }: { onToken: (t: string) => void }) {
+  const [token, setToken] = useState("");
+  return (
+    <AuthLayout title="Operator sign-in" description="Paste an operator token. It's kept in this tab only and forgotten when you close it.">
+      <form
+        className="grid gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onToken(token);
+        }}
+      >
+        <Field id="op-token" label="Operator token">
+          <PasswordInput id="op-token" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} autoFocus required />
+        </Field>
+        <Button type="submit" size="lg" disabled={!token.trim()}>
+          Sign in
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+/** Operator mode with no tenant open yet. The console pages join the app later. */
+function PickTenant({ who, onForget }: { who: Whoami; onForget: () => void }) {
+  const [slug, setSlug] = useState("");
+  return (
+    <AuthLayout title="Open a tenant" description={`Signed in as ${who.name}. Enter the tenant to build for.`}>
+      <form
+        className="grid gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          navigate(`#/t/${encodeURIComponent(slug.trim())}/`);
+        }}
+      >
+        <Field id="tenant-slug" label="Tenant">
+          <Input id="tenant-slug" autoCapitalize="none" spellCheck={false} value={slug} onChange={(e) => setSlug(e.target.value)} autoFocus required />
+        </Field>
+        {!canWriteFrom(who) && (
+          <Alert>
+            <AlertDescription>This token can look but not change anything (no projects:write scope).</AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" size="lg" disabled={!slug.trim()}>
+          Open
+        </Button>
+        <Button type="button" variant="ghost" onClick={onForget}>
+          <LogOutIcon /> Forget token
+        </Button>
+      </form>
+    </AuthLayout>
   );
 }
 
@@ -117,13 +282,30 @@ const SECTION: Record<ProjectTab, string> = {
   settings: "Settings",
 };
 
-function Shell({ info, user, onSignedOut }: { info: ServerInfo; user: User | null; onSignedOut: () => void }) {
+function Shell({
+  info,
+  user,
+  onSignedOut,
+  operator,
+}: {
+  info: ServerInfo;
+  user: User | null;
+  onSignedOut: () => void;
+  operator?: Whoami;
+}) {
   const route = useRoute();
   const activeProject = "projectId" in route ? route.projectId : null;
 
   return (
     <SidebarProvider>
-      <AppSidebar activeProject={activeProject} version={info.version} user={user} onSignedOut={onSignedOut} />
+      <AppSidebar
+        activeProject={activeProject}
+        version={info.version}
+        user={user}
+        onSignedOut={onSignedOut}
+        operator={operator}
+        tenant={info.tenant?.slug}
+      />
       <SidebarInset className="relative isolate min-w-0">
         <div aria-hidden="true" className="ribbons top">
           <i />
@@ -276,11 +458,15 @@ function AppSidebar({
   version,
   user,
   onSignedOut,
+  operator,
+  tenant,
 }: {
   activeProject: string | null;
   version: string;
   user: User | null;
   onSignedOut: () => void;
+  operator?: Whoami;
+  tenant?: string;
 }) {
   const { projects } = useProjects();
   const { pending } = useApprovals();
@@ -325,7 +511,7 @@ function AppSidebar({
                 </SidebarMenuBadge>
               )}
             </SidebarMenuItem>
-            {isAdmin && (
+            {isAdmin && !operator && (
               <SidebarMenuItem>
                 <SidebarMenuButton asChild isActive={route.name === "users"}>
                   <a href={href.users()} onClick={close}>
@@ -380,7 +566,18 @@ function AppSidebar({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
-        {user ? (
+        {operator ? (
+          <div className="grid gap-1 px-2 text-xs text-muted-foreground">
+            <p className="truncate">
+              <span className="font-medium text-foreground">{operator.name}</span>
+              {tenant && <> on {tenant}</>}
+            </p>
+            <p>Version {version}</p>
+            <Button type="button" variant="ghost" size="sm" className="justify-start px-0" onClick={onSignedOut}>
+              <LogOutIcon /> Forget token
+            </Button>
+          </div>
+        ) : user ? (
           <UserMenu user={user} version={version} onSignedOut={onSignedOut} />
         ) : (
           <p className="px-2 text-xs text-muted-foreground">Version {version}</p>
