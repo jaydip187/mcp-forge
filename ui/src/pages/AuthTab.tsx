@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useFeatures } from "@/lib/permissions";
+import { useFeatures, usePermissions } from "@/lib/permissions";
 import { fieldError } from "@/lib/projects";
 import type { AuthConfig, AuthConfigInput, AuthKind, OAuthClientAuth, OAuthStatus } from "@/types";
 
@@ -44,7 +44,13 @@ export function describeAuth(kind: AuthKind): string {
   }
 }
 
-const EMPTY: AuthConfigInput = { name: "", kind: { type: "bearer" }, secret_ref: "env:" };
+/**
+ * A new auth config. Hosted tenants only take `sealed:` references (the
+ * tenant's secrets), so operator mode starts there; self-hosted starts at `env:`.
+ */
+export function emptyAuth(operator: boolean): AuthConfigInput {
+  return { name: "", kind: { type: "bearer" }, secret_ref: operator ? "sealed:" : "env:" };
+}
 
 export function AuthTab({ projectId }: { projectId: string }) {
   const [configs, setConfigs] = useState<AuthConfig[] | null>(null);
@@ -224,7 +230,8 @@ function AuthForm({
   onDone: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<AuthConfigInput>(existing ?? EMPTY);
+  const { operator } = usePermissions();
+  const [draft, setDraft] = useState<AuthConfigInput>(() => existing ?? emptyAuth(operator));
   const [scopesText, setScopesText] = useState(() => ("scopes" in draft.kind ? draft.kind.scopes.join(" ") : ""));
   const [err, setErr] = useState<unknown>(null);
 
@@ -331,11 +338,17 @@ function AuthForm({
             <Label htmlFor="a-ref">
               {k.type === "basic" ? "Password reference" : "scopes" in k ? "Client secret reference" : "Secret reference"}
             </Label>
-            <Input id="a-ref" className="font-mono" value={draft.secret_ref} onChange={(e) => setDraft({ ...draft, secret_ref: e.target.value })} placeholder="env:GITHUB_TOKEN" spellCheck={false} autoComplete="off" />
+            <Input id="a-ref" className="font-mono" value={draft.secret_ref} onChange={(e) => setDraft({ ...draft, secret_ref: e.target.value })} placeholder={operator ? "sealed:GITHUB_TOKEN" : "env:GITHUB_TOKEN"} spellCheck={false} autoComplete="off" />
+            {operator ? (
+              <p className="text-xs text-muted-foreground">
+                <code>sealed:NAME</code> reads the tenant's secret <code>NAME</code>.
+              </p>
+            ) : (
             <p className="text-xs text-muted-foreground">
               <code>env:NAME</code> reads an environment variable of the mcp-forge process. <code>keyring:NAME</code> reads
               your OS keychain (service <code>mcp-forge</code>, account <code>NAME</code>).
             </p>
+            )}
           </div>
         </>
       ),

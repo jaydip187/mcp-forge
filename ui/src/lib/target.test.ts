@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { parseRoute, href } from "./router";
-import { apiUrl, authHeaders, OPERATOR_TOKEN_KEY, setTarget, type Target } from "./target";
+import { apiUrl, authHeaders, OPERATOR_TOKEN_KEY, operatorModeFrom, setTarget, type Target } from "./target";
+import { operatorCanWrite } from "../api";
+import { emptyAuth } from "../pages/AuthTab";
 
 function memoryStore(init: Record<string, string> = {}) {
   const m = new Map<string, string>(Object.entries(init));
@@ -56,5 +58,30 @@ describe("api target", () => {
     setTarget(SELF);
     expect(href.project("p1", "audit")).toBe("#/p/p1/audit");
     expect(href.home()).toBe("#/");
+  });
+
+  it("typed_tenant_hash_on_self_hosted_stays_self", () => {
+    // A self-hosted page has no operator meta: a typed `#/t/...` changes nothing.
+    expect(operatorModeFrom(null, "#/t/anything", false)).toBe(false);
+    expect(operatorModeFrom("self", "#/t/anything/p/p1/tools", false)).toBe(false);
+    // Only the server's marker turns operator mode on.
+    expect(operatorModeFrom("operator", "#/", false)).toBe(true);
+    // The Vite dev server serves no marker, so there the hash still counts.
+    expect(operatorModeFrom(null, "#/t/acme", true)).toBe(true);
+    expect(operatorModeFrom(null, "#/", true)).toBe(false);
+  });
+
+  it("suspended_tenant_is_read_only", () => {
+    const who = { name: "op", token_id: "t1", scopes: ["tenants:read", "projects:write"] };
+    expect(operatorCanWrite(who, { version: "1", auth_required: true, can_write: true })).toBe(true);
+    // The tenant's info says no (suspended or being deleted): read-only.
+    expect(operatorCanWrite(who, { version: "1", auth_required: true, can_write: false })).toBe(false);
+    // No projects:write: read-only whatever the tenant says.
+    expect(operatorCanWrite({ ...who, scopes: ["tenants:read"] }, { version: "1", auth_required: true, can_write: true })).toBe(false);
+  });
+
+  it("operator_auth_form_starts_sealed", () => {
+    expect(emptyAuth(true).secret_ref).toBe("sealed:");
+    expect(emptyAuth(false).secret_ref).toBe("env:");
   });
 });

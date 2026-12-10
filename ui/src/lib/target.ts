@@ -71,13 +71,19 @@ export function authHeaders(
 }
 
 /**
- * Operator mode: the server marked the page (`<meta name="forge-mode"
- * content="operator">`), or the hash names a tenant (`#/t/{slug}/...`).
+ * Operator mode only when the server marked the page (`<meta
+ * name="forge-mode" content="operator">`); a typed `#/t/...` on a
+ * self-hosted server changes nothing. The Vite dev server serves no marker,
+ * so there (`dev`) a hash naming a tenant also counts.
  */
+export function operatorModeFrom(meta: string | null | undefined, hash: string, dev: boolean): boolean {
+  return meta === "operator" || (dev && /^#\/t\/[^/]/.test(hash));
+}
+
 export function isOperatorMode(): boolean {
   if (typeof document === "undefined") return false;
-  const meta = document.querySelector('meta[name="forge-mode"]');
-  return meta?.getAttribute("content") === "operator" || /^#\/t\/[^/]/.test(window.location.hash);
+  const meta = document.querySelector('meta[name="forge-mode"]')?.getAttribute("content");
+  return operatorModeFrom(meta, window.location.hash, import.meta.env.DEV);
 }
 
 /** The hash prefix for links: `#/t/{slug}` for a tenant, `#` self-hosted. */

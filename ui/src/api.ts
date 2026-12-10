@@ -214,6 +214,13 @@ export const operator = {
 /** Operators may change a tenant's projects only with `projects:write`. */
 export const canWriteFrom = (w: Whoami) => w.scopes.includes("projects:write");
 
+/**
+ * Whether an operator may change this tenant's projects: the token has
+ * `projects:write` and the tenant takes writes (its hosted info says
+ * `can_write: false` while it is suspended or being deleted).
+ */
+export const operatorCanWrite = (w: Whoami, info: ServerInfo) => canWriteFrom(w) && info.can_write !== false;
+
 export const api = {
   /** Self-hosted `/api/info`, or the tenant's hosted info in operator mode. */
   info: () => request<ServerInfo>("GET", "/info"),

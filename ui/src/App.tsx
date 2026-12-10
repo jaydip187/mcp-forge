@@ -12,7 +12,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 
-import { api, ApiError, auth, canWriteFrom, operator, setUnauthorizedHandler, type Whoami } from "@/api";
+import { api, ApiError, auth, canWriteFrom, operator, operatorCanWrite, setUnauthorizedHandler, type Whoami } from "@/api";
 import { AuthLayout } from "@/components/AuthLayout";
 import { Field } from "@/components/FormSection";
 import { PasswordInput } from "@/components/PasswordInput";
@@ -273,8 +273,9 @@ function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami
       </Down>
     );
   // No Approvals here: hosted has no people waiting to approve calls.
+  // A suspended or deleting tenant takes no writes: read-only.
   return (
-    <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
+    <PermissionsProvider user={null} access={null} operatorCanWrite={operatorCanWrite(who, info.info)}>
       <ProjectsProvider>
         <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} tenant={tenant} />
       </ProjectsProvider>
@@ -620,7 +621,7 @@ function AppSidebar({
               <span className="font-medium text-foreground">{operator.name}</span>
               {tenant && <> on {tenant}</>}
             </p>
-            {!canWriteFrom(operator) && <p>Read only (no projects:write)</p>}
+            {!canWriteFrom(operator) ? <p>Read only (no projects:write)</p> : !isAdmin && <p>Read only (tenant not active)</p>}
             {version && <p>Version {version}</p>}
             <Button type="button" variant="ghost" size="sm" className="justify-start px-0" onClick={onSignedOut}>
               <LogOutIcon /> Forget token
