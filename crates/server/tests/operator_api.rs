@@ -244,6 +244,59 @@ async fn bootstrap_token_creates_scoped_token() {
 }
 
 #[tokio::test]
+async fn whoami_returns_name_and_scopes_without_secret() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let name = format!("who-{}", Uuid::new_v4().simple());
+    let t = h
+        .ok(
+            Method::POST,
+            "/tokens",
+            json!({ "name": name, "scopes": ["tenants:read", "calls:read"] }),
+        )
+        .await;
+    let token = t["token"].as_str().unwrap();
+    let (s, v) = h.api(Method::GET, "/whoami", token, Value::Null).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["name"], name);
+    assert_eq!(v["token_id"], t["id"]);
+    assert_eq!(v["scopes"], json!(["calls:read", "tenants:read"]));
+    assert!(!v.to_string().contains(token), "{v}");
+    assert!(v.get("token").is_none(), "{v}");
+    let (s, _) = h.api(Method::GET, "/whoami", "nope", Value::Null).await;
+    assert_eq!(s, 401);
+    let b = h.ok(Method::GET, "/whoami", Value::Null).await;
+    assert_eq!(b["name"], "bootstrap");
+    assert!(b["scopes"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("projects:write")));
+}
+
+#[tokio::test]
+async fn projects_write_scope_can_be_granted() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let t = h
+        .ok(
+            Method::POST,
+            "/tokens",
+            json!({
+                "name": format!("pw-{}", Uuid::new_v4().simple()),
+                "scopes": ["projects:write"]
+            }),
+        )
+        .await;
+    assert_eq!(t["scopes"], json!(["projects:write"]));
+    let token = t["token"].as_str().unwrap();
+    let (s, v) = h.api(Method::GET, "/whoami", token, Value::Null).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["scopes"], json!(["projects:write"]));
+}
+
+#[tokio::test]
 async fn tenant_lifecycle() {
     let Some(h) = Harness::start().await else {
         return;
@@ -671,6 +724,7 @@ async fn openapi_document_lists_every_route() {
     let paths = doc["paths"].as_object().unwrap();
     for (method, path) in [
         ("post", "/operator/v1/tokens"),
+        ("get", "/operator/v1/whoami"),
         ("post", "/operator/v1/tenants"),
         ("get", "/operator/v1/tenants"),
         ("get", "/operator/v1/tenants/{tenant}"),

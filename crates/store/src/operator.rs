@@ -34,6 +34,7 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "webhooks:write",
     "signing-keys:write",
     "credentials:write",
+    "projects:write",
 ];
 const SHOWN_CHARS: usize = 14;
 

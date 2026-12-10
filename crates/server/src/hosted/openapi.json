@@ -58,7 +58,8 @@
                         "secrets:write",
                         "keys:write",
                         "calls:read",
-                        "tokens:write"
+                        "tokens:write",
+                        "projects:write"
                       ]
                     }
                   },
@@ -69,6 +70,24 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/operator/v1/whoami": {
+      "get": {
+        "summary": "Who the calling token is (name, id, scopes; never the secret)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK: `{name, token_id, scopes}`"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

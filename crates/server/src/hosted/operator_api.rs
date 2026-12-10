@@ -28,6 +28,7 @@ const OPENAPI: &str = include_str!("openapi.json");
 pub fn router() -> Router<HostedState> {
     Router::new()
         .route("/openapi.json", get(openapi))
+        .route("/whoami", get(whoami))
         .route("/tokens", post(create_token))
         .route("/tenants", post(create_tenant).get(list_tenants))
         .route(
@@ -199,10 +200,20 @@ pub(crate) type OpResult<T> = Result<T, OpError>;
 pub struct Operator {
     /// `bootstrap` or the token's name (recorded as the creator).
     pub name: String,
+    /// The token's id (the nil id for the bootstrap token).
+    pub token_id: Uuid,
     scopes: Option<Vec<String>>,
 }
 
 impl Operator {
+    /// The scopes this caller holds (every scope for the bootstrap token).
+    pub(crate) fn scope_list(&self) -> Vec<String> {
+        match &self.scopes {
+            None => OPERATOR_SCOPES.iter().map(|s| (*s).to_owned()).collect(),
+            Some(s) => s.clone(),
+        }
+    }
+
     pub(crate) fn need(&self, scope: &'static str) -> OpResult<()> {
         match &self.scopes {
             None => Ok(()),
@@ -232,6 +243,7 @@ impl FromRequestParts<HostedState> for Operator {
                 if same_secret(boot.as_bytes(), token.as_bytes()) {
                     break 'found Self {
                         name: "bootstrap".into(),
+                        token_id: Uuid::nil(),
                         scopes: None,
                     };
                 }
@@ -239,6 +251,7 @@ impl FromRequestParts<HostedState> for Operator {
             match state.store.operator().find_operator_token(token).await? {
                 Some(t) => Self {
                     name: t.name,
+                    token_id: t.id,
                     scopes: Some(t.scopes),
                 },
                 None => return Err(OpError::Unauthorized),
@@ -246,7 +259,7 @@ impl FromRequestParts<HostedState> for Operator {
         };
         if let Some(actor) = parts.extensions.get::<super::people_api::AuditActor>() {
             if let Ok(mut a) = actor.0.lock() {
-                *a = Some(op.creator());
+                *a = Some((op.creator(), op.token_id));
             }
         }
         Ok(op)
@@ -265,6 +278,15 @@ pub(crate) async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
         Ok(id) => op.get_tenant(TenantId(id)).await?,
         Err(_) => op.tenant_by_slug(key).await?,
     })
+}
+
+/// Who the calling token is: name, id and scopes (never the secret).
+async fn whoami(op: Operator) -> Json<Value> {
+    Json(json!({
+        "name": op.name,
+        "token_id": op.token_id,
+        "scopes": op.scope_list(),
+    }))
 }
 
 async fn openapi(_op: Operator) -> Response {
@@ -396,8 +418,11 @@ async fn audit(
     action: &str,
     t: TenantId,
     target: &str,
-    details: Value,
+    mut details: Value,
 ) {
+    if let Some(o) = details.as_object_mut() {
+        o.insert("token_id".into(), json!(op.token_id));
+    }
     if let Err(e) = s
         .store
         .operator()
