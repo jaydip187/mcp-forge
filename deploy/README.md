@@ -91,7 +91,7 @@ BOOT=$MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN
 # A scoped operator token (mcpop_…), shown once.
 curl -s -X POST $API/tokens -H "Authorization: Bearer $BOOT" \
   -H 'content-type: application/json' \
-  -d '{"name":"ops","scopes":["tenants:read","tenants:write","secrets:write","keys:write","calls:read","templates:read","templates:write"]}'
+  -d '{"name":"ops","scopes":["tenants:read","tenants:write","secrets:write","keys:write","calls:read","templates:read","templates:write","projects:write"]}'
 TOKEN=mcpop_…
 
 # 1. A tenant.
@@ -350,6 +350,30 @@ forgotten when the tab closes or the API refuses it. The console lists tenants (
 resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
 publish, follow the rollout) and the audit log. It uses the same `/operator/v1` API, so the
 token's scopes still apply.
+
+The console is part of the mcp-forge app. Open a tenant and its projects open in the full
+builder (tools, test console, calls, audit), working on that tenant's projects. Reading needs
+`tenants:read` (call logs `calls:read`, a project's audit `audit:read`); every edit needs the
+new `projects:write` scope. `GET /operator/v1/whoami` returns the token's `name`, `token_id`
+and `scopes`, never the secret.
+
+### Operator builder API
+
+The builder's API is mirrored for each tenant at `/operator/v1/tenants/{tenant}/api/...`, with
+the same sub-paths as the self-hosted `/api`. It takes an operator bearer token only. Rules:
+
+- Writes are checked against the tenant's policy: secrets must be sealed references, auth and
+  token URLs must pass the egress allowlist, and capability flags apply. A violation is a 422
+  naming the field. A project's slug can't change (422 `slug`).
+- A suspended tenant is read-only: writes get 409.
+- Test runs count against the tenant's limits (429 with `Retry-After`), and private addresses
+  are blocked.
+- Every write is recorded in the operator audit log with the token's id and name, without
+  bodies or secrets.
+- Not available for tenants (404 `not_available_in_hosted_mode`): local file import, access
+  keys, connected apps and upstream OAuth on the Connect tab, and Improve with Claude. The
+  Users and Approvals pages are hidden. Tool approvals work only through clients that can ask
+  (elicitation); others are refused at once.
 
 Both are served with a strict content security policy (`default-src 'self'`,
 `frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts and the
