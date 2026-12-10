@@ -73,4 +73,13 @@ fn messages_tell_the_agent_what_happened() {
     assert!(not_approved_text(&timed_out, 300).contains("300 seconds"));
     assert!(Approvals::default().has_ui());
     assert!(!Approvals::without_ui().has_ui());
+    assert!(!Approvals::hosted().has_ui());
+    assert_eq!(
+        Approvals::without_ui().no_way_to_approve(),
+        NO_WAY_TO_APPROVE
+    );
+    assert_eq!(
+        Approvals::hosted().no_way_to_approve(),
+        NO_WAY_TO_APPROVE_HOSTED
+    );
 }

@@ -47,8 +47,10 @@ struct Entry {
 #[derive(Clone)]
 pub struct Approvals {
     inner: Arc<Mutex<HashMap<Uuid, Entry>>>,
-    /// Whether a web UI can answer (false in stdio mode).
+    /// Whether a web UI can answer (false in stdio and hosted mode).
     has_ui: bool,
+    /// What a client that can't ask is told when nobody else can answer.
+    no_way: &'static str,
 }
 
 impl Default for Approvals {
@@ -56,6 +58,7 @@ impl Default for Approvals {
         Self {
             inner: Arc::default(),
             has_ui: true,
+            no_way: NO_WAY_TO_APPROVE,
         }
     }
 }
@@ -69,8 +72,23 @@ impl Approvals {
         }
     }
 
+    /// A registry for hosted mode: no approvals page, so only a client
+    /// that can ask (elicitation) can get a call approved.
+    pub fn hosted() -> Self {
+        Self {
+            has_ui: false,
+            no_way: NO_WAY_TO_APPROVE_HOSTED,
+            ..Self::default()
+        }
+    }
+
     pub fn has_ui(&self) -> bool {
         self.has_ui
+    }
+
+    /// The refusal for a call nobody can approve (no web UI, no elicitation).
+    pub fn no_way_to_approve(&self) -> &'static str {
+        self.no_way
     }
 
     /// Registers a pending call; the receiver gets the decision.
@@ -141,6 +159,11 @@ pub fn not_approved_text(d: &Decision, timeout_secs: u32) -> String {
 pub const NO_WAY_TO_APPROVE: &str = "Not run: this tool needs a person's approval, but this \
      client can't show approval prompts and stdio mode has no web UI. Connect over HTTP \
      (mcp-forge serve) to approve calls in the browser, or turn off approval for this tool.";
+
+/// [`NO_WAY_TO_APPROVE`] for hosted mode, which has no web UI to point at.
+pub const NO_WAY_TO_APPROVE_HOSTED: &str = "Not run: this tool needs a person's approval, and \
+     this app can't ask for it. Use an MCP client that supports approval prompts \
+     (elicitation), or ask the workspace owner to turn off approval for this tool.";
 
 #[cfg(test)]
 #[path = "../tests/unit/approvals.rs"]

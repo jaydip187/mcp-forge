@@ -516,7 +516,14 @@ async fn approval_without_elicitation_fails_at_once() {
         started.elapsed()
     );
     assert!(out[0].0, "{out:?}");
-    assert_eq!(out[0].1, forge_mcp::approvals::NO_WAY_TO_APPROVE, "{out:?}");
+    // Hosted has no web UI or `mcp-forge serve` to point at.
+    assert_eq!(
+        out[0].1,
+        "Not run: this tool needs a person's approval, and this app can't ask for it. \
+         Use an MCP client that supports approval prompts (elicitation), or ask the \
+         workspace owner to turn off approval for this tool.",
+        "{out:?}"
+    );
 }
 
 #[tokio::test]

@@ -196,7 +196,7 @@ impl Executors {
                 .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb])
                 .with_host_check(public_hosts_only()),
             nosql: NosqlExecutor::new(secrets).with_host_check(public_hosts_only()),
-            approvals: approvals::Approvals::without_ui(),
+            approvals: approvals::Approvals::hosted(),
             gate: None,
             identity: None,
             tokens: Arc::new(forge_store::LocalTokens),
@@ -443,7 +443,7 @@ impl ForgeMcp {
                 decided_by: None,
                 wait_ms: 0,
             };
-            return Err((record, approvals::NO_WAY_TO_APPROVE.into()));
+            return Err((record, approvals.no_way_to_approve().into()));
         }
         let id = Uuid::new_v4();
         let now = chrono::Utc::now();
