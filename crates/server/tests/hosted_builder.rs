@@ -1258,3 +1258,51 @@ async fn introspection_respects_egress_allowlist() {
     refused_on(st, &v, "url");
     upstream.verify().await;
 }
+
+#[tokio::test]
+async fn exploration_tools_all_or_nothing() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "capabilities": { "db_connections": true } }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let made = h
+        .ok(
+            Method::POST,
+            &p("/db-connections"),
+            json!({ "name": "db", "driver": "postgres", "dsn_ref": "sealed:DB", "access_mode": "read_only" }),
+        )
+        .await;
+    let cid = made["id"].as_str().unwrap();
+    let before = h
+        .state
+        .store
+        .tenant(id)
+        .list_tools(pid)
+        .await
+        .unwrap()
+        .len();
+    // run_sql is off for this tenant: nothing is created, list_tables included.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p(&format!("/db-connections/{cid}/exploration-tools")),
+            BOOT,
+            json!({ "modes": ["list_tables", "run_sql"] }),
+        )
+        .await;
+    refused_on(st, &v, "modes[1].kind.mode");
+    let after = h
+        .state
+        .store
+        .tenant(id)
+        .list_tools(pid)
+        .await
+        .unwrap()
+        .len();
+    assert_eq!(after, before, "no tools may be created");
+}

@@ -760,7 +760,7 @@ async fn add_exploration_tools(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let conn = ws.store.get_connection(project_id, id).await?;
     let tools = ws.store.list_tools(project_id).await?;
-    let mut created = Vec::new();
+    let mut to_create = Vec::new();
     let mut existing = Vec::new();
     let mut taken: std::collections::HashSet<String> =
         tools.iter().map(|t| t.name.clone()).collect();
@@ -805,7 +805,7 @@ async fn add_exploration_tools(
                 require_approval: false,
             };
             ws.check_write_at(&format!("modes[{i}]"), Write::Tool(&input))?;
-            created.push(ws.store.create_tool(project_id, &input).await?);
+            to_create.push(input);
             continue;
         }
         let mode = match m.as_str() {
@@ -845,7 +845,12 @@ async fn add_exploration_tools(
             require_approval: false,
         };
         ws.check_write_at(&format!("modes[{i}]"), Write::Tool(&input))?;
-        created.push(ws.store.create_tool(project_id, &input).await?);
+        to_create.push(input);
+    }
+    // Every mode is checked before any tool is created: all or nothing.
+    let mut created = Vec::new();
+    for input in &to_create {
+        created.push(ws.store.create_tool(project_id, input).await?);
     }
     if !created.is_empty() {
         ws.changes.notify(project_id);
