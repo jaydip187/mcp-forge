@@ -681,7 +681,8 @@ function ProjectsGroup({ activeProject, tenant, close }: { activeProject: string
                   </span>
                   <span className="grid min-w-0 leading-tight">
                     <span className="truncate">{p.name}</span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">/mcp/{p.slug}</span>
+                    {/* Not the tenant's URL in operator mode (that's on the Connect tab). */}
+                    {!tenant && <span className="truncate font-mono text-[11px] text-muted-foreground">/mcp/{p.slug}</span>}
                   </span>
                 </a>
               </SidebarMenuButton>

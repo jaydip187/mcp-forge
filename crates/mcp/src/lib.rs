@@ -181,7 +181,9 @@ impl Executors {
     }
 
     /// Executors for hosted mode: private-network egress always blocked and
-    /// file databases (SQLite, DuckDB) refused.
+    /// file databases (SQLite, DuckDB) refused. There is no approvals page,
+    /// so a tool needing approval can only be approved in a client that can
+    /// ask (elicitation); other clients are refused at once.
     pub fn hosted(secrets: Arc<dyn SecretResolver>) -> Self {
         Self {
             http: HttpExecutor::with_egress(
@@ -194,7 +196,7 @@ impl Executors {
                 .with_forbidden_drivers(&[forge_core::Driver::Sqlite, forge_core::Driver::Duckdb])
                 .with_host_check(public_hosts_only()),
             nosql: NosqlExecutor::new(secrets).with_host_check(public_hosts_only()),
-            approvals: approvals::Approvals::default(),
+            approvals: approvals::Approvals::without_ui(),
             gate: None,
             identity: None,
             tokens: Arc::new(forge_store::LocalTokens),

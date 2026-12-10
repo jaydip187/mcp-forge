@@ -487,6 +487,39 @@ async fn tool_rate_is_an_error_result() {
 }
 
 #[tokio::test]
+async fn approval_without_elicitation_fails_at_once() {
+    // Hosted mode has no approvals page: a client that can't show the
+    // prompt gets the refusal now, not after the approval timeout.
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let ts = h.state.store.tenant(a.id);
+    let crm = ts.get_project_by_slug("crm").await.unwrap();
+    let input: ToolInput = serde_json::from_value(json!({
+        "name": "guarded", "description": "Needs a person",
+        "kind": { "type": "http", "method": "POST", "base_url": "http://127.0.0.1:9", "path_template": "/" },
+        "require_approval": true
+    }))
+    .unwrap();
+    ts.create_tool(crm.id, &input).await.unwrap();
+    let started = std::time::Instant::now();
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        h.call(&a.slug, &a.key, "guarded"),
+    )
+    .await
+    .expect("the call waited for an approval nobody can give");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(out[0].0, "{out:?}");
+    assert_eq!(out[0].1, forge_mcp::approvals::NO_WAY_TO_APPROVE, "{out:?}");
+}
+
+#[tokio::test]
 async fn timeout_is_clamped() {
     use wiremock::matchers::method;
     use wiremock::{Mock, MockServer, ResponseTemplate};

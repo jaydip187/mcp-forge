@@ -135,6 +135,16 @@ async fn ui_pages_have_csp_and_base_meta() {
             "{path}: {body}"
         );
     }
+    // The console (the app in operator mode) has the same headers.
+    let (s, hd, _) = get(&h, BASE, "/console").await;
+    assert_eq!(s, 200);
+    let csp = hd["content-security-policy"].to_str().unwrap();
+    assert!(
+        csp.contains("frame-ancestors 'none'") && csp.contains("default-src 'self'"),
+        "{csp}"
+    );
+    assert_eq!(hd["cache-control"], "no-store");
+    assert_eq!(hd["x-content-type-options"], "nosniff");
 }
 
 #[tokio::test]

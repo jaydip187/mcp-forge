@@ -20,8 +20,8 @@ import type { Project, ProjectPerson, ProjectSettings } from "@/types";
 export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
   const { reload } = useProjects();
   const { isAdmin } = usePermissions();
-  // Operator mode: no approvals or People here, and the slug is the tenant's live MCP URL.
-  const { approvals, users, slugChange } = useFeatures();
+  // Operator mode: no People here, and the slug is the tenant's live MCP URL.
+  const { users, slugChange } = useFeatures();
   const [name, setName] = useState(project.name);
   const [slug, setSlug] = useState(project.slug);
   const [err, setErr] = useState<unknown>(null);
@@ -85,7 +85,7 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
 
       <CallLogCard project={project} onSaved={onSaved} />
 
-      {approvals && <ApprovalsCard project={project} onSaved={onSaved} />}
+      <ApprovalsCard project={project} onSaved={onSaved} />
 
       <BundleCard project={project} onImported={reload} />
 
@@ -452,6 +452,8 @@ function ApprovalsCard({ project, onSaved }: { project: Project; onSaved: (p: Pr
   const [secs, setSecs] = useState(String(st.approval_timeout_secs));
   const [err, setErr] = useState<unknown>(null);
   const dirty = secs !== String(st.approval_timeout_secs);
+  // Hosted mode has no Approvals page: only a client that can ask approves.
+  const { approvals } = useFeatures();
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -469,7 +471,11 @@ function ApprovalsCard({ project, onSaved }: { project: Project; onSaved: (p: Pr
     <Card>
       <CardHeader>
         <CardTitle>Approvals</CardTitle>
-        <CardDescription>Tools with Require approval on make agent calls wait for a person.</CardDescription>
+        <CardDescription>
+          {approvals
+            ? "Tools with Require approval on make agent calls wait for a person."
+            : "Tools with Require approval on make agent calls wait for the person to approve them in the agent's app. Clients that can't ask are refused at once."}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={save} className="grid gap-4">

@@ -109,24 +109,24 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
           </CardDescription>
         </CardHeader>
         {improveWithClaude && (
-        <CardContent className="grid gap-1.5 sm:max-w-xl">
-          <Label htmlFor="q-key">Improve with Claude (optional)</Label>
-          <div className="flex gap-2">
-            <Input id="q-key" value={keyRef} onChange={(e) => setKeyRef(e.target.value)} placeholder="env:ANTHROPIC_API_KEY" className="font-mono" disabled={!canWrite} />
-            <Button variant="outline" onClick={() => void saveKey()} disabled={!canWrite || keyRef.trim() === (project.settings.anthropic_key_ref ?? "")}>
-              Save
-            </Button>
-          </div>
-          {keyErr ? (
-            <p className="text-xs text-destructive">{keyErr}</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              A reference to an Anthropic API key (<code>env:NAME</code> or <code>keyring:NAME</code>). When set, each tool can
-              ask Claude for better wording; the tool's definition and findings are sent to the Anthropic API. Suggestions are
-              shown first and only saved when you apply them.
-            </p>
-          )}
-        </CardContent>
+          <CardContent className="grid gap-1.5 sm:max-w-xl">
+            <Label htmlFor="q-key">Improve with Claude (optional)</Label>
+            <div className="flex gap-2">
+              <Input id="q-key" value={keyRef} onChange={(e) => setKeyRef(e.target.value)} placeholder="env:ANTHROPIC_API_KEY" className="font-mono" disabled={!canWrite} />
+              <Button variant="outline" onClick={() => void saveKey()} disabled={!canWrite || keyRef.trim() === (project.settings.anthropic_key_ref ?? "")}>
+                Save
+              </Button>
+            </div>
+            {keyErr ? (
+              <p className="text-xs text-destructive">{keyErr}</p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                A reference to an Anthropic API key (<code>env:NAME</code> or <code>keyring:NAME</code>). When set, each tool can
+                ask Claude for better wording; the tool's definition and findings are sent to the Anthropic API. Suggestions are
+                shown first and only saved when you apply them.
+              </p>
+            )}
+          </CardContent>
         )}
       </Card>
 
