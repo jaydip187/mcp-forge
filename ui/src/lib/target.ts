@@ -4,7 +4,13 @@
  * under the operator API (bearer operator token, no cookies). Builder pages
  * never see the difference: they pass the same `/projects/...` paths.
  */
-export type Target = { kind: "self" } | { kind: "operator"; tenant: string };
+export type Target = { kind: "self" } | { kind: "operator"; tenant: string } | NoTarget;
+
+/**
+ * Operator mode with no tenant open: every builder call is refused before
+ * it is sent. Operator mode never falls back to the local `/api`.
+ */
+export type NoTarget = { kind: "none" };
 
 /** Where the operator token lives: this tab only, gone when it closes. */
 export const OPERATOR_TOKEN_KEY = "forge-operator-token";
@@ -19,18 +25,30 @@ export const CSRF_HEADER = "X-Mcp-Forge";
 type TokenStore = Pick<globalThis.Storage, "getItem">;
 
 let current: Target = { kind: "self" };
+/** Bumped whenever the target really changes, so in-flight calls can tell. */
+let generation = 0;
 
-/** The target every builder API call uses from now on. */
+const same = (a: Target, b: Target) =>
+  a.kind === b.kind && (a.kind !== "operator" || (b.kind === "operator" && a.tenant === b.tenant));
+
+/** The target every builder API call uses from now on. Setting the same one again is a no-op. */
 export function setTarget(t: Target) {
+  if (same(current, t)) return;
   current = t;
+  generation += 1;
 }
 
 export function getTarget(): Target {
   return current;
 }
 
+/** Which target change we're on: a call compares it with the one it started under. */
+export function targetGeneration(): number {
+  return generation;
+}
+
 /** The full URL for a builder API path such as `/projects`. */
-export function apiUrl(target: Target, path: string): string {
+export function apiUrl(target: Exclude<Target, NoTarget>, path: string): string {
   if (target.kind === "self") return `/api${path}`;
   return `/operator/v1/tenants/${encodeURIComponent(target.tenant)}/api${path}`;
 }
@@ -44,14 +62,12 @@ function defaultStore(): TokenStore | null {
  * cookie, never a bearer. Operator: the bearer from this tab and no cookies.
  */
 export function authHeaders(
-  target: Target,
+  target: Exclude<Target, NoTarget>,
   store: TokenStore | null = defaultStore(),
 ): { headers: Record<string, string>; credentials: RequestCredentials } {
   if (target.kind === "self") return { headers: { [CSRF_HEADER]: "1" }, credentials: "same-origin" };
-  return {
-    headers: { Authorization: `Bearer ${store?.getItem(OPERATOR_TOKEN_KEY) ?? ""}` },
-    credentials: "omit",
-  };
+  const token = store?.getItem(OPERATOR_TOKEN_KEY);
+  return { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: "omit" };
 }
 
 /**

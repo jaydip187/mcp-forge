@@ -43,7 +43,7 @@ import type {
   ToolInput,
   User,
 } from "./types";
-import { apiUrl, authHeaders, getTarget, OPERATOR_TOKEN_KEY, type Target } from "./lib/target";
+import { apiUrl, authHeaders, getTarget, OPERATOR_TOKEN_KEY, targetGeneration, type Target } from "./lib/target";
 
 export class ApiError extends Error {
   constructor(
@@ -77,26 +77,41 @@ function retryAfter(resp: Response, fromBody: number | undefined): number | null
   return Number.isFinite(h) && h > 0 ? h : null;
 }
 
-/** The common part of every call: the current target's URL and auth. */
+/** The common part of every call: the target's URL and auth. */
 function send(target: Target, method: string, path: string, headers: Record<string, string>, body?: string) {
+  if (target.kind === "none") throw new ApiError(0, "no_target", "Open a tenant first.");
   const a = authHeaders(target);
   return fetch(apiUrl(target, path), { method, headers: { ...headers, ...a.headers }, credentials: a.credentials, body });
+}
+
+/**
+ * A call answered after the target changed (another tenant opened, or the
+ * tenant left) is refused, so a page's next call in a chain never runs
+ * against a target it didn't start with.
+ */
+function stillOn(gen: number) {
+  if (gen !== targetGeneration())
+    throw new ApiError(0, "target_changed", "You switched to another tenant before this finished.");
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   // Sign-in calls are the local server's own; they never go to a tenant.
   const target: Target = path.startsWith("/auth/") ? { kind: "self" } : getTarget();
+  const gen = targetGeneration();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let resp: Response;
   try {
     resp = await send(target, method, path, headers, body === undefined ? undefined : JSON.stringify(body));
-  } catch {
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
+  stillOn(gen);
   if (resp.status === 204) return undefined as T;
   const text = await resp.text();
+  stillOn(gen);
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -122,7 +137,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 /** Like `request`, for endpoints that answer with plain text (YAML export). */
 async function requestText(method: string, path: string): Promise<string> {
   const target = getTarget();
+  const gen = targetGeneration();
   const resp = await send(target, method, path, {});
+  stillOn(gen);
   if (resp.status === 401) unauthorized(target);
   if (!resp.ok) throw new ApiError(resp.status, "http_error", `The server answered ${resp.status}.`);
   return resp.text();

@@ -150,6 +150,9 @@ function OperatorApp() {
     if (sessionStorage.getItem(OPERATOR_TOKEN_KEY)) void check();
   }, []);
 
+  // Signed out or not checked yet: no tenant, so nothing in flight carries on.
+  if (gate.state !== "ready") setTarget({ kind: "none" });
+
   const forget = () => {
     sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
     setGate({ state: "token" });
@@ -187,7 +190,8 @@ function OperatorTenant({ who, onForget }: { who: Whoami; onForget: () => void }
   const route = useRoute();
   const tenant = route.tenant ?? null;
   // Set while rendering, so the pages' first calls already go to this tenant.
-  setTarget(tenant ? { kind: "operator", tenant } : { kind: "self" });
+  // With no tenant open nothing is sent: operator mode never falls back to /api.
+  setTarget(tenant ? { kind: "operator", tenant } : { kind: "none" });
   const [info, setInfo] = useState<{ tenant: string; info: ServerInfo } | { tenant: string; error: string } | null>(null);
 
   useEffect(() => {
