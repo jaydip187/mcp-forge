@@ -294,3 +294,47 @@ fn self_service_database_tools_need_db_connections() {
     };
     assert!(check_self_service(&[], &tools, &caps).is_empty());
 }
+
+#[test]
+fn single_items_are_checked_with_their_own_paths() {
+    use forge_hosted::policy::{check_auth_config, check_connection, check_sealed, check_tool};
+    let mut p = TenantPolicy::default();
+    p.egress.mode = EgressMode::Allowlist;
+    p.egress.hosts = vec!["api.example.com".into()];
+    let far = http_tool("far", "https://evil.example.net", None);
+    let e = check_tool(&far.input, &p, "");
+    assert_eq!(
+        messages(&e),
+        ["kind.base_url: evil.example.net isn't on this workspace's egress allowlist"]
+    );
+    let e = check_tool(&far.input, &p, "operations[2]");
+    assert_eq!(e[0].path, "operations[2].kind.base_url");
+    assert!(check_tool(
+        &http_tool("near", "https://api.example.com", None).input,
+        &p,
+        ""
+    )
+    .is_empty());
+
+    let cc: AuthConfigInput = serde_json::from_value(json!({
+        "name": "cc", "secret_ref": "sealed:CC",
+        "kind": { "type": "oauth2_client_credentials", "token_url": "https://evil.example.net/t", "client_id": "x" }
+    }))
+    .unwrap();
+    assert_eq!(check_auth_config(&cc, &p, "")[0].path, "kind.token_url");
+
+    // A whole connection refused is reported on its driver.
+    let e = check_connection(
+        &conn("pg", "postgres", "read_only"),
+        &TenantPolicy::default(),
+        "",
+    );
+    assert_eq!(e[0].path, "driver");
+    let e = check_connection(&conn("pg", "postgres", "curated_write"), &db_policy(), "");
+    assert_eq!(e[0].path, "access_mode");
+
+    assert!(check_sealed("sealed:GH", "secret_ref").is_none());
+    let e = check_sealed("env:GH", "secret_ref").unwrap();
+    assert_eq!(e.path, "secret_ref");
+    assert!(!e.message.contains("GH"), "{}", e.message);
+}

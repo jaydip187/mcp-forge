@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use forge_core::SecretResolver;
+use forge_core::{
+    AuthConfigInput, DbConnectionInput, ProjectSettings, SecretResolver, TenantPolicy, ToolInput,
+    ValidationErrors,
+};
 use forge_exec_http::egress::EgressPolicy;
 use forge_mcp::{ChangeBus, Executors};
 use forge_store::{Access, TenantStore};
@@ -64,6 +67,31 @@ pub struct Workspace {
     /// Base URL of the Anthropic API for "Improve with Claude" (self-hosted
     /// only; hosted refuses it).
     pub anthropic_url: String,
+    /// The tenant's policy, which every write must pass (hosted only;
+    /// `None` self-hosted, where nothing extra is checked).
+    pub policy: Option<TenantPolicy>,
+}
+
+/// Something about to be saved, for [`Workspace::check_write`].
+#[derive(Clone, Copy)]
+pub enum Write<'a> {
+    Tool(&'a ToolInput),
+    AuthConfig(&'a AuthConfigInput),
+    Connection(&'a DbConnectionInput),
+    Settings(&'a ProjectSettings),
+    /// A project update: its current slug and the one asked for.
+    ProjectSlug {
+        current: &'a str,
+        new: Option<&'a str>,
+    },
+}
+
+/// Where a write's problems are reported.
+enum At<'a> {
+    /// Under this prefix (`operations[0]` → `operations[0].kind.base_url`).
+    Under(&'a str),
+    /// All on this one field.
+    On(&'a str),
 }
 
 impl Workspace {
@@ -74,6 +102,175 @@ impl Workspace {
             Mode::Hosted => Err(ApiError::NotAvailableInHostedMode),
         }
     }
+
+    /// Checks `w` against the tenant's policy before it is saved; 422 on
+    /// the offending field. Nothing is checked self-hosted.
+    pub fn check_write(&self, w: Write<'_>) -> Result<(), ApiError> {
+        self.check(At::Under(""), w)
+    }
+
+    /// [`Self::check_write`] for an item of a request, with fields under `at`.
+    pub fn check_write_at(&self, at: &str, w: Write<'_>) -> Result<(), ApiError> {
+        self.check(At::Under(at), w)
+    }
+
+    /// [`Self::check_write`] with every problem reported on `field`.
+    pub fn check_write_on(&self, field: &str, w: Write<'_>) -> Result<(), ApiError> {
+        self.check(At::On(field), w)
+    }
+
+    /// A bundle about to be imported, checked the way operator imports are
+    /// (`forge_hosted::policy::check_bundle`): secret references become
+    /// `sealed:` ones and tools whose secret isn't set are imported
+    /// disabled. Nothing is checked self-hosted.
+    pub async fn check_bundle(&self, bundle: &mut crate::bundle::Bundle) -> Result<(), ApiError> {
+        let Some(policy) = self.policy.as_ref().filter(|_| self.mode == Mode::Hosted) else {
+            return Ok(());
+        };
+        bundle_problems(&self.store, policy, bundle).await
+    }
+
+    fn check(&self, at: At<'_>, w: Write<'_>) -> Result<(), ApiError> {
+        if self.mode != Mode::Hosted {
+            return Ok(());
+        }
+        let (prefix, on) = match at {
+            At::Under(p) => (p, None),
+            At::On(f) => ("", Some(f)),
+        };
+        let mut errs = ValidationErrors::default();
+        for (path, message) in self.problems(prefix, w) {
+            let field = on.map(str::to_owned).unwrap_or(path);
+            if !errs
+                .errors
+                .iter()
+                .any(|e| e.field == field && e.message == message)
+            {
+                errs.push(field, message);
+            }
+        }
+        errs.into_result().map_err(|e| ApiError::Store(e.into()))
+    }
+
+    /// `(field, message)` for each way `w` breaks hosted rules.
+    fn problems(&self, at: &str, w: Write<'_>) -> Vec<(String, String)> {
+        let field = |f: &str| {
+            if at.is_empty() {
+                f.to_owned()
+            } else {
+                format!("{at}.{f}")
+            }
+        };
+        if let Write::ProjectSlug { current, new } = w {
+            // Live MCP URLs carry the slug.
+            return match new {
+                Some(n) if n != current => vec![(
+                    field("slug"),
+                    "a project's slug can't be changed in hosted mode; its MCP URLs use it"
+                        .to_owned(),
+                )],
+                _ => vec![],
+            };
+        }
+        let Some(policy) = &self.policy else {
+            return vec![];
+        };
+        policy_problems(policy, at, w)
+            .into_iter()
+            .map(|e| (e.path, e.message))
+            .collect()
+    }
+}
+
+#[cfg(feature = "hosted")]
+fn policy_problems(
+    policy: &TenantPolicy,
+    at: &str,
+    w: Write<'_>,
+) -> Vec<forge_hosted::policy::PolicyError> {
+    use forge_hosted::policy as p;
+    let path = |f: &str| {
+        if at.is_empty() {
+            f.to_owned()
+        } else {
+            format!("{at}.{f}")
+        }
+    };
+    match w {
+        Write::Tool(t) => p::check_tool(t, policy, at),
+        Write::AuthConfig(a) => {
+            let mut e: Vec<_> = p::check_sealed(a.secret_ref.as_str(), &path("secret_ref"))
+                .into_iter()
+                .collect();
+            e.extend(p::check_auth_config(a, policy, at));
+            e
+        }
+        Write::Connection(c) => {
+            let mut e: Vec<_> = p::check_sealed(c.dsn_ref.as_str(), &path("dsn_ref"))
+                .into_iter()
+                .collect();
+            e.extend(p::check_connection(c, policy, at));
+            e
+        }
+        Write::Settings(s) => s
+            .anthropic_key_ref
+            .as_deref()
+            .filter(|r| !r.trim().is_empty())
+            .and_then(|r| p::check_sealed(r, &path("anthropic_key_ref")))
+            .into_iter()
+            .collect(),
+        Write::ProjectSlug { .. } => vec![],
+    }
+}
+
+#[cfg(feature = "hosted")]
+async fn bundle_problems(
+    store: &TenantStore,
+    policy: &TenantPolicy,
+    bundle: &mut crate::bundle::Bundle,
+) -> Result<(), ApiError> {
+    let set: std::collections::BTreeSet<String> = store
+        .list_secrets()
+        .await?
+        .into_iter()
+        .map(|x| x.name)
+        .collect();
+    forge_hosted::policy::check_bundle(
+        &mut bundle.auth_configs,
+        &mut bundle.db_connections,
+        &mut bundle.tools,
+        policy,
+        &set,
+    )
+    .map(drop)
+    .map_err(|errs| {
+        let mut v = ValidationErrors::default();
+        for e in errs {
+            v.push(e.path, e.message);
+        }
+        ApiError::Store(v.into())
+    })
+}
+
+#[cfg(not(feature = "hosted"))]
+async fn bundle_problems(
+    _: &TenantStore,
+    _: &TenantPolicy,
+    _: &mut crate::bundle::Bundle,
+) -> Result<(), ApiError> {
+    Ok(())
+}
+
+/// Self-hosted builds have no tenant policy.
+#[cfg(not(feature = "hosted"))]
+fn policy_problems(_: &TenantPolicy, _: &str, _: Write<'_>) -> Vec<NoProblem> {
+    vec![]
+}
+
+#[cfg(not(feature = "hosted"))]
+struct NoProblem {
+    path: String,
+    message: String,
 }
 
 impl FromRequestParts<AppState> for Workspace {
@@ -95,6 +292,7 @@ impl FromRequestParts<AppState> for Workspace {
             can_write,
             mode: Mode::SelfHosted,
             anthropic_url: s.anthropic_url.clone(),
+            policy: None,
         })
     }
 }

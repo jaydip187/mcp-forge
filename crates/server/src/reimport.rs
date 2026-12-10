@@ -17,9 +17,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::api::{ApiError, ApiJson, ApiPath};
+use crate::api::{collect, ApiError, ApiJson, ApiPath};
 use crate::import::{fetch_spec, run_import, MAX_SPEC_BYTES};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, Write};
 
 pub fn router<S>() -> Router<S>
 where
@@ -336,6 +336,10 @@ async fn commit(
                 if op.needs_auth || !imported.operations.iter().any(|o| o.needs_auth) {
                     t.kind.set_auth_ref(inp.auth_ref);
                 }
+                collect(
+                    &mut errs,
+                    ws.check_write_at(&format!("add[{i}]"), Write::Tool(&t)),
+                )?;
                 inserts.push((t, op.op_id()));
             }
             None => errs.push(
@@ -352,6 +356,13 @@ async fn commit(
                 "only tools whose operation left the spec can be removed here",
             );
         }
+    }
+    // Changed tools take the new base URL (or spec servers).
+    for c in &p.changed {
+        collect(
+            &mut errs,
+            ws.check_write_on("base_url", Write::Tool(&c.merged)),
+        )?;
     }
     errs.into_result().map_err(|e| ApiError::Store(e.into()))?;
 

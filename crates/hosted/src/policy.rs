@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use forge_core::{
     AccessMode, AuthConfigInput, AuthKind, DbConnectionInput, Driver, EgressMode, SecretRef,
-    SqlMode, TenantPolicy, ToolKind,
+    SqlMode, TenantPolicy, ToolInput, ToolKind,
 };
 use forge_store::BundleTool;
 use serde::Serialize;
@@ -39,6 +39,132 @@ fn host_of(url: &str) -> Option<String> {
         .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
 }
 
+/// `at` joined with `sub`: `tools[0].kind.base_url`, or just `kind.base_url`.
+fn join(at: &str, sub: &str) -> String {
+    if at.is_empty() {
+        sub.to_owned()
+    } else {
+        format!("{at}.{sub}")
+    }
+}
+
+/// Pushes an error at `path` unless `url`'s host passes the egress policy.
+fn check_url(policy: &TenantPolicy, path: String, url: &str, errs: &mut Vec<PolicyError>) {
+    if policy.egress.mode != EgressMode::Allowlist {
+        return;
+    }
+    let message = match host_of(url) {
+        Some(h) if policy.egress.allows(&h) => return,
+        Some(h) => format!("{h} isn't on this workspace's egress allowlist"),
+        None => "isn't a valid URL".into(),
+    };
+    errs.push(PolicyError { path, message });
+}
+
+/// One auth config against `policy`: its authorization and token URLs
+/// must pass the egress allowlist. Paths are under `at` (empty for the
+/// config itself).
+pub fn check_auth_config(a: &AuthConfigInput, policy: &TenantPolicy, at: &str) -> Vec<PolicyError> {
+    let mut errs = Vec::new();
+    match &a.kind {
+        // Each person connects their own account (portal → Connections).
+        AuthKind::OAuth2AuthorizationCode {
+            auth_url,
+            token_url,
+            ..
+        } => {
+            check_url(policy, join(at, "kind.auth_url"), auth_url, &mut errs);
+            check_url(policy, join(at, "kind.token_url"), token_url, &mut errs);
+        }
+        AuthKind::OAuth2ClientCredentials { token_url, .. }
+        | AuthKind::OAuth2TokenExchange { token_url, .. } => {
+            check_url(policy, join(at, "kind.token_url"), token_url, &mut errs)
+        }
+        _ => {}
+    }
+    errs
+}
+
+/// One database connection against `policy`: network drivers only, the
+/// `db_connections` capability (reported on `at`, or on `driver` for the
+/// connection itself), no `full_access`, `curated_write` only with its
+/// capability.
+pub fn check_connection(
+    c: &DbConnectionInput,
+    policy: &TenantPolicy,
+    at: &str,
+) -> Vec<PolicyError> {
+    let mut errs = Vec::new();
+    let mut push = |path: String, message: &str| {
+        errs.push(PolicyError {
+            path,
+            message: message.into(),
+        })
+    };
+    let caps = &policy.capabilities;
+    if matches!(c.driver, Driver::Sqlite | Driver::Duckdb) {
+        push(
+            join(at, "driver"),
+            "this database driver isn't available in hosted mode",
+        );
+    } else if !caps.db_connections {
+        push(
+            if at.is_empty() {
+                "driver".into()
+            } else {
+                at.to_owned()
+            },
+            "database connections aren't enabled for this workspace",
+        );
+    }
+    match c.access_mode {
+        AccessMode::FullAccess => push(
+            join(at, "access_mode"),
+            "full_access isn't allowed for tenants",
+        ),
+        AccessMode::CuratedWrite if !caps.curated_write => push(
+            join(at, "access_mode"),
+            "curated_write isn't enabled for this workspace",
+        ),
+        _ => {}
+    }
+    errs
+}
+
+/// One tool against `policy`: HTTP and GraphQL upstreams pass the egress
+/// allowlist; the `run_sql` tool needs its capability.
+pub fn check_tool(t: &ToolInput, policy: &TenantPolicy, at: &str) -> Vec<PolicyError> {
+    let mut errs = Vec::new();
+    match &t.kind {
+        ToolKind::Http(h) => check_url(policy, join(at, "kind.base_url"), &h.base_url, &mut errs),
+        ToolKind::Graphql(g) => {
+            check_url(policy, join(at, "kind.endpoint"), &g.endpoint, &mut errs)
+        }
+        ToolKind::Sql(s) if s.mode == SqlMode::RunSql && !policy.capabilities.run_sql => {
+            errs.push(PolicyError {
+                path: join(at, "kind.mode"),
+                message: "the run_sql exploration tool isn't enabled for this workspace".into(),
+            })
+        }
+        _ => {}
+    }
+    errs
+}
+
+/// A secret reference saved directly (not from a bundle) must already be
+/// a `sealed:` one: tenants' secrets live in the sealed store only. The
+/// message never repeats the reference.
+pub fn check_sealed(reference: &str, path: &str) -> Option<PolicyError> {
+    if reference.starts_with("sealed:") {
+        return None;
+    }
+    Some(PolicyError {
+        path: path.to_owned(),
+        message: "must be a `sealed:` reference here; set the secret in this workspace's secrets"
+            .into(),
+    })
+}
+
 /// Checks `policy` and rewrites secret references to `sealed:`. Tools whose
 /// secret isn't in `set_secrets` are disabled and listed in the report.
 pub fn check_bundle(
@@ -49,88 +175,14 @@ pub fn check_bundle(
     set_secrets: &BTreeSet<String>,
 ) -> Result<PolicyReport, Vec<PolicyError>> {
     let mut errs = Vec::new();
-    let mut push = |path: String, message: String| errs.push(PolicyError { path, message });
-    let caps = &policy.capabilities;
-    let allows = |path: String, url: &str, push: &mut dyn FnMut(String, String)| {
-        if policy.egress.mode != EgressMode::Allowlist {
-            return;
-        }
-        match host_of(url) {
-            Some(h) if policy.egress.allows(&h) => {}
-            Some(h) => push(
-                path,
-                format!("{h} isn't on this workspace's egress allowlist"),
-            ),
-            None => push(path, "isn't a valid URL".into()),
-        }
-    };
-
     for (i, a) in auths.iter().enumerate() {
-        match &a.kind {
-            // Each person connects their own account (portal → Connections).
-            AuthKind::OAuth2AuthorizationCode {
-                auth_url,
-                token_url,
-                ..
-            } => {
-                allows(
-                    format!("auth_configs[{i}].kind.auth_url"),
-                    auth_url,
-                    &mut push,
-                );
-                allows(
-                    format!("auth_configs[{i}].kind.token_url"),
-                    token_url,
-                    &mut push,
-                );
-            }
-            AuthKind::OAuth2ClientCredentials { token_url, .. }
-            | AuthKind::OAuth2TokenExchange { token_url, .. } => allows(
-                format!("auth_configs[{i}].kind.token_url"),
-                token_url,
-                &mut push,
-            ),
-            _ => {}
-        }
+        errs.extend(check_auth_config(a, policy, &format!("auth_configs[{i}]")));
     }
     for (i, c) in conns.iter().enumerate() {
-        if matches!(c.driver, Driver::Sqlite | Driver::Duckdb) {
-            push(
-                format!("db_connections[{i}].driver"),
-                "this database driver isn't available in hosted mode".into(),
-            );
-        } else if !caps.db_connections {
-            push(
-                format!("db_connections[{i}]"),
-                "database connections aren't enabled for this workspace".into(),
-            );
-        }
-        match c.access_mode {
-            AccessMode::FullAccess => push(
-                format!("db_connections[{i}].access_mode"),
-                "full_access isn't allowed for tenants".into(),
-            ),
-            AccessMode::CuratedWrite if !caps.curated_write => push(
-                format!("db_connections[{i}].access_mode"),
-                "curated_write isn't enabled for this workspace".into(),
-            ),
-            _ => {}
-        }
+        errs.extend(check_connection(c, policy, &format!("db_connections[{i}]")));
     }
     for (i, t) in tools.iter().enumerate() {
-        match &t.input.kind {
-            ToolKind::Http(h) => {
-                allows(format!("tools[{i}].kind.base_url"), &h.base_url, &mut push)
-            }
-            ToolKind::Graphql(g) => {
-                allows(format!("tools[{i}].kind.endpoint"), &g.endpoint, &mut push)
-            }
-            ToolKind::Sql(s) if s.mode == SqlMode::RunSql && !caps.run_sql => push(
-                format!("tools[{i}].kind.mode"),
-                "the run_sql exploration tool isn't enabled for this workspace".into(),
-            ),
-            _ => {}
-        }
+        errs.extend(check_tool(&t.input, policy, &format!("tools[{i}]")));
     }
     if !errs.is_empty() {
         return Err(errs);

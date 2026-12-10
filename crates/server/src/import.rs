@@ -18,8 +18,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::api::{ApiError, ApiJson, ApiPath};
-use crate::workspace::Workspace;
+use crate::api::{collect, ApiError, ApiJson, ApiPath};
+use crate::workspace::{Workspace, Write};
 
 /// Specs like GitHub's are ~14 MB; leave room for JSON escaping.
 pub(crate) const MAX_SPEC_BYTES: usize = 48 * 1024 * 1024;
@@ -238,6 +238,10 @@ async fn commit(
         if op.needs_auth || !any_auth {
             tool.kind.set_auth_ref(req.auth_ref);
         }
+        collect(
+            &mut errs,
+            ws.check_write_at(&format!("operations[{i}]"), Write::Tool(&tool)),
+        )?;
         tools.push((tool, op.op_id()));
     }
     errs.into_result().map_err(|e| ApiError::Store(e.into()))?;

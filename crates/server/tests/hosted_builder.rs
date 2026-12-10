@@ -429,3 +429,428 @@ async fn one_audit_entry_per_write() {
     // No request body is kept.
     assert!(!r.to_string().contains("Ping the upstream"), "{r}");
 }
+
+// ---- tenant policy on writes --------------------------------------------------
+
+/// Merges `policy` into tenant `t`'s policy.
+async fn set_policy(h: &Hosted, t: &str, policy: Value) {
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "policy": policy }),
+    )
+    .await;
+}
+
+/// The field names of a 422.
+fn fields(v: &Value) -> Vec<String> {
+    v["error"]["fields"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|f| f["field"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Expects a 422 naming `field`.
+fn refused_on(st: u16, v: &Value, field: &str) {
+    assert_eq!(st, 422, "{v}");
+    assert!(fields(v).iter().any(|f| f == field), "{field}: {v}");
+}
+
+#[tokio::test]
+async fn non_sealed_secret_ref_refused() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "capabilities": { "db_connections": true } }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let auth = |r: &str| json!({ "name": "gh", "kind": { "type": "bearer" }, "secret_ref": r });
+
+    let (st, v) = h
+        .api(Method::POST, &p("/auth-configs"), BOOT, auth("env:GH"))
+        .await;
+    refused_on(st, &v, "secret_ref");
+    let (st, v) = h
+        .api(Method::POST, &p("/auth-configs"), BOOT, auth("keyring:GH"))
+        .await;
+    refused_on(st, &v, "secret_ref");
+    let ts = h.state.store.tenant(id);
+    assert!(ts.list_auth_configs(pid).await.unwrap().is_empty());
+
+    let made = h
+        .ok(Method::POST, &p("/auth-configs"), auth("sealed:GH"))
+        .await;
+    let aid = made["id"].as_str().unwrap();
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p(&format!("/auth-configs/{aid}")),
+            BOOT,
+            auth("env:GH"),
+        )
+        .await;
+    refused_on(st, &v, "secret_ref");
+    let saved = ts.list_auth_configs(pid).await.unwrap();
+    assert_eq!(saved[0].secret_ref.to_string(), "sealed:GH");
+
+    // Connection DSNs too, on create and update.
+    let conn = |r: &str| json!({ "name": "db", "driver": "postgres", "dsn_ref": r, "access_mode": "read_only" });
+    let (st, v) = h
+        .api(Method::POST, &p("/db-connections"), BOOT, conn("env:DB"))
+        .await;
+    refused_on(st, &v, "dsn_ref");
+    let made = h
+        .ok(Method::POST, &p("/db-connections"), conn("sealed:DB"))
+        .await;
+    let cid = made["id"].as_str().unwrap();
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p(&format!("/db-connections/{cid}")),
+            BOOT,
+            conn("env:DB"),
+        )
+        .await;
+    refused_on(st, &v, "dsn_ref");
+
+    // And the project's Anthropic key reference.
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p("/settings"),
+            BOOT,
+            json!({ "anthropic_key_ref": "env:ANTHROPIC_API_KEY" }),
+        )
+        .await;
+    refused_on(st, &v, "anthropic_key_ref");
+}
+
+#[tokio::test]
+async fn blocked_upstream_url_refused() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, tid) = tenant(&h).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "egress": { "mode": "allowlist", "hosts": ["api.example.com"] } }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let evil = |name: &str| {
+        json!({
+            "name": name, "description": "Ping elsewhere",
+            "kind": { "type": "http", "method": "GET", "base_url": "https://evil.example.net", "path_template": "/" }
+        })
+    };
+
+    // Tools: create and update.
+    let (st, v) = h.api(Method::POST, &p("/tools"), BOOT, evil("away")).await;
+    refused_on(st, &v, "kind.base_url");
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p(&format!("/tools/{tid}")),
+            BOOT,
+            evil("ping"),
+        )
+        .await;
+    refused_on(st, &v, "kind.base_url");
+    let (st, v) = h
+        .api(Method::POST, &p("/tools"), BOOT, tool_json("allowed"))
+        .await;
+    assert_eq!(st, 201, "{v}");
+
+    // Auth configs: token and authorization URLs.
+    let cc = |url: &str| {
+        json!({
+            "name": "cc", "secret_ref": "sealed:CC",
+            "kind": { "type": "oauth2_client_credentials", "token_url": url, "client_id": "forge" }
+        })
+    };
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/auth-configs"),
+            BOOT,
+            cc("https://evil.example.net/token"),
+        )
+        .await;
+    refused_on(st, &v, "kind.token_url");
+    let made = h
+        .ok(
+            Method::POST,
+            &p("/auth-configs"),
+            cc("https://api.example.com/token"),
+        )
+        .await;
+    let aid = made["id"].as_str().unwrap();
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p(&format!("/auth-configs/{aid}")),
+            BOOT,
+            cc("https://evil.example.net/token"),
+        )
+        .await;
+    refused_on(st, &v, "kind.token_url");
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/auth-configs"),
+            BOOT,
+            json!({
+                "name": "ac", "secret_ref": "sealed:AC",
+                "kind": {
+                    "type": "oauth2_authorization_code", "client_id": "forge",
+                    "auth_url": "https://evil.example.net/authorize",
+                    "token_url": "https://api.example.com/token"
+                }
+            }),
+        )
+        .await;
+    refused_on(st, &v, "kind.auth_url");
+
+    // Nothing refused was saved: `ping` and `allowed` only.
+    let names: Vec<String> = h
+        .state
+        .store
+        .tenant(id)
+        .list_tools(pid)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+}
+
+#[tokio::test]
+async fn capability_flag_off_refuses_db_connection() {
+    let Some(h) = start().await else { return };
+    let (t, _, pid, _) = tenant(&h).await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let conn = |driver: &str, mode: &str| json!({ "name": "db", "driver": driver, "dsn_ref": "sealed:DB", "access_mode": mode });
+    // New tenants have database connections off.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/db-connections"),
+            BOOT,
+            conn("postgres", "read_only"),
+        )
+        .await;
+    refused_on(st, &v, "driver");
+
+    set_policy(
+        &h,
+        &t,
+        json!({ "capabilities": { "db_connections": true } }),
+    )
+    .await;
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/db-connections"),
+            BOOT,
+            conn("sqlite", "read_only"),
+        )
+        .await;
+    refused_on(st, &v, "driver");
+    let made = h
+        .ok(
+            Method::POST,
+            &p("/db-connections"),
+            conn("postgres", "read_only"),
+        )
+        .await;
+    let cid = made["id"].as_str().unwrap();
+    // curated_write is a capability of its own.
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p(&format!("/db-connections/{cid}")),
+            BOOT,
+            conn("postgres", "curated_write"),
+        )
+        .await;
+    refused_on(st, &v, "access_mode");
+    // So is the agent-written SQL tool.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p(&format!("/db-connections/{cid}/exploration-tools")),
+            BOOT,
+            json!({ "modes": ["run_sql"] }),
+        )
+        .await;
+    refused_on(st, &v, "modes[0].kind.mode");
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/tools"),
+            BOOT,
+            json!({
+                "name": "q", "description": "Run SQL",
+                "kind": { "type": "sql", "connection_id": cid, "mode": { "type": "run_sql" } }
+            }),
+        )
+        .await;
+    refused_on(st, &v, "kind.mode");
+}
+
+#[tokio::test]
+async fn bundle_import_checked() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let import = |bundle: Value| json!({ "content": bundle.to_string() });
+
+    // Database connections are off for this tenant.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/import/bundle"),
+            BOOT,
+            import(json!({
+                "version": 1,
+                "db_connections": [{ "name": "db", "driver": "postgres", "dsn_ref": "sealed:DB" }]
+            })),
+        )
+        .await;
+    refused_on(st, &v, "db_connections[0]");
+
+    set_policy(
+        &h,
+        &t,
+        json!({ "egress": { "mode": "allowlist", "hosts": ["api.example.com"] } }),
+    )
+    .await;
+    let tool = |url: &str| {
+        json!({
+            "name": "far", "description": "Somewhere",
+            "kind": { "type": "http", "method": "GET", "base_url": url, "path_template": "/" },
+            "auth": "gh"
+        })
+    };
+    let bundle = |url: &str| {
+        json!({
+            "version": 1,
+            "auth_configs": [{ "name": "gh", "kind": { "type": "bearer" }, "secret_ref": "env:GH" }],
+            "tools": [tool(url)]
+        })
+    };
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/import/bundle"),
+            BOOT,
+            import(bundle("https://evil.example.net")),
+        )
+        .await;
+    refused_on(st, &v, "tools[0].kind.base_url");
+    let ts = h.state.store.tenant(id);
+    assert_eq!(ts.list_tools(pid).await.unwrap().len(), 1);
+
+    // An allowed bundle imports, with its secret references made sealed.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p("/import/bundle"),
+            BOOT,
+            import(bundle("https://api.example.com")),
+        )
+        .await;
+    assert_eq!(st, 200, "{v}");
+    let auths = ts.list_auth_configs(pid).await.unwrap();
+    assert_eq!(auths[0].secret_ref.to_string(), "sealed:GH");
+}
+
+#[tokio::test]
+async fn slug_change_refused() {
+    let Some(h) = start().await else { return };
+    let (t, id, pid, _) = tenant(&h).await;
+    let p = format!("/tenants/{t}/api/projects/{pid}");
+    let (st, v) = h
+        .api(
+            Method::PUT,
+            &p,
+            BOOT,
+            json!({ "name": "CRM", "slug": "crm-two" }),
+        )
+        .await;
+    refused_on(st, &v, "slug");
+    assert_eq!(
+        h.state
+            .store
+            .tenant(id)
+            .get_project(pid)
+            .await
+            .unwrap()
+            .slug,
+        "crm"
+    );
+    // Renaming, with the slug left out or unchanged, is fine.
+    let v = h
+        .ok(Method::PUT, &p, json!({ "name": "CRM 2", "slug": "crm" }))
+        .await;
+    assert_eq!(v["slug"], "crm", "{v}");
+    let v = h.ok(Method::PUT, &p, json!({ "name": "CRM 3" })).await;
+    assert_eq!(
+        (v["name"].as_str(), v["slug"].as_str()),
+        (Some("CRM 3"), Some("crm"))
+    );
+    // Projects can still be created.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &format!("/tenants/{t}/api/projects"),
+            BOOT,
+            json!({ "name": "Billing", "slug": "billing" }),
+        )
+        .await;
+    assert_eq!(st, 201, "{v}");
+}
+
+#[tokio::test]
+async fn tenant_isolation_spec_id() {
+    let Some(h) = start().await else { return };
+    let (a, _, a_pid, _) = tenant(&h).await;
+    let (_, b_id, b_pid, _) = tenant(&h).await;
+    let bs = h.state.store.tenant(b_id);
+    let spec = forge_store::NewSpec {
+        kind: "openapi3".into(),
+        title: "B".into(),
+        version: "1".into(),
+        source_url: None,
+        filename: None,
+        raw: json!({ "openapi": "3.0.0", "info": { "title": "B", "version": "1" }, "paths": {} })
+            .to_string(),
+        options: json!({}),
+    };
+    // The Postgres store doesn't keep specs yet; then no id of B's can
+    // exist, and any id must still be refused under A.
+    let b_spec = match bs.import_tools(b_pid, &spec, &[]).await {
+        Ok((s, _)) => Some(s.id),
+        Err(forge_store::StoreError::Unsupported(_)) => None,
+        Err(e) => panic!("{e}"),
+    };
+    let id = b_spec.unwrap_or_else(Uuid::new_v4);
+    let under_a = |p: &str| format!("/tenants/{a}/api/projects/{a_pid}{p}");
+    for path in [
+        format!("/specs/{id}/reimport/preview"),
+        format!("/specs/{id}/reimport"),
+    ] {
+        let (st, v) = h.api(Method::POST, &under_a(&path), BOOT, json!({})).await;
+        assert_eq!(st, 404, "POST {path}: {v}");
+    }
+    if b_spec.is_some() {
+        assert_eq!(bs.list_specs(b_pid).await.unwrap().len(), 1);
+    }
+}

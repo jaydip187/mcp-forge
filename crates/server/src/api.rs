@@ -22,7 +22,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::login::CurrentUser;
-use crate::workspace::Workspace;
+use crate::workspace::{Mode, Workspace, Write};
 use crate::AppState;
 
 /// Routes that read the self-hosted server's own settings, not project data.
@@ -165,7 +165,7 @@ impl IntoResponse for ApiError {
                 StatusCode::FORBIDDEN,
                 json!({ "code": "forbidden", "message": "your account doesn't have permission for this (ask an admin)" }),
             ),
-            ApiError::NotAvailableInHostedMode => (
+            ApiError::NotAvailableInHostedMode | ApiError::Store(StoreError::Unsupported(_)) => (
                 StatusCode::NOT_FOUND,
                 json!({ "code": "not_available_in_hosted_mode", "message": "this isn't available in hosted mode" }),
             ),
@@ -291,6 +291,13 @@ async fn update_project(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<ProjectInput>,
 ) -> ApiResult<Json<Project>> {
+    if ws.mode == Mode::Hosted {
+        let current = ws.store.get_project(id).await?;
+        ws.check_write(Write::ProjectSlug {
+            current: &current.slug,
+            new: input.slug.as_deref(),
+        })?;
+    }
     let project = ws.store.update_project(id, &input).await?;
     ws.changes.notify(id);
     Ok(Json(project))
@@ -365,6 +372,7 @@ async fn check_tool(
     let mut errs = ValidationErrors::default();
     collect(&mut errs, invalid_if(input.validate()))?;
     collect(&mut errs, check_shape(&input))?;
+    collect(&mut errs, ws.check_write(Write::Tool(&input)))?;
     collect(&mut errs, check_sql(&ws, project_id, &input).await)?;
     collect(
         &mut errs,
@@ -396,6 +404,9 @@ async fn check_auth_config(
     take_secret_ref(&mut body, "secret_ref", &mut errs);
     let input: AuthConfigInput = parse_check(body)?;
     collect(&mut errs, invalid_if(input.validate()))?;
+    if !errs.errors.iter().any(|e| e.field == "secret_ref") {
+        collect(&mut errs, ws.check_write(Write::AuthConfig(&input)))?;
+    }
     let configs = ws.store.list_auth_configs(project_id).await?;
     if configs
         .iter()
@@ -427,6 +438,9 @@ async fn check_connection(
         .find(|c| Some(c.id) == q.id)
         .map(|c| c.access_mode);
     collect(&mut errs, check_driver(&req))?;
+    if !errs.errors.iter().any(|e| e.field == "dsn_ref") {
+        collect(&mut errs, ws.check_write(Write::Connection(&req.input)))?;
+    }
     collect(&mut errs, check_full_access(&req, before))?;
     collect(&mut errs, invalid_if(req.input.validate()))?;
     if conns
@@ -459,6 +473,7 @@ async fn create_tool(
     ApiJson(input): ApiJson<ToolInput>,
 ) -> ApiResult<(StatusCode, Json<ToolDef>)> {
     check_shape(&input)?;
+    ws.check_write(Write::Tool(&input))?;
     check_sql(&ws, project_id, &input).await?;
     let tool = ws.store.create_tool(project_id, &input).await?;
     ws.changes.notify(project_id);
@@ -478,6 +493,7 @@ async fn update_tool(
     ApiJson(input): ApiJson<ToolInput>,
 ) -> ApiResult<Json<ToolDef>> {
     check_shape(&input)?;
+    ws.check_write(Write::Tool(&input))?;
     check_sql(&ws, project_id, &input).await?;
     let tool = ws.store.update_tool(project_id, id, &input).await?;
     ws.changes.notify(project_id);
@@ -510,6 +526,7 @@ async fn create_auth_config(
     Ok((
         StatusCode::CREATED,
         Json({
+            ws.check_write(Write::AuthConfig(&input))?;
             let a = ws.store.create_auth_config(project_id, &input).await?;
             ws.changes.notify(project_id);
             a
@@ -529,6 +546,7 @@ async fn update_auth_config(
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<AuthConfigInput>,
 ) -> ApiResult<Json<AuthConfig>> {
+    ws.check_write(Write::AuthConfig(&input))?;
     Ok(Json({
         let a = ws.store.update_auth_config(project_id, id, &input).await?;
         ws.changes.notify(project_id);
@@ -603,6 +621,7 @@ async fn create_connection(
     ApiJson(req): ApiJson<ConnectionRequest>,
 ) -> ApiResult<(StatusCode, Json<DbConnection>)> {
     check_driver(&req)?;
+    ws.check_write(Write::Connection(&req.input))?;
     check_full_access(&req, None)?;
     Ok((
         StatusCode::CREATED,
@@ -628,6 +647,7 @@ async fn update_connection(
 ) -> ApiResult<Json<DbConnection>> {
     let before = ws.store.get_connection(project_id, id).await?.access_mode;
     check_driver(&req)?;
+    ws.check_write(Write::Connection(&req.input))?;
     check_full_access(&req, Some(before))?;
     let conn = ws
         .store
@@ -748,6 +768,7 @@ async fn add_exploration_tools(
                 response_shape: None,
                 require_approval: false,
             };
+            ws.check_write_at(&format!("modes[{i}]"), Write::Tool(&input))?;
             created.push(ws.store.create_tool(project_id, &input).await?);
             continue;
         }
@@ -787,6 +808,7 @@ async fn add_exploration_tools(
             response_shape: None,
             require_approval: false,
         };
+        ws.check_write_at(&format!("modes[{i}]"), Write::Tool(&input))?;
         created.push(ws.store.create_tool(project_id, &input).await?);
     }
     if !created.is_empty() {
@@ -1049,7 +1071,7 @@ async fn import_bundle(
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<BundleImportRequest>,
 ) -> ApiResult<Json<forge_store::BundleReport>> {
-    let bundle =
+    let mut bundle =
         crate::bundle::parse_bundle(&req.content).map_err(|e| ApiError::Store(e.into()))?;
     for (i, t) in bundle.tools.iter().enumerate() {
         check_shape(&t.input).map_err(|e| match e {
@@ -1062,6 +1084,7 @@ async fn import_bundle(
             other => other,
         })?;
     }
+    ws.check_bundle(&mut bundle).await?;
     crate::bundle::check_full_access(&bundle, req.confirm_full_access)?;
     crate::bundle::check_sql_tools(&ws.store, project_id, &bundle).await?;
     let report = ws
@@ -1092,6 +1115,7 @@ async fn update_settings(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(settings): ApiJson<forge_core::ProjectSettings>,
 ) -> ApiResult<Json<Project>> {
+    ws.check_write(Write::Settings(&settings))?;
     let project = ws.store.update_project_settings(id, &settings).await?;
     // Filters and tool_search change what agents see.
     ws.changes.notify(id);

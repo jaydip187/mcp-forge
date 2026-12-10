@@ -158,6 +158,7 @@ impl FromRequestParts<HostedState> for Workspace {
             can_write: b.can_write,
             mode: Mode::Hosted,
             anthropic_url: String::new(),
+            policy: Some(b.tenant.policy),
         })
     }
 }
