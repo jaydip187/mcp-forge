@@ -21,6 +21,7 @@ pub mod permissions;
 mod reimport;
 pub mod security;
 mod users_api;
+pub mod workspace;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -122,6 +123,7 @@ pub fn app(state: AppState) -> Router {
         .nest(
             "/api",
             api::router()
+                .merge(api::local_router())
                 .merge(import::router())
                 .merge(reimport::router())
                 .merge(calls::router())

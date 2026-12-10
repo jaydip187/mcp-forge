@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration as StdDuration;
 
-use axum::extract::{Query, State};
+use axum::extract::{FromRequestParts, Query};
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, DurationRound, Utc};
@@ -15,12 +15,16 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::api::{ApiError, ApiPath};
-use crate::AppState;
+use crate::workspace::Workspace;
 
 /// How often retention is applied while the server runs.
 const PRUNE_EVERY: StdDuration = StdDuration::from_secs(60 * 60);
 
-pub fn router() -> Router<AppState> {
+pub fn router<S>() -> Router<S>
+where
+    Workspace: FromRequestParts<S>,
+    S: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/projects/{project_id}/calls", get(list_calls))
         .route("/projects/{project_id}/calls/summary", get(summary))
@@ -39,7 +43,7 @@ struct ListQuery {
 
 /// Newest first; page with `before` = the last entry's `ts`.
 async fn list_calls(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<CallEntry>>, ApiError> {
@@ -60,18 +64,17 @@ async fn list_calls(
         before: q.before,
     };
     Ok(Json(
-        s.store
-            .local()
+        ws.store
             .list_calls(project_id, &filter, q.limit.unwrap_or(100))
             .await?,
     ))
 }
 
 async fn get_call(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, call_id)): ApiPath<(Uuid, Uuid)>,
 ) -> Result<Json<CallEntry>, ApiError> {
-    Ok(Json(s.store.local().get_call(project_id, call_id).await?))
+    Ok(Json(ws.store.get_call(project_id, call_id).await?))
 }
 
 #[derive(Deserialize)]
@@ -158,7 +161,7 @@ pub struct Bucket {
 }
 
 async fn summary(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<SummaryQuery>,
 ) -> Result<Json<Summary>, ApiError> {
@@ -169,11 +172,7 @@ async fn summary(
         })?,
     };
     let now = Utc::now();
-    let stats = s
-        .store
-        .local()
-        .call_stats(project_id, window.start(now))
-        .await?;
+    let stats = ws.store.call_stats(project_id, window.start(now)).await?;
     Ok(Json(summarize(window, now, &stats)))
 }
 

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, FromRequestParts};
 use axum::routing::post;
 use axum::{Json, Router};
 use forge_core::{changed_fields, merge_overrides, ToolDef, ToolInput, ValidationErrors};
@@ -19,9 +19,13 @@ use uuid::Uuid;
 
 use crate::api::{ApiError, ApiJson, ApiPath};
 use crate::import::{fetch_spec, run_import, MAX_SPEC_BYTES};
-use crate::AppState;
+use crate::workspace::Workspace;
 
-pub fn router() -> Router<AppState> {
+pub fn router<S>() -> Router<S>
+where
+    Workspace: FromRequestParts<S>,
+    S: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route(
             "/projects/{project_id}/specs/{spec_id}/reimport/preview",
@@ -141,7 +145,7 @@ struct Inputs {
 }
 
 async fn resolve_inputs(
-    s: &AppState,
+    ws: &Workspace,
     project_id: Uuid,
     spec_id: Uuid,
     content: Option<String>,
@@ -149,7 +153,7 @@ async fn resolve_inputs(
     base_url: Option<String>,
     auth_ref: Option<String>,
 ) -> Result<Inputs, ApiError> {
-    let spec = s.store.local().get_spec(project_id, spec_id).await?;
+    let spec = ws.store.get_spec(project_id, spec_id).await?;
     let (content, source_url, fetched) = match (content, url) {
         (Some(c), _) if !c.trim().is_empty() => (c, None, false),
         // A GraphQL schema is fetched by introspecting the endpoint again,
@@ -160,17 +164,17 @@ async fn resolve_inputs(
                 .get("auth_ref")
                 .and_then(Value::as_str)
                 .and_then(|a| Uuid::parse_str(a).ok());
-            let doc = crate::import::introspect(s, project_id, u.trim(), auth).await?;
+            let doc = crate::import::introspect(ws, project_id, u.trim(), auth).await?;
             (doc, Some(u.trim().to_owned()), true)
         }
         (_, Some(u)) if !u.trim().is_empty() => (
-            fetch_spec(u.trim(), s.egress).await?,
+            fetch_spec(u.trim(), ws.egress).await?,
             Some(u.trim().to_owned()),
             true,
         ),
         // Neither: re-run against the stored spec (e.g. to change base URL or auth).
         _ => (
-            s.store.local().get_spec_raw(project_id, spec_id).await?,
+            ws.store.get_spec_raw(project_id, spec_id).await?,
             spec.source_url.clone(),
             false,
         ),
@@ -207,11 +211,11 @@ async fn resolve_inputs(
 }
 
 async fn other_tool_names(
-    s: &AppState,
+    ws: &Workspace,
     project_id: Uuid,
     spec_id: Uuid,
 ) -> Result<(Vec<ToolDef>, HashSet<String>), ApiError> {
-    let all = s.store.local().list_tools(project_id).await?;
+    let all = ws.store.list_tools(project_id).await?;
     let (mine, others): (Vec<_>, Vec<_>) = all
         .into_iter()
         .partition(|t| t.source.spec_id() == Some(spec_id));
@@ -219,12 +223,12 @@ async fn other_tool_names(
 }
 
 async fn preview(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, spec_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<PreviewRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let inp = resolve_inputs(
-        &s,
+        &ws,
         project_id,
         spec_id,
         req.content,
@@ -235,7 +239,7 @@ async fn preview(
     .await?;
     let (imported, converted) =
         run_import(&inp.content, inp.base_url.clone(), inp.source_url.clone())?;
-    let (mine, others) = other_tool_names(&s, project_id, spec_id).await?;
+    let (mine, others) = other_tool_names(&ws, project_id, spec_id).await?;
     let p = plan(&imported, mine, others, inp.auth_ref);
 
     Ok(Json(json!({
@@ -289,13 +293,13 @@ struct CommitRequest {
 }
 
 async fn commit(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, spec_id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<CommitRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let uploaded = req.content.as_ref().is_some_and(|c| !c.trim().is_empty());
     let mut inp = resolve_inputs(
-        &s,
+        &ws,
         project_id,
         spec_id,
         req.content,
@@ -310,7 +314,7 @@ async fn commit(
     }
     let (imported, converted) =
         run_import(&inp.content, inp.base_url.clone(), inp.source_url.clone())?;
-    let (mine, others) = other_tool_names(&s, project_id, spec_id).await?;
+    let (mine, others) = other_tool_names(&ws, project_id, spec_id).await?;
     let p = plan(&imported, mine, others, inp.auth_ref);
 
     let mut errs = ValidationErrors::default();
@@ -369,12 +373,11 @@ async fn commit(
         raw: converted.unwrap_or(inp.content),
         options: json!({ "base_url": inp.base_url, "auth_ref": inp.auth_ref }),
     };
-    let (record, result) = s
+    let (record, result) = ws
         .store
-        .local()
         .apply_reimport(project_id, spec_id, &spec, &updates, &inserts, &req.remove)
         .await?;
-    s.changes.notify(project_id);
+    ws.changes.notify(project_id);
     tracing::info!(
         project = %project_id, spec = %spec_id,
         updated = result.updated.len(), created = result.created.len(), deleted = result.deleted.len(),

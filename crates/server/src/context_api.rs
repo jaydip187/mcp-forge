@@ -1,7 +1,7 @@
 //! REST API for MCP resources and prompts, plus a view of exactly what
 //! agents see (written resources, database schemas, shared specs).
 
-use axum::extract::{Query, State};
+use axum::extract::{FromRequestParts, Query};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -11,11 +11,15 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::api::{checked, ApiError, ApiJson, ApiPath, CheckQuery};
-use crate::AppState;
+use crate::workspace::Workspace;
 
 type ApiResult<T> = Result<T, ApiError>;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes<S>() -> Router<S>
+where
+    Workspace: FromRequestParts<S>,
+    S: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route(
             "/projects/{project_id}/resources",
@@ -55,38 +59,38 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn list_resources(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<ResourceDef>>> {
-    Ok(Json(s.store.local().list_resources(project_id).await?))
+    Ok(Json(ws.store.list_resources(project_id).await?))
 }
 
 async fn get_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<ResourceDef>> {
-    Ok(Json(s.store.local().get_resource(project_id, id).await?))
+    Ok(Json(ws.store.get_resource(project_id, id).await?))
 }
 
 async fn create_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<(StatusCode, Json<ResourceDef>)> {
-    let r = s.store.local().create_resource(project_id, &input).await?;
-    s.changes.notify(project_id);
+    let r = ws.store.create_resource(project_id, &input).await?;
+    ws.changes.notify(project_id);
     Ok((StatusCode::CREATED, Json(r)))
 }
 
 /// Validates a resource without saving it (see `api::checked`).
 async fn check_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<CheckQuery>,
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<StatusCode> {
     let mut errs = input.validate().err().unwrap_or_default();
-    let taken = s.store.local().list_resources(project_id).await?;
+    let taken = ws.store.list_resources(project_id).await?;
     if taken
         .iter()
         .any(|r| r.name == input.name && Some(r.id) != q.id)
@@ -103,61 +107,57 @@ async fn check_resource(
 }
 
 async fn update_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<ResourceInput>,
 ) -> ApiResult<Json<ResourceDef>> {
-    let r = s
-        .store
-        .local()
-        .update_resource(project_id, id, &input)
-        .await?;
-    s.changes.notify(project_id);
+    let r = ws.store.update_resource(project_id, id, &input).await?;
+    ws.changes.notify(project_id);
     Ok(Json(r))
 }
 
 async fn delete_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.local().delete_resource(project_id, id).await?;
-    s.changes.notify(project_id);
+    ws.store.delete_resource(project_id, id).await?;
+    ws.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_prompts(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<PromptDef>>> {
-    Ok(Json(s.store.local().list_prompts(project_id).await?))
+    Ok(Json(ws.store.list_prompts(project_id).await?))
 }
 
 async fn get_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<PromptDef>> {
-    Ok(Json(s.store.local().get_prompt(project_id, id).await?))
+    Ok(Json(ws.store.get_prompt(project_id, id).await?))
 }
 
 async fn create_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<(StatusCode, Json<PromptDef>)> {
-    let p = s.store.local().create_prompt(project_id, &input).await?;
-    s.changes.notify(project_id);
+    let p = ws.store.create_prompt(project_id, &input).await?;
+    ws.changes.notify(project_id);
     Ok((StatusCode::CREATED, Json(p)))
 }
 
 /// Validates a prompt without saving it (see `api::checked`).
 async fn check_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<CheckQuery>,
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<StatusCode> {
     let mut errs = input.validate().err().unwrap_or_default();
-    let taken = s.store.local().list_prompts(project_id).await?;
+    let taken = ws.store.list_prompts(project_id).await?;
     if taken
         .iter()
         .any(|p| p.name == input.name && Some(p.id) != q.id)
@@ -174,25 +174,21 @@ async fn check_prompt(
 }
 
 async fn update_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(input): ApiJson<PromptInput>,
 ) -> ApiResult<Json<PromptDef>> {
-    let p = s
-        .store
-        .local()
-        .update_prompt(project_id, id, &input)
-        .await?;
-    s.changes.notify(project_id);
+    let p = ws.store.update_prompt(project_id, id, &input).await?;
+    ws.changes.notify(project_id);
     Ok(Json(p))
 }
 
 async fn delete_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
-    s.store.local().delete_prompt(project_id, id).await?;
-    s.changes.notify(project_id);
+    ws.store.delete_prompt(project_id, id).await?;
+    ws.changes.notify(project_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -204,11 +200,11 @@ struct RenderRequest {
 
 /// The prompt as an agent would get it, for the UI preview.
 async fn render_prompt(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, id)): ApiPath<(Uuid, Uuid)>,
     ApiJson(req): ApiJson<RenderRequest>,
 ) -> ApiResult<Json<Value>> {
-    let p = s.store.local().get_prompt(project_id, id).await?;
+    let p = ws.store.get_prompt(project_id, id).await?;
     Ok(Json(match p.render(&req.arguments) {
         Ok(text) => json!({ "text": text }),
         Err(e) => json!({ "error": e }),
@@ -217,11 +213,11 @@ async fn render_prompt(
 
 /// Every resource agents can list, as MCP shows them.
 async fn mcp_resources(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let settings = s.store.local().get_project(project_id).await?.settings;
-    let items = forge_mcp::context::list_resources(&s.store.local(), project_id, &settings).await?;
+    let settings = ws.store.get_project(project_id).await?.settings;
+    let items = forge_mcp::context::list_resources(&ws.store, project_id, &settings).await?;
     Ok(Json(serde_json::to_value(items).unwrap_or(Value::Null)))
 }
 
@@ -232,19 +228,13 @@ struct ReadQuery {
 
 /// One resource's content, as an agent would read it.
 async fn read_mcp_resource(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<ReadQuery>,
 ) -> ApiResult<Json<Value>> {
-    let settings = s.store.local().get_project(project_id).await?.settings;
-    match forge_mcp::context::read_resource(
-        &s.store.local(),
-        &s.exec,
-        project_id,
-        &settings,
-        &q.uri,
-    )
-    .await?
+    let settings = ws.store.get_project(project_id).await?.settings;
+    match forge_mcp::context::read_resource(&ws.store, &ws.exec, project_id, &settings, &q.uri)
+        .await?
     {
         forge_mcp::context::Read::Found { text, mime } => Ok(Json(
             json!({ "uri": q.uri, "mime_type": mime, "text": text }),

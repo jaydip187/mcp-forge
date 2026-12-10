@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::FromRequestParts;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::{lint_tool, project_score, SecretRef, ToolDef, ToolKind};
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::api::{ApiError, ApiPath};
-use crate::AppState;
+use crate::workspace::Workspace;
 
 type ApiResult<T> = Result<T, ApiError>;
 
@@ -24,7 +24,11 @@ type ApiResult<T> = Result<T, ApiError>;
 pub const IMPROVE_MODEL: &str = "claude-opus-5-5";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
-pub fn routes() -> Router<AppState> {
+pub fn routes<S>() -> Router<S>
+where
+    Workspace: FromRequestParts<S>,
+    S: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/projects/{project_id}/lint", get(lint_project))
         .route(
@@ -34,10 +38,12 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Average response length per tool, from recent successful calls.
-async fn average_chars(s: &AppState, project_id: Uuid) -> Result<HashMap<String, u64>, StoreError> {
-    let calls = s
+async fn average_chars(
+    ws: &Workspace,
+    project_id: Uuid,
+) -> Result<HashMap<String, u64>, StoreError> {
+    let calls = ws
         .store
-        .local()
         .list_calls(project_id, &CallFilter::default(), 500)
         .await?;
     let mut sums: HashMap<String, (u64, u64)> = HashMap::new();
@@ -52,13 +58,10 @@ async fn average_chars(s: &AppState, project_id: Uuid) -> Result<HashMap<String,
         .collect())
 }
 
-async fn lint_project(
-    State(s): State<AppState>,
-    ApiPath(project_id): ApiPath<Uuid>,
-) -> ApiResult<Json<Value>> {
-    let project = s.store.local().get_project(project_id).await?;
-    let tools = s.store.local().list_tools(project_id).await?;
-    let avg = average_chars(&s, project_id).await?;
+async fn lint_project(ws: Workspace, ApiPath(project_id): ApiPath<Uuid>) -> ApiResult<Json<Value>> {
+    let project = ws.store.get_project(project_id).await?;
+    let tools = ws.store.list_tools(project_id).await?;
+    let avg = average_chars(&ws, project_id).await?;
     let mut rows: Vec<(u32, Value)> = tools
         .iter()
         .map(|t| {
@@ -167,11 +170,13 @@ format). Keep parameter names exactly as given. Describe only what the tool's de
 don't invent behavior.";
 
 async fn improve_tool(
-    State(s): State<AppState>,
+    ws: Workspace,
     ApiPath((project_id, tool_id)): ApiPath<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    let project = s.store.local().get_project(project_id).await?;
-    let tool = s.store.local().get_tool(project_id, tool_id).await?;
+    // The key would be a tenant secret spent by the operator.
+    ws.self_hosted_only()?;
+    let project = ws.store.get_project(project_id).await?;
+    let tool = ws.store.get_tool(project_id, tool_id).await?;
     let Some(key_ref) = project
         .settings
         .anthropic_key_ref
@@ -183,12 +188,12 @@ async fn improve_tool(
     };
     let r = SecretRef::parse(&key_ref)
         .map_err(|e| ApiError::BadRequest(format!("bad key reference: {e}")))?;
-    let key = s
+    let key = ws
         .secrets
         .resolve(&forge_core::SecretCtx { project_id }, &r)
         .await
         .map_err(|e| ApiError::BadRequest(format!("the Anthropic key isn't available: {e}")))?;
-    let avg = average_chars(&s, project_id).await?;
+    let avg = average_chars(&ws, project_id).await?;
     let findings = lint_tool(&tool, avg.get(&tool.name).copied()).findings;
     let user = json!({ "tool": tool_facts(&tool), "problems": findings }).to_string();
     let body = json!({
@@ -207,7 +212,7 @@ async fn improve_tool(
         .map_err(|e| ApiError::BadRequest(format!("HTTP client: {e}")))?
         .post(format!(
             "{}/v1/messages",
-            s.anthropic_url.trim_end_matches('/')
+            ws.anthropic_url.trim_end_matches('/')
         ))
         .header("x-api-key", &key)
         .header("anthropic-version", ANTHROPIC_VERSION)
