@@ -203,9 +203,47 @@ impl IntoResponse for ApiError {
 pub struct ApiJson<T>(pub T);
 
 /// `Path` with rejections mapped to our error shape.
-#[derive(FromRequestParts)]
-#[from_request(via(axum::extract::Path), rejection(ApiError))]
 pub struct ApiPath<T>(pub T);
+
+/// Set on requests whose route is mounted under a `{tenant}` path
+/// parameter (the hosted builder API): [`ApiPath`] leaves that parameter
+/// out, so handlers see the same parameters as under `/api`.
+#[derive(Clone, Copy)]
+pub(crate) struct UnderTenantParam;
+
+impl<T, S> FromRequestParts<S> for ApiPath<T>
+where
+    T: serde::de::DeserializeOwned + Send,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &S,
+    ) -> Result<Self, ApiError> {
+        if parts.extensions.get::<UnderTenantParam>().is_none() {
+            let axum::extract::Path(t) =
+                axum::extract::Path::<T>::from_request_parts(parts, state).await?;
+            return Ok(ApiPath(t));
+        }
+        let axum::extract::Path(params) =
+            axum::extract::Path::<Vec<(String, String)>>::from_request_parts(parts, state).await?;
+        let mut values: Vec<Value> = params
+            .into_iter()
+            .filter(|(k, _)| k != "tenant")
+            .map(|(_, v)| Value::String(v))
+            .collect();
+        let v = if values.len() == 1 {
+            values.remove(0)
+        } else {
+            Value::Array(values)
+        };
+        serde_json::from_value(v)
+            .map(ApiPath)
+            .map_err(|e| ApiError::BadRequest(format!("Invalid URL: {e}")))
+    }
+}
 
 type ApiResult<T> = Result<T, ApiError>;
 

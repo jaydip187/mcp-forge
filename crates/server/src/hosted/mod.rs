@@ -3,6 +3,7 @@
 //! the per-tenant OAuth server, with small server-rendered pages.
 
 pub mod branding;
+pub mod builder_api;
 pub mod connections;
 pub mod domains;
 pub mod external_as;
@@ -255,7 +256,12 @@ pub fn router(state: HostedState) -> Router {
         .route("/livez", get(livez))
         .route("/mcp/{slug}", any(mcp::handle_subdomain))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
-        .nest("/operator/v1", operator_api::router().route_layer(audit))
+        .nest(
+            "/operator/v1",
+            operator_api::router()
+                .nest("/tenants/{tenant}/api", builder_api::router(&state))
+                .route_layer(audit),
+        )
         .merge(signin::router())
         .merge(oauth::router())
         .merge(identity::public_router())

@@ -92,6 +92,217 @@
         }
       }
     },
+    "/operator/v1/tenants/{tenant}/api/{path}": {
+      "description": "The self-hosted builder API (`/api/...`) for one tenant, with the same sub-paths and bodies. GET of `projects/{project_id}/calls...` needs `calls:read`, of `projects/{project_id}/audit` `audit:read`, other GETs `tenants:read`; every other method needs `projects:write`. A suspended or deleting tenant answers writes with 409. Self-hosted access keys, connected apps, upstream OAuth and Improve with Claude answer 404 `not_available_in_hosted_mode`. `info` reports the version and the tenant, never server paths.",
+      "get": {
+        "summary": "Read through the tenant's builder API",
+        "x-scope": "tenants:read (calls:read, audit:read)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A self-hosted builder API path after `/api/`, e.g. `projects/{project_id}/tools`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As the self-hosted `/api/{path}` route"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "summary": "Write through the tenant's builder API",
+        "x-scope": "projects:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A self-hosted builder API path after `/api/`, e.g. `projects/{project_id}/tools`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As the self-hosted `/api/{path}` route"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update through the tenant's builder API",
+        "x-scope": "projects:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A self-hosted builder API path after `/api/`, e.g. `projects/{project_id}/tools`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As the self-hosted `/api/{path}` route"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete through the tenant's builder API",
+        "x-scope": "projects:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A self-hosted builder API path after `/api/`, e.g. `projects/{project_id}/tools`"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As the self-hosted `/api/{path}` route"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "201": {
+            "description": "Created"
+          },
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/operator/v1/tenants": {
       "post": {
         "summary": "Create a tenant, optionally with its first admin",
