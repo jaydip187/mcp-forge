@@ -154,6 +154,11 @@ async fn resolve_inputs(
     auth_ref: Option<String>,
 ) -> Result<Inputs, ApiError> {
     let spec = ws.store.get_spec(project_id, spec_id).await?;
+    if let Some(u) = url.as_deref().filter(|u| !u.trim().is_empty()) {
+        if content.as_deref().is_none_or(|c| c.trim().is_empty()) {
+            ws.check_fetch_url("url", u.trim())?;
+        }
+    }
     let (content, source_url, fetched) = match (content, url) {
         (Some(c), _) if !c.trim().is_empty() => (c, None, false),
         // A GraphQL schema is fetched by introspecting the endpoint again,

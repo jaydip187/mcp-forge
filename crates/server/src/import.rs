@@ -129,6 +129,11 @@ async fn preview(
     ApiJson(req): ApiJson<PreviewRequest>,
 ) -> Result<Json<Value>, ApiError> {
     ws.store.get_project(project_id).await?;
+    if let Some(u) = req.url.as_deref().filter(|u| !u.trim().is_empty()) {
+        if req.content.as_deref().is_none_or(|c| c.trim().is_empty()) {
+            ws.check_fetch_url("url", u.trim())?;
+        }
+    }
     let (content, source_url) = match (req.content, req.url) {
         (Some(c), _) if !c.trim().is_empty() => (c, None),
         (_, Some(u)) if !u.trim().is_empty() && req.graphql => (

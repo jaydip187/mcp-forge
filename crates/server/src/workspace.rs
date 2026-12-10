@@ -130,6 +130,35 @@ impl Workspace {
         bundle_problems(&self.store, policy, bundle).await
     }
 
+    /// A URL the server is about to fetch for the builder (a spec URL or a
+    /// GraphQL endpoint to introspect): with a tenant egress allowlist, its
+    /// host must be on it; 422 on `field`. Upstream calls outside a tool
+    /// run don't get the per-call allowlist, so it's checked here.
+    pub fn check_fetch_url(&self, field: &str, url: &str) -> Result<(), ApiError> {
+        let Some(policy) = self.policy.as_ref().filter(|_| self.mode == Mode::Hosted) else {
+            return Ok(());
+        };
+        if policy.egress.mode != forge_core::EgressMode::Allowlist {
+            return Ok(());
+        }
+        let host = reqwest::Url::parse(url).ok().and_then(|u| {
+            u.host_str().map(|h| {
+                h.trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .trim_end_matches('.')
+                    .to_ascii_lowercase()
+            })
+        });
+        let message = match host {
+            Some(h) if policy.egress.allows(&h) => return Ok(()),
+            Some(h) => format!("{h} isn't on this workspace's egress allowlist"),
+            None => "isn't a valid URL".into(),
+        };
+        Err(ApiError::Store(
+            ValidationErrors::single(field, message).into(),
+        ))
+    }
+
     fn check(&self, at: At<'_>, w: Write<'_>) -> Result<(), ApiError> {
         if self.mode != Mode::Hosted {
             return Ok(());

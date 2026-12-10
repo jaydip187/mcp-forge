@@ -1197,3 +1197,64 @@ async fn test_run_applies_egress_allowlist() {
     assert_eq!(v["agent_view"]["is_error"], true, "{v}");
     assert!(v.to_string().contains("egress allowlist"), "{v}");
 }
+
+#[tokio::test]
+async fn introspection_respects_egress_allowlist() {
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    // Loopback reachable, so only the tenant's allowlist stops the fetch.
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let upstream = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+        .expect(0)
+        .mount(&upstream)
+        .await;
+    let (t, id, pid, _) = tenant(&h).await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{t}/secrets/GH"),
+        json!({ "value": "s3cret-value" }),
+    )
+    .await;
+    let auth: AuthConfigInput = serde_json::from_value(
+        json!({ "name": "gh", "kind": { "type": "bearer" }, "secret_ref": "sealed:GH" }),
+    )
+    .unwrap();
+    let aid = h
+        .state
+        .store
+        .tenant(id)
+        .create_auth_config(pid, &auth)
+        .await
+        .unwrap()
+        .id;
+    set_policy(
+        &h,
+        &t,
+        json!({ "egress": { "mode": "allowlist", "hosts": ["api.example.com"] } }),
+    )
+    .await;
+    let p = format!("/tenants/{t}/api/projects/{pid}/import/openapi/preview");
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p,
+            BOOT,
+            json!({ "graphql": true, "url": format!("{}/graphql", upstream.uri()), "auth_ref": aid }),
+        )
+        .await;
+    refused_on(st, &v, "url");
+    // A plain spec URL too.
+    let (st, v) = h
+        .api(
+            Method::POST,
+            &p,
+            BOOT,
+            json!({ "url": format!("{}/openapi.json", upstream.uri()) }),
+        )
+        .await;
+    refused_on(st, &v, "url");
+    upstream.verify().await;
+}
