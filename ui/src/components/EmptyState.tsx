@@ -17,9 +17,9 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center rounded-xl border border-dashed bg-card/40 px-6 py-12 text-center", className)}>
+    <div className={cn("flex flex-col items-center rounded-lg border bg-sidebar px-6 py-12 text-center", className)}>
       {Icon && (
-        <span className="mb-4 grid size-11 place-items-center rounded-lg border bg-card text-primary shadow-xs">
+        <span className="mb-4 grid size-10 place-items-center rounded-lg bg-background text-foreground ring-1 ring-input">
           <Icon className="size-5" />
         </span>
       )}

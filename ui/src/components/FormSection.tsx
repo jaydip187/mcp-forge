@@ -1,17 +1,17 @@
 import type { ReactNode } from "react";
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 
+/** A group of form fields: what it's for on the left, the fields on the right (one column on phones). */
 export function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <Card>
-      <CardHeader className="border-b">
-        <CardTitle>{title}</CardTitle>
-        <CardDescription className="leading-relaxed">{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-5">{children}</CardContent>
-    </Card>
+    <section className="grid gap-4 border-b pb-8 last:border-b-0 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="text-[13px] leading-relaxed text-muted-foreground">{description}</p>
+      </div>
+      <div className="grid min-w-0 gap-5">{children}</div>
+    </section>
   );
 }
 
