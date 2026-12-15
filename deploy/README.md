@@ -383,8 +383,34 @@ token's scopes still apply.
 The console is part of the mcp-forge app. Open a tenant and its projects open in the full
 builder (tools, test console, calls, audit), working on that tenant's projects. Reading needs
 `tenants:read` (call logs `calls:read`, a project's audit `audit:read`); every edit needs the
-new `projects:write` scope. `GET /operator/v1/whoami` returns the token's `name`, `token_id`
-and `scopes`, never the secret.
+new `projects:write` scope. `GET /operator/v1/whoami` returns the token's `name`, `token_id`,
+`scopes` and `home_tenant`, never the secret.
+
+### My projects
+
+**My projects**, first in the console's sidebar, holds the operator's own projects: build and
+test them in the same builder, without making a tenant first. Underneath it is an ordinary
+tenant (slug `my-projects`, or `my-projects-2`… when that is taken) that `serve` makes on first
+start and marks with `external_ref` `mcp-forge:home`; it is left out of
+`GET /operator/v1/tenants`, has every capability, public egress, and access keys as its only
+sign-in. Every hosted key acts for someone, so it also has the user `operator`, who may use
+every project: issue keys to that user (the project's Connect tab links to the key list, or
+`POST /operator/v1/tenants/{home}/projects/{project}/keys` with `"owner": {"user": "<id>"}`). Its projects answer at the short address `https://{base}/mcp/{project}` (and
+`/t/{slug}/mcp/{project}`); `https://{base}/` opens the console. After an
+[upgrade](#upgrade-an-existing-install) the upgraded tenant plays this part instead and no
+separate one is made.
+
+A project in My projects goes to tenants two ways:
+
+- **Copy to tenant** — `POST /operator/v1/tenants/{home}/projects/{project}/copy`
+  `{"tenant": "acme", "slug": "optional-new-slug"}` (`projects:write`): a one-time copy of its
+  tools, auth configs, connections, resources, prompts and settings, under the tenant's policy.
+  Secrets go by name: the answer lists the names (`"secrets": ["GH_TOKEN"]`) the tenant must
+  set. 409 when the tenant already has that slug.
+- **Make template** — `POST /operator/v1/tenants/{home}/projects/{project}/template`
+  `{"template": "github", "name": "GitHub", "changelog": "…"}` (`templates:write`): publishes the
+  project as the next version of the template (made when new). Each `sealed:NAME` secret becomes
+  the required slot `{{secret.NAME}}`; tenants on the template get it by its rollout.
 
 ### Operator builder API
 

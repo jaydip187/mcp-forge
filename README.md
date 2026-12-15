@@ -652,7 +652,8 @@ every copy without losing the edits it is allowed to keep. People sign in throug
 operator's OIDC provider (or a one-time link from the operator's app) and connect MCP clients
 such as Claude to their tenant with OAuth. Each tenant gets a web portal for its people and
 secrets, and the operator an optional console, where a token with `projects:write` can open a
-tenant's projects in the full builder. Several nodes can share one Postgres and one
+tenant's projects in the full builder; **My projects** holds the operator's own projects,
+served at `{base}/mcp/{project}`, which can be copied to a tenant or published as a template. Several nodes can share one Postgres and one
 Redis (shared limits, tool-change notices and MCP sessions), split into api and worker roles; a
 Helm chart and a load generator are included. Operators get hourly usage per tenant and tool
 (JSON or CSV) for billing, signed webhooks, Prometheus metrics and OpenTelemetry traces, and a
