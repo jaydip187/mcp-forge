@@ -13,17 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { client, message, useLoad } from "../context";
-import { verifySnippet, type VerifyInfo, type VerifyLang } from "../snippets";
+import { VERIFY_LANGS as LANGS, verifySnippet, type VerifyInfo } from "../snippets";
 import type { ProjectSummary, SampleAssertion } from "../types";
 import { Loaded } from "./common";
-
-const LANGS: { id: VerifyLang; title: string }[] = [
-  { id: "node", title: "Node" },
-  { id: "python", title: "Python" },
-  { id: "go", title: "Go" },
-  { id: "rust", title: "Rust" },
-  { id: "java", title: "Java" },
-];
 
 function Setting({ name, value }: { name: string; value: string }) {
   return (
