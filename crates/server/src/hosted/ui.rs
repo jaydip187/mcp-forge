@@ -84,6 +84,15 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
                 Err(r) => *r,
             }
         }
+        // An upgraded self-hosted install: its old address opens the portal.
+        Resolved::Base => match &s.cfg.default_tenant {
+            Some(t) => (
+                axum::http::StatusCode::FOUND,
+                [(axum::http::header::LOCATION, format!("/t/{t}/"))],
+            )
+                .into_response(),
+            None => not_found(),
+        },
         _ => not_found(),
     }
 }

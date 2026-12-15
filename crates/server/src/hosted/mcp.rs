@@ -136,6 +136,12 @@ pub async fn handle_subdomain(
         Resolved::Custom { slug: t, domain } => {
             serve(state, &t, &slug, super::Via::Custom(domain), req).await
         }
+        // `{base}/mcp/{project}` of an upgraded self-hosted install: its
+        // default tenant, so clients configured before the upgrade work.
+        Resolved::Base => match state.cfg.default_tenant.clone() {
+            Some(t) => serve(state, &t, &slug, super::Via::Path, req).await,
+            None => not_found(),
+        },
         _ => not_found(),
     }
 }

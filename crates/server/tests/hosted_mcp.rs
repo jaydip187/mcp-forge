@@ -623,3 +623,60 @@ async fn allowlist_applies_to_existing_tools() {
     assert!(out[0].0, "{out:?}");
     assert!(out[0].1.contains("egress allowlist"), "{out:?}");
 }
+
+/// The same server with `default_tenant` set, as after a self-hosted upgrade.
+async fn with_default_tenant(h: &Harness, slug: &str) -> Harness {
+    let mut state = h.state.clone();
+    let mut cfg = (*state.cfg).clone();
+    cfg.default_tenant = Some(slug.to_owned());
+    state.cfg = std::sync::Arc::new(cfg);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Harness {
+        state,
+        addr,
+        _kek: tempfile::NamedTempFile::new().unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn self_hosted_paths_serve_the_default_tenant() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let b = h.tenant("ping_b").await;
+    let d = with_default_tenant(&h, &a.slug).await;
+    // The old self-hosted URL and the tenant path both work for A's key.
+    assert_eq!(d.tools(BASE, "/mcp/crm", &a.key).await, ["ping_a"]);
+    assert_eq!(
+        d.status(BASE, &format!("/t/{}/mcp/crm", a.slug), Some(&a.key))
+            .await
+            .0,
+        200
+    );
+    // Another tenant's key, and A's key for another project, are refused.
+    assert_eq!(d.status(BASE, "/mcp/crm", Some(&b.key)).await.0, 401);
+    assert_eq!(d.status(BASE, "/mcp/crm", Some(&a.other_key)).await.0, 401);
+    // Without a default tenant the base domain has no /mcp/.
+    assert_eq!(h.status(BASE, "/mcp/crm", Some(&a.key)).await.0, 404);
+}
+
+#[tokio::test]
+async fn base_root_goes_to_the_default_tenant_portal() {
+    let Some(h) = Harness::start().await else {
+        return;
+    };
+    let a = h.tenant("ping_a").await;
+    let d = with_default_tenant(&h, &a.slug).await;
+    let client = reqwest::Client::builder()
+        .resolve(BASE, d.addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let r = client.get(d.url(BASE, "/")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 302);
+    assert_eq!(r.headers()["location"], format!("/t/{}/", a.slug).as_str());
+}
