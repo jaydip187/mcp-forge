@@ -290,7 +290,7 @@ impl NosqlSpec {
                 let mut props = Map::new();
                 let mut req = Vec::new();
                 let mut binds = Vec::new();
-                for p in &self.params {
+                for p in self.params.iter().filter(|p| p.source.is_none()) {
                     let mut schema = p.schema.clone();
                     if let (Some(desc), Some(obj)) = (&p.description, schema.as_object_mut()) {
                         obj.entry("description")
@@ -347,6 +347,7 @@ impl NosqlSpec {
             if !seen.insert(p.name.to_lowercase()) {
                 errs.push(at("name"), format!("duplicate param `{}`", p.name));
             }
+            crate::db::validate_source(p, &at, errs);
             if !used.contains(&p.name) {
                 errs.push(
                     at("name"),

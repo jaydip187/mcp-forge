@@ -100,11 +100,13 @@ fn params_of(t: &ToolDef) -> Vec<Value> {
         ToolKind::Sql(s) => s
             .params()
             .iter()
+            .filter(|p| p.source.is_none())
             .map(|p| row(&p.name, p.description.as_deref(), &p.schema))
             .collect(),
         ToolKind::Nosql(s) => s
             .params
             .iter()
+            .filter(|p| p.source.is_none())
             .map(|p| row(&p.name, p.description.as_deref(), &p.schema))
             .collect(),
         ToolKind::Chain(c) => c

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApprovalSwitch } from "@/components/ApprovalSwitch";
+import { ParamSourceField } from "@/components/ParamSource";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { href, navigate } from "@/lib/router";
@@ -295,7 +296,7 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
                               </SelectContent>
                             </Select>
                           </Field>
-                          <div className="flex h-9 items-center gap-2">
+                          <div className={p.source ? "invisible flex h-9 items-center gap-2" : "flex h-9 items-center gap-2"}>
                             <Checkbox id={`np-req-${i}`} checked={p.required} onCheckedChange={(v) => setParam(i, { required: v === true })} />
                             <Label htmlFor={`np-req-${i}`}>Required</Label>
                           </div>
@@ -303,6 +304,9 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
                             <Trash2Icon />
                           </Button>
                         </div>
+                        <ParamSourceField id={`np-src-${i}`} param={p} onChange={(patch) => setParam(i, patch)} />
+                        {!p.source && (
+                          <>
                         <Input value={p.description ?? ""} onChange={(e) => setParam(i, { description: e.target.value })} placeholder="What the agent should pass (optional)" aria-label={`Description of ${p.name}`} />
                         <Input
                           value={enumText(p)}
@@ -312,6 +316,8 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
                           className="font-mono text-xs"
                         />
                         {!p.required && <p className="text-xs text-muted-foreground">Left out by the agent, it's sent as null.</p>}
+                          </>
+                        )}
                         {paramErrors(i).map((m) => (
                           <p key={m} className="text-xs text-destructive">
                             {m}

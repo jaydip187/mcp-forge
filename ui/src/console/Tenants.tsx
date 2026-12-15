@@ -585,7 +585,7 @@ export function Tenants({ client }: { client: ConsoleClient }) {
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="t-ref">Your reference (optional)</Label>
+              <Label htmlFor="t-ref">Tenant ID (optional)</Label>
               <Input
                 id="t-ref"
                 value={f.externalRef}
@@ -594,7 +594,13 @@ export function Tenants({ client }: { client: ConsoleClient }) {
                 }
                 aria-invalid={bad("external_ref")}
               />
-              {msg("external_ref")}
+              {msg("external_ref") ?? (
+                <p className="text-xs text-muted-foreground">
+                  This customer's ID in your own system. SQL and NoSQL tools
+                  can filter on it with a param filled by the tenant's ID, so
+                  each tenant only sees its own rows.
+                </p>
+              )}
             </div>
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -779,6 +785,62 @@ function SubdomainCard({
           disabled={busy}
           onCheckedChange={toggle}
         />
+      </CardContent>
+    </Card>
+  );
+}
+
+function TenantIdCard({
+  client,
+  tenant,
+  onSaved,
+}: {
+  client: ConsoleClient;
+  tenant: Tenant;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(tenant.external_ref ?? "");
+  const [busy, setBusy] = useState(false);
+  const changed = value.trim() !== (tenant.external_ref ?? "");
+  async function save() {
+    setBusy(true);
+    try {
+      await client.send(
+        "PATCH",
+        `/tenants/${encodeURIComponent(tenant.slug)}`,
+        { external_ref: value.trim() || null },
+      );
+      toast.success(value.trim() ? "Tenant ID saved" : "Tenant ID cleared");
+      onSaved();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Tenant ID</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          This customer's ID in your own system. Tool params set to "Filled by:
+          the tenant's ID" get this value, so a shared database only returns
+          this tenant's rows. Changing it changes what their tools see.
+        </p>
+        <div className="flex gap-2">
+          <Input
+            id="t-ref-setting"
+            aria-label="Tenant ID"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="font-mono"
+          />
+          <Button onClick={save} disabled={busy || !changed}>
+            Save
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
@@ -1462,6 +1524,12 @@ export function TenantPage({
             onSaved={t.reload}
           />
           <SubdomainCard client={client} tenant={tenant} onSaved={t.reload} />
+          <TenantIdCard
+            key={`ref-${tenant.external_ref ?? ""}`}
+            client={client}
+            tenant={tenant}
+            onSaved={t.reload}
+          />
           {projects.data && members.data && (
             <AccessKeys
               client={client}

@@ -800,3 +800,39 @@ async fn writes_are_gated_capped_and_audited() {
     assert!(!err, "{out}");
     assert!(out.contains("\"dry_run\":true"), "{out}");
 }
+
+/// Self-hosted has no tenant ID: a param filled from it fails with a clear
+/// message instead of running with a NULL.
+#[tokio::test]
+async fn tenant_id_param_without_a_tenant_id() {
+    let h = H::start().await;
+    let p = h.ok("POST", "/projects", json!({ "name": "Shop" })).await;
+    let base = format!("/projects/{}", p["id"].as_str().unwrap());
+    let conn = h
+        .ok(
+            "POST",
+            &format!("{base}/db-connections"),
+            json!({ "name": "shop", "driver": "sqlite", "dsn_ref": "env:SHOP_DB" }),
+        )
+        .await;
+    let tool = h
+        .ok(
+            "POST",
+            &format!("{base}/tools"),
+            sql_tool(
+                "my_orders",
+                conn["id"].as_str().unwrap(),
+                "SELECT id FROM orders WHERE user_id = :uid",
+                json!([{ "name": "uid", "schema": { "type": "integer" }, "source": "tenant_id" }]),
+            ),
+        )
+        .await;
+    let run = h
+        .ok(
+            "POST",
+            &format!("{base}/tools/{}/test", tool["id"].as_str().unwrap()),
+            json!({ "arguments": {} }),
+        )
+        .await;
+    assert!(run.to_string().contains("has none"), "{run}");
+}

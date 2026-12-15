@@ -40,9 +40,10 @@ pub use context::{
     MAX_RESOURCE_BYTES, RESOURCE_MIME_TYPES, RESOURCE_URI_PREFIX,
 };
 pub use db::{
-    dsn_url_hosts, is_valid_sql_param_name, AccessMode, ColumnMask, DbConnection,
-    DbConnectionInput, Driver, HostCheck, SqlMode, SqlParam, SqlSpec, DEFAULT_ROW_LIMIT,
-    DEFAULT_SQL_TIMEOUT_MS, MAX_ROW_LIMIT, PATTERN_ARG, SQL_ARG, SQL_PARAM_TYPES, TABLE_ARG,
+    dsn_url_hosts, is_valid_sql_param_name, sourced_values, AccessMode, ColumnMask, DbConnection,
+    DbConnectionInput, Driver, HostCheck, ParamSource, SqlMode, SqlParam, SqlSpec,
+    DEFAULT_ROW_LIMIT, DEFAULT_SQL_TIMEOUT_MS, MAX_ROW_LIMIT, PATTERN_ARG, SQL_ARG,
+    SQL_PARAM_TYPES, TABLE_ARG,
 };
 pub use graphql::{schema_for_type, GraphqlOperation, GraphqlSpec, GraphqlVar};
 pub use hosted::{

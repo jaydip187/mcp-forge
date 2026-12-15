@@ -115,6 +115,12 @@ impl ChainSpec {
             if !seen.insert(p.name.to_lowercase()) {
                 errs.push(at("name"), format!("duplicate input `{}`", p.name));
             }
+            if p.source.is_some() {
+                errs.push(
+                    at("source"),
+                    "chain inputs come from the agent; fill the tenant ID in the step's own tool",
+                );
+            }
             if p.name == "dry_run" {
                 errs.push(
                     at("name"),

@@ -46,3 +46,14 @@ fn context() {
     );
     assert_eq!(step_context(&input, &[])["last"], Value::Null);
 }
+
+#[test]
+fn chain_inputs_cannot_be_filled_from_the_tenant_id() {
+    let s = spec(json!({
+        "params": [{ "name": "cid", "source": "tenant_id" }],
+        "steps": [{ "tool": "get_orders", "args": "{cid: .input.cid}" }]
+    }));
+    let mut e = ValidationErrors::default();
+    s.validate_into(&mut e);
+    assert!(e.has("kind.params[0].source"), "{e}");
+}

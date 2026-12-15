@@ -300,8 +300,22 @@ impl SqlExecutor {
         spec: &SqlSpec,
         args: &Map<String, Value>,
     ) -> SqlRun {
+        self.run_with(conn, spec, args, &Map::new()).await
+    }
+
+    /// [`run`](Self::run) plus `server`: values the server fills in for
+    /// params with a `source` (the tenant ID). The agent's arguments are
+    /// checked on their own, so an agent can't pass these; then `server`
+    /// is added on top.
+    pub async fn run_with(
+        &self,
+        conn: &DbConnection,
+        spec: &SqlSpec,
+        args: &Map<String, Value>,
+        server: &Map<String, Value>,
+    ) -> SqlRun {
         let started = Instant::now();
-        let mut run = match self.dispatch(conn, spec, args).await {
+        let mut run = match self.dispatch(conn, spec, args, server).await {
             Ok(r) => r,
             Err(e) => SqlRun {
                 result: Err(e),
@@ -319,9 +333,19 @@ impl SqlExecutor {
         conn: &DbConnection,
         spec: &SqlSpec,
         args: &Map<String, Value>,
+        server: &Map<String, Value>,
     ) -> Result<SqlRun, SqlError> {
         let derived = tool_input(spec, conn);
         check_args(&derived.bindings, &derived.schema, args).map_err(SqlError::InvalidArgs)?;
+        let merged;
+        let args = if server.is_empty() {
+            args
+        } else {
+            let mut m = args.clone();
+            m.extend(server.clone());
+            merged = m;
+            &merged
+        };
         let dry_run = args
             .get(DRY_RUN_ARG)
             .and_then(Value::as_bool)

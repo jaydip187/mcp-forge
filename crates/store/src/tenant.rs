@@ -20,6 +20,20 @@ impl TenantStore {
     pub fn tenant(&self) -> TenantId {
         self.tenant
     }
+
+    /// The tenant's ID in the operator's own system (`external_ref`), which
+    /// tools can bind into queries. Always `None` on a self-hosted install.
+    pub async fn external_ref(&self) -> Result<Option<String>, crate::StoreError> {
+        if !self.store.is_hosted() {
+            return Ok(None);
+        }
+        self.hosted_external_ref().await
+    }
+
+    #[cfg(not(feature = "pg"))]
+    async fn hosted_external_ref(&self) -> Result<Option<String>, crate::StoreError> {
+        Ok(None)
+    }
 }
 
 impl Store {

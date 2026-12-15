@@ -102,11 +102,13 @@ fn agent_params(t: &ToolDef) -> Vec<(String, Option<String>, Value)> {
         ToolKind::Sql(s) => s
             .params()
             .iter()
+            .filter(|p| p.source.is_none())
             .map(|p| (p.name.clone(), p.description.clone(), p.schema.clone()))
             .collect(),
         ToolKind::Nosql(s) => s
             .params
             .iter()
+            .filter(|p| p.source.is_none())
             .map(|p| (p.name.clone(), p.description.clone(), p.schema.clone()))
             .collect(),
         ToolKind::Chain(c) => c

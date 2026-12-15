@@ -233,6 +233,16 @@ impl TenantStore {
         row.try_into()
     }
 
+    /// The tenant's `external_ref`; see `TenantStore::external_ref`.
+    pub(crate) async fn hosted_external_ref(&self) -> Result<Option<String>, StoreError> {
+        let row: Option<Option<String>> =
+            sqlx::query_scalar("SELECT external_ref FROM tenants WHERE id = $1")
+                .bind(self.tenant.0.to_string())
+                .fetch_optional(self.store.operator_pool()?)
+                .await?;
+        row.ok_or(StoreError::NotFound("tenant"))
+    }
+
     /// The sign-in methods this tenant's admin switched on (within the
     /// operator's ceiling, which `TenantPolicy.inbound` holds).
     pub async fn inbound_choice(&self) -> Result<InboundChoice, StoreError> {

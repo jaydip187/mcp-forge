@@ -119,3 +119,21 @@ fn inputs() {
     );
     assert_eq!(d.schema["required"], json!(["id"]));
 }
+
+#[test]
+fn tenant_id_params_are_left_out_of_the_input() {
+    let s = spec(
+        "find",
+        "orders",
+        json!({ "filter": { "customer": "{{cid}}", "status": "{{status}}" } }),
+        json!([{ "name": "cid", "source": "tenant_id" }, { "name": "status" }]),
+    );
+    let mut e = ValidationErrors::default();
+    s.validate_into(&mut e);
+    assert!(e.is_empty(), "{e}");
+    let d = s.derive_input();
+    assert_eq!(
+        d.schema["properties"],
+        json!({ "status": { "type": "string" } })
+    );
+}

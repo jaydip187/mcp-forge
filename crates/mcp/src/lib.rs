@@ -1003,6 +1003,20 @@ pub async fn run_tool(
     Ok(run)
 }
 
+/// The values the server fills in for `params` with a `source` (the
+/// tenant ID); empty when there are none. The inner `Err` is a message for
+/// the caller, such as a tenant without an ID.
+async fn sourced(
+    store: &TenantStore,
+    params: &[forge_core::SqlParam],
+) -> Result<Result<Map<String, Value>, String>, StoreError> {
+    if params.iter().all(|p| p.source.is_none()) {
+        return Ok(Ok(Map::new()));
+    }
+    let tenant_id = store.external_ref().await?;
+    Ok(forge_core::sourced_values(params, tenant_id.as_deref()))
+}
+
 async fn execute(
     store: &TenantStore,
     exec: &Executors,
@@ -1041,7 +1055,17 @@ async fn execute(
                 }
                 Err(e) => return Err(e),
             };
-            let run = exec.sql.run(&conn, spec, args).await;
+            let server = match sourced(store, spec.params()).await? {
+                Ok(v) => v,
+                Err(msg) => {
+                    return Ok(ToolRun::from_sql(
+                        Err(SqlError::Config(msg)),
+                        tool,
+                        settings,
+                    ))
+                }
+            };
+            let run = exec.sql.run_with(&conn, spec, args, &server).await;
             if let Some(a) = run.audit {
                 record_audit(store, tool, &conn, origin, a).await;
             }
@@ -1062,7 +1086,17 @@ async fn execute(
                 }
                 Err(e) => return Err(e),
             };
-            let run = exec.nosql.run(&conn, spec, args).await;
+            let server = match sourced(store, &spec.params).await? {
+                Ok(v) => v,
+                Err(msg) => {
+                    return Ok(ToolRun::from_nosql(
+                        Err(SqlError::Config(msg)),
+                        tool,
+                        settings,
+                    ))
+                }
+            };
+            let run = exec.nosql.run_with(&conn, spec, args, &server).await;
             if let Some(a) = run.audit {
                 record_audit(store, tool, &conn, origin, a).await;
             }

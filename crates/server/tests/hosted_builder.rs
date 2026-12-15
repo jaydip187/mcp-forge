@@ -4,7 +4,7 @@
 
 mod hosted_common;
 
-use forge_core::{AuthConfigInput, DbConnectionInput, ProjectInput, TenantId, ToolInput};
+use forge_core::{AuthConfigInput, DbConnectionInput, ProjectInput, TenantId, ToolInput, ToolKind};
 use hosted_common::{Hosted, BASE, BOOT};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -1325,4 +1325,101 @@ async fn exploration_tools_all_or_nothing() {
         .unwrap()
         .len();
     assert_eq!(after, before, "no tools may be created");
+}
+
+/// A param filled from the tenant ID: the agent can't see or set it, and each
+/// tenant's query only reaches its own rows.
+#[tokio::test]
+async fn tenant_id_param_pins_queries_to_the_tenant() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let admin = std::env::var("MCP_FORGE_PG_ADMIN_URL").unwrap();
+    let table = uniq("orders_");
+    let mut db = <sqlx::PgConnection as sqlx::Connection>::connect(&admin)
+        .await
+        .unwrap();
+    sqlx::raw_sql(&format!(
+        "CREATE TABLE {table} (id int, customer_id int);
+         INSERT INTO {table} VALUES (1, 42), (2, 42), (3, 7);"
+    ))
+    .execute(&mut db)
+    .await
+    .unwrap();
+
+    let (t, id, pid, _) = tenant(&h).await;
+    set_policy(
+        &h,
+        &t,
+        json!({ "capabilities": { "db_connections": true } }),
+    )
+    .await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{t}/secrets/DB"),
+        json!({ "value": admin }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let conn = h
+        .ok(
+            Method::POST,
+            &p("/db-connections"),
+            json!({ "name": "db", "driver": "postgres", "dsn_ref": "sealed:DB", "access_mode": "read_only" }),
+        )
+        .await;
+    let tool = h
+        .ok(
+            Method::POST,
+            &p("/tools"),
+            json!({
+                "name": "my_orders", "description": "List this customer's orders",
+                "kind": { "type": "sql", "connection_id": conn["id"],
+                    "mode": { "type": "query",
+                        "sql": format!("SELECT id FROM {table} WHERE customer_id = :cid ORDER BY id"),
+                        "params": [{ "name": "cid", "schema": { "type": "integer" }, "source": "tenant_id" }] } }
+            }),
+        )
+        .await;
+    let tid: Uuid = tool["id"].as_str().unwrap().parse().unwrap();
+    let stored = h.state.store.tenant(id).get_tool(pid, tid).await.unwrap();
+    let ToolKind::Sql(spec) = &stored.kind else {
+        panic!("not a SQL tool")
+    };
+    assert_eq!(spec.derive_input().schema["properties"], json!({}));
+
+    // No tenant ID yet: a clear error, no query.
+    let (st, v, _) = test_run(&h, &t, pid, tid).await;
+    assert_eq!(st, 200, "{v}");
+    assert!(v.to_string().contains("has none"), "{v}");
+
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "external_ref": "42" }),
+    )
+    .await;
+    let (_, v, _) = test_run(&h, &t, pid, tid).await;
+    assert_eq!(v["request"]["params"], json!([42]), "{v}");
+    assert_eq!(v["response"]["rows"], json!([[1], [2]]), "{v}");
+
+    // An agent can't pass the ID itself.
+    let path = format!("/operator/v1/tenants/{t}/api/projects/{pid}/tools/{tid}/test");
+    let v: Value = h
+        .http(BASE)
+        .post(h.url(BASE, &path))
+        .bearer_auth(BOOT)
+        .json(&json!({ "arguments": { "cid": 7 } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(v["error"]["kind"], "invalid_args", "{v}");
+
+    sqlx::raw_sql(&format!("DROP TABLE {table}"))
+        .execute(&mut db)
+        .await
+        .unwrap();
 }

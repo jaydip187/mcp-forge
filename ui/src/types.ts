@@ -112,6 +112,8 @@ export interface SqlParam {
   schema: JsonObject;
   required: boolean;
   description: string | null;
+  /** Filled by the server instead of the agent (hosted): the tenant's ID. */
+  source?: "tenant_id" | null;
 }
 
 export type ExplorationMode = "list_tables" | "describe_table" | "run_sql";

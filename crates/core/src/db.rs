@@ -388,6 +388,70 @@ pub struct SqlParam {
     pub required: bool,
     #[serde(default)]
     pub description: Option<String>,
+    /// Filled in by the server instead of the agent: the param is left out of
+    /// the tool's arguments, so the agent can neither see nor set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ParamSource>,
+}
+
+/// Where the server takes a param's value from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamSource {
+    /// The tenant's ID in the operator's own system (hosted mode; the
+    /// tenant's `external_ref`). Lets one shared database serve every tenant
+    /// with each tenant's tools pinned to its own rows.
+    TenantId,
+}
+
+/// Server-filled values for `params` that have a `source`, typed as each
+/// param declares. `tenant_id` is the calling tenant's ID, if it has one.
+/// Err is a message for the operator or tenant admin.
+pub fn sourced_values(
+    params: &[SqlParam],
+    tenant_id: Option<&str>,
+) -> Result<Map<String, Value>, String> {
+    let mut out = Map::new();
+    for p in params {
+        let Some(ParamSource::TenantId) = p.source else {
+            continue;
+        };
+        let id = tenant_id.ok_or_else(|| {
+            format!(
+                "`{}` is filled from the tenant ID, but this tenant has none; \
+                 set it on the tenant in the operator console",
+                p.name
+            )
+        })?;
+        let bad = |ty: &str| format!("the tenant ID `{id}` is not a valid {ty} for `{}`", p.name);
+        let v = match p.json_type() {
+            "integer" => Value::from(id.trim().parse::<i64>().map_err(|_| bad("integer"))?),
+            "number" => json!(id.trim().parse::<f64>().map_err(|_| bad("number"))?),
+            "boolean" => {
+                return Err(format!(
+                    "`{}` can't be filled from the tenant ID: it's a boolean",
+                    p.name
+                ))
+            }
+            _ => Value::String(id.to_owned()),
+        };
+        out.insert(p.name.clone(), v);
+    }
+    Ok(out)
+}
+
+/// Checks a `source` param: only string, integer or number types.
+pub(crate) fn validate_source(
+    p: &SqlParam,
+    at: &dyn Fn(&str) -> String,
+    errs: &mut ValidationErrors,
+) {
+    if p.source.is_some() && !matches!(p.json_type(), "string" | "integer" | "number") {
+        errs.push(
+            at("schema"),
+            "a param filled from the tenant ID must be a string, integer or number",
+        );
+    }
 }
 
 impl SqlParam {
@@ -468,7 +532,7 @@ impl SqlSpec {
         let mut properties = Map::new();
         let mut required = Vec::new();
         let mut bindings = Vec::new();
-        for p in self.params() {
+        for p in self.params().iter().filter(|p| p.source.is_none()) {
             let mut schema = p.schema.clone();
             if let (Some(desc), Some(obj)) = (&p.description, schema.as_object_mut()) {
                 obj.entry("description")
@@ -523,6 +587,7 @@ impl SqlSpec {
             if !seen.insert(p.name.to_lowercase()) {
                 errs.push(at("name"), format!("duplicate param `{}`", p.name));
             }
+            validate_source(p, &at, errs);
             match p.schema.get("type").and_then(Value::as_str) {
                 _ if !p.schema.is_object() => {
                     errs.push(at("schema"), "must be a JSON Schema object")

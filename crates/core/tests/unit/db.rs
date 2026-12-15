@@ -156,3 +156,53 @@ fn dsn_url_hosts_finds_every_host() {
     assert_eq!(h("redis://:pw@cache:6379/0"), ["cache"]);
     assert!(dsn_url_hosts("Server=tcp:x,1433;User Id=a").is_none());
 }
+
+#[test]
+fn tenant_id_params_are_hidden_from_the_agent_and_filled_by_type() {
+    let s: SqlSpec = serde_json::from_value(json!({
+        "connection_id": Uuid::nil(),
+        "mode": { "type": "query", "sql": "SELECT * FROM orders WHERE customer_id = :cid AND status = :status",
+            "params": [
+                { "name": "cid", "schema": { "type": "integer" }, "source": "tenant_id" },
+                { "name": "status", "required": true }
+            ] }
+    }))
+    .unwrap();
+    let d = s.derive_input();
+    assert_eq!(
+        d.schema["properties"],
+        json!({ "status": { "type": "string" } })
+    );
+    assert_eq!(d.bindings.len(), 1);
+    let mut errs = ValidationErrors::default();
+    s.validate_into(&mut errs);
+    assert!(errs.is_empty(), "{errs}");
+
+    assert_eq!(
+        sourced_values(s.params(), Some("42")).unwrap(),
+        json!({ "cid": 42 }).as_object().unwrap().clone()
+    );
+    assert!(sourced_values(s.params(), None)
+        .unwrap_err()
+        .contains("has none"));
+    assert!(sourced_values(s.params(), Some("acme"))
+        .unwrap_err()
+        .contains("not a valid integer"));
+    // No sourced params: nothing to add, and no tenant ID needed.
+    assert!(sourced_values(&s.params()[1..], None).unwrap().is_empty());
+
+    // Round-trips; an agent-filled param serializes without `source`.
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!(v["mode"]["params"][0]["source"], "tenant_id");
+    assert!(v["mode"]["params"][1].get("source").is_none());
+
+    let bad: SqlSpec = serde_json::from_value(json!({
+        "connection_id": Uuid::nil(),
+        "mode": { "type": "query", "sql": "SELECT :b",
+            "params": [{ "name": "b", "schema": { "type": "boolean" }, "source": "tenant_id" }] }
+    }))
+    .unwrap();
+    let mut errs = ValidationErrors::default();
+    bad.validate_into(&mut errs);
+    assert!(errs.has("kind.mode.params[0].schema"), "{errs}");
+}
