@@ -10,6 +10,7 @@ import {
   ScrollTextIcon,
   ShieldCheckIcon,
   UsersIcon,
+  ArrowUpCircleIcon,
 } from "lucide-react";
 
 import { api, ApiError, auth, canWriteFrom, operator, operatorCanWrite, setUnauthorizedHandler, type Whoami } from "@/api";
@@ -57,6 +58,7 @@ import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { ConsentPage } from "@/pages/ConsentPage";
 import { UsersPage } from "@/pages/UsersPage";
+import { UpgradePage } from "@/pages/UpgradePage";
 import { Home } from "@/pages/Home";
 import { ImportPage } from "@/pages/ImportPage";
 import { ProjectPage } from "@/pages/ProjectPage";
@@ -360,7 +362,7 @@ function Shell({
   const route = useRoute();
   const activeProject = "projectId" in route ? route.projectId : null;
   const crumbs = useBuilderCrumbs(route);
-  const active: NavId | null = operator ? null : route.name === "home" ? "projects" : route.name === "approvals" ? "approvals" : route.name === "users" ? "users" : null;
+  const active: NavId | null = operator ? null : route.name === "home" ? "projects" : route.name === "approvals" ? "approvals" : route.name === "users" ? "users" : route.name === "upgrade" ? "upgrade" : null;
 
   return (
     <Frame
@@ -394,8 +396,16 @@ function useBuilderCrumbs(route: Route): Crumb[] {
         ? [{ label: "Connect an app" }]
         : route.name === "users"
           ? [{ label: "Users" }]
-          : [{ label: "Projects", href: href.home() }];
-  if (route.name !== "home" && route.name !== "approvals" && route.name !== "consent" && route.name !== "users") {
+          : route.name === "upgrade"
+            ? [{ label: "Upgrade to hosted" }]
+            : [{ label: "Projects", href: href.home() }];
+  if (
+    route.name !== "home" &&
+    route.name !== "approvals" &&
+    route.name !== "consent" &&
+    route.name !== "users" &&
+    route.name !== "upgrade"
+  ) {
     const project = projects?.find((p) => p.id === route.projectId);
     // Placeholder while the project list loads, so the name doesn't flash in.
     const label =
@@ -477,6 +487,8 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
       return <ConsentPage requestId={route.requestId} user={user} />;
     case "users":
       return <UsersPage />;
+    case "upgrade":
+      return <UpgradePage />;
     case "project":
       // Same shape as a new tool below, so opening and closing its dialog keeps the page.
       return (
@@ -531,6 +543,7 @@ const NAV_ICON: Record<NavId, ComponentType> = {
   projects: LayoutGridIcon,
   approvals: ShieldCheckIcon,
   users: UsersIcon,
+  upgrade: ArrowUpCircleIcon,
   tenants: BuildingIcon,
   templates: LayersIcon,
   audit: ScrollTextIcon,

@@ -44,6 +44,7 @@ import type {
   User,
 } from "./types";
 import { apiUrl, authHeaders, getTarget, OPERATOR_TOKEN_KEY, targetGeneration, type Target } from "./lib/target";
+import type { UpgradeRequest, UpgradeStatus } from "./lib/upgrade";
 
 export class ApiError extends Error {
   constructor(
@@ -304,6 +305,9 @@ export const api = {
   oauthDeny: (id: string) => request<{ redirect: string }>("POST", `/oauth/requests/${encodeURIComponent(id)}/deny`, {}),
   listConnectedApps: (pid: string) => request<ConnectedApp[]>("GET", `${p(pid)}/connected-apps`),
   disconnectApp: (pid: string, id: string) => request<void>("DELETE", `${p(pid)}/connected-apps/${id}`),
+  upgradeStatus: () => request<UpgradeStatus>("GET", "/upgrade"),
+  startUpgrade: (input: UpgradeRequest) => request<{ steps: UpgradeStatus["steps"] }>("POST", "/upgrade", input),
+  cleanUpUpgrade: () => request<{ state: "idle" }>("DELETE", "/upgrade"),
   listUsers: () => request<UserView[]>("GET", "/users"),
   createUser: (input: { username: string; password: string; role: Role }) => request<UserView>("POST", "/users", input),
   setRole: (id: string, role: Role) => request<UserView>("PUT", `/users/${id}`, { role }),

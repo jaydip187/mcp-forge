@@ -9,17 +9,17 @@ describe("nav model", () => {
     expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
     expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
     // Self-hosted is as before.
-    expect(mainNav({ operator: false, isAdmin: true }).map((n) => n.id)).toEqual(["projects", "approvals", "users"]);
+    expect(mainNav({ operator: false, isAdmin: true }).map((n) => n.id)).toEqual(["projects", "approvals", "users", "upgrade"]);
     expect(mainNav({ operator: false, isAdmin: false }).map((n) => n.id)).toEqual(["projects", "approvals"]);
 
     // Typing the hash by hand doesn't reach the hidden pages either.
-    for (const h of ["#/t/acme/users", "#/t/acme/approvals", "#/t/acme/oauth/consent/r1"]) {
+    for (const h of ["#/t/acme/users", "#/t/acme/approvals", "#/t/acme/oauth/consent/r1", "#/t/acme/upgrade"]) {
       expect(pageAvailable(parseRoute(h), true), h).toBe(false);
     }
     for (const h of ["#/t/acme/", "#/t/acme/p/p1/tools", "#/t/acme/p/p1/connect", "#/t/acme/p/p1/import", "#/t/acme/p/p1/tools/t1"]) {
       expect(pageAvailable(parseRoute(h), true), h).toBe(true);
     }
-    for (const h of ["#/users", "#/approvals", "#/oauth/consent/r1", "#/p/p1/tools"]) {
+    for (const h of ["#/users", "#/approvals", "#/oauth/consent/r1", "#/p/p1/tools", "#/upgrade"]) {
       expect(pageAvailable(parseRoute(h), false), h).toBe(true);
     }
 

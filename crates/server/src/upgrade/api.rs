@@ -185,7 +185,25 @@ async fn status(State(s): State<AppState>) -> Json<Value> {
             r.restart();
         });
     }
-    Json(json!({ "state": phase, "steps": steps, "report": report }))
+    Json(json!({
+        "state": phase,
+        "steps": steps,
+        "report": report,
+        "hostname": machine_name(),
+    }))
+}
+
+/// This machine's name, for the form's default tenant; empty if unknown.
+fn machine_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|n| !n.trim().is_empty()))
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|n| n.trim().to_owned())
+        })
+        .unwrap_or_default()
 }
 
 async fn clean(State(s): State<AppState>) -> Result<Json<Value>, ApiError> {

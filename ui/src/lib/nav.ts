@@ -43,7 +43,7 @@ export const consoleHref = {
   builder: (slug: string) => `#/t/${encodeURIComponent(slug)}/`,
 };
 
-export type NavId = "projects" | "approvals" | "users" | "tenants" | "templates" | "audit";
+export type NavId = "projects" | "approvals" | "users" | "upgrade" | "tenants" | "templates" | "audit";
 
 export interface NavItem {
   id: NavId;
@@ -63,7 +63,11 @@ export function mainNav({ operator, isAdmin }: { operator: boolean; isAdmin: boo
     { id: "projects", label: "All projects", href: href.home() },
     { id: "approvals", label: "Approvals", href: href.approvals() },
   ];
-  if (isAdmin) items.push({ id: "users", label: "Users", href: href.users() });
+  if (isAdmin)
+    items.push(
+      { id: "users", label: "Users", href: href.users() },
+      { id: "upgrade", label: "Upgrade to hosted", href: href.upgrade() },
+    );
   return items;
 }
 
@@ -90,6 +94,7 @@ export function pageAvailable(route: Route, operator: boolean): boolean {
   const f = features(operator);
   switch (route.name) {
     case "users":
+    case "upgrade":
       return f.users;
     case "approvals":
       return f.approvals;

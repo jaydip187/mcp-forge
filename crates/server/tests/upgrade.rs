@@ -576,6 +576,7 @@ mod api {
         }
         let (_, v) = s.call(reqwest::Method::GET, &ada, None).await;
         assert_eq!(v["state"], "idle");
+        assert!(v["hostname"].is_string(), "{v}");
     }
 
     #[tokio::test]

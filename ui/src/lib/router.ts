@@ -13,6 +13,7 @@ type Page =
   | { name: "approvals" }
   | { name: "consent"; requestId: string }
   | { name: "users" }
+  | { name: "upgrade" }
   | { name: "project"; projectId: string; tab: ProjectTab }
   | { name: "tool"; projectId: string; toolId: string | null; kind: ToolEditorKind }
   | { name: "import"; projectId: string }
@@ -36,6 +37,7 @@ function parsePage(parts: string[]): Page {
   const [a, pid, b, tid, c] = parts;
   if (a === "approvals") return { name: "approvals" };
   if (a === "users") return { name: "users" };
+  if (a === "upgrade") return { name: "upgrade" };
   if (a === "oauth" && pid === "consent" && b) return { name: "consent", requestId: b };
   if (a === "p" && pid) {
     if (b === "tools" && tid) {
@@ -59,6 +61,7 @@ export const href = {
   home: () => `${hashPrefix()}/`,
   approvals: () => `${hashPrefix()}/approvals`,
   users: () => `${hashPrefix()}/users`,
+  upgrade: () => `${hashPrefix()}/upgrade`,
   project: (pid: string, tab: ProjectTab = "tools") =>
     tab === "tools" ? `${hashPrefix()}/p/${encodeURIComponent(pid)}` : `${hashPrefix()}/p/${encodeURIComponent(pid)}/${tab}`,
   tool: (pid: string, tid: string | null, kind: ToolEditorKind = "http") =>
