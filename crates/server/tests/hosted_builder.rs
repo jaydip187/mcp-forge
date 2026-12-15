@@ -346,6 +346,27 @@ async fn refused_in_hosted_mode() {
         info.get("exe").is_none() && info.get("data_dir").is_none(),
         "{info}"
     );
+    // What an upstream needs to verify identity assertions.
+    let id = &info["identity"];
+    let issuer = id["issuer"].as_str().unwrap_or_default();
+    assert!(issuer.starts_with("http"), "{info}");
+    assert_eq!(
+        id["jwks_url"],
+        format!("{issuer}/.well-known/jwks.json"),
+        "{info}"
+    );
+    assert!(
+        id["claims"]
+            .as_array()
+            .is_some_and(|c| c.iter().any(|x| x["name"] == "sub")),
+        "{info}"
+    );
+    assert!(
+        id["verify_url"]
+            .as_str()
+            .is_some_and(|u| u.ends_with("/#/verify")),
+        "{info}"
+    );
 }
 
 #[tokio::test]

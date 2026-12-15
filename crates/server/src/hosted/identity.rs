@@ -80,6 +80,14 @@ const CLAIMS: [(&str, &str); 13] = [
     ("sample", "present, and true, only on test assertions made from the portal; refuse any assertion that carries it in production"),
 ];
 
+/// The claims an assertion carries, as `[{name, description}]`.
+pub(crate) fn claims_json() -> Vec<Value> {
+    CLAIMS
+        .iter()
+        .map(|(name, about)| json!({ "name": name, "description": about }))
+        .collect()
+}
+
 /// A tool's identity-assertion settings: (header, audience, lifetime).
 fn assertion_of(t: &ToolDef, auths: &[AuthConfig]) -> Option<(String, String, u32)> {
     let id = t.kind.auth_ref()?;
@@ -116,10 +124,7 @@ async fn verify(
     let auths = ts.list_auth_configs(pr.id).await?;
     let issuer = s.signer.issuer();
     let jwks_url = format!("{issuer}/.well-known/jwks.json");
-    let claims: Vec<Value> = CLAIMS
-        .iter()
-        .map(|(name, about)| json!({ "name": name, "description": about }))
-        .collect();
+    let claims = claims_json();
     let out: Vec<Value> = ts
         .list_tools(pr.id)
         .await?

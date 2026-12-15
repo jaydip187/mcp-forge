@@ -164,7 +164,16 @@ impl FromRequestParts<HostedState> for Workspace {
 }
 
 /// The hosted counterpart of `/api/info`: nothing about the server's files.
-async fn info(Extension(b): Extension<Builder>) -> Json<Value> {
+async fn info(State(s): State<HostedState>, Extension(b): Extension<Builder>) -> Json<Value> {
+    // What an upstream needs to verify the tenant's identity assertions;
+    // sample tokens come from the tenant portal's Verify page.
+    let issuer = s.signer.issuer();
+    let identity = json!({
+        "issuer": issuer,
+        "jwks_url": format!("{issuer}/.well-known/jwks.json"),
+        "claims": super::identity::claims_json(),
+        "verify_url": format!("{}/#/verify", super::tenant_origin(&s.cfg, &b.tenant)),
+    });
     let (token_id, name): (Option<Uuid>, Option<String>) = match &b.actor {
         Actor::Operator { token_id, name } => (Some(*token_id), Some(name.clone())),
         _ => (None, None),
@@ -176,6 +185,7 @@ async fn info(Extension(b): Extension<Builder>) -> Json<Value> {
         "tenant": { "id": b.tenant.id, "slug": b.tenant.slug, "status": b.tenant.status },
         "operator": { "name": name, "token_id": token_id },
         "can_write": b.can_write,
+        "identity": identity,
     }))
 }
 
