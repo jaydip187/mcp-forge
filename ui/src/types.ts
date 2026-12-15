@@ -222,6 +222,17 @@ export type AuthKind =
       client_id: string;
       scopes: string[];
       client_auth: OAuthClientAuth;
+    }
+  /** Hosted only: a signed JWT naming the signed-in person, sent in `header`. */
+  | { type: "identity_assertion"; audience: string; header: string; ttl_secs: number }
+  /** Hosted only: RFC 8693 token exchange for the signed-in person. Edited by importing tools.yaml. */
+  | {
+      type: "oauth2_token_exchange";
+      token_url: string;
+      client_id: string;
+      scopes: string[];
+      audience?: string | null;
+      subject_audience?: string | null;
     };
 
 /** A connected authorization-code config (tokens stay on the server). */
@@ -473,6 +484,8 @@ export interface ServerInfo {
   tenant?: { id: string; slug: string; status: string };
   operator?: { name: string | null; token_id: string | null };
   can_write?: boolean;
+  /** Set only by a tenant's builder API: what an upstream needs to verify identity assertions. */
+  identity?: { issuer: string; jwks_url: string; claims: { name: string; description: string }[]; verify_url: string };
 }
 
 export interface ImportOperation {

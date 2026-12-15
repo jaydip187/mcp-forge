@@ -13,8 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFeatures, usePermissions } from "@/lib/permissions";
+import { headerChoice, IDENTITY_HEADERS, identityDefaults, identityErrors, secretSent, type IdentityKind } from "@/lib/authKinds";
 import { fieldError } from "@/lib/projects";
-import type { AuthConfig, AuthConfigInput, AuthKind, OAuthClientAuth, OAuthStatus } from "@/types";
+import type { AuthConfig, AuthConfigInput, AuthKind, FieldError, OAuthClientAuth, OAuthStatus } from "@/types";
 
 /** Where the provider sends the browser back after Connect: register it there. */
 export function oauthRedirectUri(origin = window.location.origin): string {
@@ -41,6 +42,10 @@ export function describeAuth(kind: AuthKind): string {
       return `OAuth2 client credentials from ${host(kind.token_url)}`;
     case "oauth2_authorization_code":
       return `OAuth2 sign-in with ${host(kind.auth_url)}`;
+    case "identity_assertion":
+      return `Identity assertion for ${kind.audience} in ${kind.header}`;
+    case "oauth2_token_exchange":
+      return `OAuth2 token exchange at ${host(kind.token_url)}`;
   }
 }
 
@@ -163,9 +168,13 @@ export function AuthTab({ projectId }: { projectId: string }) {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
-                    Edit
-                  </Button>
+                  {c.kind.type === "oauth2_token_exchange" ? (
+                    <span className="self-center text-xs text-muted-foreground">Edit by importing tools.yaml</span>
+                  ) : (
+                    <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
+                      Edit
+                    </Button>
+                  )}
                   <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDelete(c.id)}>
                     Delete
                   </Button>
@@ -216,7 +225,17 @@ function kindFor(type: AuthKind["type"]): AuthKind {
       return { type, token_url: "", client_id: "", scopes: [], audience: null, client_auth: "body" };
     case "oauth2_authorization_code":
       return { type, auth_url: "", token_url: "", client_id: "", scopes: [], client_auth: "body" };
+    case "identity_assertion":
+      return identityDefaults();
+    case "oauth2_token_exchange":
+      return { type, token_url: "", client_id: "", scopes: [] };
   }
+}
+
+/** The form's own checks, in the server's field names. */
+function localProblems(k: AuthKind): FieldError[] {
+  if (k.type !== "identity_assertion") return [];
+  return Object.entries(identityErrors(k)).map(([f, message]) => ({ field: `kind.${f}`, message }));
 }
 
 function AuthForm({
@@ -285,6 +304,7 @@ function AuthForm({
                 <SelectItem value="basic">Basic auth</SelectItem>
                 <SelectItem value="oauth2_authorization_code">OAuth2: sign in (authorization code)</SelectItem>
                 <SelectItem value="oauth2_client_credentials">OAuth2: client credentials</SelectItem>
+                {operator && <SelectItem value="identity_assertion">Identity assertion (signed JWT naming the person)</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -327,6 +347,7 @@ function AuthForm({
               {fieldError(err, "kind.name") && <p className="col-span-2 text-xs text-destructive">{fieldError(err, "kind.name")}</p>}
             </div>
           )}
+          {k.type === "identity_assertion" && <IdentityFields kind={k} onChange={(kind) => setDraft({ ...draft, kind })} err={err} />}
           {k.type === "basic" && (
             <div className="grid gap-1.5">
               <Label htmlFor="a-user">Username</Label>
@@ -339,6 +360,13 @@ function AuthForm({
               {k.type === "basic" ? "Password reference" : "scopes" in k ? "Client secret reference" : "Secret reference"}
             </Label>
             <Input id="a-ref" className="font-mono" value={draft.secret_ref} onChange={(e) => setDraft({ ...draft, secret_ref: e.target.value })} placeholder={operator ? "sealed:GITHUB_TOKEN" : "env:GITHUB_TOKEN"} spellCheck={false} autoComplete="off" />
+            {k.type === "identity_assertion" && (
+              <p className="text-xs text-muted-foreground">
+                {secretSent(k.header)
+                  ? "Also sent as Authorization: Bearer <secret>, so your API can check the call comes from mcp-forge."
+                  : "Not sent: the token goes in the Authorization header. A reference is still required."}
+              </p>
+            )}
             {operator ? (
               <p className="text-xs text-muted-foreground">
                 <code>sealed:NAME</code> reads the tenant's secret <code>NAME</code>.
@@ -376,7 +404,10 @@ function AuthForm({
       submitLabel={existing ? "Save auth config" : "Add auth config"}
       onSubmit={submit}
       onClose={onClose}
-      check={() => api.checkAuth(projectId, buildInput(), existing?.id)}
+      check={async () => {
+        const local = localProblems(draft.kind);
+        return local.length ? local : api.checkAuth(projectId, buildInput(), existing?.id);
+      }}
       showErrors={(found) => setErr(checkError(found))}
     />
   );
@@ -438,6 +469,63 @@ function OAuthFields({
           </p>
         </div>
       )}
+    </>
+  );
+}
+
+/** Audience, header and lifetime of an identity assertion. */
+function IdentityFields({ kind: k, onChange, err }: { kind: IdentityKind; onChange: (k: IdentityKind) => void; err: unknown }) {
+  const [choice, setChoice] = useState(() => headerChoice(k.header));
+  const error = (name: string) => fieldError(err, `kind.${name}`);
+  return (
+    <>
+      <div className="grid gap-1.5">
+        <Label htmlFor="a-idaud">Audience</Label>
+        <Input id="a-idaud" className="font-mono" value={k.audience} onChange={(e) => onChange({ ...k, audience: e.target.value })} placeholder="https://api.example.com" spellCheck={false} aria-invalid={!!error("audience")} />
+        {error("audience") ? (
+          <p className="text-xs text-destructive">{error("audience")}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Names your API. It goes in the token as aud, and your API refuses tokens for anything else.</p>
+        )}
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="a-idheader">Header</Label>
+        <Select
+          value={choice}
+          onValueChange={(v) => {
+            setChoice(v as typeof choice);
+            onChange({ ...k, header: v === "custom" ? "" : v });
+          }}
+        >
+          <SelectTrigger id="a-idheader" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {IDENTITY_HEADERS.map((h) => (
+              <SelectItem key={h} value={h}>
+                {h === "Authorization" ? "Authorization: Bearer <token>" : h}
+              </SelectItem>
+            ))}
+            <SelectItem value="custom">Custom header…</SelectItem>
+          </SelectContent>
+        </Select>
+        {choice === "custom" && (
+          <Input aria-label="Header name" className="font-mono" value={k.header} onChange={(e) => onChange({ ...k, header: e.target.value })} placeholder="X-User-Token" spellCheck={false} aria-invalid={!!error("header")} />
+        )}
+        {error("header") && <p className="text-xs text-destructive">{error("header")}</p>}
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="a-idttl">Lifetime (seconds)</Label>
+        <Input id="a-idttl" type="number" min={30} max={300} value={Number.isNaN(k.ttl_secs) ? "" : k.ttl_secs} onChange={(e) => onChange({ ...k, ttl_secs: e.target.valueAsNumber })} aria-invalid={!!error("ttl_secs")} />
+        {error("ttl_secs") ? (
+          <p className="text-xs text-destructive">{error("ttl_secs")}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Each call gets a fresh token that expires after this long (30–300).</p>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Hosted only. Each call carries a signed JWT (ES256) naming the signed-in person. Calls made with an access key and no person are refused.
+      </p>
     </>
   );
 }
