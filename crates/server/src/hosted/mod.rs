@@ -12,6 +12,7 @@ pub mod identity;
 pub mod jobs;
 pub mod limits;
 pub mod mcp;
+pub mod my_projects;
 pub mod metrics;
 pub mod oauth;
 pub mod operator_api;

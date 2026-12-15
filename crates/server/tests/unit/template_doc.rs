@@ -180,3 +180,40 @@ fn hosting_guide_example_parses() {
     let b = render(&doc, &v).unwrap();
     assert_eq!(b.tools[0].key.as_deref(), Some("list"));
 }
+
+const PROJECT: &str = r#"version: 1
+project: { name: GH, slug: gh }
+auth_configs:
+- name: gh
+  kind: { type: bearer }
+  secret_ref: "sealed:GH_TOKEN"
+tools:
+- name: list_repos
+  description: List repos
+  auth: gh
+  kind: { type: http, method: GET, base_url: "https://api.github.com", path_template: /user/repos }
+"#;
+
+#[test]
+fn template_from_bundle_turns_sealed_into_slots() {
+    let out = template_from_bundle(PROJECT).unwrap();
+    assert!(out.contains("{{secret.GH_TOKEN}}"), "{out}");
+    assert!(!out.contains("sealed:"), "{out}");
+    let doc = parse_template(&out).unwrap();
+    assert!(doc.secrets["GH_TOKEN"].required);
+}
+
+#[test]
+fn template_without_secrets() {
+    let plain = PROJECT
+        .replace(
+            "auth_configs:\n- name: gh\n  kind: { type: bearer }\n  secret_ref: \"sealed:GH_TOKEN\"\n",
+            "",
+        )
+        .replace("  auth: gh\n", "");
+    assert!(!plain.contains("sealed"), "{plain}");
+    let out = template_from_bundle(&plain).unwrap();
+    assert!(!out.contains("secrets"), "{out}");
+    let doc = parse_template(&out).unwrap();
+    assert!(doc.secrets.is_empty());
+}

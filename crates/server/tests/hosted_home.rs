@@ -134,6 +134,11 @@ async fn home_tenant_lifecycle() {
     }))
     .unwrap();
     ts.create_tool(p.id, &tool).await.unwrap();
+    // The console shows the short address for it.
+    let eps = h
+        .ok(Method::GET, "/tenants/my-projects-2/mcp-endpoints", json!(null))
+        .await;
+    assert_eq!(eps, json!([{ "project": "p", "url": format!("https://{BASE}/mcp/p") }]));
     let key = h.legacy_key("my-projects-2", "p").await;
     let c = h.connect_host(BASE, "p", &key).await;
     let tools = c.list_all_tools().await.unwrap();

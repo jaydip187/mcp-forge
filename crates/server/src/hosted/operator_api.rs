@@ -76,6 +76,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::templates::api::router())
+        .merge(super::my_projects::router())
         .merge(super::people_api::router())
         .merge(super::usage_api::router())
         .merge(super::webhooks::router())
@@ -1150,7 +1151,12 @@ async fn mcp_endpoints(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
-    let origin = super::canonical_origin(&s, &t).await;
+    // My projects answer on the base domain's short path.
+    let origin = if s.cfg.home_builtin && s.cfg.default_tenant.as_deref() == Some(t.slug.as_str()) {
+        format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain)
+    } else {
+        super::canonical_origin(&s, &t).await
+    };
     let list: Vec<Value> = s
         .store
         .tenant(t.id)

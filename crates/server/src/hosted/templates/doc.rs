@@ -286,6 +286,47 @@ fn sample(decl: &VarDecl) -> String {
 }
 
 /// Parses and validates a template document (the checks a draft must pass).
+/// A template document from a project's exported bundle: each whole-field
+/// `secret_ref` / `dsn_ref` of `sealed:NAME` becomes the required slot
+/// `{{secret.NAME}}`. The result passes [`parse_template`].
+pub fn template_from_bundle(bundle_yaml: &str) -> Result<String, ValidationErrors> {
+    let mut v: Value = serde_yaml_ng::from_str(bundle_yaml).map_err(|e| {
+        ValidationErrors::single("content", format!("not a valid bundle file: {e}"))
+    })?;
+    let Some(obj) = v.as_object_mut() else {
+        return Err(ValidationErrors::single("content", "must be a mapping"));
+    };
+    let mut slots = serde_json::Map::new();
+    for (list, field) in [
+        ("auth_configs", "secret_ref"),
+        ("db_connections", "dsn_ref"),
+    ] {
+        let Some(items) = obj.get_mut(list).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for item in items {
+            let Some(r) = item.get_mut(field) else {
+                continue;
+            };
+            let name = r.as_str().and_then(|s| s.strip_prefix("sealed:"));
+            if let Some(name) = name.map(str::to_owned) {
+                *r = Value::String(format!("{{{{secret.{name}}}}}"));
+                slots.insert(name, serde_json::json!({ "required": true }));
+            }
+        }
+    }
+    obj.insert("version".into(), Value::from(2));
+    // The project section names the source project, not each instance.
+    obj.remove("project");
+    if !slots.is_empty() {
+        obj.insert("secrets".into(), Value::Object(slots));
+    }
+    let out = serde_yaml_ng::to_string(&v)
+        .map_err(|e| ValidationErrors::single("content", format!("writing the template: {e}")))?;
+    parse_template(&out)?;
+    Ok(out)
+}
+
 pub fn parse_template(text: &str) -> Result<TemplateDoc, ValidationErrors> {
     let mut raw: Value = serde_yaml_ng::from_str(text).map_err(|e| {
         ValidationErrors::single("content", format!("not a valid template file: {e}"))

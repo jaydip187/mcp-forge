@@ -1,0 +1,175 @@
+//! My projects → tenants: copy a home project into a tenant, or publish it
+//! as a template version. Secrets travel by name only.
+
+use std::collections::BTreeSet;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::post;
+use axum::{Json, Router};
+use forge_core::Tenant;
+use forge_core::ValidationErrors;
+use forge_store::{NewTemplate, StoreError, HOME_REF};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::operator_api::{import_bundle, tenant, OpError, OpResult, Operator};
+use super::HostedState;
+
+pub fn router() -> Router<HostedState> {
+    Router::new()
+        .route("/tenants/{tenant}/projects/{project}/copy", post(copy))
+        .route(
+            "/tenants/{tenant}/projects/{project}/template",
+            post(make_template),
+        )
+}
+
+fn invalid(field: &str, msg: &str) -> OpError {
+    ValidationErrors::single(field, msg).into()
+}
+
+/// The home tenant named in the path, or 422.
+async fn home(s: &HostedState, key: &str) -> OpResult<Tenant> {
+    let t = tenant(s, key).await?;
+    if t.external_ref.as_deref() != Some(HOME_REF) {
+        return Err(invalid(
+            "tenant",
+            "only projects in My projects can be copied or made into templates",
+        ));
+    }
+    Ok(t)
+}
+
+/// `sealed:NAME` secret names a bundle refers to, sorted.
+fn sealed_names(bundle_yaml: &str) -> Vec<String> {
+    let v: Value = serde_yaml_ng::from_str(bundle_yaml).unwrap_or(Value::Null);
+    let mut out = BTreeSet::new();
+    for (list, field) in [
+        ("auth_configs", "secret_ref"),
+        ("db_connections", "dsn_ref"),
+    ] {
+        for item in v[list].as_array().into_iter().flatten() {
+            if let Some(name) = item[field].as_str().and_then(|r| r.strip_prefix("sealed:")) {
+                out.insert(name.to_owned());
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+#[derive(Deserialize)]
+struct CopyBody {
+    tenant: String,
+    slug: Option<String>,
+}
+
+async fn copy(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((from, project)): Path<(String, String)>,
+    Json(b): Json<CopyBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("projects:write")?;
+    let home = home(&s, &from).await?;
+    let target = tenant(&s, &b.tenant).await?;
+    if target.id == home.id {
+        return Err(invalid("tenant", "pick another tenant than My projects"));
+    }
+    let hs = s.store.tenant(home.id);
+    let src = hs.get_project_by_slug(&project).await?;
+    let slug = b
+        .slug
+        .filter(|x| !x.trim().is_empty())
+        .unwrap_or(src.slug.clone());
+    let ts = s.store.tenant(target.id);
+    match ts.get_project_by_slug(&slug).await {
+        Ok(_) => {
+            return Err(StoreError::Conflict(format!(
+                "{} already has a project `{slug}`",
+                target.slug
+            ))
+            .into())
+        }
+        Err(StoreError::NotFound(_)) => {}
+        Err(e) => return Err(e.into()),
+    }
+    let yaml = crate::bundle::export_project(&hs, src.id).await?;
+    let (_, out) = import_bundle(
+        &s,
+        &target,
+        &slug,
+        &src.name,
+        &yaml,
+        forge_store::ConflictPolicy::Fail,
+        false,
+        &op.name,
+        false,
+    )
+    .await?;
+    let id: uuid::Uuid = serde_json::from_value(out["project"]["id"].clone())
+        .map_err(|e| OpError::Internal(e.to_string()))?;
+    ts.update_project_settings(id, &src.settings).await?;
+    let copied = ts.get_project(id).await?;
+    tracing::info!(from = %src.slug, tenant = %target.slug, project = %copied.slug, by = %op.name, "My projects copy");
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "project": copied,
+            "secrets": sealed_names(&yaml),
+            "policy": out["policy"],
+        })),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TemplateBody {
+    template: String,
+    name: Option<String>,
+    changelog: Option<String>,
+}
+
+async fn make_template(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((from, project)): Path<(String, String)>,
+    Json(b): Json<TemplateBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    op.need("templates:write")?;
+    let home = home(&s, &from).await?;
+    let hs = s.store.tenant(home.id);
+    let src = hs.get_project_by_slug(&project).await?;
+    let yaml = crate::bundle::export_project(&hs, src.id).await?;
+    let doc = super::templates::doc::template_from_bundle(&yaml)?;
+    let store = s.store.operator();
+    let tpl = match store.get_template(&b.template).await {
+        Ok(t) => t,
+        Err(StoreError::NotFound(_)) => {
+            store
+                .create_template(&NewTemplate {
+                    slug: b.template.clone(),
+                    name: b
+                        .name
+                        .clone()
+                        .filter(|n| !n.trim().is_empty())
+                        .unwrap_or_else(|| src.name.clone()),
+                    description: None,
+                    rollout: Default::default(),
+                    stage: None,
+                })
+                .await?
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let v = store
+        .add_version(tpl.id, &doc, None, b.changelog.as_deref())
+        .await?;
+    let v = store.publish_version(tpl.id, v.version).await?;
+    super::templates::rollout::trigger(&s, tpl.id);
+    tracing::info!(template = %tpl.slug, version = v.version, from = %src.slug, by = %op.name, "My projects template");
+    let v = store.get_version(tpl.id, v.version).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "template": tpl, "version": v })),
+    ))
+}
