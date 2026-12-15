@@ -1,17 +1,30 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/nunito";
-@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/newsreader";
 @import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: 'Nunito Variable', ui-sans-serif, system-ui, sans-serif;
-    --font-sans: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-heading: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-serif: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
     --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Menlo, monospace;
     --color-brand: var(--brand);
+    --color-brand-tint: var(--brand-tint);
+    --color-brand-2: var(--brand-2);
+    --color-faint: var(--faint);
+    --color-tone-blue: var(--tone-blue);
+    --color-tone-purple: var(--tone-purple);
+    --color-tone-green: var(--tone-green);
+    --color-tone-orange: var(--tone-orange);
+    --color-tone-pink: var(--tone-pink);
+    --color-tone-teal: var(--tone-teal);
+    --color-tone-indigo: var(--tone-indigo);
+    --color-tone-red: var(--tone-red);
+    --color-tone-amber: var(--tone-amber);
     --color-m-get: var(--m-get);
     --color-m-post: var(--m-post);
     --color-m-put: var(--m-put);
@@ -63,29 +76,32 @@
 }
 
 :root {
-    /* Same palette as the site: warm paper, indigo ink-blue and pink in light;
-       deep navy, gold and pink in dark. Method, success, warning and error
-       colours keep their meaning and stay as they were. */
-    --background: #fbf8f3;
-    --foreground: #1f1d36;
+    /* Neutral SaaS palette shared with the site (site/style.css keeps a copy;
+       src/lib/tokens.test.ts fails if they drift). Indigo is for accents only:
+       active nav, links, focus, tags. Buttons are black. */
+    --background: #ffffff;
+    --foreground: #0a0b0f;
     --card: #ffffff;
-    --card-foreground: #1f1d36;
+    --card-foreground: #0a0b0f;
     --popover: #ffffff;
-    --popover-foreground: #1f1d36;
-    --primary: #4338ca;
+    --popover-foreground: #0a0b0f;
+    --primary: #0a0b0f;
     --primary-foreground: #ffffff;
-    --brand: #c2185b;
-    --secondary: #f1ece4;
-    --secondary-foreground: #1f1d36;
-    --muted: #f1ece4;
-    --muted-foreground: #57546e;
-    --accent: color-mix(in srgb, #4338ca 9%, #fbf8f3);
-    --accent-foreground: #312a9e;
-    --destructive: oklch(0.53 0.2 27);
+    --brand: #4338ca;
+    --brand-tint: rgba(67,56,202,.07);
+    --brand-2: #c2185b;
+    --secondary: #f7f7f6;
+    --secondary-foreground: #0a0b0f;
+    --muted: #f7f7f6;
+    --muted-foreground: #5f5f66;
+    --faint: #8b8b92;
+    --accent: #f3f3f1;
+    --accent-foreground: #0a0b0f;
+    --destructive: oklch(0.55 0.2 27);
     --success: oklch(0.52 0.12 150);
     --warning: oklch(0.58 0.12 70);
-    --border: color-mix(in srgb, #1f1d36 12%, transparent);
-    --input: color-mix(in srgb, #1f1d36 18%, transparent);
+    --border: #ececec;
+    --input: rgba(0,0,0,.1);
     --ring: #4338ca;
     --chart-1: #4338ca;
     --chart-2: #c2185b;
@@ -95,18 +111,24 @@
     /* Call chart: ok vs error, checked for colour-blind separation. */
     --chart-ok: #008f8f;
     --chart-error: #c51e21;
-    --radius: 0.75rem;
-    --sidebar: #f4efe7;
-    --sidebar-foreground: #1f1d36;
-    --sidebar-primary: #4338ca;
+    --radius: 0.5rem;
+    --sidebar: #fafaf9;
+    --sidebar-foreground: #0a0b0f;
+    --sidebar-primary: #0a0b0f;
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: color-mix(in srgb, #4338ca 10%, #f4efe7);
-    --sidebar-accent-foreground: #1f1d36;
-    --sidebar-border: color-mix(in srgb, #1f1d36 10%, transparent);
+    --sidebar-accent: #f3f3f1;
+    --sidebar-accent-foreground: #0a0b0f;
+    --sidebar-border: #ececec;
     --sidebar-ring: #4338ca;
-    --ribbon-1: rgb(67 56 202 / .3);
-    --ribbon-2: rgb(126 34 206 / .26);
-    --ribbon-3: rgb(194 24 91 / .24);
+    --tone-blue: #0ea5e9;
+    --tone-purple: #9333ea;
+    --tone-green: #16a34a;
+    --tone-orange: #ea580c;
+    --tone-pink: #db2777;
+    --tone-teal: #0d9488;
+    --tone-indigo: #4f46e5;
+    --tone-red: #e11d48;
+    --tone-amber: #ca8a04;
     --m-get: oklch(0.5 0.13 250);
     --m-post: oklch(0.5 0.12 150);
     --m-put: oklch(0.55 0.12 75);
@@ -116,45 +138,45 @@
 }
 
 .dark {
-    --background: #0c1024;
-    --foreground: #eef0fb;
-    --card: #141a39;
-    --card-foreground: #eef0fb;
-    --popover: #171e42;
-    --popover-foreground: #eef0fb;
-    --primary: #ffd23f;
-    --primary-foreground: #1b1500;
-    --brand: #ff6fa5;
-    --secondary: #1b2247;
-    --secondary-foreground: #eef0fb;
-    --muted: #182044;
-    --muted-foreground: #a9aecb;
-    --accent: #1f2850;
-    --accent-foreground: #ffe58a;
+    --background: #08090a;
+    --foreground: #f5f5f4;
+    --card: #0c0d0f;
+    --card-foreground: #f5f5f4;
+    --popover: #0f1012;
+    --popover-foreground: #f5f5f4;
+    --primary: #f5f5f4;
+    --primary-foreground: #08090a;
+    --brand: #a5b4fc;
+    --brand-tint: rgba(165,180,252,.1);
+    --brand-2: #ff6fa5;
+    --secondary: #111215;
+    --secondary-foreground: #f5f5f4;
+    --muted: #111215;
+    --muted-foreground: #a1a1aa;
+    --faint: #71717a;
+    --accent: #16171a;
+    --accent-foreground: #f5f5f4;
     --destructive: oklch(0.7 0.17 25);
     --success: oklch(0.72 0.13 150);
     --warning: oklch(0.8 0.12 75);
-    --border: rgb(255 255 255 / 10%);
-    --input: rgb(255 255 255 / 15%);
-    --ring: #ffd23f;
-    --chart-1: #ffd23f;
+    --border: #1c1d20;
+    --input: rgba(255,255,255,.1);
+    --ring: #a5b4fc;
+    --chart-1: #a5b4fc;
     --chart-2: #ff6fa5;
-    --chart-3: #8fb3ff;
+    --chart-3: #ffd23f;
     --chart-4: #ffa14a;
     --chart-5: oklch(0.7 0.17 25);
     --chart-ok: #33a6a0;
     --chart-error: #e15955;
-    --sidebar: #0a0d1f;
-    --sidebar-foreground: #eef0fb;
-    --sidebar-primary: #ffd23f;
-    --sidebar-primary-foreground: #1b1500;
-    --sidebar-accent: #182044;
-    --sidebar-accent-foreground: #eef0fb;
-    --sidebar-border: rgb(255 255 255 / 8%);
-    --sidebar-ring: #ffd23f;
-    --ribbon-1: rgb(255 210 63 / .2);
-    --ribbon-2: rgb(255 161 74 / .17);
-    --ribbon-3: rgb(255 111 165 / .2);
+    --sidebar: #0c0d0f;
+    --sidebar-foreground: #f5f5f4;
+    --sidebar-primary: #f5f5f4;
+    --sidebar-primary-foreground: #08090a;
+    --sidebar-accent: #16171a;
+    --sidebar-accent-foreground: #f5f5f4;
+    --sidebar-border: #1c1d20;
+    --sidebar-ring: #a5b4fc;
     --m-get: oklch(0.74 0.12 250);
     --m-post: oklch(0.74 0.13 150);
     --m-put: oklch(0.8 0.13 80);
@@ -173,7 +195,7 @@
   h1, h2, h3 {
     text-wrap: balance;
     font-family: var(--font-heading);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
   ::selection {
     @apply bg-primary/20;
@@ -191,22 +213,4 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-}
-
-/* Soft diagonal ribbons, the site's background: behind the sign-in screen's
-   brand panel, and across the top of every app page (.ribbons.top). */
-.ribbons { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.ribbons i { position: absolute; right: -10rem; border-radius: 999px; rotate: -12deg; }
-.ribbons i:nth-child(1) { top: 3rem; width: 60rem; height: 6.5rem; background: linear-gradient(90deg, transparent, var(--ribbon-1)); }
-.ribbons i:nth-child(2) { top: 10rem; right: -12.5rem; width: 56rem; height: 5rem; background: linear-gradient(90deg, transparent, var(--ribbon-2)); }
-.ribbons i:nth-child(3) { top: 16rem; right: -15rem; width: 52rem; height: 3.8rem; background: linear-gradient(90deg, transparent, var(--ribbon-3)); }
-.ribbons.top { inset: 0 0 auto 0; height: 36rem; z-index: -1; }
-.ribbons.top i:nth-child(1) { top: -2.5rem; width: min(80rem, 130vw); }
-.ribbons.top i:nth-child(2) { top: 4.4rem; width: min(76rem, 125vw); }
-.ribbons.top i:nth-child(3) { top: 10.3rem; width: min(72rem, 120vw); }
-@media (prefers-reduced-motion: no-preference) {
-  .ribbons i { animation: sway 14s ease-in-out infinite; }
-  .ribbons i:nth-child(2) { animation-duration: 18s; }
-  .ribbons i:nth-child(3) { animation-duration: 22s; }
-  @keyframes sway { 50% { translate: -2rem 0; rotate: -14deg; } }
 }

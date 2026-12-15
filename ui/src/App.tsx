@@ -327,11 +327,6 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
     <SidebarProvider>
       {sidebar}
       <SidebarInset className="relative isolate min-w-0">
-        <div aria-hidden="true" className="ribbons top">
-          <i />
-          <i />
-          <i />
-        </div>
         <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 self-center data-[orientation=vertical]:h-5" />

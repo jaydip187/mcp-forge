@@ -14,11 +14,6 @@ export function AuthLayout({ title, description, children }: { title: string; de
   return (
     <main className="grid min-h-svh bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <aside className="relative hidden overflow-hidden bg-sidebar p-10 text-sidebar-foreground lg:flex lg:flex-col">
-        <div aria-hidden="true" className="ribbons">
-          <i />
-          <i />
-          <i />
-        </div>
         <div className="relative flex items-center gap-2.5">
           <Logo className="size-8" />
           <span className="font-heading text-lg font-extrabold tracking-tight">mcp-forge</span>
