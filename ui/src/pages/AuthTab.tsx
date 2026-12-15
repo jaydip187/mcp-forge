@@ -13,9 +13,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFeatures, usePermissions } from "@/lib/permissions";
-import { headerChoice, IDENTITY_HEADERS, identityDefaults, identityErrors, secretSent, type IdentityKind } from "@/lib/authKinds";
+import { headerChoice, IDENTITY_HEADERS, identityDefaults, identityErrors, secretSent, verifyInfoFor, type IdentityKind } from "@/lib/authKinds";
 import { fieldError } from "@/lib/projects";
-import type { AuthConfig, AuthConfigInput, AuthKind, FieldError, OAuthClientAuth, OAuthStatus } from "@/types";
+import { IdentityVerify } from "@/pages/IdentityVerify";
+import type { AuthConfig, AuthConfigInput, AuthKind, FieldError, OAuthClientAuth, OAuthStatus, ServerInfo, Tool } from "@/types";
 
 /** Where the provider sends the browser back after Connect: register it there. */
 export function oauthRedirectUri(origin = window.location.origin): string {
@@ -57,8 +58,10 @@ export function emptyAuth(operator: boolean): AuthConfigInput {
   return { name: "", kind: { type: "bearer" }, secret_ref: operator ? "sealed:" : "env:" };
 }
 
-export function AuthTab({ projectId }: { projectId: string }) {
+export function AuthTab({ projectId, info }: { projectId: string; info: ServerInfo }) {
   const [configs, setConfigs] = useState<AuthConfig[] | null>(null);
+  // Only to show which tools send each identity assertion.
+  const [tools, setTools] = useState<Tool[]>([]);
   const [oauth, setOauth] = useState<OAuthStatus[]>([]);
   const [editing, setEditing] = useState<AuthConfig | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -69,7 +72,8 @@ export function AuthTab({ projectId }: { projectId: string }) {
     const [list, status] = await Promise.all([api.listAuth(projectId), connectAsPerson ? api.oauthStatus(projectId) : []]);
     setConfigs(list);
     setOauth(status);
-  }, [projectId, connectAsPerson]);
+    if (info.identity && list.some((c) => c.kind.type === "identity_assertion")) setTools(await api.listTools(projectId));
+  }, [projectId, connectAsPerson, info.identity]);
 
   async function connect(c: AuthConfig) {
     try {
@@ -137,6 +141,9 @@ export function AuthTab({ projectId }: { projectId: string }) {
                 <p className="font-mono text-xs text-muted-foreground">{c.secret_ref}</p>
                 {connectAsPerson && c.kind.type === "oauth2_authorization_code" && (
                   <ConnectionLine status={oauth.find((o) => o.auth_config_id === c.id)} />
+                )}
+                {info.identity && c.kind.type === "identity_assertion" && (
+                  <IdentityVerify v={verifyInfoFor(c, info.identity, tools)} verifyUrl={info.identity.verify_url} />
                 )}
               </div>
               {connectAsPerson && c.kind.type === "oauth2_authorization_code" && confirmDelete !== c.id && (

@@ -119,7 +119,7 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
         <WriteGuard projectId={project.id}>
           {tab === "tools" && <ToolsTab projectId={project.id} settings={project.settings} />}
           {tab === "specs" && <SpecsTab projectId={project.id} />}
-          {tab === "auth" && <AuthTab projectId={project.id} />}
+          {tab === "auth" && <AuthTab projectId={project.id} info={info} />}
           {tab === "databases" && <DatabasesTab projectId={project.id} />}
           {tab === "context" && <ContextTab project={project} onSaved={setProject} />}
           {tab === "quality" && <QualityTab project={project} onSaved={setProject} />}

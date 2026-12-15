@@ -1,4 +1,5 @@
-import type { AuthKind } from "@/types";
+import type { VerifyInfo } from "@/lib/verify";
+import type { AuthConfig, AuthKind, ServerInfo, Tool } from "@/types";
 
 export type IdentityKind = Extract<AuthKind, { type: "identity_assertion" }>;
 
@@ -34,4 +35,25 @@ export function identityErrors(k: IdentityKind): { audience?: string; header?: s
 /** Whether the config's secret also goes upstream (as `Authorization: Bearer`). */
 export function secretSent(header: string): boolean {
   return header.trim().toLowerCase() !== "authorization";
+}
+
+/** What the upstream of an identity-assertion config needs to verify its tokens, and which tools send them. */
+export function verifyInfoFor(
+  cfg: AuthConfig,
+  identity: NonNullable<ServerInfo["identity"]>,
+  tools: Tool[],
+): VerifyInfo & { tools: string[] } {
+  const k = cfg.kind as IdentityKind;
+  const using = tools.filter((t) => "auth_ref" in t.kind && t.kind.auth_ref === cfg.id);
+  return {
+    tool: using[0]?.name ?? "<tool name>",
+    enabled: using.some((t) => t.enabled),
+    jwks_url: identity.jwks_url,
+    issuer: identity.issuer,
+    audience: k.audience,
+    header: k.header,
+    ttl_secs: Math.min(MAX_TTL, Math.max(MIN_TTL, k.ttl_secs)),
+    claims: identity.claims,
+    tools: using.map((t) => t.name),
+  };
 }

@@ -1,7 +1,53 @@
 import { describe, expect, it } from "vitest";
 
-import { headerChoice, identityDefaults, identityErrors, secretSent } from "@/lib/authKinds";
+import { headerChoice, identityDefaults, identityErrors, secretSent, verifyInfoFor } from "@/lib/authKinds";
 import { describeAuth } from "@/pages/AuthTab";
+import type { AuthConfig, Tool } from "@/types";
+
+const identity = {
+  issuer: "http://localhost",
+  jwks_url: "http://localhost/.well-known/jwks.json",
+  claims: [{ name: "sub", description: "who" }],
+  verify_url: "http://localhost/t/a/#/verify",
+};
+
+const cfg = {
+  id: "cfg-1",
+  name: "coderscout",
+  kind: { type: "identity_assertion", audience: "coderscout-api", header: "Authorization", ttl_secs: 60 },
+  secret_ref: "sealed:X",
+} as AuthConfig;
+
+const toolUsing = (auth: string, name: string, enabled = true) =>
+  ({ name, enabled, kind: { type: "http", auth_ref: auth } }) as unknown as Tool;
+
+describe("how to verify", () => {
+  it("takes the settings from the config and the server", () => {
+    const v = verifyInfoFor(cfg, identity, [toolUsing("cfg-1", "list_assessments"), toolUsing("other", "x")]);
+    expect(v).toMatchObject({
+      tool: "list_assessments",
+      enabled: true,
+      jwks_url: identity.jwks_url,
+      issuer: "http://localhost",
+      audience: "coderscout-api",
+      header: "Authorization",
+      ttl_secs: 60,
+      claims: identity.claims,
+      tools: ["list_assessments"],
+    });
+  });
+
+  it("still describes a config no tool uses", () => {
+    const v = verifyInfoFor(cfg, identity, []);
+    expect(v.tools).toEqual([]);
+    expect(v.enabled).toBe(false);
+    expect(v.audience).toBe("coderscout-api");
+  });
+
+  it("is off when every tool using it is off", () => {
+    expect(verifyInfoFor(cfg, identity, [toolUsing("cfg-1", "a", false)]).enabled).toBe(false);
+  });
+});
 
 describe("identity assertion kind", () => {
   it("starts with the server's defaults", () => {
