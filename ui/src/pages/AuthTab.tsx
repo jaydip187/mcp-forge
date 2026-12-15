@@ -274,6 +274,9 @@ function AuthForm({
   }
 
   async function submit() {
+    // The identity fields are on the last step, which Next never checks.
+    const local = localProblems(draft.kind);
+    if (local.length) return setErr(checkError(local));
     const input = buildInput();
     try {
       if (existing) await api.updateAuth(projectId, existing.id, input);
