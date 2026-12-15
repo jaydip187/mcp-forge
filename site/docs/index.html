@@ -99,6 +99,7 @@
       <li><a href="#team">Run it for a team</a></li>
       <li><a href="#hosted">Hosted mode (preview)</a></li>
       <li><a href="#hosted-tenants">Tenants and their policy</a></li>
+      <li><a href="#hosted-my-projects">My projects</a></li>
       <li><a href="#hosted-templates">Templates and rollouts</a></li>
       <li><a href="#hosted-signin">Sign-in and connecting apps</a></li>
       <li><a href="#hosted-upstream">Passing the person upstream</a></li>
@@ -650,6 +651,21 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
     <figcaption>The console edits the policy as JSON and checks it before saving. Suspending a tenant refuses its MCP traffic until you resume it.</figcaption>
   </figure>
 
+</section>
+
+<section id="hosted-my-projects">
+  <h2>My projects</h2>
+  <p><strong>My projects</strong> is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug <code>my-projects</code>) that <code>serve</code> makes on first start and leaves out of the tenant list. Its projects answer at the short address <code>https://mcp.example.com/mcp/&lt;project&gt;</code>, and the base domain's root opens the console. After an <strong>Upgrade to hosted</strong>, the upgraded tenant plays this part instead.</p>
+  <p>Agents connect with an access key. Every hosted key acts for someone, so My projects has a user called <code>operator</code> who may use every project: issue keys to that user from the project's <strong>Connect</strong> tab.</p>
+  <p>Each project's page has two ways to hand it to tenants:</p>
+  <ul>
+    <li><strong>Copy to tenant</strong>: a one-time copy of its tools, auth, connections, resources, prompts and settings into a tenant you pick, under that tenant's policy. Secrets go by name: the copy lists the ones the tenant must set. Later edits don't reach the copy.</li>
+    <li><strong>Make template</strong>: publishes the project as the next version of a <a href="#hosted-templates">template</a>. Each sealed secret becomes a slot every tenant fills in, and tenants on the template get the new version by its rollout.</li>
+  </ul>
+<pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants/my-projects/projects/github/copy \
+  -H "Authorization: Bearer $OP" -H 'content-type: application/json' \
+  -d '{"tenant":"acme"}'
+# {"project":{"slug":"github",...},"secrets":["GH_TOKEN"]}</code></pre>
 </section>
 
 <section id="hosted-templates">
