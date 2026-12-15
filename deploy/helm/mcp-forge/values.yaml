@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/jaydip187/mcp-forge
-  # Defaults to the chart's appVersion. Build with FEATURES=hosted.
+  # Defaults to the chart's appVersion.
   tag: ""
   pullPolicy: IfNotPresent
 

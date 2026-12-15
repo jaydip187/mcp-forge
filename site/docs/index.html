@@ -612,12 +612,12 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
 
 <section id="hosted">
   <h2>Hosted mode (preview)</h2>
-  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0, and the prebuilt binaries include it from 0.4.2; build it yourself with <code>cargo build --release --features hosted</code>, or the Docker image with <code>--build-arg FEATURES=hosted</code>. Self-hosted mode is unchanged.</p>
+  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: <code>mcp-forge serve</code> starts hosted when given a database, and a self-hosted install can upgrade itself from <strong>Upgrade to hosted</strong> in its sidebar. Self-hosted mode is unchanged.</p>
 <pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
 MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
 MCP_FORGE_UI=console+portal \
-mcp-forge serve --mode hosted --bind 0.0.0.0:7410</code></pre>
+mcp-forge serve --bind 0.0.0.0:7410</code></pre>
   <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <code>/operator/v1</code> API with scoped operator tokens, or from the operator console at <code>/console</code>. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
   <div class="table-wrap">
     <table>

@@ -1,4 +1,4 @@
-//! Hosted mode (`serve --mode hosted`): many tenants on one Postgres
+//! Hosted mode (`serve` with a database, or `--mode hosted`): many tenants on one Postgres
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 

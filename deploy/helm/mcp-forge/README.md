@@ -6,7 +6,7 @@ call-log partitions). All nodes share one Postgres and one Redis.
 
 ## Before installing
 
-1. An image built with `--build-arg FEATURES=hosted`; set `image.repository`/`image.tag`.
+1. An mcp-forge image (any build runs hosted mode); set `image.repository`/`image.tag`.
 2. Postgres with the `forge_app` (no BYPASSRLS) and `forge_operator` (BYPASSRLS) roles —
    see `deploy/postgres-roles.sql`.
 3. Redis (any managed Redis 6+). Without it, limits and tool-change notices are per node.

@@ -640,9 +640,11 @@ docker logs mcp-forge          # "mcp-forge listening …"
 
 ## Hosted mode (preview)
 
-Builds with `--features hosted` (including the prebuilt release binaries from 0.4.2) can also
-run as a multi-tenant service on Postgres:
-`mcp-forge serve --mode hosted`. Tenants get their own projects, sealed secrets, access keys,
+Every build can also run as a multi-tenant service on Postgres. `mcp-forge serve` starts in
+hosted mode when hosted settings are given (`MCP_FORGE_DATABASE_URL`, or the `hosted.json` an
+upgrade writes) and self-hosted otherwise; `--mode` forces either. An existing install becomes
+hosted from its own UI: **Upgrade to hosted** (admins) sets up Postgres, the keys and a tenant
+holding every project, then restarts; access keys and admin passwords keep working. Tenants get their own projects, sealed secrets, access keys,
 rate limits and egress rules, kept apart by Postgres row-level security; an operator manages
 them through the `/operator/v1` API. The operator can define a project once as a versioned
 template and give each tenant its own copy with its own values and secrets; new versions reach

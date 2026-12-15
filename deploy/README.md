@@ -10,13 +10,35 @@ tenant's administrators and members use the tenant portal on their own site.
 ## What you need
 
 - Postgres 16 or newer.
-- A build with the `hosted` feature: the prebuilt release binaries from 0.4.2 on,
-  `cargo build --release -p mcp-forge --features hosted`, or
-  `docker build --build-arg FEATURES=hosted -t mcp-forge:hosted .`
+- Any mcp-forge build: hosted mode is no longer a build feature. (`--features hosted` and
+  `--build-arg FEATURES=hosted` are still accepted and change nothing.)
 - A key-encryption key (KEK) that wraps each tenant's data key: an AWS KMS key, or a local key
   file for trying it out.
 - A base domain whose subdomains point at the server (`acme.mcp.example.com`), or path routing
   (`https://mcp.example.com/t/acme/mcp/crm`).
+
+## Upgrade an existing install
+
+A self-hosted install can become hosted without losing its projects. Sign in as an admin and
+open **Upgrade to hosted** in the sidebar. You need a Postgres 14+ superuser URL (used for the
+setup only, never stored), a database name, and the public address clients will use (no port:
+hosted mode builds its links without one, so serve it on 80/443 or behind a proxy).
+
+The upgrade checks everything first, then creates the `forge_app` and `forge_operator` roles
+(or resets or uses existing ones), the database and its schema, a local KEK at
+`{data_dir}/kek.hex`, an operator token, and a tenant. It copies every project (tools with their
+on/off state, auth configs, connections, resources, prompts, settings), seals each `env:` and
+`keyring:` secret under the tenant, carries access keys and admin passwords by their hashes, and
+turns members into users who hold keys. Tools whose secret can't be read, or that use a SQLite or
+DuckDB file, are turned off and listed. Finally it writes `{data_dir}/hosted.json` and restarts
+with the same command, now in hosted mode, with `MCP_FORGE_DEFAULT_TENANT` set so
+`/mcp/{project}` on the base domain keeps answering for existing clients.
+
+It is one-way. SQLite is only read, and stays as a backup. Until `hosted.json` is written the
+install is still self-hosted; after a failure, **Clean up** drops the database, the roles it
+created and the key file. OAuth-connected clients must connect again, and clients that used
+`MCP_FORGE_ADMIN_TOKEN` get a new access key per project, shown once with the operator token.
+Specs are not carried: imported tools become manual tools.
 
 ## Set up the database
 
@@ -51,8 +73,13 @@ loses every sealed secret. Other key services are covered in [Keys](#keys).
 ## Start
 
 ```sh
-mcp-forge serve --mode hosted --bind 0.0.0.0:7410
+mcp-forge serve --bind 0.0.0.0:7410
 ```
+
+`serve` picks its mode at start: `--mode` / `MCP_FORGE_MODE` if given; otherwise hosted when
+`MCP_FORGE_DATABASE_URL` (or `MCP_FORGE_OPERATOR_DATABASE_URL`) is set or the data directory
+holds a `hosted.json` written by an [upgrade](#upgrade-an-existing-install); otherwise
+self-hosted. Settings from flags and environment variables win over `hosted.json`, one by one.
 
 | Variable | Meaning |
 |---|---|
@@ -62,6 +89,8 @@ mcp-forge serve --mode hosted --bind 0.0.0.0:7410
 | `MCP_FORGE_KMS` | `local:<path>`, `aws-kms:<key arn>`, `vault-transit:…`, `gcp-kms:…` or `azure-kv:…` (see [Keys](#keys)) |
 | `MCP_FORGE_KMS_PREVIOUS` | KEKs replaced by `MCP_FORGE_KMS`, comma-separated, kept until every workspace key is rewrapped |
 | `MCP_FORGE_PUBLIC_SCHEME` | `https` (default) or `http`, for the URLs mcp-forge shows |
+| `MCP_FORGE_MODE` | `self-hosted` or `hosted`, to force a mode (optional; see above) |
+| `MCP_FORGE_DEFAULT_TENANT` | a tenant whose projects are also served at the base domain's `/mcp/{project}`, and whose portal `/` opens; set by an upgrade so old client URLs keep working |
 | `MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` | at least 32 characters; use it to create scoped operator tokens, then remove it |
 | `MCP_FORGE_PURGE_GRACE_DAYS` | days a deleted tenant is kept before it is purged (default 30) |
 | `MCP_FORGE_OIDC_ISSUER` | your identity provider's issuer URL, for signing people in (optional; see [Sign-in and OAuth](#sign-in-and-oauth)) |
@@ -419,7 +448,7 @@ migrations as a pre-install/pre-upgrade hook, an Ingress set up for
 long-lived streams, PodDisruptionBudgets, an HPA and an optional NetworkPolicy; see its
 README for the Secrets it expects.
 
-**Load test.** `cargo run --release --example loadgen --features hosted -- --url
+**Load test.** `cargo run --release --example loadgen -- --url
 http://node-a:7410 --url http://node-b:7410 --tenants 20 --rate 10 --secs 20` (with
 `MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` set) creates tenants through the operator API, drives
 `tools/list` at the given per-tenant rate and burst across the nodes (and `tools/call` with

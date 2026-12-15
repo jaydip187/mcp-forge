@@ -44,7 +44,7 @@ services:
 
   mcp-forge:
     image: mcp-forge:hosted
-    command: ["serve", "--mode", "hosted"]
+    command: ["serve"]
     ports:
       - "127.0.0.1:7410:7410"
     environment:

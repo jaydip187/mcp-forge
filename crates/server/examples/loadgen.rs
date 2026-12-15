@@ -8,7 +8,7 @@
 //! percentiles, 429s and errors.
 //!
 //! ```sh
-//! cargo run --example loadgen --features hosted -- \
+//! cargo run --example loadgen -- \
 //!   --url http://localhost:7410 --url http://localhost:7411 \
 //!   --token "$MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN" --tenants 20 --rate 10 --secs 20
 //! ```

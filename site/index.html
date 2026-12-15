@@ -704,7 +704,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
 <section id="hosted" class="wrap section" aria-labelledby="hosted-title">
   <p class="kicker">Hosted mode · preview</p>
   <h2 id="hosted-title">Run it as a service for many teams.</h2>
-  <p class="measure">Built with <code>--features hosted</code>, the same binary runs multi-tenant on Postgres: <code>mcp-forge serve --mode hosted</code>. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Self-hosted mode is unchanged. Hosted mode is a preview; the prebuilt binaries include it from 0.4.2, and the Docker image needs <code>--build-arg FEATURES=hosted</code>.</p>
+  <p class="measure">The same binary runs multi-tenant on Postgres: give <code>mcp-forge serve</code> a database and it starts hosted, or upgrade a running install from its own UI with <strong>Upgrade to hosted</strong>, keeping its projects. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Self-hosted mode is unchanged. Hosted mode is a preview.</p>
   <div class="hosted-stage">
   <figure class="hosted-flow" data-play>
     <svg viewBox="0 0 720 300" role="img" aria-labelledby="hf-title hf-desc">
