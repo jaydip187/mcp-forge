@@ -1,5 +1,4 @@
 //! A KEK change: tenant keys wrapped by the old KEK are rewrapped.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

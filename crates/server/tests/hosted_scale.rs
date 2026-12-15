@@ -1,6 +1,5 @@
 //! Several hosted nodes on one Postgres and one Redis acting as one.
 //! Needs MCP_FORGE_TEST_REDIS_URL (and MCP_FORGE_PG_ADMIN_URL).
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

@@ -1,5 +1,4 @@
 //! Rotating a tenant's data key on demand.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

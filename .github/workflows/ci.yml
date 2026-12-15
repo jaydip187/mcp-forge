@@ -80,9 +80,9 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: clippy (hosted)
-        run: cargo clippy --workspace --features mcp-forge/hosted --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: test (hosted)
-        run: cargo test -p mcp-forge -p forge-store -p forge-hosted --features mcp-forge/hosted
+        run: cargo test -p mcp-forge -p forge-store -p forge-hosted
 
   sql-containers:
     name: SQL read-only layers (Postgres / MySQL in Docker)

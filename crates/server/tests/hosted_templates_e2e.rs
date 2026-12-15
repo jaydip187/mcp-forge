@@ -1,7 +1,6 @@
 //! The Phase 2 ship criterion, over HTTP only: one template, two tenants
 //! with their own values and secrets, an edit that survives an automatic
 //! update to a new version.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 
@@ -147,7 +146,7 @@ async fn template_lifecycle_end_to_end() {
             h.ok(
                 Method::POST,
                 &format!("/tenants/{who}/projects/crm/keys"),
-                json!({ "name": "agent", "owner": h.owner(&who).await }),
+                json!({ "name": "agent", "owner": h.owner(who).await }),
             )
             .await["key"]
                 .as_str()

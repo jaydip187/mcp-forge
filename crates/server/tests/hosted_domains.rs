@@ -1,6 +1,5 @@
 //! Tenants on their own verified domains, and the ask endpoint for
 //! on-demand TLS.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

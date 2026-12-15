@@ -1,5 +1,4 @@
 //! Signed operator webhooks: endpoints, the outbox and delivery.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

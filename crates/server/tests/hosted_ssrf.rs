@@ -1,6 +1,5 @@
 //! Hosted tools can't reach private, loopback or metadata addresses, by any
 //! spelling, and neither can OAuth token requests.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

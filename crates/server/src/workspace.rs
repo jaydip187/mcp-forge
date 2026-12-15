@@ -211,7 +211,6 @@ impl Workspace {
     }
 }
 
-#[cfg(feature = "hosted")]
 fn policy_problems(
     policy: &TenantPolicy,
     at: &str,
@@ -252,7 +251,6 @@ fn policy_problems(
     }
 }
 
-#[cfg(feature = "hosted")]
 async fn bundle_problems(
     store: &TenantStore,
     policy: &TenantPolicy,
@@ -279,27 +277,6 @@ async fn bundle_problems(
         }
         ApiError::Store(v.into())
     })
-}
-
-#[cfg(not(feature = "hosted"))]
-async fn bundle_problems(
-    _: &TenantStore,
-    _: &TenantPolicy,
-    _: &mut crate::bundle::Bundle,
-) -> Result<(), ApiError> {
-    Ok(())
-}
-
-/// Self-hosted builds have no tenant policy.
-#[cfg(not(feature = "hosted"))]
-fn policy_problems(_: &TenantPolicy, _: &str, _: Write<'_>) -> Vec<NoProblem> {
-    vec![]
-}
-
-#[cfg(not(feature = "hosted"))]
-struct NoProblem {
-    path: String,
-    message: String,
 }
 
 impl FromRequestParts<AppState> for Workspace {

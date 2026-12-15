@@ -38,11 +38,9 @@ pub enum Command {
     /// so it also recovers a forgotten password).
     User(UserArgs),
     /// Create or update the hosted-mode Postgres schema.
-    #[cfg(feature = "hosted")]
     Migrate(MigrateArgs),
 }
 
-#[cfg(feature = "hosted")]
 #[derive(Debug, Args)]
 pub struct MigrateArgs {
     /// Postgres URL of the schema owner (not the app or operator role).
@@ -157,10 +155,8 @@ pub struct ServeArgs {
     #[command(flatten)]
     pub common: CommonArgs,
     /// `hosted` serves many tenants from Postgres (see the hosting guide).
-    #[cfg(feature = "hosted")]
     #[arg(long, env = "MCP_FORGE_MODE", value_enum, default_value_t = Mode::SelfHosted)]
     pub mode: Mode,
-    #[cfg(feature = "hosted")]
     #[command(flatten)]
     pub hosted: crate::hosted::HostedArgs,
 }

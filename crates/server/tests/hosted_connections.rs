@@ -1,6 +1,5 @@
 //! Members connect their own upstream accounts from the portal
 //! (per-person authorization-code connections).
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

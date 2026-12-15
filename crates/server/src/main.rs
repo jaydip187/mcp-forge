@@ -42,7 +42,6 @@ async fn run() -> anyhow::Result<()> {
         Command::Export(args) => export(args).await,
         Command::Import(args) => import(args).await,
         Command::User(args) => user(args).await,
-        #[cfg(feature = "hosted")]
         Command::Migrate(args) => {
             forge_store::Store::migrate_pg(&args.database_url)
                 .await
@@ -54,7 +53,6 @@ async fn run() -> anyhow::Result<()> {
 }
 
 /// Trace export, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (hosted mode).
-#[cfg(feature = "hosted")]
 static TELEMETRY: std::sync::OnceLock<mcp_forge::hosted::telemetry::Telemetry> =
     std::sync::OnceLock::new();
 
@@ -69,7 +67,6 @@ fn init_tracing() {
     let registry = tracing_subscriber::registry()
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with(fmt);
-    #[cfg(feature = "hosted")]
     if let Some(base) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -92,7 +89,6 @@ fn init_tracing() {
 }
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
-    #[cfg(feature = "hosted")]
     if args.mode == mcp_forge::config::Mode::Hosted {
         return serve_hosted(args).await;
     }
@@ -130,7 +126,6 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "hosted")]
 async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
     let state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
     let listener = TcpListener::bind(args.bind)

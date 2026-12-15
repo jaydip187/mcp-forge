@@ -1,6 +1,5 @@
 //! Phase 6b: tenant admins build their own MCP servers from the portal,
 //! within the operator's policy, and never touch template-backed ones.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

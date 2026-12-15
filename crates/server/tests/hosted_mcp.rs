@@ -1,6 +1,5 @@
 //! Hosted MCP endpoints: tenant routing by host or path, and access keys
 //! that only work on their own tenant's project.
-#![cfg(feature = "hosted")]
 
 use std::net::SocketAddr;
 

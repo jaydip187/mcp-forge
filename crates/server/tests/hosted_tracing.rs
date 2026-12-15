@@ -1,5 +1,4 @@
 //! OTLP trace export, and the trace id kept with each call.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

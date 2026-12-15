@@ -1,6 +1,5 @@
 //! Hosted mode: what it refuses to start with, what it serves, and the
 //! guards its executors always have.
-#![cfg(feature = "hosted")]
 
 use forge_core::{DbConnection, HttpSpec};
 use forge_store::pg_test;

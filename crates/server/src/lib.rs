@@ -9,7 +9,6 @@ pub mod bundle;
 pub mod calls;
 pub mod config;
 mod context_api;
-#[cfg(feature = "hosted")]
 pub mod hosted;
 mod import;
 mod lint_api;

@@ -1,6 +1,5 @@
 //! The operator API (`/operator/v1`): tenants, operator tokens, sealed
 //! secrets, access keys and MCP endpoints.
-#![cfg(feature = "hosted")]
 
 use std::net::SocketAddr;
 

@@ -1,7 +1,6 @@
 //! The Phase 6b ship criterion, over HTTP only: a tenant on its own
 //! verified domain, with its own brand, builds its own tool from the
 //! portal and an MCP client calls it on that domain.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

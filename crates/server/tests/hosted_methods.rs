@@ -1,6 +1,5 @@
 //! Inbound methods (operator ceiling and tenant choice) on the MCP
 //! endpoint, and access keys that act for their owner.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

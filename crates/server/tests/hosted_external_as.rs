@@ -1,7 +1,6 @@
 //! Phase 6b: MCP clients may present a JWT from the operator's own
 //! authorization server; it names the tenant and the person, who becomes a
 //! member on first use and is carried upstream like any signed-in person.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

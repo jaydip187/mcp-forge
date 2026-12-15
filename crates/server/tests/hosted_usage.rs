@@ -1,5 +1,4 @@
 //! Usage for billing through the operator API.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

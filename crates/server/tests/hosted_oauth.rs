@@ -1,6 +1,5 @@
 //! The per-tenant OAuth server: discovery, registration, authorize →
 //! sign-in → consent → code, tokens, and OAuth tokens on hosted `/mcp`.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

@@ -1,5 +1,4 @@
 //! Prometheus metrics on their own listener.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

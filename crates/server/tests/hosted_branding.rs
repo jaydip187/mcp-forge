@@ -1,6 +1,5 @@
 //! Phase 6b: tenant branding (name, colours, logo) on the portal, the
 //! sign-in and consent pages, and the operator's upstream User-Agent.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

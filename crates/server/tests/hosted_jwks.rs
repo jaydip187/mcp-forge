@@ -1,5 +1,4 @@
 //! Operator signing keys for identity assertions, published as a JWKS.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

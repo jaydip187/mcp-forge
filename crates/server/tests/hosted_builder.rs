@@ -1,7 +1,6 @@
 //! The builder API mirrored per tenant for operators:
 //! `/operator/v1/tenants/{tenant}/api/...`, with the same sub-paths as the
 //! self-hosted `/api/...`.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

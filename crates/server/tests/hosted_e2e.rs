@@ -1,6 +1,5 @@
 //! The Phase 1 ship criterion, over HTTP only: an operator sets up a tenant
 //! and an agent's MCP calls reach the upstream with the tenant's secret.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

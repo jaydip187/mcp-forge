@@ -1,7 +1,6 @@
 //! Signing people in to tenants: through the operator's identity provider
 //! (one callback on the base domain, then a one-time handoff to the tenant
 //! host) or through a one-time embed link.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

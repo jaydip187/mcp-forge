@@ -21,12 +21,12 @@ forge-exec-sql.workspace = true
 forge-exec-nosql.workspace = true
 forge-importers.workspace = true
 forge-mcp.workspace = true
-forge-store.workspace = true
-forge-hosted = { workspace = true, optional = true }
-opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"], optional = true }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "trace", "reqwest-blocking-client"], optional = true }
-tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
+forge-store = { workspace = true, features = ["pg"] }
+forge-hosted = { workspace = true, features = ["pg"] }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "trace", "reqwest-blocking-client"] }
+tracing-opentelemetry = { version = "0.34", default-features = false }
 anyhow.workspace = true
 argon2.workspace = true
 chrono.workspace = true
@@ -50,16 +50,9 @@ uuid.workspace = true
 url.workspace = true
 
 [features]
-# Multi-tenant hosted mode on Postgres (`serve --mode hosted`).
-hosted = [
-    "forge-store/pg",
-    "dep:forge-hosted",
-    "forge-hosted/pg",
-    "dep:opentelemetry",
-    "dep:opentelemetry_sdk",
-    "dep:opentelemetry-otlp",
-    "dep:tracing-opentelemetry",
-]
+# Hosted mode is built into every binary. Kept so `--features hosted` and
+# `FEATURES=hosted` image builds still work; it turns nothing on.
+hosted = []
 
 [dev-dependencies]
 forge-core.workspace = true
@@ -74,11 +67,8 @@ ring.workspace = true
 base64 = "0.22"
 
 # Released with cargo-dist even though it isn't published to crates.io.
-# Release binaries include hosted mode, so `migrate` and `serve --mode hosted` work.
 [package.metadata.dist]
 dist = true
-features = ["hosted"]
 
 [[example]]
 name = "loadgen"
-required-features = ["hosted"]

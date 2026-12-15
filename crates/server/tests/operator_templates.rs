@@ -1,5 +1,4 @@
 //! Templates and template instances through the operator API.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

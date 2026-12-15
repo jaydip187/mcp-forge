@@ -1,6 +1,5 @@
 //! Secret versions: listing them (never their values), restoring the
 //! previous one, and pruning old previous versions.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

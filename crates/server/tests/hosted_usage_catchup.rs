@@ -1,6 +1,5 @@
 //! The usage rollup catches up after the worker was down, and the webhook
 //! outbox doesn't keep old deliveries forever.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

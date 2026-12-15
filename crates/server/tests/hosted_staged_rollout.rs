@@ -1,7 +1,6 @@
 //! Phase 6b: staged template rollouts. A new version reaches the canary
 //! tenants (and a fixed share of the rest) first; everyone else waits for
 //! the operator to promote it.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

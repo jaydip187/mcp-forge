@@ -1,5 +1,4 @@
 //! `/operator/v1` for members, grants, embed sessions and the admin audit log.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

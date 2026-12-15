@@ -2,7 +2,6 @@
 //! admin runs it from the portal, a member sees only what they may use,
 //! every write is audited as its person, and the pages are on the right
 //! hosts.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

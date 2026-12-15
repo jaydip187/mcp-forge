@@ -1,7 +1,6 @@
 //! The Phase 3a ship criterion, over HTTP only: a person signs in through
 //! the operator's identity provider (or an embed link) and connects an
 //! MCP client to their tenant with OAuth, and only while they may.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

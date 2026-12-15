@@ -1,7 +1,6 @@
 //! The tenant portal API (`{site}/portal/api`): signed in with the 3a
 //! session cookie, writes need the session's CSRF token, members see only
 //! what they may use.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

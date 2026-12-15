@@ -1,6 +1,5 @@
 //! The tenant portal and operator console pages: on the right hosts only,
 //! with their security headers, and where sign-in lands.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

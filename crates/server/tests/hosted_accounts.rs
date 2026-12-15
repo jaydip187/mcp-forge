@@ -2,7 +2,6 @@
 //! a one-time invite link), changes their method ceiling and subdomain
 //! switch, and issues reset links. Admins set their password from a link
 //! and sign in with it.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

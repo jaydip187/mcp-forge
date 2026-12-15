@@ -1,6 +1,5 @@
 //! `--role api|worker|all`, and background jobs that run on one node at a
 //! time.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 

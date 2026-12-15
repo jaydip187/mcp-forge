@@ -1,5 +1,4 @@
 //! Passing the signed-in person upstream: identity assertions.
-#![cfg(feature = "hosted")]
 
 mod hosted_common;
 
