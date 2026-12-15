@@ -20,6 +20,7 @@ import { Field } from "@/components/FormSection";
 import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
+import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
 import { Separator } from "@/components/ui/separator";
@@ -327,15 +328,15 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
     <SidebarProvider>
       {sidebar}
       <SidebarInset className="relative isolate min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-4">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 self-center data-[orientation=vertical]:h-5" />
+        <header className="sticky top-0 z-20 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
+          <SidebarTrigger className="-ml-1 min-[900px]:hidden" />
+          <Separator orientation="vertical" className="mr-1 self-center data-[orientation=vertical]:h-5 min-[900px]:hidden" />
           <Breadcrumbs crumbs={crumbs} />
           <div className="ml-auto">
             <ThemeToggle />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1400px] px-[18px] pt-6 pb-16 md:px-10 md:pt-8">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -559,7 +560,7 @@ function ApprovalsBadge() {
   const { pending } = useApprovals();
   if (pending.length === 0) return null;
   return (
-    <SidebarMenuBadge className="bg-warning/15 font-semibold text-warning" aria-label={`${pending.length} waiting`}>
+    <SidebarMenuBadge className="rounded-full bg-foreground px-1.5 font-semibold text-background peer-data-active/menu-button:text-background" aria-label={`${pending.length} waiting`}>
       {pending.length}
     </SidebarMenuBadge>
   );
@@ -592,24 +593,24 @@ function AppSidebar({
   const nav = mainNav({ operator: !!operator, isAdmin, home: operator?.home_tenant });
   // The console pages have no tenant open, so no project list.
   const showProjects = !operator || !!tenant;
+  const [projectQuery, setProjectQuery] = useState("");
   return (
     <Sidebar>
-      <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
+      <SidebarHeader className="gap-3 px-3 pt-3.5 pb-2">
         <a
           href={operator ? consoleHref.tenants() : href.home()}
           onClick={close}
           className="flex items-center gap-2.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo className="size-7" />
-          {operator ? (
-            <span className="min-w-0">
-              <span className="block font-heading font-extrabold tracking-tight">mcp-forge</span>
-              <span className="block truncate text-xs text-muted-foreground">Operator console</span>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-sm font-semibold tracking-tight">mcp-forge</span>
+            <span className="block truncate font-mono text-[11px] text-faint">
+              {operator ? "Operator console" : `${window.location.host}${version ? ` · v${version}` : ""}`}
             </span>
-          ) : (
-            <span className="font-heading font-extrabold tracking-tight">mcp-forge</span>
-          )}
+          </span>
         </a>
+        {showProjects && <SidebarSearch value={projectQuery} onChange={setProjectQuery} />}
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
@@ -630,7 +631,7 @@ function AppSidebar({
             })}
           </SidebarMenu>
         </SidebarGroup>
-        {showProjects && <ProjectsGroup activeProject={activeProject} tenant={tenant} home={operator?.home_tenant} close={close} />}
+        {showProjects && <ProjectsGroup activeProject={activeProject} tenant={tenant} home={operator?.home_tenant} close={close} query={projectQuery} />}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
         {operator ? (
@@ -656,7 +657,7 @@ function AppSidebar({
 }
 
 /** The projects of this server, or of the open tenant. */
-function ProjectsGroup({ activeProject, tenant, home, close }: { activeProject: string | null; tenant?: string; home?: string | null; close: () => void }) {
+function ProjectsGroup({ activeProject, tenant, home, close, query }: { activeProject: string | null; tenant?: string; home?: string | null; close: () => void; query: string }) {
   const { projects } = useProjects();
   const { isAdmin } = usePermissions();
   const route = useRoute();
@@ -688,13 +689,16 @@ function ProjectsGroup({ activeProject, tenant, home, close }: { activeProject: 
                 <SidebarMenuSkeleton />
               </SidebarMenuItem>
             ))}
-          {projects?.map((p) => (
+          {projects && filterProjects(projects, query).length === 0 && projects.length > 0 && (
+            <p className="px-2 py-1 text-xs text-muted-foreground">No project matches “{query.trim()}”.</p>
+          )}
+          {projects && filterProjects(projects, query).map((p) => (
             <SidebarMenuItem key={p.id}>
               <SidebarMenuButton asChild isActive={p.id === activeProject} size="lg" className="h-auto py-1.5">
                 <a href={href.project(p.id)} onClick={close}>
                   <span
                     aria-hidden="true"
-                    className="grid size-7 shrink-0 place-items-center rounded-md border bg-background text-xs font-semibold text-primary uppercase"
+                    className="grid size-6 shrink-0 place-items-center rounded-md border bg-background text-[11px] font-semibold text-foreground uppercase"
                   >
                     {p.name.slice(0, 1)}
                   </span>

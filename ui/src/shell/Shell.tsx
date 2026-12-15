@@ -71,12 +71,12 @@ export function Shell({
     <TooltipProvider>
       <SidebarProvider>
         <Sidebar>
-          <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
+          <SidebarHeader className="px-3 pt-3.5 pb-2">
             <a href="#/" className="flex min-w-0 items-center gap-2.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {logo ? <img src={logo} alt="" className="size-7 shrink-0 object-contain" /> : <Logo className="size-7 shrink-0" />}
               <span className="min-w-0">
-                <span className="block truncate font-heading font-extrabold tracking-tight">{title}</span>
-                {subtitle && <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>}
+                <span className="block truncate text-sm font-semibold tracking-tight">{title}</span>
+                {subtitle && <span className="block truncate font-mono text-[11px] text-faint">{subtitle}</span>}
               </span>
             </a>
           </SidebarHeader>
@@ -88,13 +88,13 @@ export function Shell({
           {footer && <SidebarFooter className="border-t border-sidebar-border">{footer}</SidebarFooter>}
         </Sidebar>
         <SidebarInset>
-          <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur">
-            <SidebarTrigger className="-ml-1" />
-            <Separator orientation="vertical" className="mr-1 h-4" />
+          <header className="sticky top-0 z-10 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur sm:px-5">
+            <SidebarTrigger className="-ml-1 min-[900px]:hidden" />
+            <Separator orientation="vertical" className="mr-1 h-4 min-[900px]:hidden" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{nav.find((n) => n.id === active)?.label}</span>
             <ThemeToggle />
           </header>
-          <main className="mx-auto w-full max-w-5xl space-y-8 px-4 py-8 sm:px-8">{children}</main>
+          <main className="mx-auto w-full max-w-[1400px] space-y-8 px-[18px] pt-6 pb-16 md:px-10 md:pt-8">{children}</main>
         </SidebarInset>
         <Toaster />
       </SidebarProvider>
