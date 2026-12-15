@@ -406,3 +406,243 @@ fn input_debug_hides_passwords() {
         assert!(!d.contains(p), "{d}");
     }
 }
+
+// ---- The API: /api/upgrade ----
+
+mod api {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use forge_exec_http::MapSecretResolver;
+    use forge_store::Store;
+    use mcp_forge::login::{hash_password, CSRF_HEADER, SESSION_COOKIE};
+    use mcp_forge::upgrade::api::Restarter;
+    use mcp_forge::upgrade::StepId;
+    use mcp_forge::{AppState, Security};
+    use reqwest::header::{COOKIE, SET_COOKIE};
+    use reqwest::{Client, StatusCode};
+    use serde_json::{json, Value};
+    use tokio::net::TcpListener;
+
+    const PASSWORD: &str = "correct horse battery";
+
+    #[derive(Default)]
+    struct Fake(AtomicUsize);
+    impl Restarter for Fake {
+        fn restart(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct Server {
+        base: String,
+        state: AppState,
+        http: Client,
+        restarts: Arc<Fake>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Server {
+        async fn start() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(dir.path()).await.unwrap();
+            store
+                .create_user("ada", &hash_password(PASSWORD))
+                .await
+                .unwrap();
+            store
+                .create_user_as("bob", &hash_password(PASSWORD), forge_store::Role::Member)
+                .await
+                .unwrap();
+            let restarts = Arc::new(Fake::default());
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let state = AppState::new(store, Arc::new(MapSecretResolver::default()))
+                .with_security(Security::default())
+                .with_data_dir(dir.path().to_path_buf())
+                .with_restarter(restarts.clone());
+            tokio::spawn(mcp_forge::serve(
+                listener,
+                state.clone(),
+                std::future::pending(),
+            ));
+            Self {
+                base,
+                state,
+                http: Client::new(),
+                restarts,
+                _dir: dir,
+            }
+        }
+
+        async fn session(&self, user: &str) -> String {
+            let r = self
+                .http
+                .post(format!("{}/api/auth/login", self.base))
+                .header(CSRF_HEADER, "1")
+                .json(&json!({ "username": user, "password": PASSWORD }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            let c = r.headers()[SET_COOKIE].to_str().unwrap().to_owned();
+            c.strip_prefix(&format!("{SESSION_COOKIE}="))
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned()
+        }
+
+        async fn call(
+            &self,
+            method: reqwest::Method,
+            session: &str,
+            body: Option<Value>,
+        ) -> (StatusCode, Value) {
+            let mut req = self
+                .http
+                .request(method, format!("{}/api/upgrade", self.base))
+                .header(CSRF_HEADER, "1")
+                .header(COOKIE, format!("{SESSION_COOKIE}={session}"));
+            if let Some(b) = body {
+                req = req.json(&b);
+            }
+            let r = req.send().await.unwrap();
+            let st = r.status();
+            (st, r.json().await.unwrap_or(Value::Null))
+        }
+
+        /// Polls until the run leaves `running`.
+        async fn settle(&self, session: &str) -> Value {
+            for _ in 0..300 {
+                let (_, v) = self.call(reqwest::Method::GET, session, None).await;
+                if v["state"] != "running" {
+                    return v;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("upgrade never finished");
+        }
+    }
+
+    fn body(admin: &str, db: &str) -> Value {
+        json!({
+            "superuser_url": admin,
+            "database": db,
+            "public_scheme": "http",
+            "public_host": "localhost",
+            "tenant_slug": super::uniq("up"),
+            "tenant_name": "Upgraded",
+            "existing_roles": { "mode": "use", "app_password": "forge_test", "operator_password": "forge_test" },
+        })
+    }
+
+    #[tokio::test]
+    async fn member_is_refused() {
+        let s = Server::start().await;
+        let bob = s.session("bob").await;
+        let (st, _) = s.call(reqwest::Method::GET, &bob, None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        let (st, _) = s
+            .call(
+                reqwest::Method::POST,
+                &bob,
+                Some(body("postgres://x@y/z", "x")),
+            )
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn bad_fields_are_reported() {
+        let s = Server::start().await;
+        let ada = s.session("ada").await;
+        let mut b = body("postgres://x@y/z", "mcp_forge");
+        b["public_host"] = json!("localhost:7410");
+        b["tenant_slug"] = json!("Bad Slug");
+        b["tenant_name"] = json!(" ");
+        let (st, v) = s.call(reqwest::Method::POST, &ada, Some(b)).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        let fields: Vec<&str> = v["error"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["field"].as_str().unwrap())
+            .collect();
+        for f in ["public_host", "tenant_slug", "tenant_name"] {
+            assert!(fields.contains(&f), "{f} missing from {v}");
+        }
+        let (_, v) = s.call(reqwest::Method::GET, &ada, None).await;
+        assert_eq!(v["state"], "idle");
+    }
+
+    #[tokio::test]
+    async fn run_succeeds_then_restarts() {
+        let Some(admin) = super::admin_url() else {
+            return;
+        };
+        let s = Server::start().await;
+        let ada = s.session("ada").await;
+        let db = super::uniq("mcp_forge_upgrade_");
+        let (st, v) = s
+            .call(reqwest::Method::POST, &ada, Some(body(&admin, &db)))
+            .await;
+        assert_eq!(st, StatusCode::ACCEPTED, "{v}");
+        assert_eq!(v["steps"].as_array().unwrap().len(), 8);
+        // A second start is refused, running or done.
+        let (st, _) = s
+            .call(reqwest::Method::POST, &ada, Some(body(&admin, &db)))
+            .await;
+        assert_eq!(st, StatusCode::CONFLICT);
+        let done = s.settle(&ada).await;
+        assert_eq!(done["state"], "succeeded", "{done}");
+        assert!(done["report"]["operator_token"]
+            .as_str()
+            .unwrap()
+            .starts_with("mcpop_"));
+        // The report, with its secrets, is shown once.
+        let (_, again) = s.call(reqwest::Method::GET, &ada, None).await;
+        assert_eq!(again["state"], "succeeded");
+        assert_eq!(again["report"], Value::Null);
+        assert_eq!(s.restarts.0.load(Ordering::SeqCst), 0);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(s.restarts.0.load(Ordering::SeqCst), 1);
+        super::drop_database(&admin, &db).await;
+    }
+
+    #[tokio::test]
+    async fn clean_up_after_failure() {
+        let Some(admin) = super::admin_url() else {
+            return;
+        };
+        let s = Server::start().await;
+        let ada = s.session("ada").await;
+        s.state.upgrade.fail_at(Some(StepId::Copy));
+        let db = super::uniq("mcp_forge_upgrade_");
+        let (st, _) = s.call(reqwest::Method::DELETE, &ada, None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "nothing to clean up yet");
+        let (st, _) = s
+            .call(reqwest::Method::POST, &ada, Some(body(&admin, &db)))
+            .await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let done = s.settle(&ada).await;
+        assert_eq!(done["state"], "failed", "{done}");
+        let failed: Vec<&Value> = done["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["status"] == "failed")
+            .collect();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0]["id"], "copy");
+        assert!(super::database_exists(&admin, &db).await);
+        let (st, v) = s.call(reqwest::Method::DELETE, &ada, None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert!(!super::database_exists(&admin, &db).await);
+        let (_, v) = s.call(reqwest::Method::GET, &ada, None).await;
+        assert_eq!(v["state"], "idle");
+        assert_eq!(s.restarts.0.load(Ordering::SeqCst), 0);
+    }
+}

@@ -5,6 +5,7 @@
 //! failed run leaves the install as it was; [`clean_up`] removes what the
 //! run made.
 
+pub mod api;
 mod copy;
 mod steps;
 
@@ -105,6 +106,57 @@ fn redact_url(u: &str) -> String {
         Ok(url) => url.to_string(),
         Err(_) => "(not a URL)".into(),
     }
+}
+
+/// The form's field errors (also refused by the check step).
+pub fn input_errors(input: &UpgradeInput) -> forge_core::ValidationErrors {
+    let mut e = forge_core::ValidationErrors::default();
+    if input.superuser_url.trim().is_empty() {
+        e.push("superuser_url", "enter a Postgres superuser URL");
+    }
+    let db = &input.database;
+    if db.is_empty()
+        || db.len() > 63
+        || !db.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        || !db
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    {
+        e.push(
+            "database",
+            "use 1 to 63 lower-case letters, digits or `_`, not starting with a digit",
+        );
+    }
+    if !matches!(input.public_scheme.as_str(), "http" | "https") {
+        e.push("public_scheme", "use http or https");
+    }
+    let host = input.public_host.trim();
+    if host.is_empty() || host.contains(['/', ' ']) {
+        e.push("public_host", "enter a host name, like mcp.example.com");
+    } else if host.contains(':') {
+        e.push(
+            "public_host",
+            "no port: hosted mode must be reachable on port 80 or 443, directly or behind a proxy",
+        );
+    }
+    if let Err(errs) = forge_core::validate_new_tenant_slug(&input.tenant_slug) {
+        for f in errs.errors {
+            e.push("tenant_slug", f.message);
+        }
+    }
+    if input.tenant_name.trim().is_empty() {
+        e.push("tenant_name", "enter a name");
+    }
+    if let ExistingRoles::Use {
+        app_password,
+        operator_password,
+    } = &input.existing_roles
+    {
+        if app_password.is_empty() || operator_password.is_empty() {
+            e.push("existing_roles", "enter both roles' passwords");
+        }
+    }
+    e
 }
 
 /// What to do when `forge_app` and `forge_operator` already exist (they are

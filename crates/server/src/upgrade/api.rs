@@ -1,0 +1,214 @@
+//! `/api/upgrade` (self-hosted admins): start the hosted upgrade, follow
+//! its steps, clean up after a failure. After success the first status read
+//! returns the report (with the operator token) and, two seconds later, the
+//! server restarts into hosted mode.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
+use forge_store::StoreError;
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use super::{Created, StepId, StepState, StepStatus, UpgradeInput, UpgradeReport};
+use crate::api::{ApiError, ApiJson};
+use crate::AppState;
+
+/// How long after the report is read the server restarts, so the page
+/// can show it first.
+const RESTART_DELAY: Duration = Duration::from_secs(2);
+
+/// Starts the server again after a successful upgrade.
+pub trait Restarter: Send + Sync {
+    fn restart(&self);
+}
+
+/// For servers not run by `mcp-forge serve`: asks for a manual restart.
+pub struct ManualRestart;
+
+impl Restarter for ManualRestart {
+    fn restart(&self) {
+        tracing::warn!("the hosted upgrade finished: restart mcp-forge to start in hosted mode");
+    }
+}
+
+/// Stops the listener; `serve` then starts a new copy of the process with
+/// the same arguments (the port is free by then) and exits.
+#[derive(Clone, Default)]
+pub struct ProcessRestarter {
+    pub requested: CancellationToken,
+}
+
+impl Restarter for ProcessRestarter {
+    fn restart(&self) {
+        tracing::info!("restarting into hosted mode");
+        self.requested.cancel();
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    #[default]
+    Idle,
+    Running,
+    Failed,
+    Succeeded,
+}
+
+#[derive(Default)]
+struct Slot {
+    phase: Phase,
+    steps: Vec<StepState>,
+    /// Kept until read once.
+    report: Option<UpgradeReport>,
+    input: Option<UpgradeInput>,
+    created: Created,
+}
+
+/// The one upgrade a server runs.
+#[derive(Default)]
+pub struct Upgrades {
+    slot: Mutex<Slot>,
+    fail_at: Mutex<Option<StepId>>,
+}
+
+impl Upgrades {
+    fn lock(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().expect("upgrade lock")
+    }
+
+    /// Tests only: the next run fails on reaching `step`.
+    #[doc(hidden)]
+    pub fn fail_at(&self, step: Option<StepId>) {
+        *self.fail_at.lock().expect("upgrade lock") = step;
+    }
+
+    fn record(&self, s: StepState) {
+        let mut g = self.lock();
+        match g.steps.iter_mut().find(|x| x.id == s.id) {
+            Some(x) => *x = s,
+            None => g.steps.push(s),
+        }
+    }
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new().route("/upgrade", get(status).post(start).delete(clean))
+}
+
+fn conflict(msg: &str) -> ApiError {
+    ApiError::Store(StoreError::Conflict(msg.into()))
+}
+
+async fn start(
+    State(s): State<AppState>,
+    ApiJson(mut input): ApiJson<UpgradeInput>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let errs = super::input_errors(&input);
+    if !errs.is_empty() {
+        return Err(StoreError::Validation(errs).into());
+    }
+    let Some(dir) = s.data_dir.clone() else {
+        return Err(ApiError::BadRequest(
+            "this server has no data directory to upgrade".into(),
+        ));
+    };
+    input.fail_at = *s.upgrade.fail_at.lock().expect("upgrade lock");
+    let steps = {
+        let mut g = s.upgrade.lock();
+        match g.phase {
+            Phase::Running => return Err(conflict("an upgrade is already running")),
+            Phase::Succeeded => {
+                return Err(conflict(
+                    "this install was upgraded; it restarts into hosted mode",
+                ))
+            }
+            Phase::Failed if g.created != Created::default() => {
+                return Err(conflict("clean up the failed upgrade first"))
+            }
+            Phase::Idle | Phase::Failed => {}
+        }
+        *g = Slot {
+            phase: Phase::Running,
+            steps: StepId::ALL
+                .iter()
+                .map(|&id| StepState {
+                    id,
+                    status: StepStatus::Pending,
+                    message: None,
+                })
+                .collect(),
+            report: None,
+            input: Some(input.clone()),
+            created: Created::default(),
+        };
+        g.steps.clone()
+    };
+    let st = s.clone();
+    tokio::spawn(async move {
+        let up = st.upgrade.clone();
+        let admin_token = st.security.admin_token.is_some();
+        let r = super::run(input, &st.store, &dir, admin_token, |step| up.record(step)).await;
+        let mut g = up.lock();
+        match r {
+            Ok(report) => {
+                tracing::info!("hosted upgrade finished");
+                g.phase = Phase::Succeeded;
+                g.report = Some(report);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "hosted upgrade failed");
+                g.phase = Phase::Failed;
+                g.created = e.created;
+            }
+        }
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!({ "steps": steps }))))
+}
+
+async fn status(State(s): State<AppState>) -> Json<Value> {
+    let (phase, steps, report) = {
+        let mut g = s.upgrade.lock();
+        let report = g.report.take();
+        (g.phase, g.steps.clone(), report)
+    };
+    if report.is_some() {
+        let r = s.restarter.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(RESTART_DELAY).await;
+            r.restart();
+        });
+    }
+    Json(json!({ "state": phase, "steps": steps, "report": report }))
+}
+
+async fn clean(State(s): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let (input, created) = {
+        let g = s.upgrade.lock();
+        match (&g.phase, &g.input) {
+            (Phase::Failed, Some(i)) => (i.clone(), g.created),
+            _ => return Err(conflict("there is no failed upgrade to clean up")),
+        }
+    };
+    let Some(dir) = s.data_dir.clone() else {
+        return Err(ApiError::BadRequest(
+            "this server has no data directory".into(),
+        ));
+    };
+    super::clean_up(&input, &dir, &created)
+        .await
+        .map_err(ApiError::BadGateway)?;
+    *s.upgrade.lock() = Slot::default();
+    Ok(Json(json!({ "state": Phase::Idle })))
+}
+
+/// The restarter `AppState` starts with.
+pub(crate) fn default_restarter() -> Arc<dyn Restarter> {
+    Arc::new(ManualRestart)
+}

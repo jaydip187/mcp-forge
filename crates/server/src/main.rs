@@ -125,9 +125,28 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
         .with_security(security)
         .with_port(addr.port())
         .with_data_dir(data_dir);
+    let restarter = mcp_forge::upgrade::api::ProcessRestarter::default();
+    let state = state.with_restarter(Arc::new(restarter.clone()));
     // Logs the one-time setup code when there is no account yet.
     state.login.setup_code(&state.store).await?;
-    mcp_forge::serve(listener, state, shutdown_signal()).await?;
+    let restart = restarter.requested.clone();
+    mcp_forge::serve(listener, state, async move {
+        tokio::select! {
+            () = shutdown_signal() => {}
+            () = restart.cancelled() => {}
+        }
+    })
+    .await?;
+    if restarter.requested.is_cancelled() {
+        // The upgrade wrote hosted.json: the same command now starts hosted.
+        let exe = std::env::current_exe().context("finding this program to restart it")?;
+        std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .spawn()
+            .context("restarting mcp-forge")?;
+        tracing::info!("restarted in hosted mode");
+        return Ok(());
+    }
     tracing::info!("shut down");
     Ok(())
 }

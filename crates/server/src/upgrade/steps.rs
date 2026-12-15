@@ -115,36 +115,9 @@ impl Plan {
 }
 
 fn check_input(input: &UpgradeInput, data_dir: &Path) -> Result<(), String> {
-    let db = &input.database;
-    if db.is_empty()
-        || db.len() > 63
-        || !db.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
-        || !db
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    {
-        return Err(format!(
-            "database name `{db}`: use 1 to 63 lower-case letters, digits or `_`, not starting with a digit"
-        ));
-    }
-    if !matches!(input.public_scheme.as_str(), "http" | "https") {
-        return Err("the public address must start with http or https".into());
-    }
-    let host = input.public_host.trim();
-    if host.is_empty() || host.contains(['/', ' ']) {
-        return Err("the public address needs a host name, like mcp.example.com".into());
-    }
-    if host.contains(':') {
-        return Err(
-            "the public address can't have a port: hosted mode must be reachable on port 80 or \
-             443, directly or behind a proxy"
-                .into(),
-        );
-    }
-    forge_core::validate_new_tenant_slug(&input.tenant_slug)
-        .map_err(|e| format!("tenant slug: {}", errors_text(&e)))?;
-    if input.tenant_name.trim().is_empty() {
-        return Err("the tenant needs a name".into());
+    let errs = super::input_errors(input);
+    if !errs.is_empty() {
+        return Err(errors_text(&errs));
     }
     if data_dir.join(KEK_FILE).exists() {
         return Err(format!(

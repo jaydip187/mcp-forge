@@ -65,6 +65,10 @@ pub struct AppState {
     pub anthropic_url: String,
     /// Where tool calls and spec fetches may connect (`--block-private-egress`).
     pub egress: forge_exec_http::egress::EgressPolicy,
+    /// The hosted upgrade this server runs (`/api/upgrade`).
+    pub upgrade: Arc<upgrade::api::Upgrades>,
+    /// Starts the server again once an upgrade finished.
+    pub restarter: Arc<dyn upgrade::api::Restarter>,
     mcp: Arc<mcp_http::McpServices>,
 }
 
@@ -83,8 +87,16 @@ impl AppState {
             login: Arc::default(),
             oauth_flows: Arc::default(),
             authz: Arc::default(),
+            upgrade: Arc::default(),
+            restarter: upgrade::api::default_restarter(),
             mcp: Arc::default(),
         }
+    }
+
+    /// How the server restarts after a hosted upgrade.
+    pub fn with_restarter(mut self, r: Arc<dyn upgrade::api::Restarter>) -> Self {
+        self.restarter = r;
+        self
     }
 
     /// Points "Improve with Claude" at another Anthropic API base URL.
@@ -132,6 +144,7 @@ pub fn app(state: AppState) -> Router {
                 .merge(api_keys::router())
                 .merge(authz::api_router())
                 .merge(users_api::router())
+                .merge(upgrade::api::router())
                 .merge(login::router()),
         )
         .route("/mcp/{slug}", any(mcp_http::handle))
