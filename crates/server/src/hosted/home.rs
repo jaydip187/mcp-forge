@@ -8,7 +8,7 @@ use std::sync::Arc;
 use forge_core::{
     Capabilities, EgressMode, EgressRule, InboundChoice, InboundPolicy, TenantPolicy,
 };
-use forge_store::{NewTenant, StoreError, HOME_REF};
+use forge_store::{NewTenant, NewTenantUser, StoreError, HOME_REF};
 
 use super::operator_api::{new_tenant, op_error_text, OpError};
 use super::HostedState;
@@ -55,11 +55,39 @@ pub async fn ensure_home(state: &mut HostedState) -> anyhow::Result<String> {
         Some(t) => t.slug,
         None => create(state).await?,
     };
+    ensure_owner(state, &slug).await?;
     let mut cfg = (*state.cfg).clone();
     cfg.default_tenant = Some(slug.clone());
     cfg.home_builtin = true;
     state.cfg = Arc::new(cfg);
     Ok(slug)
+}
+
+/// Login of the home tenant's user who owns the operator's access keys
+/// (every hosted key acts for someone, and home has no people).
+pub const OWNER_LOGIN: &str = "operator";
+
+async fn ensure_owner(state: &HostedState, slug: &str) -> anyhow::Result<()> {
+    let t = state.store.operator().tenant_by_slug(slug).await?;
+    let ts = state.store.tenant(t.id);
+    if ts
+        .list_users()
+        .await?
+        .iter()
+        .any(|u| u.login == OWNER_LOGIN)
+    {
+        return Ok(());
+    }
+    let new = NewTenantUser {
+        login: OWNER_LOGIN.into(),
+        display_name: "Operator".into(),
+        projects: None,
+    };
+    match ts.add_user(&new, "mcp-forge").await {
+        // Another replica added it at the same moment.
+        Ok(_) | Err(StoreError::Conflict(_)) => Ok(()),
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn create(state: &HostedState) -> anyhow::Result<String> {

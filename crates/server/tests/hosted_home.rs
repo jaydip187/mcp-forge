@@ -88,6 +88,17 @@ async fn home_tenant_lifecycle() {
     let mut again = h.state.clone();
     assert_eq!(ensure_home(&mut again).await.unwrap(), "my-projects-2");
     assert_eq!(home_tenants(&h).await, ["my-projects-2"]);
+    let t = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug("my-projects-2")
+        .await
+        .unwrap();
+    assert_eq!(
+        h.state.store.tenant(t.id).list_users().await.unwrap().len(),
+        1
+    );
 
     // Serve with the home tenant from here on.
     h = h.restart_with(state).await;
@@ -136,10 +147,32 @@ async fn home_tenant_lifecycle() {
     ts.create_tool(p.id, &tool).await.unwrap();
     // The console shows the short address for it.
     let eps = h
-        .ok(Method::GET, "/tenants/my-projects-2/mcp-endpoints", json!(null))
+        .ok(
+            Method::GET,
+            "/tenants/my-projects-2/mcp-endpoints",
+            json!(null),
+        )
         .await;
-    assert_eq!(eps, json!([{ "project": "p", "url": format!("https://{BASE}/mcp/p") }]));
-    let key = h.legacy_key("my-projects-2", "p").await;
+    assert_eq!(
+        eps,
+        json!([{ "project": "p", "url": format!("https://{BASE}/mcp/p") }])
+    );
+    // Keys need an owner: home has the user `operator` for that.
+    let users = h
+        .ok(Method::GET, "/tenants/my-projects-2/users", json!(null))
+        .await;
+    let users = users.as_array().unwrap();
+    assert_eq!(users.len(), 1, "{users:?}");
+    assert_eq!(users[0]["login"], "operator");
+    let made = h
+        .ok(
+            Method::POST,
+            "/tenants/my-projects-2/projects/p/keys",
+            json!({ "name": "laptop", "owner": { "user": users[0]["id"] } }),
+        )
+        .await;
+    let key = made["key"].as_str().unwrap_or_default().to_owned();
+    assert!(!key.is_empty(), "{made}");
     let c = h.connect_host(BASE, "p", &key).await;
     let tools = c.list_all_tools().await.unwrap();
     assert_eq!(tools.len(), 1);
