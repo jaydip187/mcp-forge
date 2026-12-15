@@ -152,7 +152,9 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
 }
 
 async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
-    let state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
+    let mut state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
+    let home = mcp_forge::hosted::home::ensure_home(&mut state).await?;
+    tracing::info!(tenant = %home, "My projects");
     let listener = TcpListener::bind(args.bind)
         .await
         .with_context(|| format!("binding {}", args.bind))?;

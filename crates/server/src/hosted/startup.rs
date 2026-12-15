@@ -70,6 +70,7 @@ pub fn config(args: &HostedArgs) -> anyhow::Result<HostedConfig> {
             .unwrap_or_else(|| forge_exec_http::DEFAULT_USER_AGENT.into()),
         external_as: external_as_config(args)?,
         default_tenant: args.default_tenant.clone(),
+        home_builtin: false,
     })
 }
 

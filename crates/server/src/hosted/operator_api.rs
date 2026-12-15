@@ -293,11 +293,12 @@ pub(crate) async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
 }
 
 /// Who the calling token is: name, id and scopes (never the secret).
-async fn whoami(op: Operator) -> Json<Value> {
+async fn whoami(op: Operator, State(s): State<HostedState>) -> Json<Value> {
     Json(json!({
         "name": op.name,
         "token_id": op.token_id,
         "scopes": op.scope_list(),
+        "home_tenant": s.cfg.default_tenant,
     }))
 }
 

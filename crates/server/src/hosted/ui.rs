@@ -84,6 +84,12 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
                 Err(r) => *r,
             }
         }
+        // The built-in home tenant has no portal: `/` opens the console.
+        Resolved::Base if s.cfg.home_builtin => (
+            axum::http::StatusCode::FOUND,
+            [(axum::http::header::LOCATION, "/console".to_owned())],
+        )
+            .into_response(),
         // An upgraded self-hosted install: its old address opens the portal.
         Resolved::Base => match &s.cfg.default_tenant {
             Some(t) => (

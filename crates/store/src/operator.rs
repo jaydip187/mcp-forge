@@ -139,6 +139,10 @@ impl TryFrom<TokenRow> for OperatorToken {
     }
 }
 
+/// `external_ref` of the operator's built-in home tenant ("My projects"),
+/// left out of [`OperatorStore::list_tenants`].
+pub const HOME_REF: &str = "mcp-forge:home";
+
 const TOKEN_COLUMNS: &str = "id, name, prefix, scopes, expires_at, created_at, last_used_at";
 
 fn conflict_msg(e: &sqlx::Error) -> String {
@@ -271,8 +275,20 @@ impl OperatorStore {
         .try_into()
     }
 
-    /// Tenants ordered by slug, after `after`; returns the next cursor when
-    /// there may be more.
+    /// The tenant with this `external_ref`, if any (the column is unique).
+    pub async fn tenant_by_external_ref(&self, r: &str) -> Result<Option<Tenant>, StoreError> {
+        sqlx::query_as::<_, TenantRow>(&format!(
+            "SELECT {TENANT_COLUMNS} FROM tenants WHERE external_ref = $1"
+        ))
+        .bind(r)
+        .fetch_optional(self.pool())
+        .await?
+        .map(Tenant::try_from)
+        .transpose()
+    }
+
+    /// Tenants ordered by slug, after `after`, without the built-in home
+    /// tenant; returns the next cursor when there may be more.
     pub async fn list_tenants(
         &self,
         after: Option<&str>,
@@ -280,10 +296,12 @@ impl OperatorStore {
     ) -> Result<(Vec<Tenant>, Option<String>), StoreError> {
         let limit = limit.clamp(1, 100);
         let rows = sqlx::query_as::<_, TenantRow>(&format!(
-            "SELECT {TENANT_COLUMNS} FROM tenants WHERE slug > $1 ORDER BY slug LIMIT $2"
+            "SELECT {TENANT_COLUMNS} FROM tenants \
+             WHERE slug > $1 AND external_ref IS DISTINCT FROM $3 ORDER BY slug LIMIT $2"
         ))
         .bind(after.unwrap_or(""))
         .bind(i64::from(limit))
+        .bind(HOME_REF)
         .fetch_all(self.pool())
         .await?;
         let tenants = rows

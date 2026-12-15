@@ -110,6 +110,19 @@ impl Hosted {
         })
     }
 
+    /// The same database served again with `state` (a changed config).
+    pub async fn restart_with(self, state: HostedState) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Self {
+            state,
+            addr,
+            _kek: self._kek,
+        }
+    }
+
     pub fn http(&self, host: &str) -> reqwest::Client {
         reqwest::Client::builder()
             .resolve(host, self.addr)

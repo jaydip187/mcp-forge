@@ -186,7 +186,8 @@ pub use mcp_oauth::{IssuedTokens, OAuthClient, OAuthGrant, ACCESS_PREFIX, REFRES
 pub use oauth::{OAuthStatus, OAuthToken};
 #[cfg(feature = "pg")]
 pub use operator::{
-    NewTenant, OperatorStore, OperatorToken, TenantPatch, OPERATOR_SCOPES, OPERATOR_TOKEN_PREFIX,
+    NewTenant, OperatorStore, OperatorToken, TenantPatch, HOME_REF, OPERATOR_SCOPES,
+    OPERATOR_TOKEN_PREFIX,
 };
 #[cfg(feature = "pg")]
 pub use people::{MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};

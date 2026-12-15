@@ -7,6 +7,7 @@ pub mod builder_api;
 pub mod connections;
 pub mod domains;
 pub mod external_as;
+pub mod home;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
@@ -183,8 +184,12 @@ pub struct HostedConfig {
     /// Sent upstream as the User-Agent.
     pub user_agent: String,
     pub external_as: Option<external_as::ExternalAsConfig>,
-    /// See [`HostedArgs::default_tenant`].
+    /// See [`HostedArgs::default_tenant`]; at `serve` it names the home
+    /// tenant (see [`home::ensure_home`]).
     pub default_tenant: Option<String>,
+    /// Whether `default_tenant` is the built-in "My projects" tenant rather
+    /// than an upgraded install's: `/` then opens the console.
+    pub home_builtin: bool,
 }
 
 impl std::fmt::Debug for HostedConfig {
