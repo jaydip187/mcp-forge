@@ -154,11 +154,30 @@ pub struct ServeArgs {
     pub block_private_egress: bool,
     #[command(flatten)]
     pub common: CommonArgs,
-    /// `hosted` serves many tenants from Postgres (see the hosting guide).
-    #[arg(long, env = "MCP_FORGE_MODE", value_enum, default_value_t = Mode::SelfHosted)]
-    pub mode: Mode,
+    /// Forces a mode. Without it, hosted settings (such as
+    /// MCP_FORGE_DATABASE_URL) or `hosted.json` in the data directory mean
+    /// hosted, and anything else self-hosted.
+    #[arg(long, env = "MCP_FORGE_MODE", value_enum)]
+    pub mode: Option<Mode>,
     #[command(flatten)]
     pub hosted: crate::hosted::HostedArgs,
+}
+
+/// Which mode `serve` runs: a forced mode, else hosted when any hosted
+/// database URL is given or an upgrade wrote `hosted.json`, else self-hosted.
+pub fn select_mode(
+    forced: Option<Mode>,
+    args: &crate::hosted::HostedArgs,
+    file: Option<&crate::hosted::state_file::HostedFile>,
+) -> Mode {
+    if let Some(m) = forced {
+        return m;
+    }
+    if args.database_url.is_some() || args.operator_database_url.is_some() || file.is_some() {
+        Mode::Hosted
+    } else {
+        Mode::SelfHosted
+    }
 }
 
 impl ServeArgs {

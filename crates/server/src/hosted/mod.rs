@@ -22,6 +22,7 @@ pub mod self_service;
 mod sessions;
 pub mod signin;
 pub mod startup;
+pub mod state_file;
 pub mod telemetry;
 pub mod templates;
 mod ui;
@@ -155,6 +156,10 @@ pub struct HostedArgs {
     /// The claim holding the person's email (default `email`).
     #[arg(long, env = "MCP_FORGE_EXTERNAL_AS_EMAIL_CLAIM")]
     pub external_as_email_claim: Option<String>,
+    /// The tenant an upgraded self-hosted install became: the base domain's
+    /// `/mcp/{project}` serves its projects, so old client URLs keep working.
+    #[arg(long, env = "MCP_FORGE_DEFAULT_TENANT")]
+    pub default_tenant: Option<String>,
 }
 
 /// Validated hosted settings.
@@ -178,6 +183,8 @@ pub struct HostedConfig {
     /// Sent upstream as the User-Agent.
     pub user_agent: String,
     pub external_as: Option<external_as::ExternalAsConfig>,
+    /// See [`HostedArgs::default_tenant`].
+    pub default_tenant: Option<String>,
 }
 
 impl std::fmt::Debug for HostedConfig {

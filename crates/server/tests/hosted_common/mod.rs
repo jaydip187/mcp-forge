@@ -80,6 +80,7 @@ impl Hosted {
             external_as_jwks_url: None,
             external_as_tenant_claim: None,
             external_as_email_claim: None,
+            default_tenant: None,
         };
         let mut args = args;
         change(&mut args);

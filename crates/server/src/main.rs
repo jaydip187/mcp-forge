@@ -88,12 +88,18 @@ fn init_tracing() {
     registry.init();
 }
 
-async fn serve(args: ServeArgs) -> anyhow::Result<()> {
-    if args.mode == mcp_forge::config::Mode::Hosted {
+async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
+    let data_dir = args.common.resolve_data_dir()?;
+    let file = mcp_forge::hosted::state_file::load(&data_dir)?;
+    let mode = mcp_forge::config::select_mode(args.mode, &args.hosted, file.as_ref());
+    if mode == mcp_forge::config::Mode::Hosted {
+        if let Some(f) = &file {
+            mcp_forge::hosted::state_file::apply(&mut args.hosted, f);
+            tracing::info!(file = %data_dir.join(mcp_forge::hosted::state_file::FILE_NAME).display(), "hosted settings from the upgrade");
+        }
         return serve_hosted(args).await;
     }
     let security = args.security()?;
-    let data_dir = args.common.resolve_data_dir()?;
     let store = Store::open(&data_dir)
         .await
         .with_context(|| format!("opening store in {}", data_dir.display()))?;
