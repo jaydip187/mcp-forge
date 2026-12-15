@@ -180,14 +180,21 @@ export interface Whoami {
   name: string;
   token_id: string;
   scopes: string[];
+  /** The built-in tenant behind My projects (hosted), or null. */
+  home_tenant?: string | null;
 }
 
-/** A GET on the operator API itself (not a tenant's builder API), with the operator auth. */
-async function operatorGet<T>(path: string): Promise<T> {
+/** A call to the operator API itself (not a tenant's builder API), with the operator auth. */
+async function operatorRequest<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const a = authHeaders({ kind: "operator", tenant: "" });
   let resp: Response;
   try {
-    resp = await fetch(`/operator/v1${path}`, { headers: { Accept: "application/json", ...a.headers }, credentials: a.credentials });
+    resp = await fetch(`/operator/v1${path}`, {
+      method,
+      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...a.headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: a.credentials,
+    });
   } catch {
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
@@ -200,6 +207,8 @@ async function operatorGet<T>(path: string): Promise<T> {
   return data as T;
 }
 
+const operatorGet = <T>(path: string) => operatorRequest<T>("GET", path);
+
 /** A tenant project's MCP endpoint, on the tenant's canonical origin. */
 export interface McpEndpoint {
   project: string;
@@ -209,7 +218,23 @@ export interface McpEndpoint {
 export const operator = {
   whoami: () => operatorGet<Whoami>("/whoami"),
   /** Every project's MCP URL for a tenant (custom domain, else subdomain, else `/t/{slug}`). */
+  /** The first page of tenants (My projects' own tenant is left out). */
+  tenants: () => operatorGet<{ items: { slug: string; name: string }[] }>("/tenants?limit=100"),
   mcpEndpoints: (tenant: string) => operatorGet<McpEndpoint[]>(`/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`),
+  /** Copies a My projects project into `input.tenant`; returns the copy and the secret names that tenant must set. */
+  copyProject: (home: string, project: string, input: { tenant: string; slug?: string }) =>
+    operatorRequest<{ project: { id: string; slug: string; name: string }; secrets: string[] }>(
+      "POST",
+      `/tenants/${encodeURIComponent(home)}/projects/${encodeURIComponent(project)}/copy`,
+      input,
+    ),
+  /** Publishes a My projects project as the next version of template `input.template` (made if new). */
+  makeTemplate: (home: string, project: string, input: { template: string; name?: string; changelog?: string }) =>
+    operatorRequest<{ template: { slug: string; name: string }; version: { version: number } }>(
+      "POST",
+      `/tenants/${encodeURIComponent(home)}/projects/${encodeURIComponent(project)}/template`,
+      input,
+    ),
 };
 
 /** Operators may change a tenant's projects only with `projects:write`. */

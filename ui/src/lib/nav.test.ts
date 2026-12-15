@@ -4,6 +4,18 @@ import { features, mainNav, pageAvailable, parseConsoleHash, parseOperatorRoute 
 import { parseRoute } from "./router";
 
 describe("nav model", () => {
+  it("operator nav puts My projects first when home is set", () => {
+    const nav = mainNav({ operator: true, isAdmin: true, home: "my-projects" });
+    expect(nav[0]).toEqual({ id: "my-projects", label: "My projects", href: "#/t/my-projects/" });
+    expect(nav.map((n) => n.id)).toEqual(["my-projects", "tenants", "templates", "audit"]);
+  });
+
+  it("no My projects without home", () => {
+    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
+    // Self-hosted never shows it.
+    expect(mainNav({ operator: false, isAdmin: true, home: "x" }).map((n) => n.id)).not.toContain("my-projects");
+  });
+
   it("operator_mode_hides_self_hosted_pages", () => {
     // Operator mode: the console pages, never Users or Approvals.
     expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);

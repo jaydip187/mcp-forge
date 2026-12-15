@@ -11,6 +11,7 @@ import {
   ShieldCheckIcon,
   UsersIcon,
   ArrowUpCircleIcon,
+  FolderIcon,
 } from "lucide-react";
 
 import { api, ApiError, auth, canWriteFrom, operator, operatorCanWrite, setUnauthorizedHandler, type Whoami } from "@/api";
@@ -234,7 +235,7 @@ function ConsolePages({ route, who, client, onForget }: { route: ConsoleRoute; w
         ? [{ label: "Templates", href: consoleHref.templates() }, { label: route.slug }]
         : [{ label: route.page === "audit" ? "Audit log" : route.page === "templates" ? "Templates" : "Tenants" }];
   return (
-    <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)}>
+    <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)} who={who}>
       <Frame sidebar={<AppSidebar active={active} activeProject={null} user={null} onSignedOut={onForget} operator={who} />} crumbs={crumbs}>
         <div className="space-y-8">
           {route.page === "tenants" && <Tenants client={client} />}
@@ -277,7 +278,7 @@ function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami
   // No Approvals here: hosted has no people waiting to approve calls.
   // A suspended or deleting tenant takes no writes: read-only.
   return (
-    <PermissionsProvider user={null} access={null} operatorCanWrite={operatorCanWrite(who, info.info)}>
+    <PermissionsProvider user={null} access={null} operatorCanWrite={operatorCanWrite(who, info.info)} who={who}>
       <ProjectsProvider>
         <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} tenant={tenant} />
       </ProjectsProvider>
@@ -362,7 +363,8 @@ function Shell({
   const route = useRoute();
   const activeProject = "projectId" in route ? route.projectId : null;
   const crumbs = useBuilderCrumbs(route);
-  const active: NavId | null = operator ? null : route.name === "home" ? "projects" : route.name === "approvals" ? "approvals" : route.name === "users" ? "users" : route.name === "upgrade" ? "upgrade" : null;
+  const isHome = !!operator && !!tenant && operator.home_tenant === tenant;
+  const active: NavId | null = isHome ? "my-projects" : operator ? null : route.name === "home" ? "projects" : route.name === "approvals" ? "approvals" : route.name === "users" ? "users" : route.name === "upgrade" ? "upgrade" : null;
 
   return (
     <Frame
@@ -377,7 +379,14 @@ function Shell({
           tenant={tenant}
         />
       }
-      crumbs={tenant ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: tenant, href: consoleHref.tenant(tenant) }, ...crumbs] : crumbs}
+      crumbs={
+        isHome
+          ? // Its "Projects" crumb is My projects itself.
+            [{ label: "My projects", href: consoleHref.builder(tenant) }, ...crumbs.slice(crumbs[0]?.label === "Projects" ? 1 : 0)]
+          : tenant
+            ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: tenant, href: consoleHref.tenant(tenant) }, ...crumbs]
+            : crumbs
+      }
     >
       <Page route={route} info={info} user={user} />
     </Frame>
@@ -544,6 +553,7 @@ const NAV_ICON: Record<NavId, ComponentType> = {
   approvals: ShieldCheckIcon,
   users: UsersIcon,
   upgrade: ArrowUpCircleIcon,
+  "my-projects": FolderIcon,
   tenants: BuildingIcon,
   templates: LayersIcon,
   audit: ScrollTextIcon,
@@ -584,7 +594,7 @@ function AppSidebar({
   const { setOpenMobile } = useSidebar();
   // On phones the sidebar is a sheet; close it once a link is followed.
   const close = () => setOpenMobile(false);
-  const nav = mainNav({ operator: !!operator, isAdmin });
+  const nav = mainNav({ operator: !!operator, isAdmin, home: operator?.home_tenant });
   // The console pages have no tenant open, so no project list.
   const showProjects = !operator || !!tenant;
   return (
@@ -625,7 +635,7 @@ function AppSidebar({
             })}
           </SidebarMenu>
         </SidebarGroup>
-        {showProjects && <ProjectsGroup activeProject={activeProject} tenant={tenant} close={close} />}
+        {showProjects && <ProjectsGroup activeProject={activeProject} tenant={tenant} home={operator?.home_tenant} close={close} />}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
         {operator ? (
@@ -651,13 +661,13 @@ function AppSidebar({
 }
 
 /** The projects of this server, or of the open tenant. */
-function ProjectsGroup({ activeProject, tenant, close }: { activeProject: string | null; tenant?: string; close: () => void }) {
+function ProjectsGroup({ activeProject, tenant, home, close }: { activeProject: string | null; tenant?: string; home?: string | null; close: () => void }) {
   const { projects } = useProjects();
   const { isAdmin } = usePermissions();
   const route = useRoute();
   return (
     <SidebarGroup>
-      <SidebarGroupLabel>{tenant ? `Projects in ${tenant}` : "Projects"}</SidebarGroupLabel>
+      <SidebarGroupLabel>{tenant && tenant === home ? "My projects" : tenant ? `Projects in ${tenant}` : "Projects"}</SidebarGroupLabel>
       {isAdmin && (
         <SidebarGroupAction asChild title="New project">
           <a href={`${href.home()}?new`} onClick={close} aria-label="New project">

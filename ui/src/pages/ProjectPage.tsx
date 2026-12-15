@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { EyeIcon } from "lucide-react";
 
 import { api, ApiError } from "@/api";
+import { ProjectShare } from "@/console/ProjectShare";
 import { McpAddress } from "@/components/McpAddress";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { href, type ProjectTab } from "@/lib/router";
-import { useCanWrite, WriteGuard } from "@/lib/permissions";
+import { useCanWrite, usePermissions, WriteGuard } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { AuditTab } from "@/pages/AuditTab";
 import { CallsTab } from "@/pages/CallsTab";
@@ -36,6 +37,9 @@ const SECTIONS: { tab: ProjectTab; label: string }[] = [
 
 export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: ProjectTab; info: ServerInfo }) {
   const canWrite = useCanWrite(projectId);
+  // Operator mode: My projects' projects can go to tenants.
+  const { who } = usePermissions();
+  const home = who?.home_tenant;
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,6 +77,9 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
   return (
     <div className="space-y-6">
       <PageHeader title={project.name} description="Agents connect to every visible tool in this project at one URL.">
+        {canWrite && home && info.tenant?.slug === home && (
+          <ProjectShare home={home} project={project} canTemplates={!!who?.scopes.includes("templates:write")} />
+        )}
         <div className="max-w-2xl">
           {info.tenant ? (
             <TenantAddress tenant={info.tenant.slug} slug={project.slug} />

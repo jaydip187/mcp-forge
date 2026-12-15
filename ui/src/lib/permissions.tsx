@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 
+import type { Whoami } from "@/api";
 import type { Access, User } from "@/types";
 
 import { features, type Features } from "./nav";
@@ -12,6 +13,8 @@ interface Permissions {
   access: (projectId: string) => Access | null;
   /** Signed in with an operator token, working on a tenant's projects. */
   operator: boolean;
+  /** Operator mode: who the token is (its scopes and My projects' tenant). */
+  who?: Whoami;
 }
 
 const Ctx = createContext<Permissions>({ user: null, isAdmin: true, access: () => "write", operator: false });
@@ -25,11 +28,13 @@ export function PermissionsProvider({
   user,
   access,
   operatorCanWrite,
+  who,
   children,
 }: {
   user: User | null;
   access: Record<string, Access> | null;
   operatorCanWrite?: boolean;
+  who?: Whoami;
   children: ReactNode;
 }) {
   const operator = operatorCanWrite !== undefined;
@@ -41,6 +46,7 @@ export function PermissionsProvider({
       ? () => (operatorCanWrite ? "write" : "read")
       : (pid) => (isAdmin ? "write" : (access?.[pid] ?? null)),
     operator,
+    who,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

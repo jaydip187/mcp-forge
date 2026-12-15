@@ -43,7 +43,7 @@ export const consoleHref = {
   builder: (slug: string) => `#/t/${encodeURIComponent(slug)}/`,
 };
 
-export type NavId = "projects" | "approvals" | "users" | "upgrade" | "tenants" | "templates" | "audit";
+export type NavId = "projects" | "approvals" | "users" | "upgrade" | "my-projects" | "tenants" | "templates" | "audit";
 
 export interface NavItem {
   id: NavId;
@@ -51,10 +51,14 @@ export interface NavItem {
   href: string;
 }
 
-/** The sidebar's top links. */
-export function mainNav({ operator, isAdmin }: { operator: boolean; isAdmin: boolean }): NavItem[] {
+/**
+ * The sidebar's top links. `home` is the operator's built-in tenant (from
+ * `whoami.home_tenant`): its projects open first as My projects.
+ */
+export function mainNav({ operator, isAdmin, home }: { operator: boolean; isAdmin: boolean; home?: string | null }): NavItem[] {
   if (operator)
     return [
+      ...(home ? [{ id: "my-projects" as const, label: "My projects", href: consoleHref.builder(home) }] : []),
       { id: "tenants", label: "Tenants", href: consoleHref.tenants() },
       { id: "templates", label: "Templates", href: consoleHref.templates() },
       { id: "audit", label: "Audit log", href: consoleHref.audit() },
