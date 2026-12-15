@@ -32,7 +32,10 @@ fn invalid(field: &str, msg: &str) -> OpError {
 /// The home tenant named in the path, or 422.
 async fn home(s: &HostedState, key: &str) -> OpResult<Tenant> {
     let t = tenant(s, key).await?;
-    if t.external_ref.as_deref() != Some(HOME_REF) {
+    // The built-in tenant, or an upgraded install's default tenant.
+    let is_home = t.external_ref.as_deref() == Some(HOME_REF)
+        || s.cfg.default_tenant.as_deref() == Some(t.slug.as_str());
+    if !is_home {
         return Err(invalid(
             "tenant",
             "only projects in My projects can be copied or made into templates",
@@ -75,6 +78,15 @@ async fn copy(
     let target = tenant(&s, &b.tenant).await?;
     if target.id == home.id {
         return Err(invalid("tenant", "pick another tenant than My projects"));
+    }
+    // Suspended and deleting tenants take no writes (as in the builder API).
+    if target.status != forge_core::TenantStatus::Active {
+        return Err(StoreError::Conflict(format!(
+            "{} is {}, so it takes no new projects",
+            target.slug,
+            target.status.as_str()
+        ))
+        .into());
     }
     let hs = s.store.tenant(home.id);
     let src = hs.get_project_by_slug(&project).await?;

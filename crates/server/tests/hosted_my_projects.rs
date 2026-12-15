@@ -210,3 +210,71 @@ async fn make_template_needs_scope() {
         .await;
     assert_eq!(s, 403);
 }
+
+#[tokio::test]
+async fn copy_into_suspended_tenant_is_409() {
+    let Some((h, home)) = start().await else {
+        return;
+    };
+    let acme = new_tenant(&h).await;
+    h.ok(Method::POST, &format!("/tenants/{acme}/suspend"), json!({}))
+        .await;
+    let (s, _) = h
+        .api(
+            Method::POST,
+            &format!("/tenants/{home}/projects/gh/copy"),
+            hosted_common::BOOT,
+            json!({ "tenant": acme }),
+        )
+        .await;
+    assert_eq!(s, 409);
+    let t = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&acme)
+        .await
+        .unwrap();
+    assert!(h
+        .state
+        .store
+        .tenant(t.id)
+        .list_projects()
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+/// An upgraded install: its default tenant is home, without the marker.
+#[tokio::test]
+async fn upgraded_default_tenant_can_share() {
+    let Some((h, _)) = start().await else {
+        return;
+    };
+    let up = new_tenant(&h).await;
+    let t = h.state.store.operator().tenant_by_slug(&up).await.unwrap();
+    h.state
+        .store
+        .tenant(t.id)
+        .create_project(&ProjectInput {
+            name: "Old".into(),
+            slug: Some("old".into()),
+        })
+        .await
+        .unwrap();
+    let mut state = h.state.clone();
+    let mut cfg = (*state.cfg).clone();
+    cfg.default_tenant = Some(up.clone());
+    cfg.home_builtin = false;
+    state.cfg = std::sync::Arc::new(cfg);
+    let h = h.restart_with(state).await;
+    let acme = new_tenant(&h).await;
+    let v = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{up}/projects/old/copy"),
+            json!({ "tenant": acme }),
+        )
+        .await;
+    assert_eq!(v["project"]["slug"], "old");
+}
