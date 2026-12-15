@@ -3,9 +3,9 @@ import { ChevronDownIcon, DatabaseIcon, FileJsonIcon, GlobeIcon, LayersIcon, Way
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { RequestLine } from "@/components/RequestLine";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -57,9 +57,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
 
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <ErrorBanner error={error} />
     );
   if (!tools) return <Skeleton className="h-40 w-full" />;
 

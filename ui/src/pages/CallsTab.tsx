@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIcon, RefreshCwIcon, XIcon } from "lucide-react";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -78,9 +78,7 @@ export function CallsTab({ projectId }: { projectId: string }) {
 
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <ErrorBanner error={error} />
     );
   if (!summary || !calls) return <Skeleton className="h-64 w-full" />;
 

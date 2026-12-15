@@ -94,6 +94,18 @@ describe("router", () => {
     expect(parseRoute("#/p/abc/specs")).toEqual({ name: "project", projectId: "abc", tab: "specs" });
     expect(parseRoute("#/p/abc/specs/s1/reimport")).toEqual({ name: "reimport", projectId: "abc", specId: "s1" });
   });
+
+  it("sends unknown pages to not found, keeping the deliberate fallbacks", () => {
+    expect(parseRoute("#/nope")).toEqual({ name: "notFound" });
+    expect(parseRoute("#/p")).toEqual({ name: "notFound" });
+    expect(parseRoute("#/approvals/extra")).toEqual({ name: "notFound" });
+    expect(parseRoute("#/")).toEqual({ name: "home" });
+    // The sidebar's New project link.
+    expect(parseRoute("#/?new")).toEqual({ name: "home" });
+    expect(parseRoute("#/p/abc/bogus")).toEqual({ name: "project", projectId: "abc", tab: "tools" });
+    expect(parseRoute("#/t/acme")).toEqual({ name: "home", tenant: "acme" });
+    expect(parseRoute("#/t/acme/nope")).toEqual({ name: "notFound", tenant: "acme" });
+  });
 });
 
 describe("snippets", () => {

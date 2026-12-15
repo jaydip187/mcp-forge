@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Shows `error`, a skeleton while `data` loads, then `children(data)`. */
@@ -15,9 +15,7 @@ export function Loaded<T>({
 }) {
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <ErrorBanner error={error} />
     );
   if (data === null) return <Skeleton className="h-32 w-full" aria-label="Loading" />;
   return <>{children(data)}</>;

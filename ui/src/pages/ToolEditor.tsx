@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Field, Section } from "@/components/FormSection";
 import { RequestLine } from "@/components/RequestLine";
 import { asProblems, checkError, StepDialog, type FormStep } from "@/components/StepDialog";
+import { LoadFailed } from "@/components/StatePage";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +36,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
   const [auths, setAuths] = useState<AuthConfig[]>([]);
   const [serverErr, setServerErr] = useState<ApiError | null>(null);
   const [localErr, setLocalErr] = useState<Record<string, string>>({});
-  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [loadErr, setLoadErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // SQL and GraphQL tools have their own editors.
@@ -54,7 +55,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
         setForm(formFromTool(t));
         setRows(t.kind.params.map(toRow));
       },
-      (e) => setLoadErr(e instanceof ApiError && e.status === 404 ? "This tool doesn't exist. It may have been deleted." : String(e)),
+      (e) => setLoadErr(e),
     );
   }, [projectId, toolId]);
 
@@ -70,14 +71,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
   if (otherTool?.kind.type === "nosql") return <NosqlToolEditor projectId={projectId} tool={otherTool} />;
   if (otherTool?.kind.type === "chain") return <ChainToolEditor projectId={projectId} tool={otherTool} />;
   if (otherTool) return <GraphqlToolEditor projectId={projectId} tool={otherTool} />;
-  if (loadErr)
-    return (
-      <Alert variant="destructive">
-        <AlertDescription>
-          {loadErr} <a className="underline" href={href.project(projectId)}>Back to tools</a>
-        </AlertDescription>
-      </Alert>
-    );
+  if (loadErr) return <LoadFailed error={loadErr} what="tool" back={{ href: href.project(projectId), label: "Back to tools" }} />;
   if (!form) return <Skeleton className="h-64 w-full" />;
 
   const set = (patch: Partial<ToolForm>) => setForm({ ...form, ...patch });

@@ -12,6 +12,8 @@ import {
   UsersIcon,
   ArrowUpCircleIcon,
   FolderIcon,
+  RotateCwIcon,
+  ArrowLeftIcon,
 } from "lucide-react";
 
 import { api, ApiError, auth, canWriteFrom, operator, operatorCanWrite, setUnauthorizedHandler, type Whoami } from "@/api";
@@ -21,6 +23,9 @@ import { PasswordInput } from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
+import { StatePage } from "@/components/StatePage";
+import { OfflineBanner } from "@/components/ErrorBanner";
+import { useOnline } from "@/lib/online";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
 import { Separator } from "@/components/ui/separator";
@@ -107,12 +112,13 @@ function SelfHostedApp() {
     setUnauthorizedHandler(() => setGate({ state: "login" }));
     void check();
   }, []);
+  useRetryWhileDown(gate.state === "down", check);
 
   return (
     <TooltipProvider>
       {gate.state === "setup" && <Setup onSignedIn={() => void check()} />}
       {gate.state === "login" && <Login onSignedIn={() => void check()} />}
-      {gate.state === "down" && <Down message={gate.message} />}
+      {gate.state === "down" && <ServerDown message={gate.message} onRetry={() => void check()} />}
       {gate.state === "ready" && (
         <PermissionsProvider user={gate.user} access={gate.access}>
           <ProjectsProvider>
@@ -127,16 +133,28 @@ function SelfHostedApp() {
   );
 }
 
-function Down({ message, children }: { message: string; children?: ReactNode }) {
+/** Nothing loaded because the server didn't answer: retries on its own every 5 seconds. */
+function ServerDown({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <main className="grid min-h-svh place-items-center p-6 text-center">
-      <div className="max-w-md space-y-2">
-        <h1 className="text-lg font-semibold">The mcp-forge server isn't answering</h1>
-        <p className="text-sm text-muted-foreground">{message}</p>
-        {children}
-      </div>
-    </main>
+    <StatePage
+      kind="offline"
+      fullScreen
+      actions={
+        <Button type="button" onClick={onRetry}>
+          <RotateCwIcon /> Retry now
+        </Button>
+      }
+      details={message}
+    />
   );
+}
+
+function useRetryWhileDown(down: boolean, retry: () => Promise<void>) {
+  useEffect(() => {
+    if (!down) return;
+    const t = setInterval(() => void retry(), 5000);
+    return () => clearInterval(t);
+  }, [down, retry]);
 }
 
 type OperatorGate =
@@ -172,6 +190,7 @@ function OperatorApp() {
     setUnauthorizedHandler(() => setGate({ state: "token" }));
     if (client.signedIn()) void check();
   }, [client]);
+  useRetryWhileDown(gate.state === "down", check);
 
   // Signed out or not checked yet: no tenant, so nothing in flight carries on.
   if (gate.state !== "ready") setTarget({ kind: "none" });
@@ -193,7 +212,7 @@ function OperatorApp() {
           }}
         />
       )}
-      {gate.state === "down" && <Down message={gate.message} />}
+      {gate.state === "down" && <ServerDown message={gate.message} onRetry={() => void check()} />}
       {gate.state === "ready" && <OperatorRoutes who={gate.who} client={client} onForget={forget} />}
       <Toaster position="bottom-right" />
     </TooltipProvider>
@@ -270,11 +289,19 @@ function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami
   if (!info) return <Loading />;
   if ("error" in info)
     return (
-      <Down message={info.error}>
-        <a href={consoleHref.tenants()} className="text-sm underline underline-offset-2">
-          Back to tenants
-        </a>
-      </Down>
+      <StatePage
+        kind="unavailable"
+        fullScreen
+        title={`Tenant ${tenant} isn't available`}
+        description={info.error}
+        actions={
+          <Button asChild variant="outline">
+            <a href={consoleHref.tenants()}>
+              <ArrowLeftIcon /> Back to tenants
+            </a>
+          </Button>
+        }
+      />
     );
   // No Approvals here: hosted has no people waiting to approve calls.
   // A suspended or deleting tenant takes no writes: read-only.
@@ -324,6 +351,7 @@ const SECTION: Record<ProjectTab, string> = {
 
 /** The app's frame: sidebar, top bar with breadcrumbs, page. */
 function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crumb[]; children: ReactNode }) {
+  const { online, retryNow } = useOnline();
   return (
     <SidebarProvider>
       {sidebar}
@@ -336,6 +364,7 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
             <ThemeToggle />
           </div>
         </header>
+        {!online && <OfflineBanner onRetry={retryNow} />}
         <main className="mx-auto w-full max-w-[1400px] px-[18px] pt-6 pb-16 md:px-10 md:pt-8">{children}</main>
       </SidebarInset>
     </SidebarProvider>
@@ -401,6 +430,8 @@ function useBuilderCrumbs(route: Route): Crumb[] {
         ? [{ label: "Connect an app" }]
         : route.name === "users"
           ? [{ label: "Users" }]
+          : route.name === "notFound"
+            ? [{ label: "Not found" }]
           : route.name === "upgrade"
             ? [{ label: "Upgrade to hosted" }]
             : [{ label: "Projects", href: href.home() }];
@@ -409,7 +440,8 @@ function useBuilderCrumbs(route: Route): Crumb[] {
     route.name !== "approvals" &&
     route.name !== "consent" &&
     route.name !== "users" &&
-    route.name !== "upgrade"
+    route.name !== "upgrade" &&
+    route.name !== "notFound"
   ) {
     const project = projects?.find((p) => p.id === route.projectId);
     // Placeholder while the project list loads, so the name doesn't flash in.
@@ -473,17 +505,20 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
   // Hidden in operator mode, also when the hash is typed by hand.
   if (!pageAvailable(route, operator))
     return (
-      <div className="grid place-items-center py-16 text-center">
-        <div className="max-w-md space-y-2">
-          <h1 className="text-lg font-semibold">Not available here</h1>
-          <p className="text-sm text-muted-foreground">This page is for self-hosted mcp-forge. A tenant's people and keys are managed in the console.</p>
-          <a href={href.home()} className="text-sm underline underline-offset-2">
-            Back to projects
-          </a>
-        </div>
-      </div>
+      <StatePage
+        kind="unavailable"
+        title="Not available here"
+        description="This page is for self-hosted mcp-forge. A tenant's people and keys are managed in the console."
+        actions={
+          <Button asChild variant="outline">
+            <a href={href.home()}>Back to projects</a>
+          </Button>
+        }
+      />
     );
   switch (route.name) {
+    case "notFound":
+      return <NotFound />;
     case "home":
       return <Home />;
     case "approvals":
@@ -717,5 +752,25 @@ function ProjectsGroup({ activeProject, tenant, home, close, query }: { activePr
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
+  );
+}
+
+/** An unknown address, or a project or tool that no longer exists. */
+export function NotFound({ description }: { description?: string }) {
+  return (
+    <StatePage
+      kind="notFound"
+      description={description}
+      actions={
+        <>
+          <Button asChild>
+            <a href={href.home()}>All projects</a>
+          </Button>
+          <Button type="button" variant="outline" onClick={() => window.history.back()}>
+            <ArrowLeftIcon /> Go back
+          </Button>
+        </>
+      }
+    />
   );
 }

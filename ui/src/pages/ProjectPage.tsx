@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { EyeIcon } from "lucide-react";
 
-import { api, ApiError } from "@/api";
+import { api } from "@/api";
 import { ProjectShare } from "@/console/ProjectShare";
 import { McpAddress } from "@/components/McpAddress";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { LoadFailed } from "@/components/StatePage";
 import { Skeleton } from "@/components/ui/skeleton";
 import { href, type ProjectTab } from "@/lib/router";
 import { useCanWrite, usePermissions, WriteGuard } from "@/lib/permissions";
@@ -41,13 +42,13 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
   const { who } = usePermissions();
   const home = who?.home_tenant;
   const [project, setProject] = useState<Project | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(async () => {
     try {
       setProject(await api.getProject(projectId));
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 404 ? "This project doesn't exist. It may have been deleted." : String(e));
+      setError(e);
     }
   }, [projectId]);
   useEffect(() => {
@@ -56,14 +57,15 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
 
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>
-          {error}{" "}
-          <a className="underline" href={href.home()}>
-            Back to projects
-          </a>
-        </AlertDescription>
-      </Alert>
+      <LoadFailed
+        error={error}
+        what="project"
+        back={{ href: href.home(), label: "All projects" }}
+        onRetry={() => {
+          setError(null);
+          void load();
+        }}
+      />
     );
   if (!project)
     return (

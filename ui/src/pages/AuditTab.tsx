@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCwIcon, ScrollTextIcon } from "lucide-react";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,9 +48,7 @@ export function AuditTab({ projectId }: { projectId: string }) {
 
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <ErrorBanner error={error} />
     );
   if (!entries) return <Skeleton className="h-40 w-full" />;
 

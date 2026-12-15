@@ -3,6 +3,7 @@ import { UserPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { PageHeader } from "@/components/PageHeader";
 import { StepDialog } from "@/components/StepDialog";
 import { PasswordInput } from "@/components/PasswordInput";
@@ -63,9 +64,7 @@ export function UsersPage() {
         }
       />
       {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <ErrorBanner error={error} />
       )}
       {!users || !projects ? (
         <Skeleton className="h-48 w-full" />

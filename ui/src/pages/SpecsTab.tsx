@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { FileJsonIcon, RefreshCwIcon } from "lucide-react";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCanWrite } from "@/lib/permissions";
@@ -29,9 +29,7 @@ export function SpecsTab({ projectId }: { projectId: string }) {
 
   if (error)
     return (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <ErrorBanner error={error} />
     );
   if (!specs) return <Skeleton className="h-24 w-full" />;
 

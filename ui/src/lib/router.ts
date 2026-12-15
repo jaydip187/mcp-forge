@@ -10,6 +10,7 @@ export type Route = Page & { tenant?: string };
 
 type Page =
   | { name: "home" }
+  | { name: "notFound" }
   | { name: "approvals" }
   | { name: "consent"; requestId: string }
   | { name: "users" }
@@ -25,7 +26,8 @@ export type ProjectTab = "tools" | "specs" | "auth" | "databases" | "context" | 
 const TABS: ProjectTab[] = ["tools", "specs", "auth", "databases", "context", "quality", "calls", "audit", "connect", "settings"];
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  // `#/?new` (the sidebar's New project link) carries a query after the path.
+  const parts = hash.replace(/^#\/?/, "").split("?")[0]!.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "t" && parts[1]) {
     const tenant = parts[1];
     return { ...parsePage(parts.slice(2)), tenant };
@@ -35,9 +37,10 @@ export function parseRoute(hash: string): Route {
 
 function parsePage(parts: string[]): Page {
   const [a, pid, b, tid, c] = parts;
-  if (a === "approvals") return { name: "approvals" };
-  if (a === "users") return { name: "users" };
-  if (a === "upgrade") return { name: "upgrade" };
+  if (parts.length === 0) return { name: "home" };
+  if (parts.length === 1 && a === "approvals") return { name: "approvals" };
+  if (parts.length === 1 && a === "users") return { name: "users" };
+  if (parts.length === 1 && a === "upgrade") return { name: "upgrade" };
   if (a === "oauth" && pid === "consent" && b) return { name: "consent", requestId: b };
   if (a === "p" && pid) {
     if (b === "tools" && tid) {
@@ -53,7 +56,7 @@ function parsePage(parts: string[]): Page {
     const tab = (TABS as string[]).includes(b ?? "") ? (b as ProjectTab) : "tools";
     return { name: "project", projectId: pid, tab };
   }
-  return { name: "home" };
+  return { name: "notFound" };
 }
 
 /** Links within the current target (a tenant's routes in operator mode). */

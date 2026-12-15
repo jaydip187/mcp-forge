@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRightIcon, PlusIcon, ServerIcon } from "lucide-react";
 
 import { api, ApiError } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { StepDialog } from "@/components/StepDialog";
@@ -47,9 +48,7 @@ export function Home() {
       />
 
       {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <ErrorBanner error={error} />
       )}
 
       <section aria-labelledby="list-heading" className="min-w-0 space-y-3">
