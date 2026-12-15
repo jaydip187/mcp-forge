@@ -99,6 +99,7 @@
       <li><a href="#team">Run it for a team</a></li>
       <li><a href="#hosted">Hosted mode (preview)</a></li>
       <li><a href="#hosted-tenants">Tenants and their policy</a></li>
+      <li><a href="#hosted-people">Admins, users and keys</a></li>
       <li><a href="#hosted-my-projects">My projects</a></li>
       <li><a href="#hosted-templates">Templates and rollouts</a></li>
       <li><a href="#hosted-signin">Sign-in and connecting apps</a></li>
@@ -653,6 +654,24 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
 
 </section>
 
+<section id="hosted-people">
+  <h2>Admins, users and access keys</h2>
+  <p>A tenant has two kinds of people. <strong>Admins</strong> sign in to the portal with a login and password and run the tenant. <strong>Users</strong> never sign in anywhere: they only use the access keys an admin gives them, and their calls act as them. Nothing is ever emailed, so every credential reaches a person as a one-time link or a key handed over by hand.</p>
+<pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
+  -H 'content-type: application/json' \
+  -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
+# ... "invite": {"url": "https://acme.mcp.example.com/auth/link?token=...", "expires_at": ...}</code></pre>
+  <ul>
+    <li><strong>First admin</strong>: create the tenant with <code>admin_login</code> and pass on the invite link (24 hours). The admin chooses their own password: at least 12 characters, not a common one and not the login. Five wrong tries lock the login for 15 minutes.</li>
+    <li><strong>More admins and lost passwords</strong>: admins invite admins and give each other reset links (1 hour) from the portal. When a tenant's only admin is locked out, you issue the reset link (<code>POST /tenants/{t}/members/{id}/reset-link</code>, scope <code>credentials:write</code>); their next sign-in shows who reset it and when.</li>
+    <li><strong>Users</strong>: admins add them on the portal's <strong>Users</strong> page with the MCP servers they may use. Removing a user deletes their keys.</li>
+    <li><strong>Access keys</strong>: every new key belongs to a user or an admin, for one server and optionally some tools. Each call checks the key, its owner and the owner's access. You can cap key lifetime per tenant and renew a key, with the old one working for a grace period.</li>
+    <li><strong>Sign-in methods</strong>: OAuth, tokens from your own authorization server, and access keys. The tenant's policy sets which are allowed; its admins switch them on within that on the <strong>Access</strong> page. New tenants start with keys off.</li>
+    <li><strong>Subdomain</strong>: turn <code>acme.mcp.example.com</code> off per tenant; <code>/t/acme/</code> keeps working.</li>
+  </ul>
+  <p>The portal's <strong>Connect</strong> page gives admins copyable setup for Claude, Claude Desktop and curl for each method that is on, and <strong>Verify</strong> shows a backend how to check the identity assertion, with code in five languages.</p>
+</section>
+
 <section id="hosted-my-projects">
   <h2>My projects</h2>
   <p><strong>My projects</strong> is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug <code>my-projects</code>) that <code>serve</code> makes on first start and leaves out of the tenant list. Its projects answer at the short address <code>https://mcp.example.com/mcp/&lt;project&gt;</code>, and the base domain's root opens the console. After an <strong>Upgrade to hosted</strong>, the upgraded tenant plays this part instead.</p>
@@ -720,13 +739,13 @@ tools:
     <table>
       <thead><tr><th scope="col">Auth kind</th><th scope="col">For</th><th scope="col">What the API receives</th></tr></thead>
       <tbody>
-        <tr><th scope="row"><code>identity_assertion</code></th><td>APIs you run</td><td>A fresh ES256 JWT per call (<code>X-Forge-Identity</code>) with the person's subject, email, tenant, server and tool, verifiable against <code>/.well-known/jwks.json</code></td></tr>
+        <tr><th scope="row"><code>identity_assertion</code></th><td>APIs you run</td><td>A fresh ES256 JWT per call (in <code>X-Forge-Identity</code>, or as the bearer token with <code>header: Authorization</code>) with the person's subject, email, tenant, server and tool, verifiable against <code>/.well-known/jwks.json</code></td></tr>
         <tr><th scope="row"><code>oauth2_authorization_code</code></th><td>GitHub, Google and other services</td><td>The person's own token: each member clicks <strong>Connect</strong> on the portal's Connections page once; tokens are sealed and refreshed</td></tr>
         <tr><th scope="row"><code>oauth2_token_exchange</code></th><td>Identity providers that trust mcp-forge (Okta, Keycloak, Entra ID)</td><td>An access token from RFC 8693 token exchange, cached per person until it expires</td></tr>
       </tbody>
     </table>
   </div>
-  <p>A call made with an access key has no person, so these tools refuse it with a message saying to connect with OAuth instead.</p>
+  <p>A user's access key carries that user, so <code>identity_assertion</code> works for them (subject <code>user|&lt;id&gt;</code> with their <code>login</code>); the other two need someone who signs in and refuse user keys. Set the assertion's header, audience and lifetime on the project's <strong>Auth</strong> tab, which also shows how to verify it.</p>
   <h3>Your own authorization server</h3>
   <p>If you already issue access tokens, set <code>MCP_FORGE_EXTERNAL_AS_ISSUER</code> and MCP clients can present them directly. A token is accepted when it is RS256 or ES256 from that issuer, unexpired, for this server's URL or the tenant's origin, and its tenant claim names this tenant, so a token for one tenant never works at another. The person becomes a member on first use; the built-in server keeps working alongside.</p>
 </section>

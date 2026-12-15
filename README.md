@@ -649,8 +649,10 @@ rate limits and egress rules, kept apart by Postgres row-level security; an oper
 them through the `/operator/v1` API. The operator can define a project once as a versioned
 template and give each tenant its own copy with its own values and secrets; new versions reach
 every copy without losing the edits it is allowed to keep. People sign in through the
-operator's OIDC provider (or a one-time link from the operator's app) and connect MCP clients
-such as Claude to their tenant with OAuth. Each tenant gets a web portal for its people and
+operator's OIDC provider, a one-time link from the operator's app, or a password (tenant admins,
+invited by one-time link), and connect MCP clients such as Claude to their tenant with OAuth;
+users who never sign in get access keys whose calls act as them, and each tenant chooses which
+sign-in methods it allows. Each tenant gets a web portal for its people and
 secrets, and the operator an optional console, where a token with `projects:write` can open a
 tenant's projects in the full builder; **My projects** holds the operator's own projects,
 served at `{base}/mcp/{project}`, which can be copied to a tenant or published as a template. Several nodes can share one Postgres and one

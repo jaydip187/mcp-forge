@@ -123,9 +123,11 @@ curl -s -X POST $API/tokens -H "Authorization: Bearer $BOOT" \
   -d '{"name":"ops","scopes":["tenants:read","tenants:write","secrets:write","keys:write","calls:read","templates:read","templates:write","projects:write"]}'
 TOKEN=mcpop_…
 
-# 1. A tenant.
+# 1. A tenant with its first admin, allowed to use access keys. The answer has the admin's
+#    one-time invite link (24 hours): send it to them by hand; they set their own password.
 curl -s -X POST $API/tenants -H "Authorization: Bearer $TOKEN" \
-  -H 'content-type: application/json' -d '{"slug":"acme","name":"Acme"}'
+  -H 'content-type: application/json' \
+  -d '{"slug":"acme","name":"Acme","admin_login":"alice@acme.com","policy":{"capabilities":{"http_tools":true},"inbound":{"oauth":true,"external_jwt":true,"api_key":true}}}'
 
 # 2. A project from a bundle (`mcp-forge export` writes one). Dry run first, then for real.
 BUNDLE=$(jq -Rs . < crm.yaml)
@@ -142,9 +144,11 @@ curl -s -X PUT $API/tenants/acme/secrets/CRM_TOKEN -H "Authorization: Bearer $TO
 curl -s -X PATCH $API/tenants/acme/projects/crm/tools/list_contacts \
   -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"enabled":true}'
 
-# 5. An access key for the agent (mcpf_…), shown once.
+# 5. An access key for the agent (mcpf_…), shown once. Every key acts for someone: here the
+#    first admin (a member; the id comes from GET $API/tenants/acme/members). Keys work once
+#    the admin turns access keys on in the portal (Access page).
 curl -s -X POST $API/tenants/acme/projects/crm/keys -H "Authorization: Bearer $TOKEN" \
-  -H 'content-type: application/json' -d '{"name":"claude"}'
+  -H 'content-type: application/json' -d '{"name":"claude","owner":{"member":"<member id>"}}'
 
 # 6. The MCP URL to give the agent.
 curl -s $API/tenants/acme/mcp-endpoints -H "Authorization: Bearer $TOKEN"
@@ -304,6 +308,60 @@ and run, and raising the percentage keeps everyone already picked. The rest wait
 version to every instance that follows the template. The next version starts with the stage again.
 The rollout status shows `stage`: `canaries`, `percent`, `promoted_version` and `phase` (`canary` or
 `everyone`). The stage is set when the template is created.
+
+## Tenant admins, users and access keys
+
+A tenant has two kinds of people. **Admins** sign in to the tenant portal with a login and
+password and run the tenant. **Users** never sign in anywhere: they only use the access keys an
+admin gives them, and their calls act as them. Nothing is ever emailed, so every credential
+reaches a person as a one-time link or a key handed over by you or an admin.
+
+**The first admin.** Create the tenant with `"admin_login"` (any username or email; it is never
+checked as an address). The answer carries `invite.url`, a one-time link valid for 24 hours;
+the admin opens it and chooses a password. Passwords are at least 12 characters, not a common
+password and not the login; they are stored with Argon2id. Five wrong passwords lock the login
+for 15 minutes, never for good. Sign-in failures look the same for an unknown login and a
+wrong password.
+
+**More admins and lost passwords.** In the portal, an admin invites more admins (**Members →
+Invite admin**) and gives another admin a reset link (valid 1 hour) that ends that admin's
+sessions. A tenant whose only admin lost their password needs you: after support has checked
+who is asking, `POST /operator/v1/tenants/{tenant}/members/{id}/reset-link` (scope
+`credentials:write`) returns a link for them. The next sign-in shows who reset the password and
+when, and the audit log records it. Nobody else ever sees or picks a password.
+
+**Users.** Admins add users in the portal (**Users**): a login, a display name and the MCP
+servers they may use (all, or a list). A login names one person per tenant, across admins and
+users. Removing a user deletes their keys at once.
+
+**Access keys.** Every new key has one owner, a user or an admin, and is for one project,
+optionally only some tools. On every call the key must be unexpired, its owner must still exist
+and still have that project, and the tenant must allow keys (below). Keys made before owners
+existed keep working and show as "no owner". You can cap key lifetime per tenant
+(`policy.inbound.key_max_days`: new keys expire then, and longer requests are refused) and renew
+a key: `POST /operator/v1/tenants/{tenant}/projects/{project}/keys/{id}/renew`
+`{"grace_secs": 86400}` issues a replacement with the same owner, project and tools, and the old
+key keeps working for the grace period (default 24 hours, at most 7 days).
+
+**Sign-in methods.** Three ways in: `oauth` (mcp-forge's own OAuth), `external_jwt` (tokens
+from your [authorization server](#external-authorization-server)) and `api_key`. You set the
+ceiling in the tenant's policy, `"inbound": {"oauth", "external_jwt", "api_key", "key_max_days"}`;
+the tenant's admins switch methods on within it on the portal's **Access** page. A method works
+only when both allow it; anything else gets the same 401 as a wrong key. New tenants start with
+OAuth and external tokens on and keys off; tenants from before this change kept every method on.
+Lowering the ceiling stops keys or tokens at once, and every change is audited.
+
+**Subdomain.** `"subdomain_enabled": false` (at creation or with `PATCH /tenants/{tenant}`)
+turns off `acme.mcp.example.com` for that tenant; `https://mcp.example.com/t/acme/` keeps
+working, and invite, reset and sign-in links use whichever address is on. Keys and tokens are
+unaffected.
+
+**Connect and Verify.** The portal's **Connect** page gives admins, per MCP server, the URL and
+ready-to-copy snippets (curl, Claude Desktop, JSON) for each method that is on, with the real key
+right after it is made. **Verify** shows how a backend checks the
+[identity assertion](#passing-the-person-upstream): JWKS URL, issuer, audience, header and claims,
+code in Node, Python, Go, Rust and Java, and a sample assertion (marked `sample: true`, which
+backends must refuse).
 
 ## Sign-in and OAuth
 
@@ -582,8 +640,10 @@ restore can itself be undone. Workspace admins can do the same from the portal's
 
 By default a tool reaches its API with the workspace's own credential: the API sees the
 workspace, not who is asking. When people connect with OAuth sign-in, tools can carry the
-person upstream in three ways. A call made with an access key has no person; tools using any
-of these fail with "tool `x` needs a signed-in person: connect with OAuth sign-in, not an
+person upstream in three ways. A user's access key carries that user: the identity assertion
+works for them (below), but per-person connections and token exchange don't, since users never
+sign in ("a user's access key can't use it"). A key with no owner carries nobody; tools using
+any of these fail with "tool `x` needs a signed-in person: connect with OAuth sign-in, not an
 access key".
 
 **A signed identity assertion** (for APIs you run). Auth kind `identity_assertion`:
@@ -599,7 +659,8 @@ Each call carries a fresh ES256 JWT in `X-Forge-Identity` (and the secret as
 `Authorization: Bearer …`). With `header: Authorization` the JWT is the bearer token and the
 secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub` (the person's subject at
 the identity provider; for anyone else, such as people signed in through an embed link,
-`{issuer}|{subject}`, so they can't pass for someone at your IdP), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
+`{issuer}|{subject}`, so they can't pass for someone at your IdP; for a user's key,
+`user|{user id}` with their `login`), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
 `exp`, `jti`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
 host, cached 5 minutes), checking `iss`, `aud` and `exp`:
 
