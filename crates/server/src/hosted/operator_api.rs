@@ -115,6 +115,18 @@ impl OpError {
     }
 }
 
+/// The failure as plain text, internals included (for the upgrade's log,
+/// which only the self-hosted admin sees).
+pub(crate) fn op_error_text(e: &OpError) -> String {
+    match e {
+        OpError::Unauthorized => "unauthorized".into(),
+        OpError::Forbidden(m) => (*m).into(),
+        OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
+        OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
+        OpError::Store(e) => e.to_string(),
+    }
+}
+
 impl From<StoreError> for OpError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)
@@ -358,7 +370,6 @@ async fn create_tenant(
         }
     }
     errs.into_result()?;
-    let (wrapped, kek) = s.deks.new_wrapped_key().await.map_err(OpError::Internal)?;
     let new = NewTenant {
         slug: b.slug,
         name: b.name,
@@ -369,7 +380,7 @@ async fn create_tenant(
     };
     let op_store = s.store.operator();
     let Some(login) = b.admin_login.as_deref().map(str::trim) else {
-        let t = op_store.create_tenant(&new, &wrapped, &kek).await?;
+        let t = new_tenant(&s.deks, &op_store, &new).await?;
         tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
         return Ok((StatusCode::CREATED, Json(json!(t))));
     };
@@ -377,6 +388,7 @@ async fn create_tenant(
     // admin is a member bound to its own `local` identity (no email or
     // subject another sign-in could claim), with a password account and a
     // one-time invite link.
+    let (wrapped, kek) = s.deks.new_wrapped_key().await.map_err(OpError::Internal)?;
     let (t, member_id, (secret, expires_at)) = op_store
         .create_tenant_with_admin(
             &new,
@@ -401,6 +413,16 @@ async fn create_tenant(
     let mut out = json!(t);
     out["invite"] = json!({ "url": url, "expires_at": expires_at });
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// Creates a tenant with a fresh data key, without an admin.
+pub(crate) async fn new_tenant(
+    deks: &forge_hosted::dek::DekCache,
+    store: &forge_store::OperatorStore,
+    new: &NewTenant,
+) -> OpResult<Tenant> {
+    let (wrapped, kek) = deks.new_wrapped_key().await.map_err(OpError::Internal)?;
+    Ok(store.create_tenant(new, &wrapped, &kek).await?)
 }
 
 /// `{site}/auth/link?token=…` for a credential link.

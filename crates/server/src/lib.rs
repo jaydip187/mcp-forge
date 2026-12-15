@@ -19,6 +19,7 @@ mod oauth_core;
 pub mod permissions;
 mod reimport;
 pub mod security;
+pub mod upgrade;
 mod users_api;
 pub mod workspace;
 

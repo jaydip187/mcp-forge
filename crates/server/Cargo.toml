@@ -48,6 +48,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 url.workspace = true
+sqlx = { workspace = true, features = ["postgres"] }
 
 [features]
 # Hosted mode is built into every binary. Kept so `--features hosted` and
