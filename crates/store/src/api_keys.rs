@@ -233,7 +233,13 @@ impl TenantStore {
             last_used_at: None,
             owner,
         };
-        let (owner_member, owner_user) = match owner {
+        self.insert_key(&key, &key_hash(&secret)).await?;
+        Ok((key, secret))
+    }
+
+    /// Inserts `key` with the stored `hash` of its secret.
+    async fn insert_key(&self, key: &ApiKey, hash: &str) -> Result<(), StoreError> {
+        let (owner_member, owner_user) = match key.owner {
             Some(KeyOwner::Member(id)) => (Some(id.to_string()), None),
             Some(KeyOwner::User(id)) => (None, Some(id.to_string())),
             None => (None, None),
@@ -249,7 +255,7 @@ impl TenantStore {
             };
             let q = sqlx::query(sql)
                 .bind(key.id.to_string())
-                .bind(project_id.to_string())
+                .bind(key.project_id.to_string())
                 .bind(&key.name)
                 .bind(&key.prefix)
                 .bind(key.tools.as_ref().map(to_json))
@@ -257,7 +263,7 @@ impl TenantStore {
                 .bind(key.created_at)
                 .bind(&key.created_by)
                 .bind(key.last_used_at)
-                .bind(key_hash(&secret));
+                .bind(hash);
             let q = if PG {
                 q.bind(&owner_member).bind(&owner_user)
             } else {
@@ -267,15 +273,56 @@ impl TenantStore {
                 .await
                 .map_err(|e| {
                     on_unique(e, || {
-                        format!(
-                            "a key named `{}` already exists in this project",
-                            input.name
-                        )
+                        format!("a key named `{}` already exists in this project", key.name)
                     })
                 })?
                 .rows_affected()
         });
-        Ok((key, secret))
+        Ok(())
+    }
+
+    /// The project's keys with their stored hashes, for carrying them into
+    /// another store ([`Self::insert_api_key_hashed`]).
+    pub async fn api_key_hashes(
+        &self,
+        project_id: Uuid,
+    ) -> Result<Vec<(ApiKey, String)>, StoreError> {
+        let keys = self.list_api_keys(project_id).await?;
+        let hashes: Vec<(String, String)> = with_db!(self, |conn| sqlx::query_as(
+            "SELECT id, key_hash FROM api_keys WHERE project_id = $1"
+        )
+        .bind(project_id.to_string())
+        .fetch_all(&mut *conn)
+        .await?);
+        keys.into_iter()
+            .map(|k| {
+                let h = hashes
+                    .iter()
+                    .find(|(id, _)| *id == k.id.to_string())
+                    .map(|(_, h)| h.clone())
+                    .ok_or(StoreError::NotFound("api key"))?;
+                Ok((k, h))
+            })
+            .collect()
+    }
+
+    /// A copy of `src` in `project_id` (a new id; name, prefix, tools,
+    /// expiry, creator and owner kept) that the same secret unlocks.
+    pub async fn insert_api_key_hashed(
+        &self,
+        project_id: Uuid,
+        src: &ApiKey,
+        hash: &str,
+    ) -> Result<ApiKey, StoreError> {
+        self.ensure_project(project_id).await?;
+        let key = ApiKey {
+            id: Uuid::new_v4(),
+            project_id,
+            last_used_at: None,
+            ..src.clone()
+        };
+        self.insert_key(&key, hash).await?;
+        Ok(key)
     }
 
     pub async fn list_api_keys(&self, project_id: Uuid) -> Result<Vec<ApiKey>, StoreError> {

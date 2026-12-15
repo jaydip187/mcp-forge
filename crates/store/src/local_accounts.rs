@@ -249,6 +249,23 @@ impl TenantStore {
         row.map(|r| r.into_parts().map(|(a, _)| a)).transpose()
     }
 
+    /// Sets the account's stored password hash (a PHC string) as given,
+    /// for carrying a password from another store. No link, no notice.
+    pub async fn set_password_hash(&self, member_id: Uuid, phc: &str) -> Result<(), StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let n = sqlx::query("UPDATE local_accounts SET password_hash = $2 WHERE member_id = $1")
+            .bind(member_id.to_string())
+            .bind(phc)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if n == 0 {
+            return Err(StoreError::NotFound("account"));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Records a sign-in attempt. Success clears the failure count and any
     /// lock; the fifth failure in a row locks the account for 15 minutes.
     pub async fn note_login(
