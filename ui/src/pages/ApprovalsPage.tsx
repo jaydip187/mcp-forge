@@ -80,6 +80,9 @@ function PendingCard({ p, onDone }: { p: PendingApproval; onDone: () => Promise<
             <a href={href.tool(p.project_id, p.tool_id)} className="font-mono font-medium hover:underline">
               {p.tool_name}
             </a>
+            <Badge variant="warning">
+              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> Waiting
+            </Badge>
             <a href={href.project(p.project_id, "calls")} className="text-sm text-muted-foreground hover:underline">
               {p.project_name}
             </a>
@@ -101,7 +104,7 @@ function PendingCard({ p, onDone }: { p: PendingApproval; onDone: () => Promise<
           </Button>
         </div>
       </div>
-      <pre className="mt-3 max-h-60 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-all">
+      <pre className="mt-3 max-h-60 overflow-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
         {typeof p.arguments === "string" ? p.arguments : JSON.stringify(p.arguments, null, 2)}
       </pre>
     </article>
