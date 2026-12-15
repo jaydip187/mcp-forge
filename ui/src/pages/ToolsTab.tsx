@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { ChevronDownIcon, DatabaseIcon, FileJsonIcon, GlobeIcon, LayersIcon, WaypointsIcon, WorkflowIcon, KeyRoundIcon, PlusIcon, ShieldCheckIcon, WrenchIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDownIcon, DatabaseIcon, FileJsonIcon, GlobeIcon, LayersIcon, WaypointsIcon, WorkflowIcon, KeyRoundIcon, PlusIcon, SearchIcon, ShieldCheckIcon, WrenchIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
+import { Segmented } from "@/components/Segmented";
+import { SourceCards } from "@/components/SourceCards";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { RequestLine } from "@/components/RequestLine";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCanWrite } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import { looksLikeWrite } from "@/lib/sqlForm";
+import { filterTools, toolCounts, type ToolFilter } from "@/lib/toolFilter";
 import { HIDDEN_LABEL, hiddenReason } from "@/lib/visibility";
 import { nosqlWrites, type ProjectSettings, type Tool } from "@/types";
 
@@ -22,6 +27,10 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
   const [tools, setTools] = useState<Tool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connections, setConnections] = useState<Map<string, string>>(new Map());
+  const [filter, setFilter] = useState<ToolFilter>("all");
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => (tools ? filterTools(tools, settings, filter, query) : []), [tools, settings, filter, query]);
+  const counts = useMemo(() => (tools ? toolCounts(tools, settings) : null), [tools, settings]);
 
   const load = useCallback(async () => {
     try {
@@ -59,15 +68,30 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
     return (
       <ErrorBanner error={error} />
     );
-  if (!tools) return <Skeleton className="h-40 w-full" />;
+  if (!tools) return <ToolsSkeleton />;
 
   return (
     <div className="space-y-4">
       {tools.length > 0 && (
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          {`${tools.filter((t) => hiddenReason(t, settings) === null).length} of ${tools.length} tools visible to agents.`}
-        </p>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <Segmented
+            label="Show tools"
+            value={filter}
+            onChange={setFilter}
+            className="max-w-full overflow-x-auto"
+            options={[
+              { value: "all", label: "All", count: counts?.all },
+              { value: "visible", label: "Visible", count: counts?.visible },
+              { value: "hidden", label: "Hidden", count: counts?.hidden },
+              { value: "approval", label: "Needs approval", count: counts?.approval },
+            ]}
+          />
+          <label className="relative block sm:w-64">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" aria-hidden="true" />
+            <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools" className="h-8 pl-8" />
+          </label>
+        </div>
         {canWrite && (
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
@@ -125,38 +149,49 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
           }
         >
           {canWrite && (
-          <>
-            <Button asChild>
-              <a href={href.tool(projectId, null)}>Create the first tool</a>
-            </Button>
-            <Button asChild variant="outline">
-              <a href={href.import(projectId)}>Import from a spec, Postman, HAR or curl</a>
-            </Button>
-            <Button asChild variant="outline">
-              <a href={href.tool(projectId, null, "sql")}>Add a SQL query</a>
-            </Button>
-            <Button asChild variant="outline">
-              <a href={href.tool(projectId, null, "graphql")}>Add a GraphQL query</a>
-            </Button>
-          </>
+            <div className="mt-2 w-full max-w-2xl">
+              <SourceCards
+                cards={[
+                  { href: href.tool(projectId, null), title: "Create the first tool", description: "Describe one HTTP request by hand.", icon: GlobeIcon, tone: "blue" },
+                  { href: href.import(projectId), title: "Import from a spec", description: "OpenAPI, Postman, HAR or curl.", icon: FileJsonIcon, tone: "purple" },
+                  { href: href.tool(projectId, null, "sql"), title: "Add a SQL query", description: "Read-only by default, with guards.", icon: DatabaseIcon, tone: "green" },
+                  { href: href.tool(projectId, null, "graphql"), title: "Add a GraphQL query", description: "A query or mutation on any endpoint.", icon: WaypointsIcon, tone: "pink" },
+                ]}
+              />
+            </div>
           )}
         </EmptyState>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-          {tools.map((t) => (
-            <li key={t.id} className="flex items-center gap-4 px-4 py-3 hover:bg-muted/30">
-              <a href={href.tool(projectId, t.id)} className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium group-hover:underline">{t.name}</span>
+        <div className="overflow-hidden rounded-lg border border-input">
+          <div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-4 border-b bg-sidebar px-4 py-2 text-xs font-medium text-faint sm:grid" aria-hidden="true">
+            <span>Tool</span>
+            <span>Visible</span>
+          </div>
+          {shown.length === 0 && (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              No tools match{query.trim() ? ` “${query.trim()}”` : " this filter"}.{" "}
+              <button type="button" className="text-brand underline-offset-4 hover:underline" onClick={() => { setFilter("all"); setQuery(""); }}>
+                Show all tools
+              </button>
+            </p>
+          )}
+        <ul className="divide-y">
+          {shown.map((t) => (
+            <li key={t.id} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-accent/50">
+              <a href={href.tool(projectId, t.id)} className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium group-hover:underline">{t.name}</span>
                   {((t.kind.type === "sql" && t.kind.mode.type === "query" && looksLikeWrite(t.kind.mode.sql)) ||
                     (t.kind.type === "graphql" && t.kind.operation === "mutation") ||
                     (t.kind.type === "nosql" && nosqlWrites(t.kind.operation))) && (
-                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive">writes</span>
+                    <Badge variant="destructive">writes</Badge>
                   )}
                   {t.require_approval && (
                     <Tooltip>
                       <TooltipTrigger asChild>
-                        <ShieldCheckIcon className="size-3.5 text-warning" aria-label="Requires approval" />
+                        <Badge variant="warning">
+                          <ShieldCheckIcon aria-hidden="true" /> Approval
+                        </Badge>
                       </TooltipTrigger>
                       <TooltipContent>Agent calls wait for a person's approval</TooltipContent>
                     </Tooltip>
@@ -203,7 +238,28 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
             </li>
           ))}
         </ul>
+        </div>
       )}
+    </div>
+  );
+}
+
+/** Placeholder rows in the shape of the real list. */
+function ToolsSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading tools">
+      <Skeleton className="h-8 w-80 max-w-full" />
+      <div className="divide-y overflow-hidden rounded-lg border border-input">
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-3.5 w-40" />
+              <Skeleton className="h-3 w-64 max-w-full" />
+            </div>
+            <Skeleton className="h-5 w-9 rounded-full" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

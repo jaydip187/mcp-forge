@@ -73,7 +73,7 @@ function PendingCard({ p, onDone }: { p: PendingApproval; onDone: () => Promise<
   }
 
   return (
-    <article className="rounded-xl border bg-card p-4" aria-label={`${p.tool_name} waiting for approval`}>
+    <article className="rounded-lg border border-input bg-background p-4" aria-label={`${p.tool_name} waiting for approval`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">

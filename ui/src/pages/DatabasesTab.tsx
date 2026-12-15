@@ -169,7 +169,7 @@ export function DatabasesTab({ projectId }: { projectId: string }) {
           <Button onClick={() => setEditing("new")}>Add a database</Button>
         </EmptyState>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
           {conns.map((c) => {
             const report = reports[c.id];
             return (

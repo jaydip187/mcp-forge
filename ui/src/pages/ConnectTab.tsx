@@ -232,7 +232,7 @@ function KeysCard({
         </div>
 
         {keys && keys.length > 0 && (
-          <ul className="divide-y overflow-hidden rounded-xl border">
+          <ul className="divide-y overflow-hidden rounded-lg border">
             {keys.map((k) => {
               const expired = k.expires_at !== null && new Date(k.expires_at).getTime() <= now;
               return (
@@ -462,7 +462,7 @@ function ConnectedAppsCard({ project }: { project: Project }) {
         {apps === null ? null : apps.length === 0 ? (
           <p className="text-sm text-muted-foreground">No apps connected yet.</p>
         ) : (
-          <ul className="divide-y overflow-hidden rounded-xl border">
+          <ul className="divide-y overflow-hidden rounded-lg border">
             {apps.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1 space-y-0.5">

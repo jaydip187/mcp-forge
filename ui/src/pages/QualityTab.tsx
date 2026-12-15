@@ -133,7 +133,7 @@ export function QualityTab({ project, onSaved }: { project: Project; onSaved: (p
       {report.tools.length === 0 ? (
         <p className="text-sm text-muted-foreground">No tools yet.</p>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
           {report.tools.map((t) => {
             const s = suggestions[t.id];
             return (

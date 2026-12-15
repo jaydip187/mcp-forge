@@ -52,7 +52,7 @@ export function ConsentPage({ requestId, user }: { requestId: string; user: User
       ) : (
         <Card>
           <CardHeader>
-            <span className="mb-2 grid size-11 place-items-center rounded-lg border bg-card text-primary shadow-xs">
+            <span className="mb-2 grid size-11 place-items-center rounded-lg border bg-card text-primary">
               <ShieldCheckIcon className="size-5" />
             </span>
             <CardTitle className="text-xl">Connect {info.client_name}?</CardTitle>

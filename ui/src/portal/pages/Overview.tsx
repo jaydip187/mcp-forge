@@ -24,7 +24,7 @@ export function Overview() {
         }
       />
       {s.role === "admin" && missing.size > 0 && (
-        <a href={href({ page: "secrets" })} className="block rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <a href={href({ page: "secrets" })} className="block rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="flex items-center gap-2 font-medium">
             <AlertTriangleIcon className="size-4 text-warning" /> Some tools need a secret before they work
           </span>
@@ -42,7 +42,7 @@ export function Overview() {
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {projects.map((p) => (
-                <a key={p.slug} href={href({ page: "server", slug: p.slug })} className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <a key={p.slug} href={href({ page: "server", slug: p.slug })} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <Card className="h-full transition-colors hover:bg-accent/40">
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">

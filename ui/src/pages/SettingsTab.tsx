@@ -528,7 +528,7 @@ function PeopleCard({ project }: { project: Project }) {
       </CardHeader>
       <CardContent>
         {people && (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-lg border">
             {people.map((p) => (
               <li key={p.user.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                 <span className="font-medium">{p.user.username}</span>

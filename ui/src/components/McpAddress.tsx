@@ -19,7 +19,7 @@ export function McpAddress({ url }: { url: string }) {
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-xl border bg-card py-2 pr-2 pl-3 shadow-xs">
+    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-input bg-background py-2 pr-2 pl-3">
       <span className="shrink-0 rounded-[4px] bg-primary/12 px-1.5 py-px font-mono text-xs font-semibold text-primary">MCP</span>
       <code id="mcp-address" className="min-w-0 flex-1 truncate text-sm sm:text-[0.95rem]" title={url}>
         <span className="text-muted-foreground">{u.origin}</span>

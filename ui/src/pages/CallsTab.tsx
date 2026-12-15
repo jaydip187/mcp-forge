@@ -110,9 +110,9 @@ export function CallsTab({ projectId }: { projectId: string }) {
           <Filters filter={filter} setFilter={setFilter} tools={summary.tools.map((t) => t.tool_name)} />
         </div>
         {calls.length === 0 ? (
-          <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No calls match these filters.</p>
+          <p className="rounded-lg border bg-sidebar px-4 py-8 text-center text-sm text-muted-foreground">No calls match these filters.</p>
         ) : (
-          <div className="overflow-hidden rounded-xl border bg-card">
+          <div className="overflow-hidden rounded-lg border border-input bg-background">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -199,7 +199,7 @@ function Stats({ summary: s }: { summary: CallSummary }) {
   return (
     <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {tiles.map((t) => (
-        <div key={t.label} className="rounded-xl border bg-card px-4 py-3">
+        <div key={t.label} className="rounded-lg border border-input bg-background px-4 py-3">
           <dt className="text-xs text-muted-foreground">{t.label}</dt>
           <dd className="mt-1 font-mono text-2xl font-medium tracking-tight tabular-nums">{t.value}</dd>
           {t.hint && <dd className="text-xs text-muted-foreground">{t.hint}</dd>}
@@ -223,7 +223,7 @@ function CallsChart({ summary: s }: { summary: CallSummary }) {
   const h = hover === null ? null : s.buckets[hover];
   const ticks = [0, Math.floor((s.buckets.length - 1) / 2), s.buckets.length - 1];
   return (
-    <figure className="rounded-xl border bg-card p-4">
+    <figure className="rounded-lg border border-input bg-background p-4">
       <figcaption className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">Calls per {s.bucket}</span>
         <span className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -304,7 +304,7 @@ function ToolTable({ summary: s, onPick }: { summary: CallSummary; onPick: (tool
       <h2 id="tools-heading" className="text-sm font-medium">
         By tool
       </h2>
-      <div className="overflow-hidden rounded-xl border bg-card">
+      <div className="overflow-hidden rounded-lg border border-input bg-background">
         <Table>
           <TableHeader>
             <TableRow>

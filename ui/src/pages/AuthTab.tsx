@@ -132,7 +132,7 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
           <Button onClick={() => setEditing("new")}>Add an auth config</Button>
         </EmptyState>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
           {configs.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">

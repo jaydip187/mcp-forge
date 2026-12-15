@@ -340,7 +340,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
         back={{ href: href.project(projectId), label: "Tools" }}
         title={<span className="font-mono">{saved.name}</span>}
       >
-        <div className="overflow-x-auto rounded-xl border bg-card px-4 py-3 shadow-xs">
+        <div className="overflow-x-auto rounded-lg border border-input bg-background px-4 py-3">
           <RequestLine method={form.method} baseUrl={form.base_url} path={form.path_template} size="lg" />
         </div>
         {saved.source.type !== "manual" && (

@@ -51,7 +51,7 @@ export function SpecsTab({ projectId }: { projectId: string }) {
           )}
         </EmptyState>
       ) : (
-        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
           {specs.map((s) => {
             const count = tools.filter((t) => t.source.type !== "manual" && t.source.spec_id === s.id).length;
             return (

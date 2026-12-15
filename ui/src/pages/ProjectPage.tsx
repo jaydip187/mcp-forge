@@ -71,8 +71,8 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-12 w-full max-w-2xl rounded-xl" />
-        <Skeleton className="h-40 w-full rounded-xl" />
+        <Skeleton className="h-12 w-full max-w-2xl rounded-lg" />
+        <Skeleton className="h-40 w-full rounded-lg" />
       </div>
     );
 

@@ -70,7 +70,7 @@ export function AuditTab({ projectId }: { projectId: string }) {
           description="Writes appear here once a database allows them and a tool changes data."
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="overflow-hidden rounded-lg border border-input bg-background">
           <Table>
             <TableHeader>
               <TableRow>
