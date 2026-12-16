@@ -90,7 +90,7 @@ pub(crate) fn page(status: StatusCode, look: impl Into<Look>, title: &str, body:
         ""
     };
     let html = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">         <title>{title} · {tenant}</title>         <style>:root{{--bg:#fff;--ink:#0a0b0f;--sub:#5f5f66;--faint:#8b8b92;--line:rgba(0,0,0,.1)}}         @media (prefers-color-scheme:dark){{:root{{--bg:#08090a;--ink:#f5f5f4;--sub:#a1a1aa;--faint:#71717a;--line:rgba(255,255,255,.1)}}}}         body{{font:14px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;max-width:24rem;margin:14vh auto;padding:0 1.5rem;color:var(--ink);background:var(--bg)}}         .t{{color:var(--sub);font-size:.85rem;font-weight:600;display:flex;align-items:center;gap:.6rem}}         h1{{font-size:1.6rem;font-weight:600;letter-spacing:-.015em;margin:1.4rem 0 1rem}}p{{color:var(--sub)}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}}         dt{{color:var(--sub)}}button{{font:inherit;font-weight:500;height:34px;padding:0 .9rem;border-radius:6px;border:1px solid var(--line);         background:var(--bg);color:var(--ink);cursor:pointer;margin-right:.5rem}}button.p{{background:{primary};color:{on_primary};border-color:{primary}}}         button:focus-visible,input:focus-visible{{outline:2px solid {primary};outline-offset:2px}}         .f{{margin-top:3rem;color:var(--faint);font-size:.8rem}}label{{display:block;margin:.9rem 0;font-weight:500;font-size:13px}}         input{{font:inherit;font-weight:400;display:block;width:100%;box-sizing:border-box;margin-top:.35rem;height:34px;padding:0 .7rem;         border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}}input[hidden]{{display:none}}.e{{color:#dc2626}}</style>         <p class=\"t\">{logo}{tenant}</p><h1>{title}</h1>{body}{footer}</html>",
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">         <title>{title} · {tenant}</title>         <style>:root{{color-scheme:light dark;--bg:#fff;--ink:#0a0b0f;--sub:#5f5f66;--faint:#8b8b92;--line:rgba(0,0,0,.1)}}         @media (prefers-color-scheme:dark){{:root{{--bg:#08090a;--ink:#f5f5f4;--sub:#a1a1aa;--faint:#71717a;--line:rgba(255,255,255,.1)}}}}         body{{font:14px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;max-width:24rem;margin:14vh auto;padding:0 1.5rem;color:var(--ink);background:var(--bg)}}         .t{{color:var(--sub);font-size:.85rem;font-weight:600;display:flex;align-items:center;gap:.6rem}}         h1{{font-size:1.6rem;font-weight:600;letter-spacing:-.015em;margin:1.4rem 0 1rem}}p{{color:var(--sub)}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}}         dt{{color:var(--sub)}}button{{font:inherit;font-weight:500;height:34px;padding:0 .9rem;border-radius:6px;border:1px solid var(--line);         background:var(--bg);color:var(--ink);cursor:pointer;margin-right:.5rem}}button.p{{background:{primary};color:{on_primary};border-color:{primary}}}         button:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid var(--ink);outline-offset:2px}}a{{color:var(--ink);font-weight:500}}         .f{{margin-top:3rem;color:var(--faint);font-size:.8rem}}label{{display:block;margin:.9rem 0;font-weight:500;font-size:13px}}         input{{font:inherit;font-weight:400;display:block;width:100%;box-sizing:border-box;margin-top:.35rem;height:34px;padding:0 .7rem;         border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}}input[hidden]{{display:none}}.e{{color:#dc2626}}</style>         <p class=\"t\">{logo}{tenant}</p><h1>{title}</h1>{body}{footer}</html>",
         title = escape(title),
         tenant = escape(&look.name),
         primary = primary.0,
@@ -291,5 +291,26 @@ mod tests {
         );
         assert!(html.contains("prefers-color-scheme:dark"), "{html}");
         assert!(!html.contains("gradient("), "{html}");
+    }
+
+    /// A pale brand can't be the focus ring (invisible on white), and links
+    /// follow the theme instead of the browser's light-mode blue.
+    #[tokio::test]
+    async fn pale_brand_keeps_focus_and_links_visible_in_both_themes() {
+        let look = Look {
+            name: "Acme".into(),
+            primary: Some("#fffbe6".into()),
+            logo: None,
+            powered_by: true,
+        };
+        let res = page(StatusCode::OK, look, "Sign in", "<a href=\"/x\">SSO</a>");
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert!(html.contains("outline:2px solid var(--ink)"), "{html}");
+        assert!(!html.contains("outline:2px solid #fffbe6"), "{html}");
+        assert!(html.contains("color-scheme:light dark"), "{html}");
+        assert!(html.contains("a{color:var(--ink)"), "{html}");
     }
 }
