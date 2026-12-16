@@ -90,7 +90,7 @@ export function Shell({
         <SidebarInset>
           <header className="sticky top-0 z-10 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur sm:px-5">
             <SidebarTrigger className="-ml-1 min-[900px]:hidden" />
-            <Separator orientation="vertical" className="mr-1 h-4 min-[900px]:hidden" />
+            <Separator orientation="vertical" className="mr-1 data-vertical:self-center data-vertical:h-4 min-[900px]:hidden" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{nav.find((n) => n.id === active)?.label}</span>
             <ThemeToggle />
           </header>
