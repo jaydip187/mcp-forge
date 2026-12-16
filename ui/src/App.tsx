@@ -480,7 +480,7 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
         {crumbs.map((c, i) => (
           // On phones only the last two crumbs fit.
           <li key={i} className={cn("flex min-w-0 items-center gap-1", i < last - 1 && "hidden sm:flex")}>
-            {i > 0 && <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
+            {i > 0 && <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground/70", i === last - 1 && "max-sm:hidden")} aria-hidden="true" />}
             {i === last || !c.href ? (
               <span aria-current={i === last ? "page" : undefined} className="truncate font-medium">
                 {c.label}

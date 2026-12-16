@@ -73,7 +73,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
   return (
     <div className="space-y-4">
       {tools.length > 0 && (
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
           <Segmented
             label="Show tools"
@@ -93,7 +93,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
           </label>
         </div>
         {canWrite && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 gap-2">
           <Button asChild variant="outline">
             <a href={href.import(projectId)}>
               <FileJsonIcon /> Import
