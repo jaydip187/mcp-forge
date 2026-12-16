@@ -1,0 +1,226 @@
+[
+ {
+  "path": "introduction/installation.html",
+  "title": "Installation",
+  "headings": [],
+  "text": "Install with one command (other options are on the home page): Start the server: Open http://127.0.0.1:7410. On first run there is no account yet, so the server prints a one-time setup code in its log: Enter the code in the browser with a username and password to create the first account. Data lives"
+ },
+ {
+  "path": "introduction/working-in-the-web-ui.html",
+  "title": "Working in the web UI",
+  "headings": [],
+  "text": "Each project has tabs: Tools, Specs, Auth, Databases, Context, Quality, Calls, Audit log, Connect and Settings. 127.0.0.1:7410 / github / Tools The github project's Tools tab. The URL at the top is what agents connect to; each switch hides or shows a tool. Creating something always works the same wa"
+ },
+ {
+  "path": "introduction/connect-clients.html",
+  "title": "Connect clients",
+  "headings": [
+   "Claude Code",
+   "Claude Desktop, .mcp.json and other clients",
+   "Access keys"
+  ],
+  "text": "Each project's Connect tab has ready-to-copy versions of everything below. 127.0.0.1:7410 / github / Connect The Connect tab, with the HTTP snippets ready to copy. The stdio versions sit underneath (left out here). Or over stdio: Tool edits reach connected clients right away, so you can keep refinin"
+ },
+ {
+  "path": "introduction/cli-reference.html",
+  "title": "CLI reference",
+  "headings": [
+   "REST API"
+  ],
+  "text": "Environment variableSame as MCP_FORGE_BIND--bind MCP_FORGE_ADMIN_TOKEN--admin-token MCP_FORGE_BLOCK_PRIVATE_EGRESS--block-private-egress: tools, OAuth token requests and spec downloads can't reach private, loopback or cloud-metadata addresses MCP_FORGE_DATA_DIR--data-dir MCP_FORGE_PROJECTstdio --pro"
+ },
+ {
+  "path": "introduction/troubleshooting.html",
+  "title": "Troubleshooting",
+  "headings": [],
+  "text": "\"environment variable X is not set\" Set it in the environment of the process that runs the tool: the serve process, or for stdio the MCP client that starts mcp-forge. A client can't connect to /mcp/<project> Check the project slug on the Connect tab and that mcp-forge serve is running. With an admin"
+ },
+ {
+  "path": "sources/openapi-and-imports.html",
+  "title": "OpenAPI and imports",
+  "headings": [
+   "Postman collections, HAR files and curl commands"
+  ],
+  "text": "When an API publishes an OpenAPI 3.x or Swagger 2.0 description, import it instead of typing each tool. The public Swagger Petstore makes a good first try. Create a project called petstore and open its Tools tab. Click Import and paste https://petstore3.swagger.io/api/v3/openapi.json, or upload a JS"
+ },
+ {
+  "path": "sources/example-github-tool.html",
+  "title": "Example: GitHub tool",
+  "headings": [
+   "Shape the response"
+  ],
+  "text": "Goal: let an agent answer \"How many stars does rust-lang/rust have?\" without handing it the whole GitHub API. In the github project, click New tool → HTTP request. A dialog walks you through the tool one step at a time: 127.0.0.1:7410 / github / New HTTP tool Step 1 of 5: the name and description ar"
+ },
+ {
+  "path": "sources/auth-and-secrets.html",
+  "title": "Auth and secrets",
+  "headings": [
+   "Example: a GitHub token",
+   "OAuth2"
+  ],
+  "text": "mcp-forge never stores secret values. Auth configs and database connections hold a reference, resolved each time a tool runs: ReferenceWhere the value comes from env:NAMEEnvironment variable NAME of the mcp-forge process, or of the MCP client when it runs mcp-forge over stdio. keyring:NAMEYour OS ke"
+ },
+ {
+  "path": "sources/graphql.html",
+  "title": "GraphQL",
+  "headings": [],
+  "text": "A GraphQL tool is one fixed query or mutation. Click New tool → GraphQL query or mutation, set the endpoint to https://api.github.com/graphql with the github auth config, and write the document: Each $variable becomes an argument, and String! makes login required. Add a description for each so the a"
+ },
+ {
+  "path": "sources/sql.html",
+  "title": "SQL",
+  "headings": [
+   "1. Point mcp-forge at the database",
+   "2. Publish a saved query",
+   "3. What the agent gets"
+  ],
+  "text": "Goal: let a support agent look up a customer's recent orders in a PostgreSQL shop database, and nothing else. Ideally use a login that may only SELECT. Put its connection string in an environment variable: DatabaseValue of the variable PostgreSQLpostgres://user:PASSWORD@host:5432/db MySQLmysql://use"
+ },
+ {
+  "path": "sources/let-agents-explore-a-database.html",
+  "title": "Let agents explore a database",
+  "headings": [],
+  "text": "Saved queries cover known questions. For open-ended ones, turn on Agent tools for the connection on the Databases tab. Three tools appear, prefixed with the connection name: shop_list_tables lists the tables and views the agent may use. shop_describe_table shows columns, types, keys and which column"
+ },
+ {
+  "path": "sources/allowing-writes.html",
+  "title": "Allowing writes",
+  "headings": [
+   "Example: mark an order as shipped"
+  ],
+  "text": "Connections are read only until you change What agents may do: Access modeSaved queriesAgent run_sql Read only defaultreadread Saved writesread and writeread Full accessread and writeread and write With the connection on Saved writes, create a saved query ship_order: Write tools take an extra dry_ru"
+ },
+ {
+  "path": "sources/nosql.html",
+  "title": "NoSQL",
+  "headings": [
+   "Example: orders for one customer in MongoDB"
+  ],
+  "text": "MongoDB, Redis, DynamoDB and Elasticsearch connections are added on the same Databases tab, with the same access modes, allowed names, masks and limits as SQL: DatabaseValue of the variable MongoDBmongodb://reader:PASSWORD@host:27017/shop (the database name is required) Redisredis://:PASSWORD@host:6"
+ },
+ {
+  "path": "building-tools/resources-and-prompts.html",
+  "title": "Resources and prompts",
+  "headings": [
+   "Resources",
+   "Example: a prompt"
+  ],
+  "text": "Besides tools, a project can offer things to read and instructions to reuse. Manage both on the Context tab. Your documents (forge://resources/<name>): Markdown, text, JSON, CSV or YAML written in mcp-forge, such as a style guide, a glossary or a runbook. Database schemas (schema://<connection>): of"
+ },
+ {
+  "path": "building-tools/chained-tools.html",
+  "title": "Chained tools",
+  "headings": [],
+  "text": "A chain calls other tools of the project in order and shows up to agents as one tool. Click New tool → Chain of tools. Each step names a tool and computes its arguments with jq over {input, steps, last}: the chain's inputs, every earlier result, and the previous one. Every step runs like a normal ca"
+ },
+ {
+  "path": "building-tools/description-quality.html",
+  "title": "Description quality",
+  "headings": [],
+  "text": "Agents choose tools by their names and descriptions. The Quality tab scores every tool, worst first, with a hint for each problem: missing or very short descriptions, and vague names such as get or tool2; parameters without a description, with a hint that fits the parameter: the format for dates, th"
+ },
+ {
+  "path": "building-tools/curating-large-apis.html",
+  "title": "Curating large APIs",
+  "headings": [],
+  "text": "A big spec can produce hundreds of tools, which crowds an agent's context. The project's Settings help: Read-only mode exposes only GET, HEAD and OPTIONS tools and SQL tools that don't write. Tag and path filters include or hide tools, for example only /repos/**. Tool search lists just two tools, se"
+ },
+ {
+  "path": "building-tools/share-tools-as-yaml.html",
+  "title": "Share tools as YAML",
+  "headings": [],
+  "text": "Export a project to move it to another machine, keep it in git, or review it in a pull request. Secrets stay references, so the file is safe to share. This is what the GitHub tool and the shop query from this guide export as: Tools refer to auth configs and connections by name. --on-conflict decides"
+ },
+ {
+  "path": "operating/approvals.html",
+  "title": "Approvals",
+  "headings": [],
+  "text": "Turn on Require approval for a tool, and agent calls to it wait for a person before anything is sent. New tools start with it on when they can change things, such as HTTP DELETE or SQL that writes. The call appears on the Approvals page with the tool, arguments and client; a badge in the sidebar cou"
+ },
+ {
+  "path": "operating/call-log-and-audit.html",
+  "title": "Call log and audit",
+  "headings": [],
+  "text": "The Calls tab lists every tool call, from agents and from the test console: when, which tool, OK or error, how long it took, which client or access key, the arguments, and the error the agent was given. Chain calls show each step. Above the list are the error rate, median and 95th-percentile time, a"
+ },
+ {
+  "path": "operating/run-it-for-a-team.html",
+  "title": "Run it for a team",
+  "headings": [
+   "Docker"
+  ],
+  "text": "By default mcp-forge listens on 127.0.0.1:7410 only. To listen on another address you must set an admin token of 16 or more characters: MCP clients then send Authorization: Bearer <token>, and scripts may use it on /api. Put TLS in front with a reverse proxy, and manage people's accounts on the serv"
+ },
+ {
+  "path": "hosted/overview.html",
+  "title": "Overview",
+  "headings": [],
+  "text": "Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: mcp-forge serve starts hosted when given a database, and a self-host"
+ },
+ {
+  "path": "hosted/tenants.html",
+  "title": "Tenants",
+  "headings": [],
+  "text": "A tenant is a workspace: its projects (MCP servers), sealed secrets, access keys, members and call log. Every row carries the tenant's id and Postgres row-level security keeps each request inside one tenant, so a bug in a query can't read another tenant's data. Secrets are encrypted with the tenant'"
+ },
+ {
+  "path": "hosted/admins-users-and-keys.html",
+  "title": "Admins, users and keys",
+  "headings": [],
+  "text": "A tenant has two kinds of people. Admins sign in to the portal with a login and password and run the tenant. Users never sign in anywhere: they only use the access keys an admin gives them, and their calls act as them. Nothing is ever emailed, so every credential reaches a person as a one-time link "
+ },
+ {
+  "path": "hosted/my-projects.html",
+  "title": "My projects",
+  "headings": [],
+  "text": "My projects is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug my-projects) that serve makes on first start and leaves out of the tenant list. Its projects answer at the short address"
+ },
+ {
+  "path": "hosted/templates.html",
+  "title": "Templates",
+  "headings": [],
+  "text": "A template is an MCP server you define once and give to many tenants. It is a bundle file with three extra parts: variables (a URL, string or choice per tenant), secret slots each tenant fills with its own value, and which fields an instance may override. Placeholders are only allowed where they pic"
+ },
+ {
+  "path": "hosted/sign-in.html",
+  "title": "Sign-in",
+  "headings": [],
+  "text": "People sign in through your OIDC provider (one client, one redirect URI on the base domain) or through a one-time link your own app asks for with POST /tenants/{t}/embed-sessions, so people already signed in to your product don't sign in twice. Only members can sign in; add them by email or by the p"
+ },
+ {
+  "path": "hosted/passing-the-person-upstream.html",
+  "title": "Passing the person upstream",
+  "headings": [
+   "Your own authorization server"
+  ],
+  "text": "By default a tool reaches its API with the tenant's own credential. When people connect with OAuth, a tool can carry the person instead, in one of three ways: Auth kindForWhat the API receives identity_assertionAPIs you runA fresh ES256 JWT per call (in X-Forge-Identity, or as the bearer token with "
+ },
+ {
+  "path": "hosted/portal.html",
+  "title": "Portal",
+  "headings": [
+   "Building a server",
+   "Members, keys and apps",
+   "Calls"
+  ],
+  "text": "The portal is the web page at the root of each tenant's site. Members see the servers they may use and the apps they've connected. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call log, and, with the http_tools or db_con"
+ },
+ {
+  "path": "hosted/domains-and-branding.html",
+  "title": "Domains and branding",
+  "headings": [],
+  "text": "A tenant can be served on its own host name, such as mcp.acme.com. An admin adds it on the portal's Domains page and publishes the two DNS records shown; Check now looks the TXT record up over DNS-over-HTTPS, and unverified domains are checked again every hour for 7 days. Once one tenant verifies a "
+ },
+ {
+  "path": "hosted/running-hosted-mode.html",
+  "title": "Running hosted mode",
+  "headings": [
+   "Usage, webhooks and the audit log",
+   "Keys",
+   "Several nodes",
+   "Metrics and traces",
+   "Not in this preview"
+  ],
+  "text": "A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from /operator/v1/usage. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes,"
+ }
+]
