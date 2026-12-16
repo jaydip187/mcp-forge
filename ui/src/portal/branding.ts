@@ -39,24 +39,34 @@ function textOn(bg: string): string {
   return onLight >= onDark ? LIGHT_TEXT : DARK_TEXT;
 }
 
-/** CSS variables that recolour the portal; only `#rrggbb` values pass. */
-export function brandStyle(b: Pick<PublicBranding, "primary_color" | "accent_color">): Record<string, string> {
+/** Contrast of `fg` on the page background of the light or dark theme. */
+function contrastOnPage(fg: string, dark: boolean): number {
+  const l = luminance(fg);
+  return dark ? (l + 0.05) / (luminance("#08090a") + 0.05) : 1.05 / (l + 0.05);
+}
+
+/**
+ * CSS variables that recolour the portal; only `#rrggbb` values pass.
+ * They're set inline on <html>, so they beat the theme: links, the active nav
+ * bar and focus rings only take a brand colour that shows on the current
+ * theme's page (3:1, the WCAG minimum for non-text). Re-run on theme change.
+ */
+export function brandStyle(b: Pick<PublicBranding, "primary_color" | "accent_color">, dark = false): Record<string, string> {
   const out: Record<string, string> = {};
+  const shows = (c: string) => contrastOnPage(c, dark) >= 3;
   if (b.primary_color && HEX.test(b.primary_color)) {
     out["--primary"] = b.primary_color;
     out["--sidebar-primary"] = b.primary_color;
     out["--primary-foreground"] = textOn(b.primary_color);
     out["--sidebar-primary-foreground"] = textOn(b.primary_color);
-    // Links, the active nav bar and focus rings take the brand too, unless
-    // it's so pale they would vanish on white.
-    if (luminance(b.primary_color) <= 0.85) {
+    if (shows(b.primary_color)) {
       out["--brand"] = b.primary_color;
       out["--ring"] = b.primary_color;
     }
   }
   if (b.accent_color && HEX.test(b.accent_color)) {
     out["--brand-2"] = b.accent_color;
-    out["--ring"] = b.accent_color;
+    if (shows(b.accent_color)) out["--ring"] = b.accent_color;
   }
   return out;
 }

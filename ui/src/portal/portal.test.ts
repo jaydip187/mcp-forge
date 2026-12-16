@@ -159,7 +159,8 @@ describe("branding", () => {
       "--sidebar-primary-foreground": "#ffffff",
       "--brand": "#112233",
       "--brand-2": "#aabbcc",
-      "--ring": "#aabbcc",
+      // The accent is too pale for a ring on white (under 3:1), so the primary keeps it.
+      "--ring": "#112233",
     });
     expect(brandStyle({ primary_color: null, accent_color: null })).toEqual({});
   });
@@ -178,6 +179,19 @@ describe("branding", () => {
     expect(pale["--primary-foreground"]).toBe("#1b1500");
     expect(pale["--brand"]).toBeUndefined();
     expect(pale["--ring"]).toBeUndefined();
+  });
+
+  it("uses the accent for focus rings when it shows on the page", () => {
+    expect(brandStyle({ primary_color: "#112233", accent_color: "#c2185b" })["--ring"]).toBe("#c2185b");
+  });
+
+  it("in dark mode, keeps the theme's links and rings when the brand is too dark to see", () => {
+    const navy = brandStyle({ primary_color: "#1e3a8a", accent_color: "#1e3a8a" }, true);
+    expect(navy["--primary"]).toBe("#1e3a8a");
+    expect(navy["--brand"]).toBeUndefined();
+    expect(navy["--ring"]).toBeUndefined();
+    const pale = brandStyle({ primary_color: "#fffbe6", accent_color: null }, true);
+    expect(pale).toMatchObject({ "--brand": "#fffbe6", "--ring": "#fffbe6" });
   });
 
   it("ignores anything that isn't #rrggbb", () => {

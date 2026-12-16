@@ -158,10 +158,25 @@ export function Portal() {
       .then((b) => {
         if (!b) return;
         setBrand(b);
-        for (const [k, v] of Object.entries(brandStyle(b))) document.documentElement.style.setProperty(k, v);
       })
       .catch(() => {});
   }, []);
+  // The brand's links and rings depend on the theme, so apply it again when that changes.
+  useEffect(() => {
+    if (!brand) return;
+    const root = document.documentElement;
+    let applied: string[] = [];
+    const apply = () => {
+      for (const k of applied) root.style.removeProperty(k);
+      const vars = brandStyle(brand, root.classList.contains("dark"));
+      for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+      applied = Object.keys(vars);
+    };
+    apply();
+    const watch = new MutationObserver(apply);
+    watch.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => watch.disconnect();
+  }, [brand]);
   // Set from both, so it doesn't matter which answer comes back first.
   useEffect(() => {
     document.title = pageTitle(brand, session?.tenant.name ?? null);
