@@ -233,6 +233,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
               <Switch
                 checked={t.enabled}
                 onCheckedChange={(v) => void setEnabled(t, v)}
+                disabled={!canWrite}
                 aria-label={`${t.name} visible to agents`}
               />
             </li>
