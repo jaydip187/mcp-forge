@@ -357,8 +357,8 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
       {sidebar}
       <SidebarInset className="relative isolate min-w-0">
         <header className="sticky top-0 z-20 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
-          <SidebarTrigger className="-ml-1 min-[900px]:hidden" />
-          <Separator orientation="vertical" className="mr-1 data-vertical:self-center data-vertical:h-5 min-[900px]:hidden" />
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-1 data-vertical:self-center data-vertical:h-5" />
           <Breadcrumbs crumbs={crumbs} />
           <div className="ml-auto">
             <ThemeToggle />
