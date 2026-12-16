@@ -95,7 +95,7 @@
   <p>In the <code>github</code> project, click <strong>New tool → HTTP request</strong>. A dialog walks you through the tool one step at a time:</p>
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / New HTTP tool</span></p>
-    <a href="../img/new-tool-dialog.png"><img src="../img/new-tool-dialog.png" width="920" height="788" alt="The New HTTP tool dialog on step 1 of 5, What the agent sees, with the name get_repo and the description filled in, and the steps Request, Parameters, Body and Response listed along the top." loading="lazy" decoding="async"></a>
+    <a href="../img/new-tool-dialog.png"><img src="../img/new-tool-dialog.png" width="896" height="789" alt="The New HTTP tool dialog on step 1 of 5, What the agent sees, with the name get_repo and the description filled in, and the steps Request, Parameters, Body and Response listed along the top." loading="lazy" decoding="async"></a>
     <figcaption>Step 1 of 5: the name and description are what an agent reads when it decides which tool to call.</figcaption>
   </figure>
   <div class="table-wrap">
@@ -119,7 +119,7 @@
   <p>Click <strong>Create tool</strong>. You land on the tool's page; try it in the <strong>Test console</strong> with <code>owner</code> = <code>rust-lang</code> and <code>repo</code> = <code>rust</code>. <em>Agent sees</em> shows exactly what an agent will get back, for example:</p>
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / get_repo</span></p>
-    <a href="../img/test-console.png"><img src="../img/test-console.png" width="394" height="487" alt="The get_repo tool page with the Test console beside it: owner rust-lang and repo rust filled in, a 200 OK and Shaped badge, and Agent sees showing name, stars, language and open_issues." loading="lazy" decoding="async"></a>
+    <a href="../img/test-console.png"><img src="../img/test-console.png" width="384" height="504" alt="The get_repo tool's Test console: owner rust-lang and repo rust filled in, a 200 OK and Shaped badge, and Agent sees showing the name, stars and language." loading="lazy" decoding="async"></a>
     <figcaption>A real run of <code>get_repo</code>. <strong>Shaped</strong> means the response shape ran: of about a hundred fields, the agent gets four.</figcaption>
   </figure>
 <pre class="code"><code>{
