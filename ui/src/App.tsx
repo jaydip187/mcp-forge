@@ -56,7 +56,7 @@ import { makeConsoleClient, type ConsoleClient } from "@/console/client";
 import { Templates, TemplatePage } from "@/console/Templates";
 import { Tenants, TenantPage } from "@/console/Tenants";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
-import { consoleHref, mainNav, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
+import { consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, useRoute, type ProjectTab, type Route } from "@/lib/router";
@@ -747,7 +747,7 @@ function ProjectsGroup({ activeProject, tenant, home, close, query }: { activePr
             </SidebarMenuItem>
           ))}
           {projects?.length === 0 && (
-            <p className="px-2 py-1 text-xs leading-relaxed text-muted-foreground">No projects yet. Use + to create one.</p>
+            <p className="px-2 py-1 text-xs leading-relaxed text-muted-foreground">{noProjectsHint(isAdmin)}</p>
           )}
         </SidebarMenu>
       </SidebarGroupContent>

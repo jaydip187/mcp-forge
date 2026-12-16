@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { features, mainNav, pageAvailable, parseConsoleHash, parseOperatorRoute } from "./nav";
+import { features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute } from "./nav";
 import { parseRoute } from "./router";
 
 describe("nav model", () => {
@@ -57,5 +57,14 @@ describe("nav model", () => {
       route: { name: "project", projectId: "p1", tab: "tools", tenant: "acme" },
     });
     expect(parseConsoleHash("#/nonsense")).toEqual({ page: "tenants" });
+  });
+});
+
+describe("no projects hint", () => {
+  it("points admins at the + button", () => {
+    expect(noProjectsHint(true)).toBe("No projects yet. Use + to create one.");
+  });
+  it("tells members an admin shares projects, since they have no + button", () => {
+    expect(noProjectsHint(false)).toBe("No projects shared with you yet. An admin can give you access.");
   });
 });

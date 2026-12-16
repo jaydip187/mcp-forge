@@ -108,3 +108,8 @@ export function pageAvailable(route: Route, operator: boolean): boolean {
       return true;
   }
 }
+
+/** The sidebar's line when the project list is empty: only admins have a + button. */
+export function noProjectsHint(isAdmin: boolean): string {
+  return isAdmin ? "No projects yet. Use + to create one." : "No projects shared with you yet. An admin can give you access.";
+}

@@ -4,10 +4,10 @@ import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import { StatePage } from "@/components/StatePage";
 import { PageHeader } from "@/components/PageHeader";
 import { StepDialog } from "@/components/StepDialog";
 import { PasswordInput } from "@/components/PasswordInput";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePermissions } from "@/lib/permissions";
+import { href } from "@/lib/router";
 import { fieldError, useProjects } from "@/lib/projects";
 import type { Access, Project, Role, UserView } from "@/types";
 
@@ -47,9 +48,15 @@ export function UsersPage() {
 
   if (!isAdmin)
     return (
-      <Alert>
-        <AlertDescription>Only admins manage users.</AlertDescription>
-      </Alert>
+      <StatePage
+        kind="forbidden"
+        description="Only admins manage users. Ask an admin of this server if you need an account changed."
+        actions={
+          <Button asChild>
+            <a href={href.home()}>All projects</a>
+          </Button>
+        }
+      />
     );
 
   return (
