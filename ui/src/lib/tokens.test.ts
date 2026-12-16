@@ -73,3 +73,22 @@ describe("design tokens", () => {
     expect(strayGradients(appCss)).toEqual([]);
   });
 });
+
+describe("the site shares the app's tokens", () => {
+  const siteCss = readFileSync(path.resolve(__dirname, "../../../site/style.css"), "utf8");
+  const SHARED = ["background", "foreground", "muted-foreground", "faint", "border", "brand", "brand-tint", "brand-2"];
+
+  test("light values match", () => {
+    const site = tokens(siteCss, ":root");
+    for (const k of SHARED) expect(site.get(k), k).toBe(LIGHT[k]);
+  });
+
+  test("dark values match", () => {
+    const site = tokens(siteCss, ':root[data-theme="dark"]');
+    for (const k of SHARED) expect(site.get(k), k).toBe(DARK[k]);
+  });
+
+  test("no decorative gradients on the site", () => {
+    expect(strayGradients(siteCss)).toEqual([]);
+  });
+});
