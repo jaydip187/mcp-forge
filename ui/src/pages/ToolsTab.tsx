@@ -163,7 +163,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
         </EmptyState>
       ) : (
         <div className="overflow-hidden rounded-lg border border-input">
-          <div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-4 border-b bg-sidebar px-4 py-2 text-xs font-medium text-faint sm:grid" aria-hidden="true">
+          <div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-4 border-b bg-sidebar px-4 py-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
             <span>Tool</span>
             <span>Visible</span>
           </div>

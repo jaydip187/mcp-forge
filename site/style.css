@@ -9,7 +9,7 @@
   --brand: #4338ca; --brand-tint: rgba(67,56,202,.07); --brand-2: #c2185b;
   --primary-bg: #0a0b0f; --primary-foreground: #ffffff;
   --flow-0: #4338ca; --flow-1: #c2185b; --dot: 0,0,0; --dot-a: .12; --dot-hi-1: 67,56,202; --dot-hi-2: 194,24,91;
-  /* Older names the rest of this file still uses (Task 10 rewrites it). */
+  /* Older names the rest of this file still uses. */
   --bg: var(--background); --paper: var(--background); --paper-2: var(--muted-bg); --card: var(--background);
   --ink: var(--foreground); --muted: var(--muted-foreground);
   --rule: var(--input); --primary: var(--brand); --on-primary: var(--background); --accent: var(--brand-2);
