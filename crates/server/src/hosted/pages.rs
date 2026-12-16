@@ -275,12 +275,20 @@ mod tests {
             logo: None,
             powered_by: true,
         };
-        let res = page(StatusCode::OK, look, "Sign in", "<button class=\"p\">Go</button>");
+        let res = page(
+            StatusCode::OK,
+            look,
+            "Sign in",
+            "<button class=\"p\">Go</button>",
+        );
         let body = axum::body::to_bytes(res.into_body(), 1 << 20)
             .await
             .unwrap();
         let html = String::from_utf8(body.to_vec()).unwrap();
-        assert!(html.contains("background:var(--ink);color:var(--bg)"), "{html}");
+        assert!(
+            html.contains("background:var(--ink);color:var(--bg)"),
+            "{html}"
+        );
         assert!(html.contains("prefers-color-scheme:dark"), "{html}");
         assert!(!html.contains("gradient("), "{html}");
     }

@@ -177,10 +177,10 @@ fn escape(s: &str) -> String {
 /// A small standalone page for callback problems (the SPA isn't loaded here).
 pub(crate) fn problem(status: StatusCode, message: &str, back: &str) -> Response {
     let page = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>Couldn't connect · mcp-forge</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#1f2933}}\
-         h1{{font-size:1.25rem}}a{{color:#0b7374}}</style>\
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>Couldn't connect · mcp-forge</title>{}\
          <h1>Couldn't connect</h1><p>{}</p><p><a href=\"{}\">Back to mcp-forge</a></p>",
+        crate::assets::PAGE_CSS,
         escape(message),
         escape(back)
     );

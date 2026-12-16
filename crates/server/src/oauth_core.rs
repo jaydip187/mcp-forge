@@ -227,9 +227,9 @@ pub(crate) fn escape(s: &str) -> String {
 /// For requests we can't send back to the client (unknown client or redirect URI).
 pub(crate) fn problem_page(message: &str) -> Response {
     let page = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>Can't connect · mcp-forge</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#1f2933}}\
-         h1{{font-size:1.25rem}}</style><h1>This app can't connect</h1><p>{}</p>",
+        "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>Can't connect · mcp-forge</title>{}<h1>This app can't connect</h1><p>{}</p>",
+        crate::assets::PAGE_CSS,
         escape(message)
     );
     (StatusCode::BAD_REQUEST, Html(page)).into_response()

@@ -16,11 +16,31 @@ struct Assets;
 const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
                    connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
-const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>mcp-forge</title>\
-<body style=\"font-family:system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem\">\
-<h1>The web UI isn't built</h1><p>Build it, then rebuild the binary:</p>\
-<pre>npm --prefix ui ci\nnpm --prefix ui run build\ncargo build</pre>\
-<p>The REST API (<code>/api</code>) and MCP endpoints (<code>/mcp/&lt;slug&gt;</code>) work without it.</p>";
+/// The look of the server's own small pages (no SPA loaded): the app's
+/// neutral tokens, light and dark. A macro so `concat!` can use it too.
+macro_rules! page_css {
+    () => {
+        concat!(
+            "<style>:root{--bg:#fff;--ink:#0a0b0f;--sub:#5f5f66;--line:#ececec;--muted:#f7f7f6;--brand:#4338ca}",
+            "@media (prefers-color-scheme:dark){:root{--bg:#08090a;--ink:#f5f5f4;--sub:#a1a1aa;--line:#1c1d20;--muted:#111215;--brand:#a5b4fc}}",
+            "body{font:14px/1.6 Inter,ui-sans-serif,system-ui,sans-serif;max-width:34rem;margin:14vh auto;padding:0 1.5rem;color:var(--ink);background:var(--bg)}",
+            "h1{font-size:1.6rem;font-weight:600;letter-spacing:-.015em;margin:0 0 .75rem}p{color:var(--sub)}",
+            "a{color:var(--brand);font-weight:500}code,pre{font-family:\"JetBrains Mono\",ui-monospace,monospace;font-size:12.5px}",
+            "pre{background:var(--muted);border:1px solid var(--line);border-radius:6px;padding:.75rem 1rem;overflow:auto}</style>"
+        )
+    };
+}
+
+/// Splice into a `format!` with `{}`.
+pub(crate) const PAGE_CSS: &str = page_css!();
+
+const NOT_BUILT: &str = concat!(
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>mcp-forge</title>",
+    page_css!(),
+    "<h1>The web UI isn't built</h1><p>Build it, then rebuild the binary:</p>",
+    "<pre>npm --prefix ui ci\nnpm --prefix ui run build\ncargo build</pre>",
+    "<p>The REST API (<code>/api</code>) and MCP endpoints (<code>/mcp/&lt;slug&gt;</code>) work without it.</p>"
+);
 
 pub async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
@@ -75,4 +95,32 @@ pub(crate) fn with_headers(
     );
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use axum::response::Response;
+
+    async fn html(res: Response) -> String {
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    /// The server's own small pages share the app's look in both themes.
+    #[tokio::test]
+    async fn standalone_pages_use_the_app_tokens() {
+        let pages = [
+            html(crate::oauth::problem(StatusCode::BAD_REQUEST, "nope", "/")).await,
+            html(crate::oauth_core::problem_page("nope")).await,
+            super::NOT_BUILT.to_string(),
+        ];
+        for p in pages {
+            assert!(p.contains("prefers-color-scheme:dark"), "{p}");
+            assert!(p.contains("Inter,"), "{p}");
+            assert!(!p.contains("#1f2933") && !p.contains("gradient("), "{p}");
+        }
+    }
 }
