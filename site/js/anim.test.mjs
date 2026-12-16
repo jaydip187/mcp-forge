@@ -25,3 +25,13 @@ test("pickLit lights a fixed share of distinct dots", () => {
 test("pickLit on an empty field lights nothing", () => {
   assert.deepEqual(pickLit(0, 0.03, Math.random), []);
 });
+
+test("every section background on the home page exists, and no two sections share one", async () => {
+  const { KINDS } = await import("./section-bgs.js");
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const used = [...html.matchAll(/data-bg="([a-z]+)"/g)].map((m) => m[1]);
+  assert.equal(used.length, 14);
+  assert.equal(new Set(used).size, used.length, "a background is used twice");
+  for (const k of used) assert.ok(KINDS.includes(k), `unknown background ${k}`);
+});

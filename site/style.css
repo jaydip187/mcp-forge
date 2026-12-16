@@ -492,6 +492,15 @@ main:not(.doc) .trust .say h2::before { content: none; }
 /* Steps: one bordered panel, the dot field shows around it */
 .dots { position: relative; isolation: isolate; }
 .dots > canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+
+/* Interactive section backgrounds (js/section-bgs.js): full viewport width even inside a .wrap column, behind the content. */
+.has-bg { position: relative; isolation: isolate; }
+.has-bg > canvas[data-bg] {
+  position: absolute; top: 0; bottom: 0; left: calc(50% - 50vw); width: 100vw; height: 100%;
+  z-index: -1; pointer-events: none;
+  /* allowed gradient: a mask that fades the field out at the section's top and bottom edges, not a colour */
+  mask-image: linear-gradient(to bottom, transparent, #000 72px, #000 calc(100% - 72px), transparent);
+}
 .steps { list-style: none; counter-reset: step; padding: 0; margin: 44px 0 24px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--input); background: var(--bg); }
 .steps li { counter-increment: step; padding: 26px; border-right: 1px solid var(--input); }
 .steps li:last-child { border-right: 0; }
