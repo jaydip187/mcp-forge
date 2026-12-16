@@ -1,0 +1,106 @@
+/* The docs: a top bar, a sidebar of every page, a 640px article and an
+   "On this page" list from 1200px. Built on the site's tokens (style.css). */
+
+body.docs { font-size: 15px; }
+
+/* Top bar */
+.dtop { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.dtop .brand { font-size: 16px; }
+.dtop-docs { color: var(--faint); text-decoration: none; font-size: 15px; margin-left: -6px; }
+.dsearch-open { display: flex; align-items: center; gap: 8px; height: 32px; width: 280px; margin-left: 28px; padding: 0 10px; border: 1px solid var(--input); border-radius: 6px; background: var(--bg); color: var(--faint); font: 13px var(--body); cursor: pointer; }
+.dsearch-open:hover { border-color: color-mix(in srgb, var(--ink) 25%, transparent); }
+.dsearch-open kbd, .dsearch kbd { margin-left: auto; font: 11px var(--mono); border: 1px solid var(--input); border-radius: 3px; padding: 0 4px; color: var(--faint); }
+.dtop-links { display: flex; gap: 20px; margin-left: auto; }
+.dtop-links a { color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 500; }
+.dtop-links a:hover { color: var(--muted); }
+.dside-open { display: none; }
+
+/* Three columns */
+.dlayout { display: grid; grid-template-columns: clamp(248px, 20vw, 300px) minmax(0, 1fr) 220px; align-items: start; }
+.dside { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 26px 18px 40px 28px; border-right: 1px solid var(--border); font-size: 13.5px; }
+.side-group { margin: 18px 0 6px; color: var(--faint); font-size: 12.5px; font-weight: 500; }
+.side-group:first-child { margin-top: 0; }
+.dside ul { list-style: none; margin: 0; padding: 0; }
+.dside a { position: relative; display: block; padding: 4px 0 4px 12px; color: color-mix(in srgb, var(--ink) 62%, transparent); text-decoration: none; border-left: 1px solid var(--border); }
+.dside a:hover { color: var(--ink); }
+.dside a[aria-current="page"] { color: var(--ink); font-weight: 500; border-left: 2px solid var(--brand); padding-left: 11px; }
+
+.darticle { max-width: 640px; min-width: 0; padding: 40px 48px 64px; box-sizing: content-box; }
+.darticle .crumb { margin: 0 0 10px; font-size: 13px; color: var(--faint); }
+.darticle h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; margin: 0 0 14px; max-width: none; }
+.darticle p, .darticle li { color: color-mix(in srgb, var(--ink) 82%, transparent); line-height: 1.7; }
+.darticle h2 { font-size: 21px; font-weight: 600; letter-spacing: -.015em; margin: 36px 0 10px; padding: 0; max-width: none; }
+.darticle h3 { font-size: 17px; font-weight: 600; margin: 30px 0 8px; scroll-margin-top: 72px; }
+.darticle section { padding: 0; margin: 0; border: 0; }
+.darticle .lede { font-size: 17px; color: var(--muted); }
+.darticle a { color: var(--brand); }
+.darticle code { font-size: .85em; background: var(--muted-bg); color: var(--ink); }
+.darticle pre code { font-size: inherit; background: none; color: inherit; padding: 0; }
+.darticle .code { border-radius: 8px; background: #0f1012; color: #e4e4e7; font-size: 13px; margin: 0 0 18px; }
+.darticle pre.code .copy { background: rgba(255,255,255,.1); color: #e4e4e7; border-radius: 4px; }
+.darticle pre.code .copy:hover { background: rgba(255,255,255,.18); }
+.darticle pre.code .copy.done { background: #f5f5f4; color: #0a0b0f; }
+.darticle table { font-size: 14px; }
+.darticle .shot { box-shadow: none; border-radius: 10px; border-color: var(--input); }
+.darticle .shot:hover { translate: none; box-shadow: none; }
+
+/* Landing: every page, by group */
+.dgroup h2 { font-size: 13px; font-weight: 500; color: var(--faint); margin: 30px 0 10px; }
+.dcards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dcards a { display: block; padding: 12px 14px; border: 1px solid var(--input); border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: 14.5px; }
+.dcards a:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--input)); background: var(--brand-tint); }
+
+/* Previous and next */
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 48px 0 0; }
+.pager a { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--input); border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14.5px; }
+.pager a span { color: var(--faint); font-size: 12.5px; font-weight: 400; }
+.pager a:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--input)); }
+.pager-next { text-align: right; grid-column: 2; }
+.dfoot { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--faint); }
+.dfoot p { margin: 0; color: var(--faint); }
+.dfoot a { color: var(--faint); }
+
+/* On this page */
+.otp { position: sticky; top: 56px; padding: 40px 16px; font-size: 12.5px; }
+.otp p { margin: 0 0 8px; color: var(--ink); font-weight: 500; }
+.otp ol { list-style: none; margin: 0; padding: 0; }
+.otp a { display: block; padding: 3px 0; color: var(--faint); text-decoration: none; }
+.otp a:hover, .otp a.on { color: var(--ink); }
+
+/* Search */
+.dsearch { width: min(600px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 96px)); margin: 72px auto auto; padding: 0; border: 1px solid var(--input); border-radius: 12px; background: var(--bg); color: var(--ink); box-shadow: 0 30px 60px -20px rgba(0,0,0,.35); overflow: hidden; }
+.dsearch::backdrop { background: rgba(10,11,15,.35); }
+.dsearch form { display: flex; flex-direction: column; max-height: inherit; margin: 0; }
+.dsearch-q { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--faint); }
+.dsearch-q input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 15px var(--body); }
+.dsearch ul { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.dsearch li a { display: block; padding: 10px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.dsearch li a small { display: block; color: var(--faint); font-size: 12.5px; margin-top: 1px; }
+.dsearch li a[aria-selected="true"] { background: var(--brand-tint); }
+.dsearch-empty { text-align: center; padding: 36px 24px 30px; }
+.dsearch-empty b { display: block; font-size: 15px; margin-bottom: 4px; }
+.dsearch-empty p { color: var(--muted); margin: 0 0 16px; font-size: 13.5px; }
+.chips { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.chips button { border: 1px solid var(--input); border-radius: 99px; padding: 3px 10px; font: 12.5px var(--body); background: var(--bg); color: var(--ink); cursor: pointer; }
+.chips button:hover { background: var(--muted-bg); }
+.dsearch-foot { border-top: 1px solid var(--border); padding: 9px 16px; font-size: 12px; color: var(--faint); display: flex; gap: 16px; }
+
+/* Missing docs page (404.html) */
+.sugg { display: grid; gap: 8px; margin: 6px 0 20px; padding: 0; list-style: none; }
+.sugg a { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--input); border-radius: 8px; padding: 12px 14px; color: var(--ink); text-decoration: none; }
+.sugg a small { color: var(--faint); font: 12px var(--mono); }
+.sugg a:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--input)); }
+
+@media (max-width: 1199px) { .dlayout { grid-template-columns: clamp(248px, 22vw, 300px) minmax(0, 1fr); } .otp { display: none; } }
+@media (max-width: 899px) {
+  .dlayout { grid-template-columns: minmax(0, 1fr); }
+  .dside { position: fixed; z-index: 40; top: 56px; left: 0; width: min(300px, 85vw); background: var(--bg); transform: translateX(-100%); transition: transform .2s ease; box-shadow: 0 0 40px rgba(0,0,0,.2); }
+  .dside.open { transform: none; }
+  .dside-open { display: grid; }
+  .dsearch-open { width: auto; margin-left: auto; }
+  .dsearch-open span, .dsearch-open kbd, .dtop-links { display: none; }
+  .darticle { padding: 28px 22px 48px; }
+  .dcards { grid-template-columns: 1fr; }
+}
+.nf .nf-search span { display: inline; }
+@media (prefers-reduced-motion: reduce) { .dside { transition: none; } }

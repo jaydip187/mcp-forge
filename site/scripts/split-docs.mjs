@@ -210,6 +210,16 @@ if (typeof location !== "undefined") {
 `;
 }
 
+function notFoundBody() {
+  return `
+<p>There's no docs page at <code data-missing>this address</code>. These pages have similar names:</p>
+<ul class="sugg" data-suggest>
+${ORDER.slice(0, 3).map((p) => `  <li><a href="${p.path}"><span>${esc(p.title)}</span><small>/docs/${p.path.replace(/\.html$/, "")}</small></a></li>`).join("\n")}
+</ul>
+<p class="callout">Followed a link from somewhere else? <a href="https://github.com/jaydip187/mcp-forge/issues">Tell us on GitHub</a> so we can fix it.</p>
+`;
+}
+
 function sitemap() {
   const urls = ["", "docs/", ...ORDER.map((p) => `docs/${p.path}`)];
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -233,6 +243,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     frame({ root: "", path: "index.html", title: "Guide", group: "Docs", body: landingBody(), extraHead: '\n<script src="redirect.js" type="module"></script>' }),
   );
   writeFileSync(join(docs, "redirect.js"), redirectScript());
+  // The docs' own not-found page; site/404.html sends missing /docs/ paths here.
+  writeFileSync(
+    join(docs, "404.html"),
+    frame({
+      root: "/mcp-forge/docs/", path: "404.html", title: "We couldn't find that page", group: "Docs", body: notFoundBody(),
+      extraHead: '\n<meta name="robots" content="noindex">\n<script src="/mcp-forge/docs/not-found.js" type="module"></script>',
+    }),
+  );
   writeFileSync(join(docs, "..", "sitemap.xml"), sitemap());
   console.log(`wrote ${ORDER.length} pages, the landing page, redirect.js and the sitemap`);
 }

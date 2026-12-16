@@ -7,20 +7,92 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<script>
+// A missing docs page gets the docs' own not-found page, which keeps the
+// sidebar and suggests the closest pages. "404.html?/docs/x" tries it locally.
+(function () {
+  var path = location.search.charAt(1) === "/" ? decodeURIComponent(location.search.slice(1)) : location.pathname;
+  if (/\/docs\//.test(path)) location.replace("/mcp-forge/docs/404.html?from=" + encodeURIComponent(path));
+})();
+</script>
 <link rel="icon" href="/mcp-forge/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Nunito:wght@700;800;900&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="/mcp-forge/style.css">
+<link rel="stylesheet" href="/mcp-forge/docs/docs.css">
 <script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
 </head>
 <body>
-<main class="wrap section">
-  <h1>This page doesn't exist.</h1>
-  <p class="lede">The link may be old. Everything about mcp-forge is on the home page and in the README.</p>
-  <div class="actions">
-    <a class="btn primary" href="/mcp-forge/">Go to the home page</a>
-    <a class="btn" href="https://github.com/jaydip187/mcp-forge#readme">Read the README</a>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="/mcp-forge/" aria-label="mcp-forge home">
+      <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M9 22V10l7 7 7-7v12" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      mcp-forge
+    </a>
+    <nav aria-label="Main">
+      <a href="/mcp-forge/#features">Product</a>
+      <a href="/mcp-forge/#hosted">Hosting</a>
+      <a href="/mcp-forge/docs/">Docs</a>
+      <a href="/mcp-forge/#new">Changelog</a>
+    </nav>
+    <div class="top-actions">
+      <button class="theme-toggle icon-btn" type="button" aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <a class="btn primary small" href="/mcp-forge/#install">Get started</a>
+    </div>
   </div>
+</header>
+
+<main id="main">
+  <section class="nf dots">
+    <canvas data-dots aria-hidden="true"></canvas>
+    <div class="wrap nf-grid">
+      <div data-occlude>
+        <p class="nf-tag">Error 404</p>
+        <h1 class="serif">This page doesn't exist</h1>
+        <p class="lede">The link may be old, or the page moved when the docs were reorganised. Search the docs, or start from one of these.</p>
+        <button class="dsearch-open nf-search" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>Ctrl K</kbd></button>
+        <div class="actions">
+          <a class="btn primary" href="/mcp-forge/">Go to the home page</a>
+          <a class="btn outline" href="/mcp-forge/docs/">Read the docs</a>
+        </div>
+      </div>
+      <svg class="digits" data-digits viewBox="0 0 380 170" role="img" aria-label="404"></svg>
+    </div>
+  </section>
+  <nav class="popular wrap" aria-label="Common pages">
+    <a href="/mcp-forge/docs/introduction/installation.html"><b>Installation →</b><span>Install it and run your first server.</span></a>
+    <a href="/mcp-forge/#install"><b>Install →</b><span>macOS, Linux, Windows or Docker.</span></a>
+    <a href="/mcp-forge/#new"><b>Changelog →</b><span>What changed in each release.</span></a>
+  </nav>
 </main>
+
 <script src="/mcp-forge/site.js" defer></script>
+<script type="module">
+import { mountSectionDots } from "/mcp-forge/js/section-dots.js";
+import "/mcp-forge/docs/docs.js";
+for (const el of document.querySelectorAll("canvas[data-dots]")) mountSectionDots(el);
+// "404" drawn in the dot texture: dots inside the digits are ink, a few lit.
+const svg = document.querySelector("[data-digits]");
+const NS = "http://www.w3.org/2000/svg";
+const font = { 4: ["10001", "10001", "10001", "11111", "00001", "00001", "00001"], 0: ["01110", "10001", "10011", "10101", "11001", "10001", "01110"] };
+const cell = 9.5;
+let x0 = 20;
+for (const ch of "404") {
+  for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) {
+    const on = font[ch][r][c] === "1";
+    const e = document.createElementNS(NS, "rect");
+    e.setAttribute("x", x0 + (c * 2 + sx) * cell);
+    e.setAttribute("y", 10 + (r * 2 + sy) * cell);
+    e.setAttribute("width", 6.5);
+    e.setAttribute("height", 6.5);
+    e.setAttribute("rx", 1);
+    e.setAttribute("class", on ? (Math.random() < 0.12 ? (Math.random() < 0.5 ? "lit-1" : "lit-2") : "ink") : "off");
+    svg.appendChild(e);
+  }
+  x0 += 5 * 2 * cell + 20;
+}
+</script>
 </body>
 </html>
