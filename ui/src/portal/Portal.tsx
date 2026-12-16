@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Centered, Shell } from "@/shell/Shell";
+import { StatePage } from "@/components/StatePage";
 import { client, message, SessionProvider } from "./context";
 import { siteBase } from "./client";
 import { href, parseHash, visiblePages, type Route } from "./routes";
@@ -36,8 +37,20 @@ function useRoute(): Route {
 }
 
 function Page({ route, session }: { route: Route; session: Session }) {
-  // Pages the session doesn't offer fall back to the overview; the API refuses them anyway.
-  if (route.page !== "server" && !session.pages.includes(route.page)) return <Overview />;
+  // Pages the session doesn't offer (the API refuses them anyway).
+  if (route.page !== "server" && !session.pages.includes(route.page))
+    return (
+      <StatePage
+        kind="forbidden"
+        title="This page isn't open to you"
+        description="Your role in this workspace doesn't include it. Ask an admin of the workspace if you need it."
+        actions={
+          <Button asChild>
+            <a href={href({ page: "overview" })}>Back to the overview</a>
+          </Button>
+        }
+      />
+    );
   switch (route.page) {
     case "overview":
       return <Overview />;

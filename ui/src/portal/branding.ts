@@ -47,8 +47,17 @@ export function brandStyle(b: Pick<PublicBranding, "primary_color" | "accent_col
     out["--sidebar-primary"] = b.primary_color;
     out["--primary-foreground"] = textOn(b.primary_color);
     out["--sidebar-primary-foreground"] = textOn(b.primary_color);
+    // Links, the active nav bar and focus rings take the brand too, unless
+    // it's so pale they would vanish on white.
+    if (luminance(b.primary_color) <= 0.85) {
+      out["--brand"] = b.primary_color;
+      out["--ring"] = b.primary_color;
+    }
   }
-  if (b.accent_color && HEX.test(b.accent_color)) out["--ring"] = b.accent_color;
+  if (b.accent_color && HEX.test(b.accent_color)) {
+    out["--brand-2"] = b.accent_color;
+    out["--ring"] = b.accent_color;
+  }
   return out;
 }
 

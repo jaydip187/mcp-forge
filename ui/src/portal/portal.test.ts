@@ -157,6 +157,8 @@ describe("branding", () => {
       "--sidebar-primary": "#112233",
       "--primary-foreground": "#ffffff",
       "--sidebar-primary-foreground": "#ffffff",
+      "--brand": "#112233",
+      "--brand-2": "#aabbcc",
       "--ring": "#aabbcc",
     });
     expect(brandStyle({ primary_color: null, accent_color: null })).toEqual({});
@@ -167,6 +169,15 @@ describe("branding", () => {
     expect(brandStyle({ primary_color: "#0a7c59", accent_color: null })["--primary-foreground"]).toBe("#ffffff");
     expect(brandStyle({ primary_color: "#ffd166", accent_color: null })["--primary-foreground"]).toBe("#1b1500");
     expect(brandStyle({ primary_color: "#ffffff", accent_color: null })["--sidebar-primary-foreground"]).toBe("#1b1500");
+  });
+
+  it("tints links and focus with the primary colour, unless it's too light to see", () => {
+    expect(brandStyle({ primary_color: "#0a7c59", accent_color: null })).toMatchObject({ "--brand": "#0a7c59", "--ring": "#0a7c59" });
+    const pale = brandStyle({ primary_color: "#fffbe6", accent_color: null });
+    expect(pale["--primary"]).toBe("#fffbe6");
+    expect(pale["--primary-foreground"]).toBe("#1b1500");
+    expect(pale["--brand"]).toBeUndefined();
+    expect(pale["--ring"]).toBeUndefined();
   });
 
   it("ignores anything that isn't #rrggbb", () => {
