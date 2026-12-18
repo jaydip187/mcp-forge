@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Loader2Icon } from "lucide-react";
+import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 
 import { auth, ApiError } from "@/api";
 import { AuthLayout } from "@/components/AuthLayout";
@@ -61,12 +61,18 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
           </Alert>
         )}
         <Button type="submit" size="lg" disabled={busy || !username.trim() || !password}>
-          {busy && <Loader2Icon className="animate-spin" />}
-          Sign in
+          {busy ? "Signing in..." : "Sign in"}
+          {!busy && <ArrowRightIcon aria-hidden="true" />}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          Forgot your password? On the server, run <code className="font-mono">mcp-forge user passwd &lt;name&gt;</code>.
-        </p>
+        <details className="group border-t pt-4 text-sm text-muted-foreground">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm font-medium hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            Forgot your password?
+            <ChevronDownIcon className="size-3.5 group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <p className="mt-2 text-xs leading-relaxed">
+            On the server, run <code className="font-mono">mcp-forge user passwd &lt;name&gt;</code>.
+          </p>
+        </details>
       </form>
     </AuthLayout>
   );

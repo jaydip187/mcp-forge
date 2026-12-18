@@ -1,26 +1,23 @@
-import type { ComponentType, CSSProperties } from "react";
+import type { ComponentType } from "react";
 
 export interface SourceCard {
   href: string;
   title: string;
   description: string;
   icon: ComponentType<{ className?: string }>;
-  /** One of the card tones: blue, purple, green, orange, pink, teal, indigo, red, amber. */
-  tone: "blue" | "purple" | "green" | "orange" | "pink" | "teal" | "indigo" | "red" | "amber";
 }
 
-/** The site's coloured cards, as a choice of where tools come from. */
+/** Source choices within the available panel width. */
 export function SourceCards({ cards }: { cards: SourceCard[] }) {
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
+    <ul className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
       {cards.map((c) => (
         <li key={c.href}>
           <a
             href={c.href}
-            style={{ "--tone": `var(--tone-${c.tone})` } as CSSProperties}
-            className="flex h-full gap-3 rounded-2xl border-2 border-[color-mix(in_srgb,var(--tone)_35%,transparent)] bg-[color-mix(in_srgb,var(--tone)_6%,var(--background))] p-4 text-left outline-none transition-[transform,border-color] hover:-translate-y-0.5 hover:border-(--tone) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="group flex h-full items-start gap-3 rounded-xl border border-input bg-background p-4 text-left outline-none transition-colors hover:border-brand/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--tone) text-white">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand motion-safe:transition-transform motion-safe:group-hover:scale-105">
               <c.icon className="size-4.5" />
             </span>
             <span className="min-w-0">

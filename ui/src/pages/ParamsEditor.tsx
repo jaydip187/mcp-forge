@@ -76,9 +76,9 @@ export function ParamsEditor({
           const type = schemaType(row.def.schema);
           const errors = [...(row.error ? [row.error] : []), ...serverErrors(i)];
           return (
-            <li key={row.key} className="space-y-3 p-3" aria-label={`Parameter ${row.def.name || i + 1}`}>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(8rem,1fr)_7rem_7.5rem_auto_auto]">
-                <div className="col-span-2 grid gap-1 sm:col-span-1">
+            <li key={row.key} className="@container/parameter min-w-0 space-y-3 p-3" aria-label={`Parameter ${row.def.name || i + 1}`}>
+              <div className="grid grid-cols-2 gap-2 @min-[36rem]/parameter:grid-cols-[minmax(8rem,1fr)_7rem_7.5rem_auto_auto]">
+                <div className="col-span-2 grid gap-1 @min-[36rem]/parameter:col-span-1">
                   <Label htmlFor={`${id}-name`} className="text-xs text-muted-foreground">
                     Name
                   </Label>
@@ -135,7 +135,7 @@ export function ParamsEditor({
                 </div>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-[1fr_minmax(12rem,16rem)]">
+              <div className="grid gap-2 @min-[30rem]/parameter:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)]">
                 <Input value={row.def.description ?? ""} onChange={(e) => updateDef(i, { description: e.target.value || null })} placeholder="What the agent should put here" aria-label="Description for the agent" />
                 <div className="flex items-center gap-2">
                   <Switch id={`${id}-fixed`} checked={row.fixedOn} onCheckedChange={(v) => update(i, { fixedOn: v })} />

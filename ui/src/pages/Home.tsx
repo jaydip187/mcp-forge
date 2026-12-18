@@ -58,27 +58,24 @@ export function Home() {
         {projects === null ? (
           <Skeleton className="h-40 w-full rounded-lg" />
         ) : projects.length > 0 ? (
-          <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
             {projects.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} className="min-w-0">
                 <a
                   href={href.project(p.id)}
-                  className="group flex items-center gap-4 px-4 py-3.5 outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-input bg-card outline-none transition-colors hover:border-brand/60 focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background text-sm font-semibold text-primary uppercase"
-                  >
-                    {p.name.slice(0, 1)}
-                  </span>
-                  <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate font-medium">{p.name}</span>
-                    <span className="truncate font-mono text-xs text-muted-foreground">/mcp/{p.slug}</span>
-                  </span>
-                  <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
+                  <div className="flex min-w-0 items-center gap-3 px-4 pt-4">
+                    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand">
+                      <ServerIcon className="size-4.5 motion-safe:transition-transform motion-safe:group-hover:scale-110" />
+                    </span>
+                    <span className="min-w-0 flex-1 wrap-anywhere font-semibold">{p.name}</span>
+                    <ChevronRightIcon className="size-4 shrink-0 text-brand" />
+                  </div>
+                  <span className="my-4 block truncate px-4 font-mono text-xs text-muted-foreground">/mcp/{p.slug}</span>
+                  <span className="mt-auto block border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
                     Created {new Date(p.created_at).toLocaleDateString()}
                   </span>
-                  <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                 </a>
               </li>
             ))}

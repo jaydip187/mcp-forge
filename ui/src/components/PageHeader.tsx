@@ -16,7 +16,7 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="space-y-4">
+    <header className="@container/page-heading min-w-0 space-y-4">
       {back && (
         <a
           href={back.href}
@@ -25,12 +25,12 @@ export function PageHeader({
           <ArrowLeftIcon className="size-4" /> {back.label}
         </a>
       )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <div className="min-w-0 space-y-1.5">
-          <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance break-words">{title}</h1>
+      <div className="flex flex-col gap-3 @min-[38rem]/page-heading:flex-row @min-[38rem]/page-heading:flex-wrap @min-[38rem]/page-heading:items-start @min-[38rem]/page-heading:justify-between">
+        <div className="min-w-0 space-y-1.5 @min-[38rem]/page-heading:flex-[1_1_20rem]">
+          <h1 className="text-[clamp(1.65rem,3vw,2.25rem)] leading-tight font-semibold tracking-tight text-balance wrap-anywhere">{title}</h1>
           {description && <p className="max-w-[62ch] text-sm leading-relaxed text-muted-foreground">{description}</p>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+        {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </header>

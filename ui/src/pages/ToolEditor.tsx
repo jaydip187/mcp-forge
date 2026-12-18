@@ -162,7 +162,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
       fields: ["kind.method", "kind.base_url", "kind.path_template", "kind.auth_ref", "kind.timeout_ms"],
       content: (
         <>
-          <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+          <div className="grid gap-3 @min-[32rem]/fields:grid-cols-[8rem_1fr]">
             <Field id="t-method" label="Method">
               <Select value={form.method} onValueChange={(v) => set({ method: v as HttpMethod })}>
                 <SelectTrigger id="t-method" className="w-full font-mono">
@@ -195,7 +195,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
               aria-invalid={!!err("kind.path_template")}
             />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+          <div className="grid gap-3 @min-[32rem]/fields:grid-cols-[1fr_10rem]">
             <Field id="t-auth" label="Auth" error={err("kind.auth_ref")}>
               <Select value={form.auth_ref ?? "none"} onValueChange={(v) => set({ auth_ref: v === "none" ? null : v })}>
                 <SelectTrigger id="t-auth" className="w-full">
@@ -359,7 +359,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
         )}
       </PageHeader>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid items-start gap-6 @min-[58rem]/workspace:grid-cols-[minmax(0,1fr)_minmax(18rem,32%)]">
         <form onSubmit={save} className="min-w-0 space-y-6" noValidate>
           {errorAlert}
 
@@ -392,7 +392,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
           </div>
         </form>
 
-        <aside className="lg:sticky lg:top-20">
+        <aside className="min-w-0 @min-[58rem]/workspace:sticky @min-[58rem]/workspace:top-20">
           <TestConsole projectId={projectId} toolId={saved.id} version={saved.updated_at} dirty={dirty} />
         </aside>
       </div>

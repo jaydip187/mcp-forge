@@ -17,15 +17,15 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center rounded-lg border bg-sidebar px-6 py-12 text-center", className)}>
+    <div className={cn("flex flex-col items-center rounded-xl border border-input bg-card px-6 py-12 text-center", className)}>
       {Icon && (
-        <span className="mb-4 grid size-10 place-items-center rounded-lg bg-background text-foreground ring-1 ring-input">
+        <span className="mb-4 grid size-10 place-items-center rounded-lg bg-brand-tint text-brand ring-1 ring-input">
           <Icon className="size-5" />
         </span>
       )}
       <p className="font-medium text-balance">{title}</p>
       {description && <p className="mt-1.5 max-w-md text-sm leading-relaxed text-pretty text-muted-foreground">{description}</p>}
-      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+      {children && <div className="mt-5 flex w-full min-w-0 flex-wrap justify-center gap-2">{children}</div>}
     </div>
   );
 }

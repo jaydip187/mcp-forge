@@ -160,7 +160,7 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
       fields: ["kind.connection_id", "kind.operation", "kind.target", "kind.body"],
       content: (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 @min-[32rem]/fields:grid-cols-2">
             <Field id="n-conn" label="Database" error={err("kind.connection_id")}>
               <Select value={form.connection_id || "none"} onValueChange={(v) => set({ connection_id: v === "none" ? "" : v, operation: exploration ? form.operation : "" })}>
                 <SelectTrigger id="n-conn" className="w-full" aria-invalid={!!err("kind.connection_id")}>
@@ -278,7 +278,7 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
                   <div className="grid gap-3">
                     {form.params.map((p, i) => (
                       <div key={i} className="grid gap-2 rounded-md border p-3">
-                        <div className="grid gap-2 sm:grid-cols-[1fr_8rem_auto_auto] sm:items-end">
+                        <div className="grid gap-2 @min-[32rem]/fields:grid-cols-[1fr_8rem_auto_auto] @min-[32rem]/fields:items-end">
                           <Field id={`np-name-${i}`} label="Name">
                             <Input id={`np-name-${i}`} value={p.name} onChange={(e) => setParam(i, { name: e.target.value })} className="font-mono" />
                           </Field>
@@ -418,7 +418,7 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
     <div className="space-y-6">
       <PageHeader back={{ href: href.project(projectId), label: "Tools" }} title={<span className="font-mono">{saved.name}</span>} description={description} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid items-start gap-6 @min-[58rem]/workspace:grid-cols-[minmax(0,1fr)_minmax(18rem,32%)]">
         <form onSubmit={save} className="min-w-0 space-y-6" noValidate>
           {banner}
 
@@ -451,7 +451,7 @@ export function NosqlToolEditor({ projectId, tool }: { projectId: string; tool: 
           </div>
         </form>
 
-        <aside className="lg:sticky lg:top-20">
+        <aside className="min-w-0 @min-[58rem]/workspace:sticky @min-[58rem]/workspace:top-20">
           <TestConsole projectId={projectId} toolId={saved.id} version={saved.updated_at} dirty={dirty} />
         </aside>
       </div>

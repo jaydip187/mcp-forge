@@ -7,8 +7,7 @@
 <meta name="description" content="mcp-forge is a self-hosted, open-source server that turns HTTP and GraphQL APIs (OpenAPI, Swagger, Postman) and SQL and NoSQL databases (PostgreSQL, MySQL, SQLite, MongoDB, Redis and more) into curated MCP tools for Claude and other AI agents. One binary, web UI, read-only by default.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/">
 <meta name="robots" content="index, follow">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 
 <meta property="og:type" content="website">
@@ -85,7 +84,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="style.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<link rel="stylesheet" href="cards.css">
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -118,25 +118,65 @@
 
 <main id="main">
 
-<section class="hero">
-  <svg class="flow" data-flow aria-hidden="true"></svg>
+<section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <p class="pill"><span class="live" aria-hidden="true"></span>Open source <a class="pill-tag" href="#new">v0.4.2 ›</a></p>
-      <h1 class="serif">Your APIs and databases. <span>Agent-ready.</span></h1>
-      <p class="lede">mcp-forge turns <b>HTTP and GraphQL endpoints</b>, <b>SQL queries</b> and <b>NoSQL operations</b> into curated
-      <abbr title="Model Context Protocol">MCP</abbr> tools. You decide which tools exist, what they are called, and exactly what comes back.</p>
+    <div>
+      <h1 id="hero-title">Give your agent<br><span>the right tools.</span></h1>
+      <p class="lede">Turn your APIs and databases into MCP tools. You choose the request, the fields your agent sees, and where the server runs.</p>
       <div class="actions">
-        <a class="btn primary" href="#install">Install mcp-forge ›</a>
-        <a class="btn outline" href="docs/">Read the guide</a>
+        <a class="btn primary" href="#install">Install mcp-forge &darr;</a>
+        <a class="hero-link" href="#tool-call">Explore a tool call &rarr;</a>
       </div>
-      <p class="clients">Works with <strong>Claude Code</strong>, <strong>Claude Desktop</strong>, <strong>claude.ai</strong> and any MCP client.</p>
-      <p class="fine">One binary with a web UI. macOS, Linux and Windows. MIT or Apache-2.0. No telemetry.</p>
     </div>
-    <figure class="hero-shot">
-      <img src="img/app-tools.png" width="1600" height="1000" alt="The mcp-forge web UI: a project's tools with their methods, the filter and the search box." decoding="async" fetchpriority="high">
+    <figure class="tool-diagram" role="img" aria-label="mcp-forge connects your data source to an AI agent.">
+      <div class="tool-stack" aria-hidden="true">
+        <div class="plate source-layer"><span data-source-name>GitHub API</span></div>
+        <div class="plate forge-layer"><span>mcp-forge</span></div>
+        <div class="plate agent-layer"><span>AI agent</span></div>
+      </div>
     </figure>
   </div>
+  <section class="wrap tool-call" id="tool-call" aria-labelledby="call-title" data-forge>
+    <div class="call-head">
+      <h2 id="call-title">Inside a tool call</h2>
+      <div class="call-switch" role="group" aria-label="Example source">
+        <button type="button" data-show="http" aria-controls="call-http" aria-pressed="true">HTTP</button>
+        <button type="button" data-show="sql" aria-controls="call-sql" aria-pressed="false">SQL</button>
+        <button type="button" data-show="nosql" aria-controls="call-nosql" aria-pressed="false">NoSQL</button>
+      </div>
+    </div>
+    <div id="call-http" data-example="http" data-source="GitHub API" role="group" aria-label="HTTP example">
+      <dl class="call-steps">
+        <div><dt>Source request</dt><dd><pre><code>GET /repos/rust-lang/rust</code></pre></dd></div>
+        <div><dt>Agent calls</dt><dd><pre><code>get_repo("rust-lang", "rust")</code></pre></dd></div>
+        <div><dt>Example response</dt><dd><pre><code>{"name": "rust-lang/rust",
+ "language": "Rust"}</code></pre></dd></div>
+      </dl>
+      <a class="call-guide" href="docs/sources/example-github-tool.html">Build the GitHub example &rarr;</a>
+    </div>
+    <div id="call-sql" data-example="sql" data-source="PostgreSQL" role="group" aria-label="SQL example" hidden>
+      <dl class="call-steps">
+        <div><dt>Source request</dt><dd><pre><code>SELECT id, status FROM orders
+WHERE id = :id</code></pre></dd></div>
+        <div><dt>Agent calls</dt><dd><pre><code>order_status(1042)</code></pre></dd></div>
+        <div><dt>Example response</dt><dd><pre><code>{"columns": ["id", "status"],
+ "rows": [[1042, "shipped"]],
+ "truncated": false}</code></pre></dd></div>
+      </dl>
+      <a class="call-guide" href="docs/sources/sql.html">Explore SQL tools &rarr;</a>
+    </div>
+    <div id="call-nosql" data-example="nosql" data-source="MongoDB" role="group" aria-label="NoSQL example" hidden>
+      <dl class="call-steps">
+        <div><dt>Source request</dt><dd><pre><code>find on orders
+{"filter": {"customer": "C42"}}</code></pre></dd></div>
+        <div><dt>Agent calls</dt><dd><pre><code>orders_for("C42")</code></pre></dd></div>
+        <div><dt>Example response</dt><dd><pre><code>{"documents": [
+  {"customer": "C42", "status": "shipped"}
+], "truncated": false}</code></pre></dd></div>
+      </dl>
+      <a class="call-guide" href="docs/sources/nosql.html">Explore NoSQL tools &rarr;</a>
+    </div>
+  </section>
 </section>
 
 <section class="logos has-bg" aria-labelledby="works-with">
@@ -225,121 +265,60 @@
       </ol>
     </figure>
   </div>
-  <ul class="usecases" data-reveal>
-    <li class="usecase">
-      <p class="card-tag">Support</p>
-      <h3>“What did this customer order?”</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="A chat bubble asks what a customer ordered; a small table answers with the email masked.">
-  <rect x="18" y="20" width="118" height="44" rx="14" fill="var(--il-soft)"/>
-  <path d="M40 64l-6 14 18-14z" fill="var(--il-soft)"/>
-  <rect x="30" y="33" width="78" height="6" rx="3" fill="var(--il-ink)" opacity=".7"/>
-  <rect x="30" y="45" width="56" height="6" rx="3" fill="var(--il-ink)" opacity=".4"/>
-  <rect x="96" y="70" width="128" height="74" rx="12" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="96" y="70" width="128" height="20" rx="12" fill="var(--il-a)"/>
-  <rect x="96" y="82" width="128" height="8" fill="var(--il-a)"/>
-  <rect x="108" y="77" width="30" height="6" rx="3" fill="#fff" opacity=".9"/>
-  <rect x="150" y="77" width="40" height="6" rx="3" fill="#fff" opacity=".9"/>
-  <rect x="108" y="100" width="22" height="6" rx="3" fill="var(--il-ink)" opacity=".6"/>
-  <text x="150" y="107" font-family="monospace" font-size="10" fill="var(--il-b)">&#9679;&#9679;&#9679;@&#9679;&#9679;</text>
-  <rect x="108" y="118" width="22" height="6" rx="3" fill="var(--il-ink)" opacity=".6"/>
-  <text x="150" y="125" font-family="monospace" font-size="10" fill="var(--il-b)">&#9679;&#9679;&#9679;@&#9679;&#9679;</text>
-  <circle cx="210" cy="40" r="18" fill="var(--il-c)"/>
-  <path d="M202 40l6 6 11-12" fill="none" stroke="#1b1500" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg></div>
-      <p>Publish one read-only query with a typed customer id. Emails stay masked, results stay under the row limit, and the agent never sees a table you didn't allow.</p>
-    </li>
-    <li class="usecase">
-      <p class="card-tag">Platform teams</p>
-      <h3>Internal APIs, with a person in the loop</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="An API spec with a few operations ticked and one held for a person to approve.">
-  <rect x="24" y="16" width="120" height="128" rx="12" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="38" y="30" width="60" height="8" rx="4" fill="var(--il-ink)" opacity=".7"/>
-  <g font-family="monospace" font-size="9" font-weight="700">
-    <rect x="38" y="50" width="26" height="14" rx="4" fill="var(--il-a)"/><text x="42" y="60" fill="#fff">GET</text>
-    <rect x="70" y="54" width="44" height="6" rx="3" fill="var(--il-ink)" opacity=".45"/>
-    <rect x="38" y="74" width="26" height="14" rx="4" fill="var(--il-a)"/><text x="42" y="84" fill="#fff">GET</text>
-    <rect x="70" y="78" width="36" height="6" rx="3" fill="var(--il-ink)" opacity=".45"/>
-    <rect x="38" y="98" width="30" height="14" rx="4" fill="var(--il-b)"/><text x="41" y="108" fill="#fff">DEL</text>
-    <rect x="74" y="102" width="40" height="6" rx="3" fill="var(--il-ink)" opacity=".45"/>
-  </g>
-  <path d="M122 54l4 4 8-9M122 78l4 4 8-9" fill="none" stroke="var(--il-ok)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M144 105h22" stroke="var(--il-line)" stroke-width="2" stroke-dasharray="4 4"/>
-  <circle cx="190" cy="78" r="16" fill="var(--il-c)"/>
-  <path d="M164 140c0-16 12-28 26-28s26 12 26 28z" fill="var(--il-soft)"/>
-  <rect x="168" y="96" width="44" height="18" rx="9" fill="var(--il-ok)"/>
-  <path d="M182 105l4 4 8-8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg></div>
-      <p>Import the spec, keep the twenty operations that matter, and require approval on anything that changes data. Each client gets its own access key.</p>
-    </li>
-    <li class="usecase">
-      <p class="card-tag">Data and analytics</p>
-      <h3>Let agents explore, not wander</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="A database with a magnifying glass over it and a small bar chart beside it.">
-  <ellipse cx="78" cy="38" rx="48" ry="14" fill="var(--il-a)"/>
-  <path d="M30 38v76c0 8 21 14 48 14s48-6 48-14V38c0 8-21 14-48 14S30 46 30 38z" fill="var(--il-soft)"/>
-  <path d="M30 64c0 8 21 14 48 14s48-6 48-14M30 90c0 8 21 14 48 14s48-6 48-14" fill="none" stroke="var(--il-line)" stroke-width="2"/>
-  <circle cx="112" cy="96" r="24" fill="var(--il-card)" fill-opacity=".85" stroke="var(--il-b)" stroke-width="6"/>
-  <path d="M130 114l20 20" stroke="var(--il-b)" stroke-width="8" stroke-linecap="round"/>
-  <rect x="164" y="98" width="14" height="42" rx="4" fill="var(--il-a)"/>
-  <rect x="184" y="76" width="14" height="64" rx="4" fill="var(--il-c)"/>
-  <rect x="204" y="58" width="14" height="82" rx="4" fill="var(--il-b)"/>
-  <path d="M160 142h64" stroke="var(--il-line)" stroke-width="2" stroke-linecap="round"/>
-</svg></div>
-      <p>Turn on list, describe and run-SQL for a warehouse, limited to the tables you name. Every statement is parsed first and runs read-only with a time limit.</p>
-    </li>
-    <li class="usecase">
-      <p class="card-tag">Hosted · SaaS products</p>
-      <h3>Give every customer an MCP server</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="One template fans out to three customer workspaces, each with its own lock.">
-  <rect x="88" y="14" width="64" height="38" rx="10" fill="var(--il-a)"/>
-  <rect x="100" y="25" width="40" height="6" rx="3" fill="#fff" opacity=".9"/>
-  <rect x="100" y="36" width="26" height="6" rx="3" fill="#fff" opacity=".6"/>
-  <path d="M120 52v18M120 70H44v18M120 70h76v18M120 70v18" fill="none" stroke="var(--il-line)" stroke-width="2" stroke-dasharray="4 4"/>
-  <rect x="14" y="88" width="60" height="52" rx="10" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="90" y="88" width="60" height="52" rx="10" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="166" y="88" width="60" height="52" rx="10" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="14" y="88" width="8" height="52" rx="4" fill="var(--il-a)"/><rect x="90" y="88" width="8" height="52" rx="4" fill="var(--il-b)"/><rect x="166" y="88" width="8" height="52" rx="4" fill="var(--il-c)"/>
-  <rect x="30" y="100" width="34" height="6" rx="3" fill="var(--il-ink)" opacity=".6"/><rect x="106" y="100" width="34" height="6" rx="3" fill="var(--il-ink)" opacity=".6"/><rect x="182" y="100" width="34" height="6" rx="3" fill="var(--il-ink)" opacity=".6"/>
-  <g fill="none" stroke="var(--il-ink)" stroke-width="2.5" stroke-linecap="round"><path d="M42 124v-5a5 5 0 0 1 10 0v5M118 124v-5a5 5 0 0 1 10 0v5M194 124v-5a5 5 0 0 1 10 0v5"/></g>
-  <rect x="38" y="122" width="18" height="12" rx="3" fill="var(--il-ok)"/><rect x="114" y="122" width="18" height="12" rx="3" fill="var(--il-ok)"/><rect x="190" y="122" width="18" height="12" rx="3" fill="var(--il-ok)"/>
-</svg></div>
-      <p>Publish your API as a template once. Each customer gets their own copy with their own API key, people and call log, and new versions reach a few canary customers before everyone.</p>
-    </li>
-    <li class="usecase">
-      <p class="card-tag">Hosted · many teams</p>
-      <h3>One service for the whole company</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="People sign in once and each team sees only its own servers, under a shared policy.">
-  <rect x="20" y="18" width="200" height="30" rx="10" fill="var(--il-soft)"/>
-  <rect x="34" y="29" width="70" height="8" rx="4" fill="var(--il-ink)" opacity=".7"/>
-  <rect x="164" y="27" width="44" height="12" rx="6" fill="var(--il-a)"/>
-  <circle cx="54" cy="86" r="14" fill="var(--il-a)"/><path d="M32 128c0-14 10-24 22-24s22 10 22 24z" fill="var(--il-a)" opacity=".55"/>
-  <circle cx="120" cy="86" r="14" fill="var(--il-b)"/><path d="M98 128c0-14 10-24 22-24s22 10 22 24z" fill="var(--il-b)" opacity=".55"/>
-  <circle cx="186" cy="86" r="14" fill="var(--il-c)"/><path d="M164 128c0-14 10-24 22-24s22 10 22 24z" fill="var(--il-c)" opacity=".55"/>
-  <path d="M87 70v64M153 70v64" stroke="var(--il-line)" stroke-width="2" stroke-dasharray="4 4"/>
-  <rect x="20" y="138" width="200" height="8" rx="4" fill="var(--il-line)"/>
-</svg></div>
-      <p>Each team is a tenant: people sign in with your company's identity provider, admins build their own servers, and your policy decides which hosts they reach and how fast.</p>
-    </li>
-    <li class="usecase">
-      <p class="card-tag">Hosted · your brand</p>
-      <h3>Your name on the sign-in page</h3>
-      <div class="usecase-frame"><svg viewBox="0 0 240 160" role="img" aria-label="A consent page with a custom logo and colour on its own domain, and an Allow button.">
-  <rect x="34" y="14" width="172" height="132" rx="12" fill="var(--il-card)" stroke="var(--il-line)" stroke-width="2"/>
-  <rect x="34" y="14" width="172" height="20" rx="12" fill="var(--il-soft)"/><rect x="34" y="26" width="172" height="8" fill="var(--il-soft)"/>
-  <text x="48" y="28" font-family="monospace" font-size="9" fill="var(--il-ink)" opacity=".75">mcp.acme.com</text>
-  <rect x="50" y="46" width="36" height="16" rx="4" fill="var(--il-ok)"/>
-  <rect x="92" y="51" width="44" height="6" rx="3" fill="var(--il-ink)" opacity=".4"/>
-  <rect x="50" y="72" width="90" height="9" rx="4" fill="var(--il-ink)" opacity=".75"/>
-  <rect x="50" y="88" width="130" height="6" rx="3" fill="var(--il-ink)" opacity=".35"/>
-  <rect x="50" y="100" width="104" height="6" rx="3" fill="var(--il-ink)" opacity=".35"/>
-  <rect x="50" y="118" width="40" height="16" rx="5" fill="var(--il-ok)"/>
-  <rect x="96" y="118" width="40" height="16" rx="5" fill="none" stroke="var(--il-line)" stroke-width="2"/>
-  <circle cx="196" cy="24" r="16" fill="var(--il-c)"/>
-  <path d="M188 24l6 6 11-12" fill="none" stroke="#1b1500" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg></div>
-      <p>Tenants serve MCP, the portal and the consent page on their own verified domain, with their own name, colours and logo. Claude connects with OAuth; nobody pastes a key.</p>
-    </li>
-  </ul>
+  <div class="story-cards" id="use-case-cards">
+    <article class="story-receipt" style="--width:7">
+      <div class="story-art"><div class="story-slip"><small>ORDER RECEIPT</small><strong>#1042</strong><hr><div>Customer <b>42</b></div><div>Status <b>Shipped</b></div><div>Total <b>$59.90</b></div></div></div>
+      <div class="story-body">
+        <h3>Look up a customer’s latest order</h3>
+        <p>Give Support a read-only query with a typed customer ID. The answer includes the order, its status, and its total.</p>
+        <a href="docs/sources/sql.html">Build an order lookup →</a>
+      </div>
+    </article>
+    <article class="story-gate" style="--width:5">
+      <div class="story-art"><div class="story-routes"><span>GET</span><b>Look up issue</b><span>POST</span><b>Create issue <em>Review first</em></b></div></div>
+      <div class="story-body">
+        <h3>Review writes to an internal API</h3>
+        <p>Choose which operations to import, then require a person’s approval for calls that change data.</p>
+        <a href="docs/operating/approvals.html">Set up approvals →</a>
+      </div>
+    </article>
+    <article class="story-schema" style="--width:5">
+      <div class="story-art"><pre>warehouse
+├── orders
+│   └── customer_id
+└── products
+    └── sku</pre></div>
+      <div class="story-body">
+        <h3>Let analysts explore selected tables</h3>
+        <p>Give an agent list, describe, and read-only query tools for the tables you allow.</p>
+        <a href="docs/sources/let-agents-explore-a-database.html">Limit database exploration →</a>
+      </div>
+    </article>
+    <article class="story-template" style="--width:7">
+      <div class="story-art"><div class="story-fan"><b>Support API template</b><div><span>Acme instance</span><span>Globex instance</span></div></div></div>
+      <div class="story-body">
+        <h3>Give each customer a server</h3>
+        <p>Publish your API as a template. Each customer gets an instance with its own people, credentials, and call log.</p>
+        <a href="docs/hosted/templates.html">Publish a template →</a>
+      </div>
+    </article>
+    <article class="story-directory" style="--width:6">
+      <div class="story-art"><ul class="story-directory-list"><li><i>S</i> Support <small>Ticket lookup</small></li><li><i>F</i> Finance <small>Invoice search</small></li></ul></div>
+      <div class="story-body">
+        <h3>Run several teams on one service</h3>
+        <p>Give Support and Finance separate workspaces. Their admins build servers within the policies you set.</p>
+        <a href="docs/hosted/tenants.html">Create team workspaces →</a>
+      </div>
+    </article>
+    <article class="story-address" style="--width:6">
+      <div class="story-art"><div class="story-browser"><small>mcp.acme.com</small><strong>Acme Support</strong><span>Connect your account</span></div></div>
+      <div class="story-body">
+        <h3>Bring customers to your sign-in page</h3>
+        <p>Host the portal and consent page on a verified domain. Customers see your name when they connect their agent.</p>
+        <a href="docs/hosted/domains-and-branding.html">Configure a branded domain →</a>
+      </div>
+    </article>
+  </div>
 </section>
 
 <section class="band has-bg" aria-labelledby="curate">
@@ -632,17 +611,83 @@
   <canvas data-bg="plus" aria-hidden="true"></canvas>
   <p class="kicker">Feature packed</p>
   <h2 id="packed">Packed for production. <span>Everything between your systems and an agent.</span></h2>
-  <ul class="cards grid" data-reveal>
-    <li class="card tone-blue"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11"/><circle cx="5" cy="18" r="1.5"/></svg></span><h3>Guided setup</h3><p>Every form opens one step at a time, and Next checks the step with the server.</p><p class="arrow">→ Mistakes caught where you make them</p></li>
-    <li class="card tone-purple"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10l3 2-3 2M12 15h5"/></svg></span><h3>Test console</h3><p>Run a tool with sample arguments and see exactly what an agent will get back.</p><p class="arrow">→ Try it before any agent does</p></li>
-    <li class="card tone-green"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg></span><h3>Response shaping</h3><p>A jq expression trims each answer; null stripping and a size cap are set per project.</p><p class="arrow">→ Fewer tokens, clearer answers</p></li>
-    <li class="card tone-orange"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M10 6.5h3.5a2 2 0 0 1 2 2V14"/></svg></span><h3>Chained tools</h3><p>Several tools in order with jq between steps, offered to agents as one tool.</p><p class="arrow">→ One call, one answer</p></li>
-    <li class="card tone-pink"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H18v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20"/><path d="M8 8h6M8 12h4"/></svg></span><h3>Resources and prompts</h3><p>Documents and database schemas to read, prompt templates that become slash commands.</p><p class="arrow">→ Context, not just tools</p></li>
-    <li class="card tone-teal"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6 .6-4.5 4 1.3 6L12 16.3 6.6 19.2l1.3-6-4.5-4 6-.6z"/></svg></span><h3>Description quality</h3><p>A score per tool with a hint for each weak spot, and optional wording from Claude.</p><p class="arrow">→ Agents pick the right tool</p></li>
-    <li class="card tone-indigo"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><h3>Approvals</h3><p>Calls that change things wait for a person, in the client or on the Approvals page.</p><p class="arrow">→ Nothing happens unseen</p></li>
-    <li class="card tone-red"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><h3>Call log</h3><p>Every call with redacted arguments, timing, client and errors, plus a summary chart.</p><p class="arrow">→ See what agents actually do</p></li>
-    <li class="card tone-amber"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg></span><h3>Access keys</h3><p>Per-project keys, limited to some tools, with expiry. App sign-in for claude.ai connectors.</p><p class="arrow">→ Each client on its own key</p></li>
-  </ul>
+  <div class="story-cards" id="feature-cards">
+    <article class="story-wizard" style="--width:7">
+      <div class="story-art"><div class="story-field"><span>Tool name</span><code>get_repo</code><em>This name is already in use.</em></div></div>
+      <div class="story-body">
+        <h3>Catch setup errors as you go</h3>
+        <p>The editor checks each step with the server. A duplicate tool name takes you straight to the field to fix.</p>
+        <a href="docs/introduction/working-in-the-web-ui.html">See the setup flow →</a>
+      </div>
+    </article>
+    <article class="story-console" style="--width:5">
+      <div class="story-art"><img loading="lazy" decoding="async" src="docs/img/test-console.png" alt="GitHub tool test console showing sample inputs and a shaped response."></div>
+      <div class="story-body">
+        <h3>Try a tool with sample arguments</h3>
+        <p>Run a lookup in the test console to inspect the response an agent will receive.</p>
+        <a href="docs/sources/example-github-tool.html">Test a GitHub lookup →</a>
+      </div>
+    </article>
+    <article class="story-shape" style="--width:4">
+      <div class="story-art"><pre>{
+  <b>"name"</b>: "rust-lang/rust",
+  <b>"language"</b>: "Rust"
+}</pre></div>
+      <div class="story-body">
+        <h3>Choose the fields your agent sees</h3>
+        <p>Trim a GitHub repository response to the name and language your agent needs.</p>
+        <a href="docs/sources/example-github-tool.html#shape-the-response">Shape a response →</a>
+      </div>
+    </article>
+    <article class="story-chain" style="--width:4">
+      <div class="story-art"><ol><li>get_user</li><li>list_repos</li><li>user summary</li></ol></div>
+      <div class="story-body">
+        <h3>Combine two lookups in one tool</h3>
+        <p>Fetch a GitHub user and pass their login to a repository search. The agent gets one summary.</p>
+        <a href="docs/building-tools/chained-tools.html">Build a chain →</a>
+      </div>
+    </article>
+    <article class="story-prompt" style="--width:4">
+      <div class="story-art"><blockquote>“Summarize the repositories for <mark>{{login}}</mark>.”</blockquote></div>
+      <div class="story-body">
+        <h3>Share a runbook and a reusable prompt</h3>
+        <p>Publish project instructions as resources. Add prompt arguments when the same task needs different inputs.</p>
+        <a href="docs/building-tools/resources-and-prompts.html">Add project context →</a>
+      </div>
+    </article>
+    <article class="story-edit" style="--width:5">
+      <div class="story-art"><div class="story-revision"><small>Tool name</small><del>get</del><ins>get_customer_order</ins></div></div>
+      <div class="story-body">
+        <h3>Make tool names easier to choose</h3>
+        <p>The Quality tab flags vague names and missing argument descriptions. Start with the weakest tool.</p>
+        <a href="docs/building-tools/description-quality.html">Review descriptions →</a>
+      </div>
+    </article>
+    <article class="story-approval" style="--width:7">
+      <div class="story-art"><div class="story-decision"><small>Awaiting review</small><strong>Create GitHub issue?</strong><code>repo: acme/support</code><hr><span>Reviewer decision pending</span></div></div>
+      <div class="story-body">
+        <h3>Decide whether a call should run</h3>
+        <p>Review the proposed change in the client or on the Approvals page. The caller receives your decision.</p>
+        <a href="docs/operating/approvals.html">Review a request →</a>
+      </div>
+    </article>
+    <article class="story-log" style="--width:6">
+      <div class="story-art"><table><caption>Example call history</caption><thead><tr><th>Tool</th><th>Result</th><th>Time</th></tr></thead><tbody><tr><td>get_repo</td><td>OK</td><td>81 ms</td></tr><tr><td>get_issue</td><td>Error</td><td>54 ms</td></tr></tbody></table></div>
+      <div class="story-body">
+        <h3>Trace a failed call</h3>
+        <p>Find the caller, timing, and error in the Calls tab. Sensitive arguments appear redacted.</p>
+        <a href="docs/operating/call-log-and-audit.html">Inspect call history →</a>
+      </div>
+    </article>
+    <article class="story-pass" style="--width:6">
+      <div class="story-art"><div class="story-pass-face"><small>PROJECT ACCESS</small><strong>Support client</strong><code>recent_orders</code><hr><span>Expires 31 Dec</span></div></div>
+      <div class="story-body">
+        <h3>Issue a key for just the lookup</h3>
+        <p>Restrict a client’s key to selected project tools and give it an expiry. Revoke it when access ends.</p>
+        <a href="docs/introduction/connect-clients.html#access-keys">Scope an access key →</a>
+      </div>
+    </article>
+  </div>
   <p class="kicker more">Packed with more</p>
   <ul class="tags">
     <li>OAuth2 with PKCE</li><li>keyring secrets</li><li>stdio and streamable HTTP</li><li>live tool updates</li><li>tools.yaml export</li><li>spec re-import</li><li>dry_run on writes</li><li>audit log</li><li>column masks</li><li>table allowlists</li><li>read-only projects</li><li>tag and path filters</li><li>accounts and roles</li><li>Docker image</li>
@@ -780,20 +825,104 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
     </figcaption>
   </figure>
   </div>
-  <ul class="cards grid" data-reveal>
-    <li class="card tone-blue"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><h3>Tenants, kept apart</h3><p>Each team gets its own projects, sealed secrets, access keys and call log, separated by Postgres row-level security.</p><p class="arrow"><a href="docs/hosted/tenants.html">→ Many teams, one service</a></p></li>
-    <li class="card tone-red"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8h14M7 14h10"/><circle cx="12" cy="3" r="1"/></svg></span><h3>A policy per tenant</h3><p>Which hosts tools may reach, which capabilities a tenant has, and its rate, concurrency, timeout and response-size limits.</p><p class="arrow"><a href="docs/hosted/tenants.html">→ You set the bounds</a></p></li>
-    <li class="card tone-purple"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17 15l2 2 3-4"/></svg></span><h3>Templates and staged rollouts</h3><p>Define a server once with variables and secret slots, give every tenant a copy, and send new versions to canary tenants first.</p><p class="arrow"><a href="docs/hosted/templates.html">→ Ship a change to everyone safely</a></p></li>
-    <li class="card tone-green"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg></span><h3>Sign-in and OAuth</h3><p>People sign in through your OIDC provider or a one-time link from your app, and approve Claude on a branded consent page.</p><p class="arrow"><a href="docs/hosted/sign-in.html">→ Every call has a person</a></p></li>
-    <li class="card tone-indigo"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0"/><path d="M12 14v2"/></svg></span><h3>Your own authorization server</h3><p>MCP clients can bring access tokens from the identity provider you already run; the built-in server keeps working alongside.</p><p class="arrow"><a href="docs/hosted/passing-the-person-upstream.html">→ No second login</a></p></li>
-    <li class="card tone-orange"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12h6"/></svg></span><h3>Identity upstream</h3><p>Tools pass the person to your APIs: a signed assertion, their own connected account, or an RFC 8693 token exchange.</p><p class="arrow"><a href="docs/hosted/passing-the-person-upstream.html">→ APIs see who is asking</a></p></li>
-    <li class="card tone-teal"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 14h8"/></svg></span><h3>Portal and self-service</h3><p>Each tenant's people connect apps; admins manage members, secrets, keys and tools, and can build their own servers within your policy.</p><p class="arrow"><a href="docs/hosted/portal.html">→ Self-service without losing control</a></p></li>
-    <li class="card tone-pink"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><h3>Custom domains</h3><p>Tenants serve MCP, the portal and sign-in on their own host name, verified by a DNS TXT record and rechecked hourly.</p><p class="arrow"><a href="docs/hosted/domains-and-branding.html">→ mcp.acme.com, not yours</a></p></li>
-    <li class="card tone-amber"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5S14 15 15 15h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/></svg></span><h3>Branding</h3><p>A product name, two colours and a logo on the portal, sign-in and consent pages, with button text kept readable on any colour.</p><p class="arrow"><a href="docs/hosted/domains-and-branding.html">→ Your product, their brand</a></p></li>
-    <li class="card tone-indigo"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V8M10 18V4M16 18v-6M22 18H2"/></svg></span><h3>Usage, webhooks and audit</h3><p>Hourly usage per tenant and tool for billing, signed webhooks, and an audit log of every change that never records values.</p><p class="arrow"><a href="docs/hosted/running-hosted-mode.html">→ Bill it and answer for it</a></p></li>
-    <li class="card tone-green"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v4H4zM4 13h16v4H4z"/><circle cx="7" cy="9" r=".5"/><circle cx="7" cy="15" r=".5"/></svg></span><h3>Several nodes, observed</h3><p>API and worker roles sharing Postgres and Redis, a Helm chart, Prometheus metrics and OpenTelemetry traces.</p><p class="arrow"><a href="docs/hosted/running-hosted-mode.html">→ Scale out when you need to</a></p></li>
-    <li class="card tone-red"><span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><h3>Keys you control</h3><p>Workspace keys wrapped by AWS KMS, Vault Transit, Google Cloud KMS or Azure Key Vault, with rotation and 7-day secret history.</p><p class="arrow"><a href="docs/hosted/running-hosted-mode.html">→ Secrets stay sealed</a></p></li>
-  </ul>
+  <div class="story-cards" id="hosting-cards">
+    <article class="story-vaults" style="--width:6">
+      <div class="story-art"><div class="story-vault-row"><div><b>Acme</b><small>Projects · Secrets</small></div><div><b>Globex</b><small>Projects · Secrets</small></div></div></div>
+      <div class="story-body">
+        <h3>Keep each team’s data in its workspace</h3>
+        <p>PostgreSQL row-level security separates projects, members, secrets, and call history by tenant.</p>
+        <a href="docs/hosted/tenants.html">Explore tenant isolation →</a>
+      </div>
+    </article>
+    <article class="story-policy" style="--width:6">
+      <div class="story-art"><dl><div><dt>Hosts</dt><dd>*.acme.com</dd></div><div><dt>HTTP tools</dt><dd>Enabled</dd></div><div><dt>Database connections</dt><dd>Disabled</dd></div></dl></div>
+      <div class="story-body">
+        <h3>Set limits for each tenant</h3>
+        <p>Choose allowed hosts and capabilities. Cap request rates, concurrency, timeouts, and response sizes.</p>
+        <a href="docs/hosted/tenants.html">Configure a tenant policy →</a>
+      </div>
+    </article>
+    <article class="story-timeline" style="--width:7">
+      <div class="story-art"><ol><li><b>Publish v3</b><small>Version ready</small></li><li><b>Acme on v3</b><small>Canary tenant</small></li><li><b>Promote</b><small>Other tenants follow</small></li></ol></div>
+      <div class="story-body">
+        <h3>Try an update with one tenant first</h3>
+        <p>Send a new template version to Acme. Check its calls, then promote the release to the other tenants.</p>
+        <a href="docs/hosted/templates.html">Set up a staged rollout →</a>
+      </div>
+    </article>
+    <article class="story-consent" style="--width:5">
+      <div class="story-art"><img loading="lazy" decoding="async" src="docs/img/hosted/consent.png" alt="Acme consent screen for connecting Claude to GitHub tools."></div>
+      <div class="story-body">
+        <h3>Connect Claude with a user’s consent</h3>
+        <p>Users sign in through your identity provider or an app-issued link, then review which server Claude can access.</p>
+        <a href="docs/hosted/sign-in.html">Configure sign-in →</a>
+      </div>
+    </article>
+    <article class="story-issuer" style="--width:4">
+      <div class="story-art"><div class="story-stamp"><small>ACCESS TOKEN</small><strong>Issuer</strong><span>Company IdP</span></div></div>
+      <div class="story-body">
+        <h3>Accept your identity provider’s tokens</h3>
+        <p>Configure an external authorization server so MCP clients can use access tokens from your existing provider.</p>
+        <a href="docs/hosted/passing-the-person-upstream.html#your-own-authorization-server">Connect an authorization server →</a>
+      </div>
+    </article>
+    <article class="story-identity" style="--width:4">
+      <div class="story-art"><div class="story-handoff"><span>User</span><b>↓</b><span>MCP tool</span><b>↓</b><span>Support API</span></div></div>
+      <div class="story-body">
+        <h3>Tell your API who made the call</h3>
+        <p>Pass identity upstream with a signed assertion, connected account, or token exchange.</p>
+        <a href="docs/hosted/passing-the-person-upstream.html">Forward user identity →</a>
+      </div>
+    </article>
+    <article class="story-portal" style="--width:4">
+      <div class="story-art"><div class="story-launcher"><span>Members</span><span>Keys</span><span>Servers</span><span>Apps</span></div></div>
+      <div class="story-body">
+        <h3>Give tenant admins a place to work</h3>
+        <p>Admins manage members, access keys, and servers in the portal. Users can review their connected apps.</p>
+        <a href="docs/hosted/portal.html">Explore the tenant portal →</a>
+      </div>
+    </article>
+    <article class="story-dns" style="--width:5">
+      <div class="story-art"><div class="story-dns-record"><small>DNS RECORD</small><code>TXT</code><strong>mcp.acme.com</strong><span>✓ Ownership verified</span></div></div>
+      <div class="story-body">
+        <h3>Verify a customer’s hostname</h3>
+        <p>Prove control with a DNS TXT record, then serve MCP, sign-in, and the portal on the customer’s domain.</p>
+        <a href="docs/hosted/domains-and-branding.html">Verify a custom domain →</a>
+      </div>
+    </article>
+    <article class="story-branding" style="--width:7">
+      <div class="story-art"><div class="story-swatches"><b>Acme Studio</b><div><i></i><i></i></div><small>Tenant appearance</small></div></div>
+      <div class="story-body">
+        <h3>Make the portal feel like your product</h3>
+        <p>Set a tenant name, logo, and two colours. Those settings carry through to sign-in and consent.</p>
+        <a href="docs/hosted/domains-and-branding.html">Set tenant branding →</a>
+      </div>
+    </article>
+    <article class="story-usage" style="--width:4">
+      <div class="story-art"><div class="story-metric"><strong>128</strong><span>calls this hour</span><small>Acme / recent_orders · sample</small></div></div>
+      <div class="story-body">
+        <h3>See usage by tenant and tool</h3>
+        <p>Export hourly totals, receive signed webhook events, and review changes in the audit log.</p>
+        <a href="docs/hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">Read usage records →</a>
+      </div>
+    </article>
+    <article class="story-nodes" style="--width:4">
+      <div class="story-art"><div class="story-topology"><div><b>API</b><b>Worker</b></div><span>PostgreSQL + Redis</span></div></div>
+      <div class="story-body">
+        <h3>Scale API and worker roles separately</h3>
+        <p>Run API nodes and workers against shared PostgreSQL and Redis. Follow service health with metrics and traces.</p>
+        <a href="docs/hosted/running-hosted-mode.html#several-nodes">Deploy multiple nodes →</a>
+      </div>
+    </article>
+    <article class="story-keys" style="--width:4">
+      <div class="story-art"><div class="story-nested">KMS key<div>Tenant data key<div>Sealed secret</div></div></div></div>
+      <div class="story-body">
+        <h3>Wrap tenant keys with your KMS</h3>
+        <p>Use your KMS to protect tenant data keys. Rotating a tenant’s key reseals its secrets.</p>
+        <a href="docs/hosted/running-hosted-mode.html#keys">Manage encryption keys →</a>
+      </div>
+    </article>
+  </div>
   <ul class="shot-strip" aria-label="Screenshots of hosted mode">
     <li class="strip-main strip-calls"><a href="docs/img/hosted/calls.png"><img src="docs/img/hosted/calls.png" width="1120" height="700" alt="The tenant portal's Calls page: tool, app, status and duration for each call." loading="lazy" decoding="async"></a><span>Calls in a tenant's portal</span></li>
     <li class="strip-page"><a href="docs/img/hosted/consent.png"><img src="docs/img/hosted/consent.png" width="520" height="435" alt="A branded consent page asking whether Claude may use the GitHub tools as the signed-in person." loading="lazy" decoding="async"></a><span>A consent page in the tenant's brand</span></li>

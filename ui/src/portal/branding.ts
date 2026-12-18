@@ -42,7 +42,8 @@ function textOn(bg: string): string {
 /** Contrast of `fg` on the page background of the light or dark theme. */
 function contrastOnPage(fg: string, dark: boolean): number {
   const l = luminance(fg);
-  return dark ? (l + 0.05) / (luminance("#08090a") + 0.05) : 1.05 / (l + 0.05);
+  const page = luminance(dark ? "#171815" : "#fcfaf6");
+  return (Math.max(l, page) + 0.05) / (Math.min(l, page) + 0.05);
 }
 
 /**

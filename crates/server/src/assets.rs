@@ -17,12 +17,12 @@ const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'u
                    connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// The look of the server's own small pages (no SPA loaded): the app's
-/// neutral tokens, light and dark. A macro so `concat!` can use it too.
+/// copper palette, light and dark. A macro so `concat!` can use it too.
 macro_rules! page_css {
     () => {
         concat!(
-            "<style>:root{--bg:#fff;--ink:#0a0b0f;--sub:#5f5f66;--line:#ececec;--muted:#f7f7f6;--brand:#4338ca}",
-            "@media (prefers-color-scheme:dark){:root{--bg:#08090a;--ink:#f5f5f4;--sub:#a1a1aa;--line:#1c1d20;--muted:#111215;--brand:#a5b4fc}}",
+            "<style>:root{--bg:#fcfaf6;--ink:#24241e;--sub:#595a51;--line:#ddd9d1;--muted:#f0ede6;--brand:#994520}",
+            "@media (prefers-color-scheme:dark){:root{--bg:#171815;--ink:#f4f1e9;--sub:#b4b5af;--line:#393a36;--muted:#22231f;--brand:#ff9967}}",
             "body{font:14px/1.6 Inter,ui-sans-serif,system-ui,sans-serif;max-width:34rem;margin:14vh auto;padding:0 1.5rem;color:var(--ink);background:var(--bg)}",
             "h1{font-size:1.6rem;font-weight:600;letter-spacing:-.015em;margin:0 0 .75rem}p{color:var(--sub)}",
             "a{color:var(--brand);font-weight:500}code,pre{font-family:\"JetBrains Mono\",ui-monospace,monospace;font-size:12.5px}",

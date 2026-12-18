@@ -3,6 +3,40 @@
 // static and complete.
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Track the copper light in the illustration's own coordinates.
+const trackCardLight = matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)");
+for (const art of document.querySelectorAll(".story-art")) {
+  let frame = 0;
+  let pointerX, pointerY;
+  const moveLight = (event) => {
+    if (event.pointerType === "touch" || !trackCardLight.matches) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const box = art.getBoundingClientRect();
+      art.style.setProperty("--light-x", (pointerX - box.left) + "px");
+      art.style.setProperty("--light-y", (pointerY - box.top) + "px");
+    });
+  };
+  art.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+    art.classList.add("is-lit");
+    moveLight(event);
+  });
+  art.addEventListener("pointermove", moveLight, { passive: true });
+  const resetLight = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    art.classList.remove("is-lit");
+    art.style.removeProperty("--light-x");
+    art.style.removeProperty("--light-y");
+  };
+  art.addEventListener("pointerleave", resetLight);
+  art.addEventListener("pointercancel", resetLight);
+}
+
 // Hero and feature tour: replay one example's timeline. The pressed button's
 // progress bar (a CSS animation) ends after a few seconds and moves on to the
 // next one, so hover and focus pause both together.
@@ -17,6 +51,9 @@ for (const forge of document.querySelectorAll("[data-forge]")) {
       stage.classList.remove("is-playing");
     }
     const stage = forge.querySelector(`[data-example="${button.dataset.show}"]`);
+    if (stage.dataset.source) {
+      document.querySelector("[data-source-name]").textContent = stage.dataset.source;
+    }
     void stage.offsetWidth; // restart the CSS animations
     stage.classList.add("is-playing");
   };
@@ -200,7 +237,6 @@ if (tocLinks.length && "IntersectionObserver" in window) {
 // flips it and remembers the choice. Storage can be blocked, so the choice
 // then lasts only for this page view.
 const root = document.documentElement;
-const stored = () => { try { return localStorage.getItem("theme"); } catch { return null; } };
 const applyTheme = (theme) => {
   root.dataset.theme = theme;
   const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
@@ -219,11 +255,6 @@ for (const button of document.querySelectorAll(".theme-toggle")) {
     applyTheme(theme);
   });
 }
-// Follow the system while the reader hasn't picked a theme.
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
-  if (!stored()) applyTheme(e.matches ? "dark" : "light");
-});
-
 // Response trimmer: each ticked field becomes part of the jq shape, and the
 // agent's answer and its size update. Sizes are of this sample only.
 for (const trimmer of document.querySelectorAll("[data-trimmer]")) {

@@ -156,7 +156,7 @@ export function GraphqlToolEditor({ projectId, tool }: { projectId: string; tool
               </AlertDescription>
             </Alert>
           ) : null}
-          <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+          <div className="grid gap-3 @min-[32rem]/fields:grid-cols-[1fr_10rem]">
             <Field id="g-auth" label="Auth" error={err("kind.auth_ref")}>
               <Select value={form.auth_ref ?? "none"} onValueChange={(v) => set({ auth_ref: v === "none" ? null : v })}>
                 <SelectTrigger id="g-auth" className="w-full">
@@ -280,7 +280,7 @@ export function GraphqlToolEditor({ projectId, tool }: { projectId: string; tool
     <div className="space-y-6">
       <PageHeader back={{ href: href.project(projectId), label: "Tools" }} title={<span className="font-mono">{saved.name}</span>} description={description} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid items-start gap-6 @min-[58rem]/workspace:grid-cols-[minmax(0,1fr)_minmax(18rem,32%)]">
         <form onSubmit={save} className="min-w-0 space-y-6" noValidate>
           {banner}
 
@@ -313,7 +313,7 @@ export function GraphqlToolEditor({ projectId, tool }: { projectId: string; tool
           </div>
         </form>
 
-        <aside className="lg:sticky lg:top-20">
+        <aside className="min-w-0 @min-[58rem]/workspace:sticky @min-[58rem]/workspace:top-20">
           <TestConsole projectId={projectId} toolId={saved.id} version={saved.updated_at} dirty={dirty} />
         </aside>
       </div>

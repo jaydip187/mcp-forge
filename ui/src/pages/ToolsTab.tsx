@@ -74,7 +74,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
     <div className="space-y-4">
       {tools.length > 0 && (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-col gap-2 @min-[40rem]/workspace:flex-row @min-[40rem]/workspace:items-center">
           <Segmented
             label="Show tools"
             value={filter}
@@ -87,7 +87,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
               { value: "approval", label: "Needs approval", count: counts?.approval },
             ]}
           />
-          <label className="relative block sm:w-64">
+          <label className="relative block @min-[40rem]/workspace:w-56">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" aria-hidden="true" />
             <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools" className="h-8 pl-8" />
           </label>
@@ -152,20 +152,20 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
             <div className="mt-2 w-full max-w-2xl">
               <SourceCards
                 cards={[
-                  { href: href.tool(projectId, null), title: "Create the first tool", description: "Describe one HTTP request by hand.", icon: GlobeIcon, tone: "blue" },
-                  { href: href.import(projectId), title: "Import from a spec", description: "OpenAPI, Postman, HAR or curl.", icon: FileJsonIcon, tone: "purple" },
-                  { href: href.tool(projectId, null, "sql"), title: "Add a SQL query", description: "Read-only by default, with guards.", icon: DatabaseIcon, tone: "green" },
-                  { href: href.tool(projectId, null, "graphql"), title: "Add a GraphQL query", description: "A query or mutation on any endpoint.", icon: WaypointsIcon, tone: "pink" },
+                  { href: href.tool(projectId, null), title: "Create the first tool", description: "Describe one HTTP request by hand.", icon: GlobeIcon },
+                  { href: href.import(projectId), title: "Import from a spec", description: "OpenAPI, Postman, HAR or curl.", icon: FileJsonIcon },
+                  { href: href.tool(projectId, null, "sql"), title: "Add a SQL query", description: "Read-only by default, with guards.", icon: DatabaseIcon },
+                  { href: href.tool(projectId, null, "graphql"), title: "Add a GraphQL query", description: "A query or mutation on any endpoint.", icon: WaypointsIcon },
                 ]}
               />
             </div>
           )}
         </EmptyState>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-input">
-          <div className="hidden grid-cols-[minmax(0,1fr)_auto] gap-4 border-b bg-sidebar px-4 py-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
+        <div className="overflow-hidden rounded-xl border border-input bg-card">
+          <div className="hidden grid-cols-[minmax(0,1fr)_4rem] gap-4 border-b bg-sidebar px-4 py-2 text-xs font-medium text-muted-foreground sm:grid" aria-hidden="true">
             <span>Tool</span>
-            <span>Visible</span>
+            <span className="text-center">Visible</span>
           </div>
           {shown.length === 0 && (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -177,8 +177,8 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
           )}
         <ul className="divide-y">
           {shown.map((t) => (
-            <li key={t.id} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-accent/50">
-              <a href={href.tool(projectId, t.id)} className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_4rem] px-4 py-3 transition-colors hover:bg-accent/50">
+              <a href={href.tool(projectId, t.id)} className="group min-w-0 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium group-hover:underline">{t.name}</span>
                   {((t.kind.type === "sql" && t.kind.mode.type === "query" && looksLikeWrite(t.kind.mode.sql)) ||
@@ -231,6 +231,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
                 })()}
               </a>
               <Switch
+                className="justify-self-center"
                 checked={t.enabled}
                 onCheckedChange={(v) => void setEnabled(t, v)}
                 disabled={!canWrite}

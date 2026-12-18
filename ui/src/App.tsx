@@ -356,16 +356,18 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
     <SidebarProvider>
       {sidebar}
       <SidebarInset className="relative isolate min-w-0">
-        <header className="sticky top-0 z-20 flex h-13 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-5">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 data-vertical:self-center data-vertical:h-5" />
-          <Breadcrumbs crumbs={crumbs} />
-          <div className="ml-auto">
-            <ThemeToggle />
+        <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+          <div className="workspace-bar">
+            <SidebarTrigger />
+            <Separator orientation="vertical" className="mr-1 data-vertical:self-center data-vertical:h-4" />
+            <Breadcrumbs crumbs={crumbs} />
+            <div className="ml-auto">
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         {!online && <OfflineBanner onRetry={retryNow} />}
-        <main className="mx-auto w-full max-w-[1400px] px-[18px] pt-6 pb-16 md:px-10 md:pt-8">{children}</main>
+        <main className="workspace-rail @container/workspace min-w-0 pt-6 pb-16 md:pt-8">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -631,11 +633,11 @@ function AppSidebar({
   const [projectQuery, setProjectQuery] = useState("");
   return (
     <Sidebar>
-      <SidebarHeader className="gap-3 px-3 pt-3.5 pb-2">
+      <SidebarHeader className="gap-2 px-3 pt-0 pb-2">
         <a
           href={operator ? consoleHref.tenants() : href.home()}
           onClick={close}
-          className="flex items-center gap-2.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-14 items-center gap-2.5 rounded-md px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo className="size-7" />
           <span className="min-w-0 leading-tight">

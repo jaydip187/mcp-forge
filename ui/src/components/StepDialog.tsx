@@ -158,7 +158,7 @@ export function StepDialog({
           if (focusFirstField(bodyRef.current)) e.preventDefault();
         }}
       >
-        <DialogHeader className="gap-1.5 border-b px-5 pt-5 pb-4">
+        <DialogHeader className="gap-1.5 border-b px-5 pt-5 pr-12 pb-4">
           <DialogTitle className="text-lg">{title}</DialogTitle>
           {description && <DialogDescription className="leading-relaxed">{description}</DialogDescription>}
           {steps.length > 1 && (
@@ -172,6 +172,7 @@ export function StepDialog({
                       type="button"
                       onClick={() => void go(i)}
                       disabled={checking}
+                      aria-label={s.title}
                       aria-current={here ? "step" : undefined}
                       className="group flex min-w-0 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -232,7 +233,7 @@ export function StepDialog({
                 {current.description && <p className="text-sm leading-relaxed text-muted-foreground">{current.description}</p>}
               </div>
             )}
-            <div className="grid gap-5">{current.content}</div>
+            <div className="@container/fields grid min-w-0 gap-5">{current.content}</div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 rounded-b-xl border-t bg-muted/50 px-5 py-3">

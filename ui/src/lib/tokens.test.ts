@@ -20,53 +20,23 @@ export function strayGradients(css: string): number[] {
   return out;
 }
 
-const LIGHT: Record<string, string> = {
-  background: "#ffffff",
-  sidebar: "#fafaf9",
-  muted: "#f7f7f6",
-  accent: "#f3f3f1",
-  foreground: "#0a0b0f",
-  "muted-foreground": "#5f5f66",
-  faint: "#8b8b92",
-  border: "#ececec",
-  input: "rgba(0,0,0,.1)",
-  brand: "#4338ca",
-  "brand-tint": "rgba(67,56,202,.07)",
-  "brand-2": "#c2185b",
-  primary: "#0a0b0f",
-  "primary-foreground": "#ffffff",
-  ring: "#4338ca",
-};
-
-const DARK: Record<string, string> = {
-  background: "#08090a",
-  sidebar: "#0c0d0f",
-  muted: "#111215",
-  accent: "#16171a",
-  foreground: "#f5f5f4",
-  "muted-foreground": "#a1a1aa",
-  faint: "#71717a",
-  border: "#1c1d20",
-  input: "rgba(255,255,255,.1)",
-  brand: "#a5b4fc",
-  "brand-tint": "rgba(165,180,252,.1)",
-  "brand-2": "#ff6fa5",
-  primary: "#f5f5f4",
-  "primary-foreground": "#08090a",
-  ring: "#a5b4fc",
-};
-
 const appCss = readFileSync(path.resolve(__dirname, "../index.css"), "utf8");
+const siteCss = readFileSync(path.resolve(__dirname, "../../../site/style.css"), "utf8");
 
 describe("design tokens", () => {
-  test("light tokens match the design", () => {
-    const root = tokens(appCss, ":root");
-    for (const [k, v] of Object.entries(LIGHT)) expect(root.get(k), k).toBe(v);
-  });
-
-  test("dark tokens match the design", () => {
-    const dark = tokens(appCss, ".dark");
-    for (const [k, v] of Object.entries(DARK)) expect(dark.get(k), k).toBe(v);
+  test.each([
+    [":root", ':root[data-theme="light"]'],
+    [".dark", ":root"],
+  ])("%s matches the public site palette", (selector, siteSelector) => {
+    const app = tokens(appCss, selector);
+    const site = tokens(siteCss, siteSelector);
+    for (const name of ["background", "foreground", "sidebar", "muted-foreground", "brand", "brand-2", "brand-tint", "border", "input", "faint", "primary-foreground"]) {
+      expect(app.get(name), name).toBe(site.get(name));
+    }
+    expect(app.get("primary")).toBe(site.get("brand"));
+    expect(app.get("ring")).toBe(site.get("brand"));
+    expect(app.get("muted")).toBe(site.get("muted-bg"));
+    expect(app.get("accent")).toBe(site.get("accent-bg"));
   });
 
   test("no decorative gradients", () => {
@@ -74,18 +44,14 @@ describe("design tokens", () => {
   });
 });
 
-describe("the site shares the app's tokens", () => {
-  const siteCss = readFileSync(path.resolve(__dirname, "../../../site/style.css"), "utf8");
-  const SHARED = ["background", "foreground", "muted-foreground", "faint", "border", "brand", "brand-tint", "brand-2"];
-
-  test("light values match", () => {
-    const site = tokens(siteCss, ":root");
-    for (const k of SHARED) expect(site.get(k), k).toBe(LIGHT[k]);
-  });
-
-  test("dark values match", () => {
-    const site = tokens(siteCss, ':root[data-theme="dark"]');
-    for (const k of SHARED) expect(site.get(k), k).toBe(DARK[k]);
+describe("public site themes", () => {
+  test.each([
+    [":root", "#171815", "#ff9967"],
+    [':root[data-theme="light"]', "#fcfaf6", "#994520"],
+  ])("%s uses the public copper palette", (selector, surface, accent) => {
+    const theme = tokens(siteCss, selector);
+    expect(theme.get("background")).toBe(surface);
+    expect(theme.get("brand")).toBe(accent);
   });
 
   test("no decorative gradients on the site", () => {
