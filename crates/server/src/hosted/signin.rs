@@ -665,7 +665,7 @@ async fn new_session(
     s: &HostedState,
     site: &Site,
     identity: Uuid,
-) -> Result<HeaderValue, Response> {
+) -> Result<HeaderValue, Box<Response>> {
     new_session_as(s, site, identity, false).await
 }
 
@@ -675,7 +675,7 @@ async fn new_session_as(
     site: &Site,
     identity: Uuid,
     from_link: bool,
-) -> Result<HeaderValue, Response> {
+) -> Result<HeaderValue, Box<Response>> {
     let ts = s.store.tenant(site.tenant.id);
     let created = if from_link {
         ts.create_link_session(identity).await
@@ -686,7 +686,7 @@ async fn new_session_as(
         Ok((t, _)) => Ok(site.session_cookie(Some(&t))),
         Err(e) => {
             tracing::error!(error = %e, "starting a session");
-            Err(pages::internal(&site.tenant.name))
+            Err(Box::new(pages::internal(&site.tenant.name)))
         }
     }
 }
@@ -700,7 +700,7 @@ async fn start_session(
 ) -> Response {
     let cookie = match new_session(s, site, identity).await {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut r = match landing(site, next) {
         Some(n) => see_other(&n),
@@ -1038,7 +1038,7 @@ async fn password(
     };
     let cookie = match new_session(&s, &site, identity).await {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut r = if json {
         let to = next.unwrap_or_else(|| format!("{}/", site.prefix()));
@@ -1196,7 +1196,7 @@ async fn set_from_link(
     // provider or embed) instead of being used up by this session.
     let cookie = match new_session_as(s, site, identity, true).await {
         Ok(c) => c,
-        Err(r) => return r,
+        Err(r) => return *r,
     };
     let mut r = if json {
         Json(json!({ "signed_in": true, "next": format!("{}/", site.prefix()) })).into_response()
