@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Homepage card designs · mcp-forge</title>
+<style>
+:root{color-scheme:dark;--ember:#ff9967;--paper:#f1e8d7;--muted:#c3c1b5;--rule:#44463e;--mono:Consolas,"Courier New",monospace;font:16px/1.55 Inter,"Segoe UI",sans-serif;background:#171815;color:#f5f0e6}
+*{box-sizing:border-box}body,h1,h2,h3,p,pre,blockquote,figure,dl,dd,ol,ul{margin:0}a{color:inherit;text-underline-offset:.22em}a:focus-visible{outline:3px solid var(--ember);outline-offset:4px}header{border-bottom:1px solid var(--rule)}.wrap{width:min(1180px,92%);margin:auto}header .wrap,nav,.brand{display:flex;align-items:center;gap:20px}header .wrap{justify-content:space-between;min-height:66px;flex-wrap:wrap;padding-block:10px}.brand{gap:8px;font-size:20px;font-weight:700;letter-spacing:-.04em}header a{text-decoration:none}nav{font-size:14px;color:var(--muted);flex-wrap:wrap}main{padding-block:44px}h1{font-size:clamp(36px,5vw,64px);line-height:1.06;letter-spacing:-.06em}section{margin-top:40px}h2{font-size:24px;margin-bottom:14px;letter-spacing:-.035em}.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:15px}article{grid-column:span var(--width);display:flex;flex-direction:column;min-width:0;border-radius:13px;border:1px solid var(--rule);background:#20221e;overflow:hidden}.body{padding:22px 24px;flex:1}h3{font-size:clamp(21px,2vw,28px);line-height:1.12;letter-spacing:-.035em;text-wrap:balance}.body p{margin:10px 0 14px;color:var(--muted);max-width:53ch}.body a{font-size:14px;font-weight:600;color:var(--ember)}.art{display:grid;align-content:center;min-width:0;padding:22px 24px;min-height:148px;overflow-wrap:anywhere}.art small,.art em,.art code,.art pre,.art dt,.art dd{font:13px/1.5 var(--mono)}.art small,.art span,.art strong{display:block}.art pre{white-space:pre-wrap}.art hr{border:0;border-top:1px dashed currentColor;opacity:.36}.art mark{background:#edb185;color:#231e1a}.art ol,.art ul{padding:0;list-style:none}.art img{display:block;max-width:100%;height:auto}.receipt,.template,.edit,.approval,.branding,.pass{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center}.receipt .art{background:#494a3c;height:100%}.slip{background:var(--paper);color:#272820;padding:14px 16px;border-bottom:4px dotted #494a3c;transform:rotate(-2deg)}.slip strong{font:700 27px var(--mono)}.slip div{display:flex;justify-content:space-between;font:13px/1.7 var(--mono)}.gate .art{border-left:4px solid var(--ember);min-height:0;margin:22px 24px 0;padding:0 0 0 16px}.routes{display:grid;grid-template-columns:min-content 1fr;align-items:baseline;gap:8px 12px}.routes span{color:#ead1a5;font:700 12px var(--mono)}.routes em{display:inline-block;font-size:11px;background:#49382a;color:#ffcfaa;padding:1px 6px;border-radius:4px}.schema{background:#202821}.schema .art{order:2;padding-top:0;color:#bed5af}.schema .body p{color:#c9d1c6}.template{grid-template-columns:1.05fr 1fr}.template .art{order:2}.fan{text-align:center}.fan>b,.fan span{display:block;padding:8px;border:1px solid #7c7869;border-radius:5px;font:13px var(--mono)}.fan>b{background:#f3cca4;color:#35291e}.fan div{display:flex;justify-content:center;gap:6px;padding-top:15px}.directory-list li{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--rule);padding:7px 0}.directory-list i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#4b5041;color:#e0e7d5;font-style:normal}.directory-list small{margin-left:auto}.address .art{background:#474033;padding-bottom:0}.browser{background:var(--paper);color:#342f28;padding:0 16px 15px;border-radius:8px 8px 0 0}.browser small{padding:6px 0;border-bottom:1px solid #cac1b1}.browser strong{margin-top:10px;font-size:23px}.wizard .art{order:2;padding-top:0}.field{border-left:2px solid var(--ember);padding-left:16px}.field label,.field code,.field em{display:block}.field code{border:1px solid #997657;padding:7px 10px;border-radius:4px;margin:5px 0;background:#191a17}.field em{color:#ffbd99}.console .art{height:172px;overflow:hidden;display:block;background:#c0b59f;padding:18px 13% 0}.console img{width:100%;border-radius:7px}.shape .art{border-bottom:1px solid var(--rule);background:#101510;color:#cae4be}.shape pre b{color:#ece9dd}.chain .art ol{display:grid;gap:4px;border-left:2px solid var(--ember);padding-left:18px}.chain li{position:relative;font:14px var(--mono);line-height:2}.chain li:before{content:"";position:absolute;left:-23px;top:.75em;width:8px;height:8px;border-radius:50%;background:var(--ember)}.prompt .art{background:#e9dec9;color:#332c21}.prompt blockquote{font:italic 26px/1.2 Georgia,serif}.edit{grid-template-columns:minmax(0,1fr)}.edit .art{min-height:100px;padding-bottom:0}.revision del,.revision ins{display:block;font:18px var(--mono);text-decoration-thickness:2px}.revision del{color:#d0a494}.revision ins{color:#bfd3af}.decision{padding:16px;background:#f0eadd;color:#2a2821;border-radius:8px}.decision strong{margin:5px 0;font-size:19px}.decision span{font-size:12px}.approval{background:#302b24}.log table{width:100%;border-collapse:collapse;text-align:left;font:13px/1.6 var(--mono)}.log caption{text-align:left;color:#c6c3af;padding-bottom:7px}.log td,.log th{border-bottom:1px solid var(--rule);padding:4px}.pass{border-style:dashed}.pass-face{padding:15px;background:#d4ddbf;color:#283020;border-radius:5px}.pass-face strong{margin:8px 0}.pass-face span{font:12px var(--mono)}
+.vault-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.vault-row>div{background:#171815;border:2px double #827b68;border-radius:8px;padding:13px}.vault-row small{margin-top:6px}.policy .art{order:2;padding-top:0}.policy dl>div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding:5px}.policy dd{color:#bcd5ae}.timeline ol{display:flex}.timeline li{flex:1;border-top:2px solid #b78c68;padding:12px 6px 0 0}.timeline li:last-child{border-top-style:dashed}.timeline small{color:#c0bda9}.consent{display:flex;flex-direction:row-reverse;align-items:center}.consent .art{width:42%;padding:12px;background:#303129}.consent img{border-radius:5px}.issuer .art{justify-content:center}.stamp{border:3px double #e0b58f;border-radius:50%;padding:14px 22px;text-align:center;transform:rotate(-7deg);color:#e5c3a2}.stamp strong{font:italic 25px Georgia,serif}.identity .art{order:2;min-height:0;padding-top:0}.handoff{border-left:2px solid var(--rule);padding-left:14px;font:14px var(--mono)}.handoff b{color:var(--ember)}.launcher{display:grid;grid-template-columns:1fr 1fr;gap:6px}.launcher span{border:1px solid #515544;padding:9px;border-radius:5px;background:#292d24;font-size:13px}.dns-record{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;align-items:center}.dns-record small,.dns-record span{grid-column:1/-1}.dns-record code{background:#4d4635;padding:3px 7px}.dns-record span{color:#bfd5ab}.branding .art{height:100%;background:#dfd8c7;color:#37392e}.swatches>b{font:italic 32px Georgia,serif}.swatches div{display:flex;margin:15px 0}.swatches i{height:38px;width:48%;background:#2f513f}.swatches i+i{background:#d0a16e}.usage .art{background:#262d22}.metric strong{font:500 54px/1 var(--mono);color:#ccdcb6}.metric small{margin-top:8px}.nodes .art{min-height:155px;text-align:center}.topology div{display:flex;gap:12px}.topology b,.topology span{flex:1;border:1px solid var(--rule);padding:8px;font:14px var(--mono)}.topology span{margin-top:12px;background:#35372c}.keys .art{padding:14px 20px}.nested,.nested div{border:1px solid #70614e;padding:7px 10px;font:12px var(--mono);background:#29251e}.nested div{margin:4px 0 0 12px;background:#373025}.nested div div{background:#473a2b;color:#f3ca9e}
+@media(max-width:900px){article{grid-column:span 6}.receipt,.template,.approval,.branding,.pass{display:flex;align-items:stretch}.receipt .art,.branding .art{height:auto}.consent{flex-direction:column}.consent .art{width:100%;height:155px;overflow:hidden;display:block}.consent img{max-width:230px;margin:auto}}
+@media(max-width:630px){article{grid-column:1/-1}.body,.art{padding:19px}.art{min-height:115px}.brand,nav{gap:9px}header .wrap{gap:8px}nav{font-size:13px}.grid{gap:14px}.template .art{order:0}}
+</style></head><body>
+<header><div class="wrap"><a class="brand" href="../../site/index.html"><img src="../../site/favicon.svg" width="28" height="28" alt="">mcp-forge</a><nav aria-label="Card groups"><a href="#uses">Use cases</a><a href="#features">Features</a><a href="#hosting">Hosting</a></nav></div></header>
+<main class="wrap"><h1>Homepage card designs</h1>
+<section id="uses" aria-labelledby="uses-title"><h2 id="uses-title">Use cases</h2><div class="grid">
+<article class="receipt" style="--width:7">
+  <div class="art"><div class="slip"><small>ORDER RECEIPT</small><strong>#1042</strong><hr><div>Customer <b>42</b></div><div>Status <b>Shipped</b></div><div>Total <b>$59.90</b></div></div></div>
+  <div class="body"><h3>Look up a customer’s latest order</h3><p>Give Support a read-only query with a typed customer ID. The answer includes the order, its status, and its total.</p><a href="../../site/docs/sources/sql.html">Build an order lookup →</a></div>
+</article>
+<article class="gate" style="--width:5">
+  <div class="art"><div class="routes"><span>GET</span><b>Look up issue</b><span>POST</span><b>Create issue <em>Review first</em></b></div></div>
+  <div class="body"><h3>Review writes to an internal API</h3><p>Choose which operations to import, then require a person’s approval for calls that change data.</p><a href="../../site/docs/operating/approvals.html">Set up approvals →</a></div>
+</article>
+<article class="schema" style="--width:5">
+  <div class="art"><pre>warehouse
+├── orders
+│   └── customer_id
+└── products
+    └── sku</pre></div>
+  <div class="body"><h3>Let analysts explore selected tables</h3><p>Give an agent list, describe, and read-only query tools for the tables you allow.</p><a href="../../site/docs/sources/let-agents-explore-a-database.html">Limit database exploration →</a></div>
+</article>
+<article class="template" style="--width:7">
+  <div class="art"><div class="fan"><b>Support API template</b><div><span>Acme instance</span><span>Globex instance</span></div></div></div>
+  <div class="body"><h3>Give each customer a server</h3><p>Publish your API as a template. Each customer gets an instance with its own people, credentials, and call log.</p><a href="../../site/docs/hosted/templates.html">Publish a template →</a></div>
+</article>
+<article class="directory" style="--width:6">
+  <div class="art"><ul class="directory-list"><li><i>S</i> Support <small>Ticket lookup</small></li><li><i>F</i> Finance <small>Invoice search</small></li></ul></div>
+  <div class="body"><h3>Run several teams on one service</h3><p>Give Support and Finance separate workspaces. Their admins build servers within the policies you set.</p><a href="../../site/docs/hosted/tenants.html">Create team workspaces →</a></div>
+</article>
+<article class="address" style="--width:6">
+  <div class="art"><div class="browser"><small>mcp.acme.com</small><strong>Acme Support</strong><span>Connect your account</span></div></div>
+  <div class="body"><h3>Bring customers to your sign-in page</h3><p>Host the portal and consent page on a verified domain. Customers see your name when they connect their agent.</p><a href="../../site/docs/hosted/domains-and-branding.html">Configure a branded domain →</a></div>
+</article>
+</div></section>
+<section id="features" aria-labelledby="features-title"><h2 id="features-title">Features</h2><div class="grid">
+<article class="wizard" style="--width:7">
+  <div class="art"><div class="field"><label>Tool name</label><code>get_repo</code><em>This name is already in use.</em></div></div>
+  <div class="body"><h3>Catch setup errors as you go</h3><p>The editor checks each step with the server. A duplicate tool name takes you straight to the field to fix.</p><a href="../../site/docs/introduction/working-in-the-web-ui.html">See the setup flow →</a></div>
+</article>
+<article class="console" style="--width:5">
+  <div class="art"><img src="../../site/docs/img/test-console.png" alt="GitHub tool test console showing sample inputs and a shaped response."></div>
+  <div class="body"><h3>Try a tool with sample arguments</h3><p>Run a lookup in the test console to inspect the response an agent will receive.</p><a href="../../site/docs/sources/example-github-tool.html">Test a GitHub lookup →</a></div>
+</article>
+<article class="shape" style="--width:4">
+  <div class="art"><pre>{
+  <b>"name"</b>: "rust-lang/rust",
+  <b>"language"</b>: "Rust"
+}</pre></div>
+  <div class="body"><h3>Choose the fields your agent sees</h3><p>Trim a GitHub repository response to the name and language your agent needs.</p><a href="../../site/docs/sources/example-github-tool.html#shape-the-response">Shape a response →</a></div>
+</article>
+<article class="chain" style="--width:4">
+  <div class="art"><ol><li>get_user</li><li>list_repos</li><li>user summary</li></ol></div>
+  <div class="body"><h3>Combine two lookups in one tool</h3><p>Fetch a GitHub user and pass their login to a repository search. The agent gets one summary.</p><a href="../../site/docs/building-tools/chained-tools.html">Build a chain →</a></div>
+</article>
+<article class="prompt" style="--width:4">
+  <div class="art"><blockquote>“Summarize the repositories for <mark>{{login}}</mark>.”</blockquote></div>
+  <div class="body"><h3>Share a runbook and a reusable prompt</h3><p>Publish project instructions as resources. Add prompt arguments when the same task needs different inputs.</p><a href="../../site/docs/building-tools/resources-and-prompts.html">Add project context →</a></div>
+</article>
+<article class="edit" style="--width:5">
+  <div class="art"><div class="revision"><small>Tool name</small><del>get</del><ins>get_customer_order</ins></div></div>
+  <div class="body"><h3>Make tool names easier to choose</h3><p>The Quality tab flags vague names and missing argument descriptions. Start with the weakest tool.</p><a href="../../site/docs/building-tools/description-quality.html">Review descriptions →</a></div>
+</article>
+<article class="approval" style="--width:7">
+  <div class="art"><div class="decision"><small>Awaiting review</small><strong>Create GitHub issue?</strong><code>repo: acme/support</code><hr><span>Reviewer decision pending</span></div></div>
+  <div class="body"><h3>Decide whether a call should run</h3><p>Review the proposed change in the client or on the Approvals page. The caller receives your decision.</p><a href="../../site/docs/operating/approvals.html">Review a request →</a></div>
+</article>
+<article class="log" style="--width:6">
+  <div class="art"><table><caption>Example call history</caption><thead><tr><th>Tool</th><th>Result</th><th>Time</th></tr></thead><tbody><tr><td>get_repo</td><td>OK</td><td>81 ms</td></tr><tr><td>get_issue</td><td>Error</td><td>54 ms</td></tr></tbody></table></div>
+  <div class="body"><h3>Trace a failed call</h3><p>Find the caller, timing, and error in the Calls tab. Sensitive arguments appear redacted.</p><a href="../../site/docs/operating/call-log-and-audit.html">Inspect call history →</a></div>
+</article>
+<article class="pass" style="--width:6">
+  <div class="art"><div class="pass-face"><small>PROJECT ACCESS</small><strong>Support client</strong><code>recent_orders</code><hr><span>Expires 31 Dec</span></div></div>
+  <div class="body"><h3>Issue a key for just the lookup</h3><p>Restrict a client’s key to selected project tools and give it an expiry. Revoke it when access ends.</p><a href="../../site/docs/introduction/connect-clients.html#access-keys">Scope an access key →</a></div>
+</article>
+</div></section>
+<section id="hosting" aria-labelledby="hosting-title"><h2 id="hosting-title">Hosting</h2><div class="grid">
+<article class="vaults" style="--width:6">
+  <div class="art"><div class="vault-row"><div><b>Acme</b><small>Projects · Secrets</small></div><div><b>Globex</b><small>Projects · Secrets</small></div></div></div>
+  <div class="body"><h3>Keep each team’s data in its workspace</h3><p>PostgreSQL row-level security separates projects, members, secrets, and call history by tenant.</p><a href="../../site/docs/hosted/tenants.html">Explore tenant isolation →</a></div>
+</article>
+<article class="policy" style="--width:6">
+  <div class="art"><dl><div><dt>Hosts</dt><dd>*.acme.com</dd></div><div><dt>HTTP tools</dt><dd>Enabled</dd></div><div><dt>Database connections</dt><dd>Disabled</dd></div></dl></div>
+  <div class="body"><h3>Set limits for each tenant</h3><p>Choose allowed hosts and capabilities. Cap request rates, concurrency, timeouts, and response sizes.</p><a href="../../site/docs/hosted/tenants.html">Configure a tenant policy →</a></div>
+</article>
+<article class="timeline" style="--width:7">
+  <div class="art"><ol><li><b>Publish v3</b><small>Version ready</small></li><li><b>Acme on v3</b><small>Canary tenant</small></li><li><b>Promote</b><small>Other tenants follow</small></li></ol></div>
+  <div class="body"><h3>Try an update with one tenant first</h3><p>Send a new template version to Acme. Check its calls, then promote the release to the other tenants.</p><a href="../../site/docs/hosted/templates.html">Set up a staged rollout →</a></div>
+</article>
+<article class="consent" style="--width:5">
+  <div class="art"><img src="../../site/docs/img/hosted/consent.png" alt="Acme consent screen for connecting Claude to GitHub tools."></div>
+  <div class="body"><h3>Connect Claude with a user’s consent</h3><p>Users sign in through your identity provider or an app-issued link, then review which server Claude can access.</p><a href="../../site/docs/hosted/sign-in.html">Configure sign-in →</a></div>
+</article>
+<article class="issuer" style="--width:4">
+  <div class="art"><div class="stamp"><small>ACCESS TOKEN</small><strong>Issuer</strong><span>Company IdP</span></div></div>
+  <div class="body"><h3>Accept your identity provider’s tokens</h3><p>Configure an external authorization server so MCP clients can use access tokens from your existing provider.</p><a href="../../site/docs/hosted/passing-the-person-upstream.html#your-own-authorization-server">Connect an authorization server →</a></div>
+</article>
+<article class="identity" style="--width:4">
+  <div class="art"><div class="handoff"><span>User</span><b>↓</b><span>MCP tool</span><b>↓</b><span>Support API</span></div></div>
+  <div class="body"><h3>Tell your API who made the call</h3><p>Pass identity upstream with a signed assertion, connected account, or token exchange.</p><a href="../../site/docs/hosted/passing-the-person-upstream.html">Forward user identity →</a></div>
+</article>
+<article class="portal" style="--width:4">
+  <div class="art"><div class="launcher"><span>Members</span><span>Keys</span><span>Servers</span><span>Apps</span></div></div>
+  <div class="body"><h3>Give tenant admins a place to work</h3><p>Admins manage members, access keys, and servers in the portal. Users can review their connected apps.</p><a href="../../site/docs/hosted/portal.html">Explore the tenant portal →</a></div>
+</article>
+<article class="dns" style="--width:5">
+  <div class="art"><div class="dns-record"><small>DNS RECORD</small><code>TXT</code><strong>mcp.acme.com</strong><span>✓ Ownership verified</span></div></div>
+  <div class="body"><h3>Verify a customer’s hostname</h3><p>Prove control with a DNS TXT record, then serve MCP, sign-in, and the portal on the customer’s domain.</p><a href="../../site/docs/hosted/domains-and-branding.html">Verify a custom domain →</a></div>
+</article>
+<article class="branding" style="--width:7">
+  <div class="art"><div class="swatches"><b>Acme Studio</b><div><i></i><i></i></div><small>Tenant appearance</small></div></div>
+  <div class="body"><h3>Make the portal feel like your product</h3><p>Set a tenant name, logo, and two colours. Those settings carry through to sign-in and consent.</p><a href="../../site/docs/hosted/domains-and-branding.html">Set tenant branding →</a></div>
+</article>
+<article class="usage" style="--width:4">
+  <div class="art"><div class="metric"><strong>128</strong><span>calls this hour</span><small>Acme / recent_orders · sample</small></div></div>
+  <div class="body"><h3>See usage by tenant and tool</h3><p>Export hourly totals, receive signed webhook events, and review changes in the audit log.</p><a href="../../site/docs/hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">Read usage records →</a></div>
+</article>
+<article class="nodes" style="--width:4">
+  <div class="art"><div class="topology"><div><b>API</b><b>Worker</b></div><span>PostgreSQL + Redis</span></div></div>
+  <div class="body"><h3>Scale API and worker roles separately</h3><p>Run API nodes and workers against shared PostgreSQL and Redis. Follow service health with metrics and traces.</p><a href="../../site/docs/hosted/running-hosted-mode.html#several-nodes">Deploy multiple nodes →</a></div>
+</article>
+<article class="keys" style="--width:4">
+  <div class="art"><div class="nested">KMS key<div>Tenant data key<div>Sealed secret</div></div></div></div>
+  <div class="body"><h3>Wrap tenant keys with your KMS</h3><p>Use your KMS to protect tenant data keys. Rotating a tenant’s key reseals its secrets.</p><a href="../../site/docs/hosted/running-hosted-mode.html#keys">Manage encryption keys →</a></div>
+</article>
+</div></section>
+</main></body></html>

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>mcp-forge · Public homepage preview</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #fbfaf7;
+      --ink: #191922;
+      --muted: #555461;
+      --rule: #dcdbe1;
+      --indigo: #4338ca;
+      --mono: "Cascadia Code", Consolas, monospace;
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body, figure, h1, h2, p { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    a:focus-visible { outline: 3px solid var(--indigo); outline-offset: 4px; }
+    .wrap { width: min(1250px, 91%); margin-inline: auto; }
+    header { border-bottom: 1px solid var(--rule); }
+    header .wrap, .brand, nav, .button, .actions { display: flex; align-items: center; }
+    header .wrap { min-height: 72px; gap: 30px; }
+    .brand { gap: 10px; font-size: 21px; font-weight: 700; letter-spacing: -.06em; }
+    .brand img { width: 31px; height: 31px; }
+    nav { gap: 28px; margin-left: auto; font-size: 14px; }
+    nav a:hover, .source a:hover, .release:hover { color: var(--indigo); text-decoration: underline; }
+    .button { justify-content: center; gap: 12px; padding: 12px 17px; border: 1px solid var(--rule); border-radius: 7px; font-size: 14px; font-weight: 600; background: white; }
+    .button:hover { border-color: var(--indigo); }
+    .primary { color: white; background: var(--indigo); border-color: var(--indigo); }
+    .primary:hover { background: #342aa6; }
+    .hero { display: grid; grid-template-columns: .91fr 1.09fr; align-items: center; gap: clamp(30px, 4vw, 70px); padding-block: clamp(52px, 6vw, 88px); }
+    .hero > * { min-width: 0; }
+    .release { font: 12px var(--mono); color: var(--muted); }
+    .release::before { content: ""; display: inline-block; width: 7px; height: 7px; background: #428563; border-radius: 50%; margin-right: 8px; }
+    h1 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(48px, 5.6vw, 81px); font-weight: 400; line-height: 1.01; letter-spacing: -.062em; margin: 24px 0; }
+    h1 em { display: block; font-weight: inherit; color: var(--indigo); }
+    .lede { max-width: 44ch; color: var(--muted); font-size: clamp(16px, 1.23vw, 19px); line-height: 1.65; }
+    .actions { margin-top: 28px; gap: 10px; flex-wrap: wrap; }
+    .platforms { margin-top: 15px; font: 12px/1.6 var(--mono); color: var(--muted); }
+    .stage { overflow: hidden; padding: clamp(20px, 2.3vw, 36px); border: 1px solid #cac5e7; border-radius: 18px; background-color: #e5e1f8; background-image: radial-gradient(#b8b1d8 .85px, transparent .85px); background-size: 13px 13px; }
+    .window { margin: 0 0 0 5%; border: 1px solid #b8b3ca; background: white; border-radius: 9px; overflow: hidden; box-shadow: 0 9px 25px #312c5a20; }
+    .window img { display: block; width: 100%; height: auto; }
+    .window figcaption { display: flex; align-items: center; gap: 12px; padding: 9px 13px; font: 11px var(--mono); color: #575469; background: #f7f6fa; border-bottom: 1px solid var(--rule); }
+    .dots { width: 6px; height: 6px; background: #bab7c7; border-radius: 50%; box-shadow: 10px 0 #cbc8d3, 20px 0 #d8d5df; margin-right: 19px; }
+    .call { position: relative; width: fit-content; max-width: 100%; margin-top: -28px; color: #e9e7fd; background: #21202c; border: 1px solid #393749; border-radius: 9px; padding: 16px 20px; box-shadow: 0 12px 22px #312c5a31; }
+    .call figcaption { font: 11px var(--mono); color: #c0bcd5; margin-bottom: 9px; }
+    .call code { font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
+    .call b { color: #c3afff; font-weight: 500; }
+    .call span { color: #addfca; }
+    .sources { background: #fff; border-block: 1px solid var(--rule); padding-block: 42px; }
+    h2 { font: 400 clamp(29px,3vw,41px)/1.15 Georgia,serif; letter-spacing: -.045em; margin-bottom: 24px; }
+    .groups { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .source { border-left: 1px solid var(--rule); padding-inline: clamp(16px,2vw,32px); }
+    .source:first-child { padding-left: 0; border: 0; }
+    .source a { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+    .symbol { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 8px; background: #ece9ff; color: var(--indigo); font: 600 15px var(--mono); }
+    .source:nth-child(2) .symbol { color: #286850; background: #e3f1e9; }
+    .source:nth-child(3) .symbol { color: #88451f; background: #f8ebdf; }
+    .source p { margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    @media (max-width: 800px) {
+      .hero { grid-template-columns: 1fr; }
+      .stage { width: min(100%, 620px); }
+      .hero h1 { font-size: clamp(46px, 9vw, 68px); }
+    }
+    @media (max-width: 600px) {
+      header .wrap { gap: 12px; min-height: 60px; flex-wrap: wrap; }
+      nav { gap: 14px; }
+      nav a:first-child, header .button { display: none; }
+      .hero { padding-block: 38px; }
+      .groups { grid-template-columns: 1fr; gap: 15px; }
+      .source, .source:first-child { padding: 15px 0 0; border: 0; border-top: 1px solid var(--rule); }
+      .call { margin-top: -10px; padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header><div class="wrap">
+    <a class="brand" href="./public-homepage.html"><img src="../../site/favicon.svg" alt="">mcp-forge</a>
+    <nav aria-label="Main"><a href="#sources">Sources</a><a href="../../site/docs/index.html">Docs</a><a href="https://github.com/jaydip187/mcp-forge">GitHub ↗</a></nav>
+    <a class="button primary" href="../../site/index.html#install">Get started</a>
+  </div></header>
+  <main>
+    <section class="hero wrap">
+      <div>
+        <a class="release" href="../../site/index.html#new">Open source · v0.4.2 ↗</a>
+        <h1>Your APIs and databases.<em>Agent-ready.</em></h1>
+        <p class="lede">Turn endpoints and queries into MCP tools for Claude and other agents. Choose what each tool can call and exactly what it returns.</p>
+        <div class="actions"><a class="button primary" href="../../site/index.html#install">Install mcp-forge <span aria-hidden="true">→</span></a><a class="button" href="../../site/docs/index.html">Read the docs</a></div>
+        <p class="platforms">One binary for macOS, Linux and Windows.</p>
+      </div>
+      <div class="stage">
+        <figure class="window"><figcaption><span class="dots" aria-hidden="true"></span>mcp-forge / tool editor</figcaption><img src="../../site/img/app-tools.png" width="1600" height="1000" alt="The mcp-forge project screen lists tools, request methods and descriptions."></figure>
+        <figure class="call"><figcaption>Example tool call</figcaption><code><b>get_repo</b>(owner: <span>"rust-lang"</span>, repo: <span>"rust"</span>)</code></figure>
+      </div>
+    </section>
+    <section id="sources" class="sources"><div class="wrap">
+      <h2>Connect what you already run.</h2>
+      <div class="groups">
+        <div class="source"><a href="../../site/docs/sources/openapi-and-imports.html"><span class="symbol" aria-hidden="true">{ }</span>APIs and imports ↗</a><p>OpenAPI, Swagger, Postman, HAR, curl and GraphQL</p></div>
+        <div class="source"><a href="../../site/docs/sources/sql.html"><span class="symbol" aria-hidden="true">▤</span>SQL databases ↗</a><p>PostgreSQL, MySQL, SQL Server, SQLite and ClickHouse</p></div>
+        <div class="source"><a href="../../site/docs/sources/nosql.html"><span class="symbol" aria-hidden="true">[ ]</span>NoSQL databases ↗</a><p>MongoDB, Redis, DynamoDB and Elasticsearch</p></div>
+      </div>
+    </div></section>
+  </main>
+</body>
+</html>

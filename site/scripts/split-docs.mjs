@@ -15,7 +15,7 @@ import { articleOf } from "./build-docs-index.mjs";
 const SITE = "https://jaydip187.github.io/mcp-forge";
 const docs = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const VERSION = "0.4.2";
+const VERSION = "0.5.0";
 
 // ---- the split -------------------------------------------------------------
 

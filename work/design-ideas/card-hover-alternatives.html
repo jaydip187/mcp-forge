@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card effects · mcp-forge</title>
+<link rel="stylesheet" href="../../site/style.css">
+<style>
+  header { border-bottom: 1px solid var(--rule); }
+  header .wrap { min-height: 64px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  header .brand img { width: 27px; }
+  main { padding-block: clamp(32px, 5vw, 74px); }
+  h1 { max-width: none; margin-bottom: 14px; }
+  .intro { color: var(--muted); }
+  .effects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; margin-top: 28px; }
+  article { overflow: hidden; border: 1px solid var(--rule); border-radius: 12px; background: var(--sidebar); }
+  .stage { display: grid; place-items: center; height: 216px; position: relative; overflow: hidden; isolation: isolate; }
+  .details { padding: 18px 20px 22px; }
+  .details h2 { font-size: 22px; margin: 0 0 8px; }
+  main .details h2::before { display: none; }
+  main#review .details h2 { padding-left: 0; }
+  .details p { color: var(--muted); margin-bottom: 12px; }
+  .demo-button { border: 1px solid var(--input); border-radius: 5px; padding: 7px 12px; color: var(--brand); background: var(--bg); cursor: pointer; font: 600 13px var(--body); }
+  .lens-stage { background: #45463d; }
+  .receipt { color: #302c24; background: #f1e8d7; width: 196px; padding: 16px; font: 13px/1.6 var(--mono); box-shadow: 0 4px 12px #0004; }
+  .receipt strong { display: block; font-size: 21px; border-bottom: 1px dashed #756c5f; margin-bottom: 5px; }
+  .receipt div { display: flex; justify-content: space-between; }
+  .lens { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; clip-path: circle(47px at var(--x, 50%) var(--y, 60%)); opacity: 0; }
+  .lens-view { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: var(--x, 50%) var(--y, 60%); transform: scale(1.55); background: #45463d; }
+  .lens::after { content: ""; position: absolute; left: var(--x, 50%); top: var(--y, 60%); width: 94px; height: 94px; transform: translate(-50%, -50%); border: 3px solid #ff9967; border-radius: 50%; }
+  .playing .lens { opacity: 1; }
+  .signal-stage { background: #292e28; }
+  .track { display: flex; justify-content: space-between; position: relative; width: 77%; margin-bottom: 14px; color: #cedac9; }
+  .track:before { content: ""; position: absolute; height: 2px; left: 15px; right: 15px; top: 15px; background: #667363; }
+  .stop { width: 32px; height: 32px; position: relative; display: grid; place-items: center; background: #20251e; border: 1px solid #86927a; border-radius: 8px; font: 15px var(--mono); }
+  .stop small { position: absolute; top: 40px; white-space: nowrap; font: 12px var(--mono); }
+  .track .packet { position: absolute; top: 12px; left: 12px; width: 8px; height: 8px; border-radius: 50%; background: #ffab7f; box-shadow: 0 0 9px #ff995f; opacity: 0; }
+  .wipe-stage { background: #27252a; }
+  .payload { position: absolute; inset: 0; padding: 22px; display: grid; align-content: center; }
+  .payload small { color: #c1b6c6; font: 12px var(--mono); margin-bottom: 8px; }
+  .payload pre { color: #ddd6de; font: 13px/1.5 var(--mono); margin: 0; }
+  .after { background: #252e25; clip-path: inset(0 100% 0 0); }
+  .after small, .after pre { color: #c5e3b8; }
+  .playing .after { clip-path: inset(0); }
+  .playing .stop:last-of-type { border-color: #ff9967; }
+  @media (prefers-reduced-motion: no-preference) {
+    .lens { transition: opacity .16s; }
+    .playing .packet { animation: transmit 1.4s ease-in-out both; }
+    .playing .stop { animation: acknowledge .42s var(--delay) both; }
+    .after { transition: clip-path .85s cubic-bezier(.26,.7,.2,1); }
+    @keyframes transmit { 0% { opacity: 0; } 10%,90% { opacity: 1; } 45%,55% { left: calc(50% - 4px); } 100% { left: calc(100% - 20px); opacity: 0; } }
+    @keyframes acknowledge { from { background: #20251e; } to { background: #62452e; border-color: #ff9967; } }
+  }
+  @media (prefers-reduced-motion: reduce) { .playing .stop { border-color: #ff9967; } }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="../../site/index.html"><img src="../../site/favicon.svg" alt="">mcp-forge</a><a href="card-hover-preview.html">First hover preview</a></div></header>
+<main id="review" class="wrap">
+  <h1>Three more card effects</h1>
+  <p class="intro">Hover over an illustration or use its preview button.</p>
+  <div class="effects">
+    <article>
+      <div class="stage lens-stage">
+        <div class="receipt"><strong>Order #1042</strong><div>Customer <b>42</b></div><div>Status <b>Shipped</b></div><div>Total <b>$59.90</b></div></div>
+        <div class="lens" aria-hidden="true"><div class="lens-view"></div></div>
+      </div>
+      <div class="details"><h2>Inspection lens</h2><p>Move the copper ring over the receipt to magnify the order details.</p><button class="demo-button">Preview lens</button></div>
+    </article>
+    <article>
+      <div class="stage signal-stage">
+        <div class="track" role="img" aria-label="The get_user result feeds list_repos, which returns a summary.">
+          <span class="stop" style="--delay:0s">@<small>get_user</small></span>
+          <span class="stop" style="--delay:.6s">≡<small>list_repos</small></span>
+          <span class="stop" style="--delay:1.2s">✓<small>summary</small></span>
+          <i class="packet" aria-hidden="true"></i>
+        </div>
+      </div>
+      <div class="details"><h2>Signal trace</h2><p>Follow a single call through the chain. Each step lights as the result arrives.</p><button class="demo-button">Trace the call</button></div>
+    </article>
+    <article>
+      <div class="stage wipe-stage">
+        <div class="payload"><small>GitHub response · excerpt</small><pre>{
+  "full_name": "rust-lang/rust",
+  "language": "Rust",
+  "private": false,
+  "archived": false
+}</pre></div>
+        <div class="payload after"><small>Shaped response</small><pre>{
+  "name": "rust-lang/rust",
+  "language": "Rust"
+}</pre></div>
+      </div>
+      <div class="details"><h2>Before-and-after wipe</h2><p>Sweep from the original API fields to the two fields the agent receives.</p><button class="demo-button">Reveal the response</button></div>
+    </article>
+  </div>
+</main>
+<script>
+const receipt = document.querySelector(".receipt");
+document.querySelector(".lens-view").append(receipt.cloneNode(true));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+for (const card of document.querySelectorAll(".effects article")) {
+  const stage = card.querySelector(".stage");
+  const button = card.querySelector("button");
+  let timer;
+  let hovered = false;
+  stage.addEventListener("pointerenter", event => {
+    if (event.pointerType === "touch") return;
+    hovered = true;
+    card.classList.add("playing");
+  });
+  stage.addEventListener("pointerleave", () => {
+    hovered = false;
+    if (!timer) card.classList.remove("playing");
+    stage.style.removeProperty("--x");
+    stage.style.removeProperty("--y");
+  });
+  button.addEventListener("click", () => {
+    clearTimeout(timer);
+    card.classList.remove("playing");
+    void stage.offsetWidth;
+    card.classList.add("playing");
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!hovered) card.classList.remove("playing");
+    }, 3200);
+  });
+}
+const lensStage = document.querySelector(".lens-stage");
+lensStage.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch" || reduced.matches) return;
+  const box = lensStage.getBoundingClientRect();
+  lensStage.style.setProperty("--x", (event.clientX - box.left) + "px");
+  lensStage.style.setProperty("--y", (event.clientY - box.top) + "px");
+});
+</script>
+</body>
+</html>
