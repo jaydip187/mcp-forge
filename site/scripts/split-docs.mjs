@@ -121,8 +121,7 @@ export function frame({ root, path, title, group, body, extraHead = "" }) {
 <title>${esc(full)}</title>
 <meta name="description" content="${esc(describe(body))}">
 <link rel="canonical" href="${url}">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="${root}../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -135,7 +134,7 @@ export function frame({ root, path, title, group, body, extraHead = "" }) {
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="${root}../style.css">
 <link rel="stylesheet" href="${root}docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>${extraHead}
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>${extraHead}
 </head>
 <body class="docs" data-root="${root}">
 <a class="skip" href="#main">Skip to content</a>
@@ -179,7 +178,8 @@ ${i >= 0 ? onThisPage(body) : ""}
 
 function landingBody() {
   return `
-<p class="lede">How to turn HTTP and GraphQL APIs, SQL and NoSQL databases into tools that Claude and other AI agents can call, with an example for each step. Every example works on a fresh install.</p>
+<p class="lede">Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator console or tenant portal.</p>
+<p>For your first project, <a href="introduction/installation.html">start the binary</a>, <a href="sources/example-github-tool.html">build a repository lookup</a>, then <a href="introduction/connect-clients.html">connect a client</a>. For a team service, start with the <a href="hosted/overview.html">hosted setup and upgrade walkthrough</a>. The database exercises use sample orders, and the hosted examples use a separate Acme Studio tenant.</p>
 ${DOCS.map(
   (g) => `<section class="dgroup">
   <h2>${esc(g.group)}</h2>

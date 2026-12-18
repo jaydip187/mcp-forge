@@ -6,8 +6,7 @@
 <title>Installation · mcp-forge docs</title>
 <meta name="description" content="Install with one command (other options are on the home page ): Start the server: Open http://127.0.0.1:7410 . On first run there is no account yet, so…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/installation.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -100,6 +99,13 @@ mcp-forge --version</code></pre>
 <pre class="code"><code><span class="c">no accounts yet: … setup code ABCD-EFGH-JKLM</span></code></pre>
   <p>Enter the code in the browser with a username and password to create the first account. Data lives in <code>~/.mcp-forge</code>; change it with <code>--data-dir</code>.</p>
   <p>Next, click <strong>New project</strong> (or <strong>+</strong> next to <em>Projects</em> in the sidebar) and create a project called <code>github</code>. A project is one MCP server: agents connect to <code>http://127.0.0.1:7410/mcp/github</code> and see that project's tools.</p>
+
+
+<h3 id="worked-example">From first run to your first project</h3>
+<p>Run <code>mcp-forge serve</code> and open the address printed in the terminal. On a new data directory the form is called Create your account. Copy the current one-time code from the terminal, choose a username such as <code>alex</code>, and set and confirm a password. Later visits show Sign in. The appearance control in the header switches between light, dark and system settings.</p>
+<p>Choose New project, enter <code>GitHub</code> for Name and <code>github</code> for Slug, then create it. Open the project card and choose Create the first tool or Import from a spec. The URL on the card ends in <code>/mcp/github</code>. A second project such as <code>shop</code> has a separate endpoint and tool list.</p>
+<figure class="shot"><a href="../img/examples/sign-in.webp"><img src="../img/examples/sign-in.webp" width="1440" height="920" alt="Self-hosted sign-in with alex entered and the static three-layer illustration beside the form." loading="lazy" decoding="async"></a><figcaption>Returning to the example server as <code>alex</code>. Use Forgot your password? to see the local recovery command.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/projects.webp"><img src="../img/examples/projects.webp" width="1440" height="920" alt="GitHub and Order desk project cards with their MCP endpoints." loading="lazy" decoding="async"></a><figcaption>Each project card shows its endpoint and creation date.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><span></span><a class="pager-next" href="../introduction/working-in-the-web-ui.html"><span>Next →</span>Working in the web UI</a></nav>
@@ -109,7 +115,12 @@ mcp-forge --version</code></pre>
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">From first run to your first project</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

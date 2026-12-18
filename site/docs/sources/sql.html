@@ -6,8 +6,7 @@
 <title>SQL · mcp-forge docs</title>
 <meta name="description" content="Goal: let a support agent look up a customer's recent orders in a PostgreSQL shop database, and nothing else. 1. Point mcp-forge at the database…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/sql.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -110,7 +109,8 @@ mcp-forge serve</code></pre>
   </div>
   <p>On the <strong>Databases</strong> tab, click <strong>Add database</strong>. The dialog has three steps: the connection, its limits and privacy settings, and what agents may do. Create a connection named <code>shop</code> with driver PostgreSQL and reference <code>env:SHOP_DB_URL</code>. Click <strong>Test</strong>: it shows the server version, the login, and whether that login can change data.</p>
 
-  <h3 id="2-publish-a-saved-query">2. Publish a saved query</h3>
+  <figure class="shot"><a href="../img/examples/databases.webp"><img src="../img/examples/databases.webp" width="1440" height="920" alt="Order desk connections including the shop SQL connection and a separate MongoDB connection." loading="lazy" decoding="async"></a><figcaption>A project can use more than one database. Select the correct connection when creating the saved tool.</figcaption></figure>
+<h3 id="2-publish-a-saved-query">2. Publish a saved query</h3>
   <p>On the Tools tab, click <strong>New tool → SQL query</strong>, name it <code>recent_orders</code>, choose the <code>shop</code> connection and enter one statement:</p>
 <pre class="code"><code>SELECT id, status, total
 FROM orders
@@ -120,7 +120,7 @@ ORDER BY id DESC</code></pre>
   <h3 id="3-what-the-agent-gets">3. What the agent gets</h3>
 <pre class="code"><code>{
   "columns": ["id", "status", "total"],
-  "rows": [[1042, "shipped", 59.90], [1017, "delivered", 12.50]],
+  "rows": [[1042, "packed", 85], [1039, "shipped", 32.5]],
   "truncated": false
 }</code></pre>
 
@@ -144,6 +144,21 @@ ORDER BY id DESC</code></pre>
     <figcaption><span>Values ride next to the SQL, never inside it, so there is nothing to inject into.</span><button class="lesson-replay" type="button">Replay</button></figcaption>
   </figure>
   <p><code>truncated</code> turns true when the connection's row limit (100 by default) cut the result short.</p>
+
+
+<h3 id="worked-example">Run the saved query with a known row</h3>
+<p>For a small local exercise, use a SQLite connection named <code>shop</code>. Put the SQLite DSN in <code>DOCS_SHOP_DB</code> and enter <code>env:DOCS_SHOP_DB</code> as its reference. In a scratch database, create and seed the table with the statements below. In Tools → New tool → SQL query, select the connection and save the query shown in the screenshot.</p>
+<p>Define <code>customer_id</code> as a required integer. Run the test with <code>42</code>. The result includes order <code>1042</code> with status <code>packed</code> and total <code>85</code>. Parameter binding lets the agent supply the customer ID while the tool author controls the query.</p>
+<figure class="shot"><a href="../img/examples/sql.webp"><img src="../img/examples/sql.webp" width="742" height="422" alt="Saved SQL query filtering orders by the bound customer_id parameter." loading="lazy" decoding="async"></a><figcaption>The query sorts matching orders by ID, newest first.</figcaption></figure>
+<pre class="code"><code>CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  customer_id INTEGER,
+  status TEXT,
+  total NUMERIC
+);
+INSERT INTO orders VALUES
+  (1042, 42, 'packed', 85),
+  (1039, 42, 'shipped', 32.5);</code></pre><figure class="shot"><a href="../img/examples/sql-result.webp"><img src="../img/examples/sql-result.webp" width="368" height="754" alt="Test console with customer_id 42 and the returned order rows." loading="lazy" decoding="async"></a><figcaption>Actual response from the local sample database for <code>recent_orders</code>.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/graphql.html"><span>← Previous</span>GraphQL</a><a class="pager-next" href="../sources/let-agents-explore-a-database.html"><span>Next →</span>Let agents explore a database</a></nav>
@@ -159,6 +174,7 @@ ORDER BY id DESC</code></pre>
       <li><a href="#1-point-mcp-forge-at-the-database">1. Point mcp-forge at the database</a></li>
       <li><a href="#2-publish-a-saved-query">2. Publish a saved query</a></li>
       <li><a href="#3-what-the-agent-gets">3. What the agent gets</a></li>
+      <li><a href="#worked-example">Run the saved query with a known row</a></li>
     </ol>
   </nav>
 </div>

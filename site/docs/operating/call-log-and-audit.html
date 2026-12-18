@@ -6,8 +6,7 @@
 <title>Call log and audit · mcp-forge docs</title>
 <meta name="description" content="The Calls tab lists every tool call, from agents and from the test console: when, which tool, OK or error, how long it took, which client or access…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/operating/call-log-and-audit.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -97,6 +96,13 @@
     <li>Calls are kept for 30 days by default (<em>Settings → Call log</em>); 0 stops recording.</li>
     <li>The <strong>Audit log</strong> tab records every database write in detail: tool, caller, statement, values, rows, and whether it was committed, undone or failed.</li>
   </ul>
+
+
+<h3 id="worked-example">Trace one order lookup</h3>
+<p>Run <code>recent_orders</code> in the test console with <code>customer_id = 42</code>. In Order desk → Calls choose Last 24 hours, select the tool and choose Test console under From. Choose Agents instead to investigate calls from connected clients. The summary includes volume, error rate, median time and the 95th percentile.</p>
+<p>For a database write, open Audit log and inspect the transaction outcome and affected rows. The earlier dry run of <code>ship_order</code> should appear as rolled back. Use Settings → Call log to change retention and the Approvals settings to change how long an agent can wait for a decision.</p>
+<figure class="shot"><a href="../img/examples/calls.webp"><img src="../img/examples/calls.webp" width="1425" height="1151" alt="Order desk Calls page populated by a saved query test and a dry-run write." loading="lazy" decoding="async"></a><figcaption>The result and source filters help distinguish a failed agent call from a manual test.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/audit.webp"><img src="../img/examples/audit.webp" width="1440" height="920" alt="Database write audit for ship_order after a dry run." loading="lazy" decoding="async"></a><figcaption>A call can finish successfully while its database transaction is deliberately rolled back.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/approvals.html"><span>← Previous</span>Approvals</a><a class="pager-next" href="../operating/run-it-for-a-team.html"><span>Next →</span>Run it for a team</a></nav>
@@ -106,7 +112,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Trace one order lookup</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

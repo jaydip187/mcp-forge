@@ -6,8 +6,7 @@
 <title>Chained tools · mcp-forge docs</title>
 <meta name="description" content="A chain calls other tools of the project in order and shows up to agents as one tool. Click New tool → Chain of tools . Each step names a tool and…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/building-tools/chained-tools.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -102,6 +101,13 @@
     <li>Up to 10 steps; chains may call chains three levels deep. Loops, missing tools and jq that doesn't compile are refused when you save.</li>
     <li>A chain changes data if any step does: read-only projects hide it, and it gets a <code>dry_run</code> argument. If any step needs approval, the chain waits for one approval before it starts.</li>
   </ul>
+
+
+<h3 id="worked-example">Pass one set of inputs to two tools</h3>
+<p>Create <code>get_repo</code> and <code>list_tags</code> in the same project first. The second tool is a GET on <code>/repos/{owner}/{repo}/tags</code>. Give both tools the required inputs <code>owner</code> and <code>repo</code>. Then choose New tool → Chain of tools and name the chain <code>repo_overview</code>.</p>
+<p>Add two steps in that order. For each use <code>{owner: .input.owner, repo: .input.repo}</code> as the arguments. If get_repo returns a shaped object with a name field, set the output to <code>{repository: .steps[0].name, tags: [.steps[1][].name]}</code>. Test with <code>rust-lang</code> and <code>rust</code>. Reordering steps also changes their indexes in the output expression.</p>
+<figure class="shot"><a href="../img/examples/chain.webp"><img src="../img/examples/chain.webp" width="742" height="539" alt="Steps editor with get_repo and list_tags and their jq argument expressions." loading="lazy" decoding="async"></a><figcaption>The two steps reuse the chain inputs. Use <code>.last</code> when the next step needs the previous result.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/resources-and-prompts.html"><span>← Previous</span>Resources and prompts</a><a class="pager-next" href="../building-tools/description-quality.html"><span>Next →</span>Description quality</a></nav>
@@ -111,7 +117,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Pass one set of inputs to two tools</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

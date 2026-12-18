@@ -6,8 +6,7 @@
 <title>Tenants · mcp-forge docs</title>
 <meta name="description" content="A tenant is a workspace: its projects (MCP servers), sealed secrets, access keys, members and call log. Every row carries the tenant's id and Postgres…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/tenants.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -107,6 +106,13 @@
     <figcaption>The console edits the policy as JSON and checks it before saving. Suspending a tenant refuses its MCP traffic until you resume it.</figcaption>
   </figure>
 
+
+
+<h3 id="worked-example">Open a customer workspace</h3>
+<p>In the console choose Tenants, open <code>Acme Studio</code> (slug <code>acme</code>), and review its policy before adding a project. For an API-only tenant enable HTTP tools and allow the upstream hosts its tools require. Open builder to manage just that tenant’s projects.</p>
+<p>Use the tenant page to inspect projects, members, connected apps and keys, or create a short-lived embed link for an identified person in your own application. The policy limits what tenant admins can enable. For example, a tenant can switch off access keys in its portal even if the operator permits them.</p>
+<figure class="shot"><a href="../img/examples/tenant-list.webp"><img src="../img/examples/tenant-list.webp" width="1440" height="920" alt="Operator console tenant list showing Acme Studio and its slug." loading="lazy" decoding="async"></a><figcaption>Open the tenant row to inspect its policy, people and projects.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/overview.html"><span>← Previous</span>Overview</a><a class="pager-next" href="../hosted/admins-users-and-keys.html"><span>Next →</span>Admins, users and keys</a></nav>
@@ -116,7 +122,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Open a customer workspace</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

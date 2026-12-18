@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Curating large APIs · mcp-forge docs</title>
-<meta name="description" content="A big spec can produce hundreds of tools, which crowds an agent's context. The project's Settings help: Read-only mode exposes only GET, HEAD and…">
+<meta name="description" content="A big spec can produce hundreds of tools, which crowds an agent's context. The project's Settings help: Read-only mode exposes read-only HTTP methods,…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/building-tools/curating-large-apis.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -93,12 +92,19 @@
 <!-- body -->
 <section id="large-apis">  <p>A big spec can produce hundreds of tools, which crowds an agent's context. The project's <strong>Settings</strong> help:</p>
   <ul class="plain">
-    <li><strong>Read-only mode</strong> exposes only GET, HEAD and OPTIONS tools and SQL tools that don't write.</li>
+    <li><strong>Read-only mode</strong> exposes read-only HTTP methods, GraphQL queries and database tools that read. A chain is treated as a write if one of its steps writes.</li>
     <li><strong>Tag and path filters</strong> include or hide tools, for example only <code>/repos/**</code>.</li>
     <li><strong>Tool search</strong> lists just two tools, <code>search_tools</code> and <code>call_tool</code>. The agent searches by keyword and calls what it finds.</li>
     <li><strong>Strip nulls</strong> and a maximum response length keep answers short.</li>
   </ul>
   <p>The Tools tab says why each hidden tool is hidden.</p>
+
+
+<h3 id="worked-example">Make a smaller tool catalog</h3>
+<p>Open GitHub → Settings → What agents see. For a repository assistant enter <code>repositories</code> under Only tools tagged, or add <code>/repos/**</code> under Only paths matching. Save curation, then open Tools → Hidden to inspect which operations the rules excluded.</p>
+<p>Turn on Tool search for a large catalog where the agent should look up operations by keyword. Strip null fields and the response length limit control the size of returned results. Under How agents see this server you can also set a server name and instructions, such as “Look up the repository before listing its tags.” Clients receive those instructions when they connect.</p>
+<figure class="shot"><a href="../img/examples/filters.webp"><img src="../img/examples/filters.webp" width="688" height="658" alt="Project curation panel with tag and path filters, a read-only switch and tool search." loading="lazy" decoding="async"></a><figcaption>Tags are comma-separated. Put each path pattern on its own line.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/description-quality.html"><span>← Previous</span>Description quality</a><a class="pager-next" href="../building-tools/share-tools-as-yaml.html"><span>Next →</span>Share tools as YAML</a></nav>
@@ -108,7 +114,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Make a smaller tool catalog</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

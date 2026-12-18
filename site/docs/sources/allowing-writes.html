@@ -6,8 +6,7 @@
 <title>Allowing writes · mcp-forge docs</title>
 <meta name="description" content="Connections are read only until you change What agents may do : Access mode Saved queries Agent run_sql Read only default read read Saved writes read…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/allowing-writes.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -116,6 +115,14 @@
     <li>Schema changes (CREATE, ALTER, DROP, TRUNCATE) also need <em>Allow schema changes</em>. Admin statements such as GRANT, SET or COPY never run.</li>
     <li>The <strong>Audit</strong> tab lists every write: tool, caller, SQL, values, rows, and whether it was committed, undone or failed.</li>
   </ul>
+
+
+<figure class="shot"><a href="../img/examples/write-query.webp"><img src="../img/examples/write-query.webp" width="742" height="464" alt="ship_order SQL using the bound order_id and a WHERE clause." loading="lazy" decoding="async"></a><figcaption>For a saved write, the connection’s access mode and limits still apply.</figcaption></figure>
+<h3 id="worked-example">Rehearse a write against sample data</h3>
+<p>On a scratch connection, select Saved writes and set Most rows one write may change to <code>10</code>. Save a tool called <code>ship_order</code> with the SQL <code>UPDATE orders SET status = &#x27;shipped&#x27; WHERE id = :order_id</code>. Give it a required integer parameter named <code>order_id</code>.</p>
+<p>Test with <code>order_id = 1042</code> and <code>dry_run = true</code>. Inspect affected rows and the transaction outcome in Audit log. A dry run rolls the transaction back. A normal test of a write can commit, even though tests bypass human approval.</p>
+<figure class="shot"><a href="../img/examples/audit.webp"><img src="../img/examples/audit.webp" width="1440" height="920" alt="Order desk database write audit after a dry run of ship_order." loading="lazy" decoding="async"></a><figcaption>Use the audit outcome to distinguish a rehearsed change from a committed write.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/let-agents-explore-a-database.html"><span>← Previous</span>Let agents explore a database</a><a class="pager-next" href="../sources/nosql.html"><span>Next →</span>NoSQL</a></nav>
@@ -129,6 +136,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#example-mark-an-order-as-shipped">Example: mark an order as shipped</a></li>
+      <li><a href="#worked-example">Rehearse a write against sample data</a></li>
     </ol>
   </nav>
 </div>

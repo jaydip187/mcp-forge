@@ -6,8 +6,7 @@
 <title>Example: GitHub tool · mcp-forge docs</title>
 <meta name="description" content="Goal: let an agent answer &quot;How many stars does rust-lang/rust have?&quot; without handing it the whole GitHub API. In the github project, click New tool →…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -93,11 +92,7 @@
 <!-- body -->
 <section id="http-tool">  <p>Goal: let an agent answer "How many stars does rust-lang/rust have?" without handing it the whole GitHub API.</p>
   <p>In the <code>github</code> project, click <strong>New tool → HTTP request</strong>. A dialog walks you through the tool one step at a time:</p>
-  <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / New HTTP tool</span></p>
-    <a href="../img/new-tool-dialog.png"><img src="../img/new-tool-dialog.png" width="896" height="789" alt="The New HTTP tool dialog on step 1 of 5, What the agent sees, with the name get_repo and the description filled in, and the steps Request, Parameters, Body and Response listed along the top." loading="lazy" decoding="async"></a>
-    <figcaption>Step 1 of 5: the name and description are what an agent reads when it decides which tool to call.</figcaption>
-  </figure>
+  <figure class="shot"><a href="../img/examples/create-tool.webp"><img src="../img/examples/create-tool.webp" width="912" height="806" alt="First step of the New HTTP tool dialog with get_repo entered." loading="lazy" decoding="async"></a><figcaption>Choose a name an agent can recognize, then set the request, parameters, body and response.</figcaption></figure>
   <div class="table-wrap">
     <table>
       <thead><tr><th scope="col">Step</th><th scope="col">Fill in</th></tr></thead>
@@ -117,11 +112,7 @@
   <p>GitHub returns about a hundred fields. Add a <strong>Response shape</strong>, a jq expression applied before the agent sees anything:</p>
 <pre class="code"><code>{name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count}</code></pre>
   <p>Click <strong>Create tool</strong>. You land on the tool's page; try it in the <strong>Test console</strong> with <code>owner</code> = <code>rust-lang</code> and <code>repo</code> = <code>rust</code>. <em>Agent sees</em> shows exactly what an agent will get back, for example:</p>
-  <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / get_repo</span></p>
-    <a href="../img/test-console.png"><img src="../img/test-console.png" width="384" height="504" alt="The get_repo tool's Test console: owner rust-lang and repo rust filled in, a 200 OK and Shaped badge, and Agent sees showing the name, stars and language." loading="lazy" decoding="async"></a>
-    <figcaption>A real run of <code>get_repo</code>. <strong>Shaped</strong> means the response shape ran: of about a hundred fields, the agent gets four.</figcaption>
-  </figure>
+  <figure class="shot"><a href="../img/examples/http-result.webp"><img src="../img/examples/http-result.webp" width="368" height="520" alt="Test console for get_repo with rust-lang and rust entered, 200 OK and a four-field shaped result." loading="lazy" decoding="async"></a><figcaption>The real console ran against a local sample GitHub response. The example star and issue counts are illustrative.</figcaption></figure>
 <pre class="code"><code>{
   "name": "rust-lang/rust",
   "stars": 122307,
@@ -140,6 +131,13 @@
     <figcaption><span>The response shape runs before the agent sees anything, so the other fields never cost it a token.</span><button class="lesson-replay" type="button">Replay</button></figcaption>
   </figure>
   <p class="aside">Numbers here are illustrative. A few more jq shapes that work well: <code>.items[] | {id, title}</code> to keep two fields of every list item, <code>.items[:10]</code> to keep the first ten, and <code>del(.metadata)</code> to drop one noisy field.</p>
+
+
+<h3 id="worked-example">Check the saved request</h3>
+<p>In the saved <code>get_repo</code> editor, confirm the method is GET, the base URL is <code>https://api.github.com</code>, and the path is <code>/repos/{owner}/{repo}</code>. Define both placeholders as required string parameters in the path. In the test console enter <code>rust-lang</code> and <code>rust</code>, then choose Run test.</p>
+<p>Read Agent sees before wiring the tool into a client. A shape such as <code>{name: .full_name, stars: .stargazers_count, language}</code> reduces the upstream repository object to three fields. The star count changes over time.</p>
+<figure class="shot"><a href="../img/examples/repo-editor.webp"><img src="../img/examples/repo-editor.webp" width="1440" height="920" alt="Saved HTTP repository lookup with its method and parameterized GitHub path." loading="lazy" decoding="async"></a><figcaption>The request line is a quick check that the method and URL match your intended API.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/openapi-and-imports.html"><span>← Previous</span>OpenAPI and imports</a><a class="pager-next" href="../sources/auth-and-secrets.html"><span>Next →</span>Auth and secrets</a></nav>
@@ -153,6 +151,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#shape-the-response">Shape the response</a></li>
+      <li><a href="#worked-example">Check the saved request</a></li>
     </ol>
   </nav>
 </div>

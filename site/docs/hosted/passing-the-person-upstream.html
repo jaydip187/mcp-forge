@@ -6,8 +6,7 @@
 <title>Passing the person upstream · mcp-forge docs</title>
 <meta name="description" content="By default a tool reaches its API with the tenant's own credential. When people connect with OAuth, a tool can carry the person instead, in one of…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/passing-the-person-upstream.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -105,6 +104,13 @@
   <p>A user's access key carries that user, so <code>identity_assertion</code> works for them (subject <code>user|&lt;id&gt;</code> with their <code>login</code>); the other two need someone who signs in and refuse user keys. Set the assertion's header, audience and lifetime on the project's <strong>Auth</strong> tab, which also shows how to verify it.</p>
   <h3 id="your-own-authorization-server">Your own authorization server</h3>
   <p>If you already issue access tokens, set <code>MCP_FORGE_EXTERNAL_AS_ISSUER</code> and MCP clients can present them directly. A token is accepted when it is RS256 or ES256 from that issuer, unexpired, for this server's URL or the tenant's origin, and its tenant claim names this tenant, so a token for one tenant never works at another. The person becomes a member on first use; the built-in server keeps working alongside.</p>
+
+
+<h3 id="worked-example">Verify the identity sent with get_order</h3>
+<p>In the hosted project builder, add an Auth configuration called <code>order_identity</code> with the Identity assertion kind. Set the audience to <code>https://orders.example.com</code>, header to <code>X-Forge-Identity</code> and lifetime to <code>60</code> seconds. Attach it to the HTTP tool <code>get_order</code>. The upstream receives a per-call assertion identifying the caller.</p>
+<p>Open Verify in the tenant portal and select Order desk. Use the displayed issuer, audience, header and public key-set URL when configuring the upstream verifier. A signed-in tenant admin can generate a sample and inspect the decoded claims. An upstream that needs a provider-issued user token instead can use a personal OAuth connection or token exchange as described above.</p>
+<figure class="shot"><a href="../img/examples/portal-verify.webp"><img src="../img/examples/portal-verify.webp" width="1440" height="920" alt="Tenant Verify page for the Order desk server." loading="lazy" decoding="async"></a><figcaption>The Verify page lists tools on the selected server that send signed identity assertions.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/sign-in.html"><span>← Previous</span>Sign-in</a><a class="pager-next" href="../hosted/portal.html"><span>Next →</span>Portal</a></nav>
@@ -118,6 +124,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#your-own-authorization-server">Your own authorization server</a></li>
+      <li><a href="#worked-example">Verify the identity sent with get_order</a></li>
     </ol>
   </nav>
 </div>

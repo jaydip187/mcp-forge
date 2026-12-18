@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mcp-forge guide: build MCP tools from APIs and databases</title>
-<meta name="description" content="How to turn HTTP and GraphQL APIs, SQL and NoSQL databases into tools that Claude and other AI agents can call, with an example for each step. Every…">
+<meta name="description" content="Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 <script src="redirect.js" type="module"></script>
 </head>
 <body class="docs" data-root="">
@@ -92,7 +91,8 @@
     <p class="crumb">Docs</p>
     <h1>Guide</h1>
 <!-- body -->
-<p class="lede">How to turn HTTP and GraphQL APIs, SQL and NoSQL databases into tools that Claude and other AI agents can call, with an example for each step. Every example works on a fresh install.</p>
+<p class="lede">Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator console or tenant portal.</p>
+<p>For your first project, <a href="introduction/installation.html">start the binary</a>, <a href="sources/example-github-tool.html">build a repository lookup</a>, then <a href="introduction/connect-clients.html">connect a client</a>. For a team service, start with the <a href="hosted/overview.html">hosted setup and upgrade walkthrough</a>. The database exercises use sample orders, and the hosted examples use a separate Acme Studio tenant.</p>
 <section class="dgroup">
   <h2>Introduction</h2>
   <ul class="dcards">

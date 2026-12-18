@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admins, users and keys · mcp-forge docs</title>
-<meta name="description" content="A tenant has two kinds of people. Admins sign in to the portal with a login and password and run the tenant. Users never sign in anywhere: they only…">
+<meta name="description" content="A tenant distinguishes people who can sign in from callers who only have access keys. Members sign in through the configured identity provider or an…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/admins-users-and-keys.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -91,7 +90,7 @@
     <p class="crumb">Hosted</p>
     <h1>Admins, users and keys</h1>
 <!-- body -->
-<section id="hosted-people">  <p>A tenant has two kinds of people. <strong>Admins</strong> sign in to the portal with a login and password and run the tenant. <strong>Users</strong> never sign in anywhere: they only use the access keys an admin gives them, and their calls act as them. Nothing is ever emailed, so every credential reaches a person as a one-time link or a key handed over by hand.</p>
+<section id="hosted-people">  <p>A tenant distinguishes people who can sign in from callers who only have access keys. Members sign in through the configured identity provider or an embed link. Members with the admin role can administer the portal. <strong>Admins</strong> sign in to the portal with a login and password and run the tenant. <strong>Users</strong> never sign in anywhere: they only use the access keys an admin gives them, and their calls act as them. Nothing is ever emailed, so every credential reaches a person as a one-time link or a key handed over by hand.</p>
 <pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
   -H 'content-type: application/json' \
   -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
@@ -105,6 +104,14 @@
     <li><strong>Subdomain</strong>: turn <code>acme.mcp.example.com</code> off per tenant; <code>/t/acme/</code> keeps working.</li>
   </ul>
   <p>The portal's <strong>Connect</strong> page gives admins copyable setup for Claude, Claude Desktop and curl for each method that is on, and <strong>Verify</strong> shows a backend how to check the identity assertion, with code in five languages.</p>
+
+
+<h3 id="worked-example">Choose an identity and a connection method</h3>
+<p>A portal member signs in. An admin can manage the tenant, invite another admin, create reset links and control server access. A key-only user represents a person or program that never signs in to the portal. For a reporting job, create the user <code>reports-job</code>, assign the <code>shop</code> server, and create an access key for that owner and server.</p>
+<p>On Access, turn on Access keys if the tenant policy permits it. Pick only the necessary tools, for example <code>get_order</code>, and set an expiry. Copy the new value immediately. Renew a key when the client needs continuity, and revoke it when its owner or integration no longer needs access. Removing a grant under Connected apps is a separate action for OAuth clients.</p>
+<figure class="shot"><a href="../img/examples/portal-access.webp"><img src="../img/examples/portal-access.webp" width="1440" height="920" alt="Tenant Access page with the authentication methods available to this workspace." loading="lazy" decoding="async"></a><figcaption>The tenant chooses which of its operator-permitted methods are enabled.</figcaption></figure>
+
+<figure class="shot"><a href="../img/examples/portal-users.webp"><img src="../img/examples/portal-users.webp" width="1440" height="920" alt="Key-only reports-job user, named Reporting job, scoped to Order desk." loading="lazy" decoding="async"></a><figcaption>Give a key-only user access to the required server before issuing its key.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/tenants.html"><span>← Previous</span>Tenants</a><a class="pager-next" href="../hosted/my-projects.html"><span>Next →</span>My projects</a></nav>
@@ -114,7 +121,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Choose an identity and a connection method</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

@@ -6,8 +6,7 @@
 <title>CLI reference · mcp-forge docs</title>
 <meta name="description" content="Environment variable Same as MCP_FORGE_BIND --bind MCP_FORGE_ADMIN_TOKEN --admin-token MCP_FORGE_BLOCK_PRIVATE_EGRESS --block-private-egress : tools,…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/cli-reference.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -91,11 +90,12 @@
     <p class="crumb">Introduction</p>
     <h1>CLI reference</h1>
 <!-- body -->
-<section id="cli"><pre class="code"><code>mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
+<section id="cli"><pre class="code"><code>mcp-forge serve [--mode self-hosted|hosted] [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
 mcp-forge stdio  --project SLUG [--data-dir DIR]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
-mcp-forge user add NAME [--password-stdin]
+mcp-forge migrate
+mcp-forge user add NAME [--role admin|member] [--password-stdin]
 mcp-forge user passwd NAME [--password-stdin]
 mcp-forge user list
 mcp-forge user remove NAME</code></pre>
@@ -112,8 +112,16 @@ mcp-forge user remove NAME</code></pre>
       </tbody>
     </table>
   </div>
-  <h3 id="rest-api">REST API</h3>
+  <figure class="shot"><a href="../img/examples/cli.webp"><img src="../img/examples/cli.webp" width="913" height="500" alt="Output of mcp-forge --help with serve, stdio, export, import, user and migrate." loading="lazy" decoding="async"></a><figcaption>Use the subcommand with <code>--help</code> to see its flags, for example <code>mcp-forge migrate --help</code>.</figcaption></figure>
+<h3 id="rest-api">REST API</h3>
   <p>The UI uses a REST API under <code>/api</code>; scripts authenticate with the admin token. To validate without saving, POST the same body to <code>…/check</code>: <code>tools/check</code>, <code>auth-configs/check</code>, <code>db-connections/check</code>, <code>resources/check</code>, <code>prompts/check</code> or <code>api-keys/check</code> under <code>/api/projects/{id}/</code>. The answer is <code>204</code> when it would save, or <code>422</code> listing every problem at once. Add <code>?id=&lt;item id&gt;</code> when checking an edit, so the item may keep its own name.</p>
+
+
+<h3 id="worked-example">Match CLI operations to the workspace</h3>
+<p>For a separate tutorial workspace, run <code>mcp-forge serve --mode self-hosted --data-dir ./forge-demo</code>. Use the same data directory when managing its accounts or serving a project over stdio. For example, <code>mcp-forge user list --data-dir ./forge-demo</code> lists the local UI accounts.</p>
+<p>On a hosted installation, <code>mcp-forge migrate</code> prepares the Postgres schema using the database owner’s migration URL. Run <code>mcp-forge serve --help</code> to see the mode, bind and hosted options supported by your installed binary. For a project bundle, the Settings panel below provides the UI equivalent of export and import.</p>
+<figure class="shot"><a href="../img/examples/bundle.webp"><img src="../img/examples/bundle.webp" width="692" height="247" alt="Export and import card with YAML download, conflict handling and import controls." loading="lazy" decoding="async"></a><figcaption>For example, export project <code>github</code> to <code>tools.yaml</code> and use Stop, change nothing when first inspecting a transfer.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/connect-clients.html"><span>← Previous</span>Connect clients</a><a class="pager-next" href="../introduction/troubleshooting.html"><span>Next →</span>Troubleshooting</a></nav>
@@ -127,6 +135,7 @@ mcp-forge user remove NAME</code></pre>
     <p>On this page</p>
     <ol>
       <li><a href="#rest-api">REST API</a></li>
+      <li><a href="#worked-example">Match CLI operations to the workspace</a></li>
     </ol>
   </nav>
 </div>

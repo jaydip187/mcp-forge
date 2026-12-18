@@ -6,8 +6,7 @@
 <title>Running hosted mode · mcp-forge docs</title>
 <meta name="description" content="Usage, webhooks and the audit log A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited,…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/running-hosted-mode.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -94,11 +93,7 @@
 <section id="hosted-ops">  <h3 id="usage-webhooks-and-the-audit-log">Usage, webhooks and the audit log</h3>
   <p>A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from <code>/operator/v1/usage</code>. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes, or an hour of usage closes; each delivery is signed with HMAC-SHA256 and retried with backoff.</p>
   <p>The audit log records every change made through the operator API and the portals and every consent-page decision: who, which route and which tenant, never the request body or a value.</p>
-  <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com/console / audit</span></p>
-    <a href="../img/hosted/audit-log.png"><img src="../img/hosted/audit-log.png" width="1120" height="525" alt="The operator console's audit log: time, who (the bootstrap operator token or a person), what (the route, or oauth.approve) and the target, newest first." loading="lazy" decoding="async"></a>
-    <figcaption>Operator changes, portal changes by tenant admins and app approvals, in one log you can filter by tenant.</figcaption>
-  </figure>
+
 
   <h3 id="keys">Keys</h3>
   <p><code>MCP_FORGE_KMS</code> names the key that wraps every tenant's data key: AWS KMS, Vault Transit, Google Cloud KMS, Azure Key Vault, or a local file for testing. Changing it rewraps every key in the background, and <code>rotate-key</code> gives one tenant a new data key and reseals its secrets.</p>
@@ -108,6 +103,13 @@
   <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
   <h3 id="not-in-this-preview">Not in this preview</h3>
   <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
+
+
+<h3 id="worked-example">Follow an operator change</h3>
+<p>Open Audit log in the operator console after creating tenant <code>acme</code> and adding its Order desk project. Find the event by tenant and action. This log records administrative changes. The tenant’s Calls page answers a different question, which tool ran for which app and with what result.</p>
+<p>For aggregate reporting, use the usage endpoint with a time window and tenant filter. Use webhooks for events your service needs to react to. Separate API and worker roles when running multiple processes, and monitor the health and metrics endpoints alongside the service logs.</p>
+<figure class="shot"><a href="../img/examples/operator-log.webp"><img src="../img/examples/operator-log.webp" width="1440" height="920" alt="Operator audit showing administrative events for the example tenant." loading="lazy" decoding="async"></a><figcaption>Use tenant audit events to trace a configuration change before investigating individual tool calls.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/domains-and-branding.html"><span>← Previous</span>Domains and branding</a><span></span></nav>
@@ -125,6 +127,7 @@
       <li><a href="#several-nodes">Several nodes</a></li>
       <li><a href="#metrics-and-traces">Metrics and traces</a></li>
       <li><a href="#not-in-this-preview">Not in this preview</a></li>
+      <li><a href="#worked-example">Follow an operator change</a></li>
     </ol>
   </nav>
 </div>

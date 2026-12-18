@@ -6,8 +6,7 @@
 <title>Troubleshooting · mcp-forge docs</title>
 <meta name="description" content="&quot;environment variable X is not set&quot; Set it in the environment of the process that runs the tool: the serve process, or for stdio the MCP client that…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/troubleshooting.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -108,6 +107,13 @@
     <dd>Run <code>mcp-forge serve --bind 127.0.0.1:7420</code> and use that port in client URLs.</dd>
   </dl>
   <p>Still stuck? <a href="https://github.com/jaydip187/mcp-forge/issues">Open an issue</a> with the command you ran and the log output.</p>
+
+
+<h3 id="worked-example">Find a missing tool</h3>
+<p>If the agent cannot find <code>list_branches</code>, open GitHub → Tools → Hidden. Read the reason on the row. A disabled tool can be switched on by someone with write access. For a tool hidden by a project rule, open Settings → What agents see and review the matching tag, path or read-only rule.</p>
+<p>If the tool is visible in the builder, check the endpoint and access key in the client. Use Calls to distinguish a tool lookup or access failure from an upstream error. To recover a local login, run <code>mcp-forge user passwd alex</code> against the server’s data directory.</p>
+<figure class="shot"><a href="../img/examples/hidden.webp"><img src="../img/examples/hidden.webp" width="1440" height="920" alt="Hidden filter showing list_branches in the GitHub project." loading="lazy" decoding="async"></a><figcaption>The Hidden list narrows the investigation to tools the project is withholding.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/cli-reference.html"><span>← Previous</span>CLI reference</a><a class="pager-next" href="../sources/openapi-and-imports.html"><span>Next →</span>OpenAPI and imports</a></nav>
@@ -117,7 +123,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Find a missing tool</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

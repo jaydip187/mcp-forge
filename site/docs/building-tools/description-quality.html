@@ -6,8 +6,7 @@
 <title>Description quality · mcp-forge docs</title>
 <meta name="description" content="Agents choose tools by their names and descriptions. The Quality tab scores every tool, worst first, with a hint for each problem: missing or very…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/building-tools/description-quality.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -99,6 +98,13 @@
     <li>long responses with no response shape.</li>
   </ul>
   <p>The checks run inside mcp-forge. <strong>Improve with Claude</strong> is optional: put a reference to your Anthropic API key on the Quality tab (<code>env:ANTHROPIC_API_KEY</code>, never the key itself), and each tool with findings gets a button that suggests better wording side by side. Nothing changes until you click <strong>Apply</strong>.</p>
+
+
+<h3 id="worked-example">Improve a tool description</h3>
+<p>Open GitHub → Quality and select a tool with findings. Compare “List branches” with “List branches in one GitHub repository by owner and name.” Add an example to the owner parameter, such as <code>rust-lang</code>, and explain what the response contains. Save in the editor and revisit the report.</p>
+<p>On a self-hosted project you can optionally supply an Anthropic key reference and request a wording suggestion. Review the proposed edits and choose Apply to save them. The built-in findings are available without a model key.</p>
+<figure class="shot"><a href="../img/examples/quality.webp"><img src="../img/examples/quality.webp" width="1440" height="920" alt="Quality report for the GitHub project showing tools and their findings." loading="lazy" decoding="async"></a><figcaption>Start with one finding on a tool that agents frequently choose incorrectly.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/chained-tools.html"><span>← Previous</span>Chained tools</a><a class="pager-next" href="../building-tools/curating-large-apis.html"><span>Next →</span>Curating large APIs</a></nav>
@@ -108,7 +114,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Improve a tool description</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

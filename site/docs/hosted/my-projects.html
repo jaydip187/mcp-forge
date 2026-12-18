@@ -6,8 +6,7 @@
 <title>My projects · mcp-forge docs</title>
 <meta name="description" content="My projects is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/my-projects.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -102,6 +101,13 @@
   -H "Authorization: Bearer $OP" -H 'content-type: application/json' \
   -d '{"tenant":"acme"}'
 # {"project":{"slug":"github",...},"secrets":["GH_TOKEN"]}</code></pre>
+
+
+<h3 id="worked-example">Build once and choose how to distribute it</h3>
+<p>Open the operator console and select My projects. Create a project named <code>Repository review</code> with slug <code>repo-review</code>. Use the normal builder to add a tool and test it. On the base domain the short MCP path is <code>/mcp/repo-review</code>.</p>
+<p>Open the project and choose Copy to tenant for an independent copy in <code>acme</code>, or Make template for a versioned definition that can receive rollouts. For a template enter a slug such as <code>repo-review</code> and a change note such as “Add repository lookup.” Supply any required sealed secrets in the receiving workspace.</p>
+<figure class="shot"><a href="../img/examples/my-projects.webp"><img src="../img/examples/my-projects.webp" width="1440" height="920" alt="Operator My projects screen showing Repository review in the home workspace." loading="lazy" decoding="async"></a><figcaption>The operator’s home project is available before any customer tenant is created.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/admins-users-and-keys.html"><span>← Previous</span>Admins, users and keys</a><a class="pager-next" href="../hosted/templates.html"><span>Next →</span>Templates</a></nav>
@@ -111,7 +117,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Build once and choose how to distribute it</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

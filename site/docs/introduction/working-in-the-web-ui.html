@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Working in the web UI · mcp-forge docs</title>
-<meta name="description" content="Each project has tabs: Tools , Specs , Auth , Databases , Context , Quality , Calls , Audit log , Connect and Settings . 127.0.0.1:7410 / github /…">
+<meta name="description" content="Each project has tabs: Tools , Specs , Auth , Databases , Context , Quality , Calls , Audit log , Connect and Settings . Select a row to open its…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/working-in-the-web-ui.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -92,20 +91,24 @@
     <h1>Working in the web UI</h1>
 <!-- body -->
 <section id="ui">  <p>Each project has tabs: <strong>Tools</strong>, <strong>Specs</strong>, <strong>Auth</strong>, <strong>Databases</strong>, <strong>Context</strong>, <strong>Quality</strong>, <strong>Calls</strong>, <strong>Audit log</strong>, <strong>Connect</strong> and <strong>Settings</strong>.</p>
-  <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / Tools</span></p>
-    <a href="../img/tools-tab.png"><img src="../img/tools-tab.png" width="1120" height="585" alt="The Tools tab of the GitHub project: its MCP URL with a Copy button, the project tabs, a filter and a search box, and its tools, each with its method, path and description and a Visible switch; create_issue is marked as needing approval." loading="lazy" decoding="async"></a>
-    <figcaption>The <code>github</code> project's Tools tab. The URL at the top is what agents connect to; each switch hides or shows a tool.</figcaption>
-  </figure>
-  <p>Creating something always works the same way. <strong>New tool</strong> on the Tools tab, or <strong>Add</strong> on the Auth, Databases and Context tabs and <strong>New key</strong> on Connect, opens a dialog with numbered steps:</p>
+  <figure class="shot"><a href="../img/examples/tools.webp"><img src="../img/examples/tools.webp" width="1440" height="920" alt="GitHub Tools tab with get_repo visible, a write tool requiring approval and a hidden tool." loading="lazy" decoding="async"></a><figcaption>Select a row to open its editor. The Visible switch changes what agents can discover.</figcaption></figure>
+  <p>The project builder uses step-by-step dialogs for new tools and configurations. <strong>New tool</strong> on the Tools tab, or <strong>Add</strong> on the Auth, Databases and Context tabs and <strong>New key</strong> on Connect, opens a dialog with numbered steps:</p>
   <ul class="plain">
-    <li><strong>Next</strong> checks the step against the server before moving on. If something is wrong, the dialog stays on that step, marks the field and lists what to fix, for example “Name: must be 1–64 characters of a-z, A-Z, 0-9, _ or -”. A name that's already taken is caught there too.</li>
+    <li><strong>Next</strong> validates the current step. Forms with server-side checks also report problems such as a duplicate name. If something is wrong, the dialog stays on that step, marks the field and lists what to fix, for example “Name: must be 1–64 characters of a-z, A-Z, 0-9, _ or -”. A name that's already taken is caught there too.</li>
     <li>Click a step number to go back; jumping ahead checks the steps in between. <strong>Enter</strong> moves to the next step.</li>
     <li>The last step has the save button. If saving still finds a problem, the dialog opens the step that has it.</li>
     <li>A click outside the dialog doesn't close it, so a half-filled form isn't lost. Press <strong>Esc</strong> or <strong>Cancel</strong> to leave.</li>
   </ul>
-  <p><strong>Edit</strong> opens the same dialog with the current values. Tools are the exception: once created, a tool has its own page with every section one under another and the <strong>Test console</strong> beside it, so you can change a description and try it straight away.</p>
+  <p><strong>Edit</strong> opens the same dialog with the current values. Tools are the exception: once created, a tool has its own page with every section one under another and the <strong>Test console</strong> alongside it or below it on smaller screens, so you can change a description and try it straight away.</p>
   <p class="aside">Scripts can run the same checks: POST a body to <code>…/check</code> instead of creating it (see <a href="../introduction/cli-reference.html">CLI reference</a>).</p>
+
+
+<h3 id="worked-example">Find the right project tab</h3>
+<p>Open the GitHub project and search for <code>get_repo</code>. Select its row to edit the saved tool. The test console sits beside the editor on wide screens and below it when the workspace is narrow. Save edits before testing the new definition.</p>
+<p>The sidebar button opens or collapses navigation. Use Search projects or Ctrl/Cmd+K to find a project. The breadcrumb returns to the project, and Appearance sets the theme. A member with view access can inspect shared projects. Editing controls depend on the member’s access and on whether the server is self-hosted or hosted.</p>
+<figure class="shot"><a href="../img/examples/repo-editor.webp"><img src="../img/examples/repo-editor.webp" width="1440" height="920" alt="Saved get_repo tool showing its request line, editable fields and test console." loading="lazy" decoding="async"></a><figcaption>A saved tool opens in its own editor. Use the console to compare the upstream result with what the agent receives.</figcaption></figure>
+<div class="table-wrap"><table><thead><tr><th scope="col">Project tab</th><th scope="col">What to do here</th></tr></thead><tbody><tr><th scope="row">Tools</th><td>Create HTTP, GraphQL, SQL, NoSQL or chained tools. Search by name, filter by visibility or approval, and open a saved tool to edit or test it.</td></tr><tr><th scope="row">Specs</th><td>Review imported specifications and preview changes before re-importing.</td></tr><tr><th scope="row">Auth</th><td>Create upstream credentials by reference and attach a configuration to an HTTP or GraphQL tool.</td></tr><tr><th scope="row">Databases</th><td>Configure the driver, connection reference, allowed operations and limits. Add exploration tools to the project.</td></tr><tr><th scope="row">Context</th><td>Publish resources and reusable prompt templates. Try a prompt with example arguments.</td></tr><tr><th scope="row">Quality</th><td>Review findings by tool and improve names, descriptions and parameter guidance.</td></tr><tr><th scope="row">Calls</th><td>Filter executions by tool, result, time range and caller. Inspect the activity and latency summary.</td></tr><tr><th scope="row">Audit log</th><td>Inspect database writes, affected rows and transaction outcomes.</td></tr><tr><th scope="row">Connect</th><td>Copy the endpoint or client configuration and manage the connection methods available in this mode.</td></tr><tr><th scope="row">Settings</th><td>Rename a project, change its slug, set server instructions, curate tools, configure retention and approval timeouts, manage people, and transfer a YAML bundle.</td></tr></tbody></table></div>
+<h3 id="project-settings">Project settings and access</h3><p>Changing a project slug changes its MCP URL. Update the clients that use the old address. Set a server name and instructions under How agents see this server. Set call retention in days and the approval timeout in seconds. People grants project-specific view or write privileges on a self-hosted server. Deleting a project removes its tools and related project data.</p><figure class="shot"><a href="../img/examples/settings.webp"><img src="../img/examples/settings.webp" width="1425" height="2863" alt="GitHub settings showing the project name and URL and its configuration panels." loading="lazy" decoding="async"></a><figcaption>Use GitHub → Settings to administer this project. Global accounts are under Users.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/installation.html"><span>← Previous</span>Installation</a><a class="pager-next" href="../introduction/connect-clients.html"><span>Next →</span>Connect clients</a></nav>
@@ -115,7 +118,13 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Find the right project tab</a></li>
+      <li><a href="#project-settings">Project settings and access</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

@@ -6,8 +6,7 @@
 <title>OpenAPI and imports · mcp-forge docs</title>
 <meta name="description" content="When an API publishes an OpenAPI 3.x or Swagger 2.0 description, import it instead of typing each tool. The public Swagger Petstore makes a good first…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -109,6 +108,13 @@
     <li><strong>curl commands</strong>: paste one or several. <code>-X</code>, <code>-H</code>, <code>-d</code>, <code>--json</code>, <code>-G</code>, <code>-u</code> and <code>-F</code> are understood.</li>
   </ul>
   <p>Cookies, <code>Authorization</code> and other secret-looking headers never carry over; they become suggested auth configs instead. Example values from request bodies are dropped, and only their shape is kept.</p>
+
+
+<h3 id="worked-example">Preview and maintain an import</h3>
+<p>Open Tools → Import. Choose Upload a file, Paste or From a URL. For a small example, paste <code>curl https://orders.example.com/orders/1042</code> and preview the request. This is an illustrative URL. Inspect the base URL, method, generated name and auth requirement before selecting the operation to import.</p>
+<p>For a maintained API, import an OpenAPI file such as <code>orders.json</code>. Specs records the source. Re-import previews changed operations, new operations and ones that disappeared. Review the selection and apply it. Fields edited by hand keep their overrides until you reset them in the tool editor.</p>
+<figure class="shot"><a href="../img/examples/import.webp"><img src="../img/examples/import.webp" width="1440" height="920" alt="Import page with the Paste tab selected and an example curl request for order 1042." loading="lazy" decoding="async"></a><figcaption>A single pasted request is useful for previewing the generated operation before committing to a full import.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/specs.webp"><img src="../img/examples/specs.webp" width="1440" height="920" alt="Specs tab listing the imported Order tracking specification." loading="lazy" decoding="async"></a><figcaption>Return to Specs to update tools from the saved source.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/troubleshooting.html"><span>← Previous</span>Troubleshooting</a><a class="pager-next" href="../sources/example-github-tool.html"><span>Next →</span>Example: GitHub tool</a></nav>
@@ -122,6 +128,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#postman-collections-har-files-and-curl-commands">Postman collections, HAR files and curl commands</a></li>
+      <li><a href="#worked-example">Preview and maintain an import</a></li>
     </ol>
   </nav>
 </div>

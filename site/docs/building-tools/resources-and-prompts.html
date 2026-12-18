@@ -6,8 +6,7 @@
 <title>Resources and prompts · mcp-forge docs</title>
 <meta name="description" content="Besides tools, a project can offer things to read and instructions to reuse. Manage both on the Context tab. Resources Your documents (…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/building-tools/resources-and-prompts.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -102,6 +101,13 @@
   <p>Click <strong>Add prompt</strong>. The dialog asks for a name and description, then the template, then the arguments:</p>
 <pre class="code"><code>Use user_overview for <span class="p">{{login}}</span> and write a <span class="p">{{tone}}</span> two-line summary.</code></pre>
   <p>Each <code>{{name}}</code> becomes an argument, added for you when you leave the template step. Claude shows prompts as slash commands; other clients list them under prompts. <strong>Try</strong> next to a prompt fills it in with sample values, so you see exactly what an agent's app gets.</p>
+
+
+<h3 id="worked-example">Give an agent a review checklist</h3>
+<p>In GitHub → Context, add a Markdown resource named <code>review_guide</code>. Enter a checklist such as “Check the license and open issues before recommending a dependency.” A client can read the resource at <code>forge://resources/review_guide</code>.</p>
+<p>Add a prompt named <code>repo_brief</code> with the template <code>Summarize {{repo}} for the engineering team.</code> Review the generated argument, mark it required, and save. Choose Try, enter <code>rust-lang/rust</code>, and check that the rendered instruction contains the repository name. Resources store material to read. Prompts turn supplied arguments into reusable instructions.</p>
+<figure class="shot"><a href="../img/examples/context.webp"><img src="../img/examples/context.webp" width="1440" height="920" alt="Context tab listing the review_guide resource and repo_brief prompt." loading="lazy" decoding="async"></a><figcaption>Both items belong to the GitHub project and are exposed to clients that support the corresponding MCP feature.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/nosql.html"><span>← Previous</span>NoSQL</a><a class="pager-next" href="../building-tools/chained-tools.html"><span>Next →</span>Chained tools</a></nav>
@@ -116,6 +122,7 @@
     <ol>
       <li><a href="#resources">Resources</a></li>
       <li><a href="#example-a-prompt">Example: a prompt</a></li>
+      <li><a href="#worked-example">Give an agent a review checklist</a></li>
     </ol>
   </nav>
 </div>

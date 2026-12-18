@@ -6,8 +6,7 @@
 <title>NoSQL · mcp-forge docs</title>
 <meta name="description" content="MongoDB, Redis, DynamoDB and Elasticsearch connections are added on the same Databases tab, with the same access modes, allowed names, masks and limits…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/nosql.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -112,6 +111,13 @@
     <li>Writes follow the access mode, are capped by <em>Most items one write may change</em>, can be tried with <code>dry_run</code>, and are listed on the Audit tab.</li>
     <li><strong>Agent tools</strong> work as for SQL: list targets, describe one, and run an operation the agent writes itself.</li>
   </ul>
+
+
+<h3 id="worked-example">Configure a MongoDB find operation</h3>
+<p>Create a MongoDB connection named <code>orders_mongo</code> with reference <code>env:MONGO_URL</code> and include <code>orders</code> in the allowed names. Create a NoSQL tool named <code>orders_for</code>, select that connection, choose <code>find</code> and set the target to <code>orders</code>.</p>
+<p>Use the body <code>{&quot;filter&quot;:{&quot;customer_id&quot;:&quot;{{customer_id}}&quot;}}</code> and declare an integer parameter named <code>customer_id</code>. With a database containing an order for customer 42, test with <code>42</code>. Redis, DynamoDB and Elasticsearch offer different operations and targets in the same editor.</p>
+<figure class="shot"><a href="../img/examples/nosql.webp"><img src="../img/examples/nosql.webp" width="742" height="521" alt="NoSQL Operation section showing the MongoDB connection, find operation, orders target and filter." loading="lazy" decoding="async"></a><figcaption>The target stays fixed while each call supplies a customer number.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/allowing-writes.html"><span>← Previous</span>Allowing writes</a><a class="pager-next" href="../building-tools/resources-and-prompts.html"><span>Next →</span>Resources and prompts</a></nav>
@@ -125,6 +131,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#example-orders-for-one-customer-in-mongodb">Example: orders for one customer in MongoDB</a></li>
+      <li><a href="#worked-example">Configure a MongoDB find operation</a></li>
     </ol>
   </nav>
 </div>

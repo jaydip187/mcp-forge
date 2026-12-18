@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Share tools as YAML · mcp-forge docs</title>
-<meta name="description" content="Export a project to move it to another machine, keep it in git, or review it in a pull request. Secrets stay references, so the file is safe to share.…">
+<meta name="description" content="Export a project to move it to another machine, keep it in git, or review it in a pull request. Credential references travel with the bundle. Review…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/building-tools/share-tools-as-yaml.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -91,7 +90,7 @@
     <p class="crumb">Building tools</p>
     <h1>Share tools as YAML</h1>
 <!-- body -->
-<section id="yaml">  <p>Export a project to move it to another machine, keep it in git, or review it in a pull request. Secrets stay references, so the file is safe to share.</p>
+<section id="yaml">  <p>Export a project to move it to another machine, keep it in git, or review it in a pull request. Credential references travel with the bundle. Review literal values, example data and destination URLs before sharing it.</p>
 <pre class="code"><code>mcp-forge export --project github -o tools.yaml
 mcp-forge import --project github tools.yaml --on-conflict replace</code></pre>
   <p>This is what the GitHub tool and the shop query from this guide export as:</p>
@@ -139,6 +138,13 @@ tools:
       params:
       - {name: customer_id, required: true, schema: {type: integer}}</code></pre>
   <p>Tools refer to auth configs and connections by name. <code>--on-conflict</code> decides what happens to existing items with the same name: <code>fail</code> (the default), <code>skip</code> or <code>replace</code>. Importing a connection with full access needs <code>--confirm-full-access</code>. The same import and download are under <em>Settings</em> in the UI.</p>
+
+
+<h3 id="worked-example">Move a project bundle in the UI</h3>
+<p>In GitHub → Settings → Export and import, download the bundle and inspect <code>tools.yaml</code>. To try a copy, create a new project with slug <code>github-review</code>, open its Settings and select the exported file. Choose how to handle existing names before importing.</p>
+<p>In the UI, Stop, change nothing aborts on a conflict. Keep what’s here skips existing definitions. Use the file’s version replaces them. Review the resulting counts. Configure referenced secrets on the destination and run <code>get_repo</code> there before giving a client its new URL. A project bundle can also contain SQL, descriptions, and literal values you entered yourself. Review the file before sharing it.</p>
+<figure class="shot"><a href="../img/examples/bundle.webp"><img src="../img/examples/bundle.webp" width="692" height="247" alt="Project Settings controls for exporting YAML and importing a bundle with a conflict policy." loading="lazy" decoding="async"></a><figcaption>The CLI and the Settings page use the same bundle format.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/curating-large-apis.html"><span>← Previous</span>Curating large APIs</a><a class="pager-next" href="../operating/approvals.html"><span>Next →</span>Approvals</a></nav>
@@ -148,7 +154,12 @@ tools:
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Move a project bundle in the UI</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

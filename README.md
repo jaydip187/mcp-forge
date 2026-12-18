@@ -11,7 +11,7 @@
 
 You build and test each tool in the web UI, then agents reach the project at one URL:
 
-![The mcp-forge web UI: a project's MCP URL and its tools, each with its method, path and description](site/docs/img/tools-tab.png)
+![The mcp-forge web UI: a project's MCP URL and its tools, each with its method, path and description](site/docs/img/examples/tools.webp)
 
 Turn HTTP and GraphQL APIs, SQL and NoSQL databases into **curated MCP tools** for Claude and other AI
 agents, from one self-hosted binary with a web UI.
@@ -128,13 +128,11 @@ optionally add a **Response shape** so the agent gets only what it needs:
 {name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count}
 ```
 
-Click **Create tool**. You land on the tool's page; try it in the **Test console** on the right
+Click **Create tool** to open its editor. Run it in the **Test console** beside the form on wide screens or below it on smaller screens
 (`owner` = `rust-lang`, `repo` = `rust`). *Agent sees* is exactly what an agent will get back.
 Editing a tool later happens on that page, with the same sections one under another.
 
-> Everything you create in the web UI works this way: databases, auth configs, resources,
-> prompts and access keys open in the same step-by-step dialog from an **Add** button on their
-> tab, and **Edit** opens it again with the current values.
+> Databases, auth configurations, resources, prompts and access keys each have a creation dialog on their project tab. Saved tools have their own editor. The [illustrated workspace guide](https://jaydip187.github.io/mcp-forge/docs/introduction/working-in-the-web-ui.html) explains all ten project tabs.
 
 > Have an OpenAPI or Swagger spec, a Postman collection, a HAR file or a few curl commands? Use
 > **Import** on the Tools tab instead: upload a file, paste text or give a URL, filter the

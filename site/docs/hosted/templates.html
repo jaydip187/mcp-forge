@@ -6,8 +6,7 @@
 <title>Templates · mcp-forge docs</title>
 <meta name="description" content="A template is an MCP server you define once and give to many tenants. It is a bundle file with three extra parts: variables (a URL, string or choice…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/templates.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -113,6 +112,13 @@ tools:
     <figcaption>Version 3 has reached the canary tenant; the other tenant waits on version 2 until you press Promote.</figcaption>
   </figure>
 
+
+
+<h3 id="worked-example">Publish and roll out a version</h3>
+<p>Use Make template from a working project, or open Templates in the console to inspect an existing template such as <code>order-tools</code>. A template page shows its versions. For a new draft, paste the versioned document and add a label explaining the change.</p>
+<p>Publish a validated draft before installing it for tenants. For a staged rollout, send the new version to a canary tenant first. Confirm the tool list and run a representative lookup there before choosing Promote. Changing the rollout differs from copying a project, which gives the destination an independent definition.</p>
+<figure class="shot"><a href="../img/examples/templates.webp"><img src="../img/examples/templates.webp" width="1440" height="920" alt="Templates list in the operator console with the order-tools example." loading="lazy" decoding="async"></a><figcaption>Open Order tools to inspect version history and rollout settings.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/my-projects.html"><span>← Previous</span>My projects</a><a class="pager-next" href="../hosted/sign-in.html"><span>Next →</span>Sign-in</a></nav>
@@ -122,7 +128,12 @@ tools:
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Publish and roll out a version</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

@@ -6,8 +6,7 @@
 <title>Approvals · mcp-forge docs</title>
 <meta name="description" content="Turn on Require approval for a tool, and agent calls to it wait for a person before anything is sent. New tools start with it on when they can change…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/operating/approvals.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -116,6 +115,14 @@
     </div>
     <figcaption><span>Whichever comes first wins: a person's answer, or the timeout refusing the call.</span><button class="lesson-replay" type="button">Replay</button></figcaption>
   </figure>
+
+
+<figure class="shot"><a href="../img/examples/approval-rule.webp"><img src="../img/examples/approval-rule.webp" width="742" height="512" alt="ship_order editor with the Require approval switch turned on." loading="lazy" decoding="async"></a><figcaption>Set approval per tool before testing the review flow from an agent.</figcaption></figure>
+<h3 id="worked-example">Review an order update</h3>
+<p>In the editor for <code>ship_order</code>, turn on Require approval and save. Have an MCP client call it with <code>order_id = 1042</code> and <code>dry_run = true</code>. Open Approvals in the self-hosted sidebar. Inspect the project, tool, arguments and remaining time before choosing Approve or Deny.</p>
+<p>In this example Deny completes the agent request without running the SQL. To inspect it afterwards, open the project’s Calls tab and filter Result to Not approved. A test-console execution is an operator action and bypasses the pending queue. In hosted mode, tools requiring approval rely on a client that can ask the person.</p>
+<figure class="shot"><a href="../img/examples/approvals.webp"><img src="../img/examples/approvals.webp" width="1440" height="920" alt="Pending dry-run call to ship_order showing order 1042 and the review actions." loading="lazy" decoding="async"></a><figcaption>This call was made through MCP against the demo project. The reviewer denied it.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/share-tools-as-yaml.html"><span>← Previous</span>Share tools as YAML</a><a class="pager-next" href="../operating/call-log-and-audit.html"><span>Next →</span>Call log and audit</a></nav>
@@ -125,7 +132,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Review an order update</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

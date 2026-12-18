@@ -6,8 +6,7 @@
 <title>Run it for a team · mcp-forge docs</title>
 <meta name="description" content="By default mcp-forge listens on 127.0.0.1:7410 only. To listen on another address you must set an admin token of 16 or more characters: MCP clients…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -108,6 +107,13 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 \
   mcp-forge
 docker logs mcp-forge             <span class="c"># shows the first-run setup code</span></code></pre>
   <p>The container runs as an unprivileged user and keeps data in the <code>/data</code> volume. There is no OS keychain inside a container, so pass secrets as environment variables and reference them as <code>env:NAME</code>.</p>
+
+
+<h3 id="worked-example">Give a teammate access to one project</h3>
+<p>Sign in locally as an admin, open Users, and add a member named <code>sam</code>. Grant view access to <code>github</code> for someone who only inspects definitions, or write access for someone who maintains them. The member’s sidebar and project list reflect the projects they can access. A view-only member cannot change tool visibility.</p>
+<p>Manage project membership under Settings → People or from Users. Use the account menu to change your own password or sign out. For an automated MCP client create a project key from Connect and scope it to the required tools. The server admin token grants much broader access.</p>
+<figure class="shot"><a href="../img/examples/users.webp"><img src="../img/examples/users.webp" width="1440" height="920" alt="Self-hosted Users page showing admin alex and member sam." loading="lazy" decoding="async"></a><figcaption>Grant access per project after adding a member.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/call-log-and-audit.html"><span>← Previous</span>Call log and audit</a><a class="pager-next" href="../hosted/overview.html"><span>Next →</span>Overview</a></nav>
@@ -121,6 +127,7 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
     <p>On this page</p>
     <ol>
       <li><a href="#docker">Docker</a></li>
+      <li><a href="#worked-example">Give a teammate access to one project</a></li>
     </ol>
   </nav>
 </div>

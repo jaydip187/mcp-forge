@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect clients · mcp-forge docs</title>
-<meta name="description" content="Each project's Connect tab has ready-to-copy versions of everything below. 127.0.0.1:7410 / github / Connect The Connect tab, with the HTTP snippets…">
+<meta name="description" content="Each project's Connect tab has ready-to-copy versions of everything below. Claude Code Claude Desktop, .mcp.json and other clients Or over stdio: Tool…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/connect-clients.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -92,11 +91,7 @@
     <h1>Connect clients</h1>
 <!-- body -->
 <section id="connect">  <p>Each project's <strong>Connect</strong> tab has ready-to-copy versions of everything below.</p>
-  <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7410 / github / Connect</span></p>
-    <a href="../img/connect-tab.png"><img src="../img/connect-tab.png" width="1120" height="545" alt="The Connect tab: a Claude Code command and a JSON config for connecting over HTTP, each with a copy button." loading="lazy" decoding="async"></a>
-    <figcaption>The Connect tab, with the HTTP snippets ready to copy. The stdio versions sit underneath (left out here).</figcaption>
-  </figure>
+
   <h3 id="claude-code">Claude Code</h3>
 <pre class="code"><code><span class="c"># over HTTP, while mcp-forge serve is running</span>
 claude mcp add --transport http github http://127.0.0.1:7410/mcp/github
@@ -115,7 +110,7 @@ claude mcp add github -- mcp-forge stdio --project github</code></pre>
     "github": { "command": "mcp-forge", "args": ["stdio", "--project", "github"] }
   }
 }</code></pre>
-  <p>Tool edits reach connected clients right away, so you can keep refining descriptions while an agent is connected. Over stdio, edits made in a running UI are picked up within a couple of seconds. If the server has an admin token, HTTP clients must send <code>Authorization: Bearer &lt;token&gt;</code>; the Connect tab adds the header to its snippets.</p>
+  <p>Tool edits reach connected clients right away, so you can keep refining descriptions while an agent is connected. Over stdio, edits made in a running UI are picked up within a couple of seconds. If the server has an admin token, HTTP clients must send <code>Authorization: Bearer &lt;token&gt;</code>; the Connect tab adds a placeholder header to its snippets. Replace the placeholder with your credential.</p>
   <p>Now ask Claude <em>"How many stars does rust-lang/rust have?"</em>. It calls <code>get_repo</code> and answers from the shaped response.</p>
 
   <h3 id="access-keys">Access keys</h3>
@@ -125,6 +120,14 @@ claude mcp add github -- mcp-forge stdio --project github</code></pre>
     <li>A key limited to some tools only lists and calls those.</li>
     <li>Apps that support MCP sign-in, such as claude.ai custom connectors, need only the project URL: you sign in on mcp-forge and allow the app for that one project. <strong>Connect → Connected apps</strong> lists and disconnects them.</li>
   </ul>
+
+
+<h3 id="worked-example">Connect a read-only example client</h3>
+<p>Open GitHub → Connect and copy the HTTP command or the configuration for your client. For a script that only looks up repositories, create a key named <code>docs-reader</code>, restrict its tools to <code>get_repo</code>, choose its expiry and copy the issued value once. Put it in the client’s bearer header.</p>
+<p>Check the connection by asking for <code>rust-lang/rust</code>. If a tool is missing, compare the key’s tool selection with the project’s Visible filter. Connected apps lists OAuth grants separately from manually issued keys.</p>
+<figure class="shot"><a href="../img/examples/connect.webp"><img src="../img/examples/connect.webp" width="1440" height="920" alt="GitHub Connect tab with the MCP endpoint and HTTP client configuration." loading="lazy" decoding="async"></a><figcaption>Use the endpoint from your own Connect tab. The local screenshot uses a temporary demo port.</figcaption></figure>
+
+<figure class="shot"><a href="../img/examples/connect-key.webp"><img src="../img/examples/connect-key.webp" width="1113" height="303" alt="Saved self-hosted access key named docs-reader in GitHub Connect." loading="lazy" decoding="async"></a><figcaption>Use separate keys for integrations that need different tool scopes or revocation schedules.</figcaption></figure>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/working-in-the-web-ui.html"><span>← Previous</span>Working in the web UI</a><a class="pager-next" href="../introduction/cli-reference.html"><span>Next →</span>CLI reference</a></nav>
@@ -140,6 +143,7 @@ claude mcp add github -- mcp-forge stdio --project github</code></pre>
       <li><a href="#claude-code">Claude Code</a></li>
       <li><a href="#claude-desktop-mcp-json-and-other-clients">Claude Desktop, .mcp.json and other clients</a></li>
       <li><a href="#access-keys">Access keys</a></li>
+      <li><a href="#worked-example">Connect a read-only example client</a></li>
     </ol>
   </nav>
 </div>

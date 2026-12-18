@@ -6,8 +6,7 @@
 <title>Overview · mcp-forge docs</title>
 <meta name="description" content="Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers,…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/overview.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -91,7 +90,7 @@
     <p class="crumb">Hosted</p>
     <h1>Overview</h1>
 <!-- body -->
-<section id="hosted">  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: <code>mcp-forge serve</code> starts hosted when given a database, and a self-hosted install can upgrade itself from <strong>Upgrade to hosted</strong> in its sidebar. Self-hosted mode is unchanged.</p>
+<section id="hosted">  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: <code>mcp-forge serve</code> starts hosted when given a database, and a self-hosted install can upgrade itself from <strong>Upgrade to hosted</strong> in its sidebar.</p>
 <pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
 MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
@@ -109,6 +108,14 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
       </tbody>
     </table>
   </div>
+
+
+<h3 id="worked-example">Upgrade an existing self-hosted workspace</h3>
+<p>An admin opens Upgrade to hosted and supplies a Postgres superuser URL, a new database name, the public scheme and host, and the first tenant’s name and slug. For example, use database <code>mcp_forge</code>, public host <code>mcp.example.com</code> and tenant slug <code>example-studio</code>. The host field takes a name without a port. Arrange the proxy and HTTPS endpoint before handing out hosted links.</p>
+<p>During the upgrade, follow the step list. On success, copy the operator token and any replacement project keys shown in the report. Keep the SQLite data directory as a backup. Existing projects retain their short MCP addresses through the default tenant. Imported tools become manual tools, and OAuth clients must reconnect.</p>
+<p>If setup fails before the switch to hosted mode, read the failed step. When the Postgres roles already exist, the retry form offers choices for handling them. Clean up removes the database, roles and key file the upgrade itself created. Review the report for disabled tools. An unreadable secret or a SQLite or DuckDB file connection needs attention after migration.</p>
+<figure class="shot"><a href="../img/examples/upgrade.webp"><img src="../img/examples/upgrade.webp" width="784" height="699" alt="Upgrade form with the public host mcp.example.com and tenant Example Studio." loading="lazy" decoding="async"></a><figcaption>The example shows the form before submission. Hosting a fresh service uses the operator setup described above.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/run-it-for-a-team.html"><span>← Previous</span>Run it for a team</a><a class="pager-next" href="../hosted/tenants.html"><span>Next →</span>Tenants</a></nav>
@@ -118,7 +125,12 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Upgrade an existing self-hosted workspace</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

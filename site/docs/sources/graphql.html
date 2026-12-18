@@ -6,8 +6,7 @@
 <title>GraphQL · mcp-forge docs</title>
 <meta name="description" content="A GraphQL tool is one fixed query or mutation. Click New tool → GraphQL query or mutation , set the endpoint to https://api.github.com/graphql with the…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -105,6 +104,13 @@
     <li>Auth configs, OAuth2, timeouts, response shapes and approvals work as for HTTP tools.</li>
   </ul>
   <p>To offer a whole API, use <strong>Import</strong>: give the endpoint and mcp-forge sends the standard introspection query, or upload the schema as SDL or a saved introspection result. Each query and mutation field becomes a tool with a generated selection set, three levels deep.</p>
+
+
+<h3 id="worked-example">Enter a named operation</h3>
+<p>Choose New tool → GraphQL query or mutation. For the GitHub example, name the tool <code>repository_name</code> and use <code>https://api.github.com/graphql</code> as the endpoint. Enter the named Repository query shown below. Define <code>owner</code> and <code>repo</code> as <code>String!</code> variables and attach a GitHub auth configuration with access to the repository.</p>
+<p>In the console set owner to <code>rust-lang</code> and repo to <code>rust</code>. The requested field is <code>data.repository.nameWithOwner</code>. If you import a schema instead, select the operations you want during preview.</p>
+<figure class="shot"><a href="../img/examples/graphql.webp"><img src="../img/examples/graphql.webp" width="742" height="492" alt="GraphQL Operation section containing the GitHub endpoint and Repository query." loading="lazy" decoding="async"></a><figcaption>The document declares the variables the agent supplies for each call.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/auth-and-secrets.html"><span>← Previous</span>Auth and secrets</a><a class="pager-next" href="../sources/sql.html"><span>Next →</span>SQL</a></nav>
@@ -114,7 +120,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Enter a named operation</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>

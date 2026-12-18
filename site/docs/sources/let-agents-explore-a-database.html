@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Let agents explore a database · mcp-forge docs</title>
-<meta name="description" content="Saved queries cover known questions. For open-ended ones, turn on Agent tools for the connection on the Databases tab. Three tools appear, prefixed…">
+<meta name="description" content="Saved queries cover known questions. For open-ended ones, turn on Agent tools for the connection on the Databases tab. Choose which tools to add. Each…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/let-agents-explore-a-database.html">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#08090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
@@ -20,7 +19,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <link rel="stylesheet" href="../../style.css">
 <link rel="stylesheet" href="../docs.css">
-<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
 </head>
 <body class="docs" data-root="../">
 <a class="skip" href="#main">Skip to content</a>
@@ -91,7 +90,7 @@
     <p class="crumb">Sources</p>
     <h1>Let agents explore a database</h1>
 <!-- body -->
-<section id="agent-sql">  <p>Saved queries cover known questions. For open-ended ones, turn on <strong>Agent tools</strong> for the connection on the Databases tab. Three tools appear, prefixed with the connection name:</p>
+<section id="agent-sql">  <p>Saved queries cover known questions. For open-ended ones, turn on <strong>Agent tools</strong> for the connection on the Databases tab. Choose which tools to add. Each selected tool is prefixed with the connection name:</p>
   <ul class="plain">
     <li><code>shop_list_tables</code> lists the tables and views the agent may use.</li>
     <li><code>shop_describe_table</code> shows columns, types, keys and which columns are masked.</li>
@@ -103,6 +102,13 @@
     <li><strong>Masked columns</strong>: for example <code>users.password_hash</code> or <code>*.email</code>. Their values come back as <code>[masked]</code>, and agent-written SQL can't select, filter on or compute with them.</li>
   </ul>
   <p>Agent-written SQL is parsed before it runs. Exactly one statement is allowed, writes hidden in CTEs are refused, and dangerous functions such as <code>pg_read_file</code>, <code>dblink</code>, <code>SLEEP</code> or <code>LOAD_FILE</code> are blocked. Reads run in a read-only transaction with a time limit and are always rolled back.</p>
+
+
+<h3 id="worked-example">Expose only the exploration tools you need</h3>
+<p>On Databases, choose Agent tools for the <code>shop</code> connection. Enable List and Describe to let an agent discover the <code>orders</code> table and inspect its columns. Open Tools to see the generated names, such as <code>shop_describe_table</code>, next to your saved queries.</p>
+<p>Add Run SQL only when the agent needs to compose its own statements. Use Tables agents may explore to constrain discovery and agent-written SQL. Saved queries have their own author-defined SQL. A read-only connection can still expose a curated lookup such as <code>recent_orders</code>.</p>
+<figure class="shot"><a href="../img/examples/exploration.webp"><img src="../img/examples/exploration.webp" width="1425" height="942" alt="Order desk Tools tab containing the saved order tools and generated database exploration tools." loading="lazy" decoding="async"></a><figcaption>Choose individual exploration tools for each connection.</figcaption></figure>
+
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/sql.html"><span>← Previous</span>SQL</a><a class="pager-next" href="../sources/allowing-writes.html"><span>Next →</span>Allowing writes</a></nav>
@@ -112,7 +118,12 @@
     </footer>
   </main>
 
-
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#worked-example">Expose only the exploration tools you need</a></li>
+    </ol>
+  </nav>
 </div>
 <script src="../../site.js" defer></script>
 <script src="../docs.js" type="module"></script>
