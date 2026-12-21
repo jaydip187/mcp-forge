@@ -11,7 +11,7 @@
 //!   backoff is stored, so a restart doesn't reset it.
 //! - Accounts are also managed offline with `mcp-forge user …`.
 
-mod limiter;
+pub(crate) mod limiter;
 mod password;
 
 use std::net::{IpAddr, SocketAddr};
@@ -60,16 +60,16 @@ const USER_FREE_ATTEMPTS: u32 = 5;
 /// Higher, so one person can't lock out everyone behind the same address.
 const ADDR_FREE_ATTEMPTS: u32 = 20;
 
-fn idle_timeout() -> Duration {
+pub(crate) fn idle_timeout() -> Duration {
     Duration::days(7)
 }
 
-fn max_lifetime() -> Duration {
+pub(crate) fn max_lifetime() -> Duration {
     Duration::days(30)
 }
 
 /// `last_seen_at` is only rewritten when older than this, to spare writes.
-fn touch_interval() -> Duration {
+pub(crate) fn touch_interval() -> Duration {
     Duration::minutes(1)
 }
 
@@ -245,7 +245,7 @@ fn normalize_code(code: &str) -> String {
 }
 
 /// A random 256-bit session token, hex-encoded.
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     hex::encode(bytes)
@@ -343,7 +343,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/password", post(change_password))
 }
 
-fn too_many(retry_after: u64) -> Response {
+pub(crate) fn too_many(retry_after: u64) -> Response {
     let mut resp = error(
         StatusCode::TOO_MANY_REQUESTS,
         "too_many_attempts",
@@ -364,7 +364,7 @@ async fn hash_blocking(password: String) -> String {
         .expect("hashing task")
 }
 
-async fn verify_blocking(password: String, phc: Option<String>) -> bool {
+pub(crate) async fn verify_blocking(password: String, phc: Option<String>) -> bool {
     tokio::task::spawn_blocking(move || match phc {
         Some(phc) => verify_password(&password, &phc),
         None => {

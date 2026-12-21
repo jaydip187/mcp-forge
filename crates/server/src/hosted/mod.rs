@@ -16,6 +16,7 @@ pub mod metrics;
 pub mod my_projects;
 pub mod oauth;
 pub mod operator_api;
+mod operator_auth;
 pub(crate) mod pages;
 pub mod people_api;
 pub mod portal_api;
@@ -264,8 +265,12 @@ pub fn router(state: HostedState) -> Router {
     }
     let audit = axum::middleware::from_fn_with_state(state.clone(), people_api::audit_layer);
     let audit_portal = axum::middleware::from_fn_with_state(state.clone(), portal_api::audit_layer);
-    Router::new()
-        .route("/healthz", get(healthz))
+    let app = if state.cfg.console {
+        operator_auth::router()
+    } else {
+        Router::new()
+    };
+    app.route("/healthz", get(healthz))
         .route("/livez", get(livez))
         .route("/mcp/{slug}", any(mcp::handle_subdomain))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))

@@ -1,10 +1,9 @@
-//! `/operator/v1`: what the hosting operator (a billing system, a script)
-//! uses to manage tenants. Every request needs the bootstrap token or an
-//! operator token with the route's scope.
+//! `/operator/v1` serves the dashboard and bearer API clients. Both use
+//! the same per-route scope checks.
 
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::{header::AUTHORIZATION, StatusCode};
+use axum::http::{header::AUTHORIZATION, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -18,7 +17,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{error, HostedState};
+use super::{error, operator_auth, HostedState};
+use crate::workspace::OperatorId;
 
 /// Largest secret value accepted.
 pub const MAX_SECRET_BYTES: usize = 16 * 1024;
@@ -88,6 +88,8 @@ pub fn router() -> Router<HostedState> {
 /// An operator API failure, in the API's error shape.
 pub enum OpError {
     Unauthorized,
+    SignIn,
+    CrossOrigin,
     Forbidden(&'static str),
     BadRequest(String),
     /// The bundle breaks the tenant's policy.
@@ -121,6 +123,8 @@ impl OpError {
 pub(crate) fn op_error_text(e: &OpError) -> String {
     match e {
         OpError::Unauthorized => "unauthorized".into(),
+        OpError::SignIn => "sign in required".into(),
+        OpError::CrossOrigin => "invalid dashboard request".into(),
         OpError::Forbidden(m) => (*m).into(),
         OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
         OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
@@ -143,6 +147,16 @@ impl From<ValidationErrors> for OpError {
 impl IntoResponse for OpError {
     fn into_response(self) -> Response {
         match self {
+            Self::SignIn => error(
+                StatusCode::UNAUTHORIZED,
+                "sign_in_required",
+                "Sign in to continue.",
+            ),
+            Self::CrossOrigin => error(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Invalid dashboard request.",
+            ),
             Self::Unauthorized => error(
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
@@ -151,7 +165,7 @@ impl IntoResponse for OpError {
             Self::Forbidden(scope) => error(
                 StatusCode::FORBIDDEN,
                 "forbidden",
-                format!("this token lacks the `{scope}` scope"),
+                format!("missing the `{scope}` scope"),
             ),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
             Self::Policy(errs) => (
@@ -209,12 +223,10 @@ fn internal() -> Response {
 
 pub(crate) type OpResult<T> = Result<T, OpError>;
 
-/// Who is calling: the bootstrap token (every scope) or an operator token.
+/// Who is calling: bootstrap (every scope), a scoped token or an account.
 pub struct Operator {
-    /// `bootstrap` or the token's name (recorded as the creator).
     pub name: String,
-    /// The token's id (the nil id for the bootstrap token).
-    pub token_id: Uuid,
+    pub id: OperatorId,
     scopes: Option<Vec<String>>,
 }
 
@@ -236,16 +248,30 @@ impl Operator {
     }
 
     pub(crate) fn creator(&self) -> String {
-        format!("operator:{}", self.name)
+        match self.id {
+            OperatorId::Token(_) => format!("operator:{}", self.name),
+            OperatorId::Account(_) => format!("operator-account:{}", self.name),
+        }
     }
-}
 
-impl FromRequestParts<HostedState> for Operator {
-    type Rejection = OpError;
+    pub(super) fn account(a: forge_store::OperatorAccount) -> Self {
+        Self {
+            name: a.username,
+            id: OperatorId::Account(a.id),
+            scopes: Some(a.scopes),
+        }
+    }
 
-    async fn from_request_parts(parts: &mut Parts, state: &HostedState) -> OpResult<Self> {
-        let token = parts
-            .headers
+    pub(super) fn identity(&self, s: &HostedState) -> Json<Value> {
+        let mut value = json!(self.id);
+        value["name"] = json!(self.name);
+        value["scopes"] = json!(self.scope_list());
+        value["home_tenant"] = json!(s.cfg.default_tenant);
+        Json(value)
+    }
+
+    pub(super) async fn bearer(headers: &HeaderMap, state: &HostedState) -> OpResult<Self> {
+        let token = headers
             .get(AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
@@ -256,7 +282,7 @@ impl FromRequestParts<HostedState> for Operator {
                 if same_secret(boot.as_bytes(), token.as_bytes()) {
                     break 'found Self {
                         name: "bootstrap".into(),
-                        token_id: Uuid::nil(),
+                        id: OperatorId::Token(Uuid::nil()),
                         scopes: None,
                     };
                 }
@@ -264,15 +290,29 @@ impl FromRequestParts<HostedState> for Operator {
             match state.store.operator().find_operator_token(token).await? {
                 Some(t) => Self {
                     name: t.name,
-                    token_id: t.id,
+                    id: OperatorId::Token(t.id),
                     scopes: Some(t.scopes),
                 },
                 None => return Err(OpError::Unauthorized),
             }
         };
+        Ok(op)
+    }
+}
+
+impl FromRequestParts<HostedState> for Operator {
+    type Rejection = OpError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &HostedState) -> OpResult<Self> {
+        let op = operator_auth::authenticate(state, &parts.headers).await?;
+        if matches!(op.id, OperatorId::Account(_))
+            && !matches!(parts.method, Method::GET | Method::HEAD)
+        {
+            operator_auth::require_mutation_headers(&parts.headers)?;
+        }
         if let Some(actor) = parts.extensions.get::<super::people_api::AuditActor>() {
             if let Ok(mut a) = actor.0.lock() {
-                *a = Some((op.creator(), op.token_id));
+                *a = Some((op.creator(), op.id));
             }
         }
         Ok(op)
@@ -293,14 +333,9 @@ pub(crate) async fn tenant(state: &HostedState, key: &str) -> OpResult<Tenant> {
     })
 }
 
-/// Who the calling token is: name, id and scopes (never the secret).
+/// The caller's name, id and scopes.
 async fn whoami(op: Operator, State(s): State<HostedState>) -> Json<Value> {
-    Json(json!({
-        "name": op.name,
-        "token_id": op.token_id,
-        "scopes": op.scope_list(),
-        "home_tenant": s.cfg.default_tenant,
-    }))
+    op.identity(&s)
 }
 
 async fn openapi(_op: Operator) -> Response {
@@ -444,8 +479,8 @@ async fn audit(
     target: &str,
     mut details: Value,
 ) {
-    if let Some(o) = details.as_object_mut() {
-        o.insert("token_id".into(), json!(op.token_id));
+    if let (Some(o), Value::Object(id)) = (details.as_object_mut(), json!(op.id)) {
+        o.extend(id);
     }
     if let Err(e) = s
         .store

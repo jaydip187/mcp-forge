@@ -32,13 +32,23 @@ pub enum Mode {
     Hosted,
 }
 
+/// The two operator credential types have distinct identifiers in API
+/// responses and audit details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum OperatorId {
+    #[serde(rename = "token_id")]
+    Token(Uuid),
+    #[serde(rename = "account_id")]
+    Account(Uuid),
+}
+
 /// Who is asking, for audit and the test console's caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Actor {
     /// A signed-in self-hosted user: id and username.
     User(Uuid, String),
-    /// A hosted operator token.
-    Operator { token_id: Uuid, name: String },
+    /// A hosted dashboard account or API token.
+    Operator { id: OperatorId, name: String },
     /// No user: the admin token was used, or sign-in is off.
     Anonymous,
 }

@@ -1,11 +1,11 @@
 //! `/operator/v1/tenants/{tenant}/api/...`: the self-hosted builder API
 //! (`/api/...`, same sub-paths) for any tenant, for operators.
 //!
-//! Every request needs an operator token: reads of the call log need
+//! Every request needs an operator identity: reads of the call log need
 //! `calls:read`, of the project audit `audit:read`, other reads
 //! `tenants:read`, and every write `projects:write`. A suspended or
-//! deleting tenant can be read but not changed. Session cookies are never
-//! looked at. Features that read the server itself or act as a person of
+//! deleting tenant can be read but not changed.
+//! Features that read the server itself or act as a person of
 //! the tenant are refused with 404 `not_available_in_hosted_mode`.
 
 use std::sync::Arc;
@@ -20,7 +20,6 @@ use axum::{Extension, Json, Router};
 use forge_core::{SecretResolver, TenantStatus};
 use forge_exec_http::egress::EgressPolicy;
 use serde_json::{json, Value};
-use uuid::Uuid;
 
 use super::operator_api::{tenant, OpError, Operator};
 use super::{error, HostedState};
@@ -84,7 +83,7 @@ fn scope_for(method: &Method, route: Option<&str>) -> &'static str {
     }
 }
 
-/// Operator bearer auth, the route's scope, the tenant from the path and
+/// Operator authentication, the route's scope, the tenant from the path and
 /// its status.
 async fn guard(State(s): State<HostedState>, req: Request, next: Next) -> Response {
     let (mut parts, body) = req.into_parts();
@@ -125,7 +124,7 @@ async fn guard(State(s): State<HostedState>, req: Request, next: Next) -> Respon
     parts.extensions.insert(Builder {
         tenant: t,
         actor: Actor::Operator {
-            token_id: op.token_id,
+            id: op.id,
             name: op.name,
         },
         can_write,
@@ -174,16 +173,20 @@ async fn info(State(s): State<HostedState>, Extension(b): Extension<Builder>) ->
         "claims": super::identity::claims_json(),
         "verify_url": format!("{}/#/verify", super::tenant_origin(&s.cfg, &b.tenant)),
     });
-    let (token_id, name): (Option<Uuid>, Option<String>) = match &b.actor {
-        Actor::Operator { token_id, name } => (Some(*token_id), Some(name.clone())),
-        _ => (None, None),
+    let operator = match &b.actor {
+        Actor::Operator { id, name } => {
+            let mut value = json!(id);
+            value["name"] = json!(name);
+            value
+        }
+        _ => Value::Null,
     };
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "mode": "hosted",
         "auth_required": true,
         "tenant": { "id": b.tenant.id, "slug": b.tenant.slug, "status": b.tenant.status },
-        "operator": { "name": name, "token_id": token_id },
+        "operator": operator,
         "can_write": b.can_write,
         "identity": identity,
     }))

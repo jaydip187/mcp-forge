@@ -24,6 +24,14 @@ pub struct Limiter {
 }
 
 impl Limiter {
+    pub(crate) fn for_key(key: &str) -> Self {
+        Self::new(if key.starts_with("user:") {
+            super::USER_FREE_ATTEMPTS
+        } else {
+            super::ADDR_FREE_ATTEMPTS
+        })
+    }
+
     pub fn new(free_attempts: u32) -> Self {
         Self { free_attempts }
     }

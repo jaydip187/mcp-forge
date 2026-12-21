@@ -444,7 +444,7 @@ async fn list_audit(
 /// Filled in by the [`Operator`] extractor so the audit layer knows who
 /// made the change.
 #[derive(Clone, Default)]
-pub(crate) struct AuditActor(pub Arc<Mutex<Option<(String, uuid::Uuid)>>>);
+pub(crate) struct AuditActor(pub Arc<Mutex<Option<(String, crate::workspace::OperatorId)>>>);
 
 /// Records every successful change (not GETs) made through the operator
 /// API: the route, the concrete path and the tenant. Bodies are never
@@ -497,13 +497,13 @@ pub(crate) async fn audit_layer(
         (None, Some(key)) => tenant(&s, &key).await.ok().map(|t| t.id),
         (None, None) => None,
     };
-    let (who, token_id) = actor
+    let (who, details) = actor
         .0
         .lock()
         .ok()
         .and_then(|a| a.clone())
-        .map(|(w, id)| (w, Some(id)))
-        .unwrap_or_else(|| ("operator:unknown".into(), None));
+        .map(|(w, id)| (w, json!(id)))
+        .unwrap_or_else(|| ("operator:unknown".into(), Value::Null));
     if let Err(e) = s
         .store
         .operator()
@@ -512,7 +512,7 @@ pub(crate) async fn audit_layer(
             &format!("{method} {route}"),
             tenant_id,
             Some(&target),
-            &json!({ "token_id": token_id }),
+            &details,
         )
         .await
     {
