@@ -37,6 +37,8 @@ pub enum Command {
     /// Manage accounts for the web UI (works on the data directory directly,
     /// so it also recovers a forgotten password).
     User(UserArgs),
+    /// Manage hosted dashboard accounts directly in Postgres.
+    Operator(OperatorArgs),
     /// Create or update the hosted-mode Postgres schema.
     Migrate(MigrateArgs),
 }
@@ -46,6 +48,56 @@ pub struct MigrateArgs {
     /// Postgres URL of the schema owner (not the app or operator role).
     #[arg(long, env = "MCP_FORGE_MIGRATE_DATABASE_URL", hide_env_values = true)]
     pub database_url: String,
+}
+
+#[derive(Debug, Args)]
+pub struct OperatorArgs {
+    #[command(subcommand)]
+    pub action: OperatorAction,
+    #[command(flatten)]
+    pub common: CommonArgs,
+    /// App role Postgres URL. Defaults to the setting in hosted.json.
+    #[arg(
+        long,
+        env = "MCP_FORGE_DATABASE_URL",
+        hide_env_values = true,
+        global = true
+    )]
+    pub database_url: Option<String>,
+    /// Operator role Postgres URL. Defaults to the setting in hosted.json.
+    #[arg(
+        long,
+        env = "MCP_FORGE_OPERATOR_DATABASE_URL",
+        hide_env_values = true,
+        global = true
+    )]
+    pub operator_database_url: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum OperatorAction {
+    /// Create a dashboard operator with explicit permissions.
+    Add {
+        username: String,
+        /// Grant every current operator scope.
+        #[arg(long, required_unless_present = "scope", conflicts_with = "scope")]
+        admin: bool,
+        /// Grant one operator scope. Repeat for additional permissions.
+        #[arg(long)]
+        scope: Vec<String>,
+        /// Read the password from the first line of stdin instead of prompting.
+        #[arg(long)]
+        password_stdin: bool,
+    },
+    /// Set a new password and end all dashboard sessions.
+    Passwd {
+        username: String,
+        /// Read the password from the first line of stdin instead of prompting.
+        #[arg(long)]
+        password_stdin: bool,
+    },
+    /// Disable sign-in and end all dashboard sessions.
+    Disable { username: String },
 }
 
 /// Which product `serve` runs.

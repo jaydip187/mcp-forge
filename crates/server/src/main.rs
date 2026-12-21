@@ -7,7 +7,8 @@ use forge_exec_http::egress::EgressPolicy;
 use forge_exec_http::DefaultSecretResolver;
 use forge_store::Store;
 use mcp_forge::config::{
-    Cli, Command, ExportArgs, ImportArgs, OnConflict, ServeArgs, StdioArgs, UserAction, UserArgs,
+    Cli, Command, ExportArgs, ImportArgs, OnConflict, OperatorAction, OperatorArgs, ServeArgs,
+    StdioArgs, UserAction, UserArgs,
 };
 use mcp_forge::AppState;
 use tokio::net::TcpListener;
@@ -42,6 +43,7 @@ async fn run() -> anyhow::Result<()> {
         Command::Export(args) => export(args).await,
         Command::Import(args) => import(args).await,
         Command::User(args) => user(args).await,
+        Command::Operator(args) => operator(args).await,
         Command::Migrate(args) => {
             forge_store::Store::migrate_pg(&args.database_url)
                 .await
@@ -340,6 +342,70 @@ async fn user(args: UserArgs) -> anyhow::Result<()> {
                 .await
                 .with_context(|| format!("removing `{username}`"))?;
             eprintln!("Removed account `{username}`");
+        }
+    }
+    Ok(())
+}
+
+async fn operator(args: OperatorArgs) -> anyhow::Result<()> {
+    use forge_store::{OperatorAccount, OPERATOR_SCOPES};
+    use mcp_forge::login::{check_username, hash_password};
+
+    let username = match &args.action {
+        OperatorAction::Add { username, .. }
+        | OperatorAction::Passwd { username, .. }
+        | OperatorAction::Disable { username } => username,
+    };
+    check_username(username).map_err(|m| anyhow::anyhow!("username {m}"))?;
+
+    let file = mcp_forge::hosted::state_file::load(&args.common.resolve_data_dir()?)?;
+    let app = args
+        .database_url
+        .as_deref()
+        .or_else(|| file.as_ref().map(|f| f.database_url.as_str()))
+        .context("set MCP_FORGE_DATABASE_URL or supply a data directory with hosted.json")?;
+    let operator = args
+        .operator_database_url
+        .as_deref()
+        .or_else(|| file.as_ref().map(|f| f.operator_database_url.as_str()))
+        .context(
+            "set MCP_FORGE_OPERATOR_DATABASE_URL or supply a data directory with hosted.json",
+        )?;
+    let store = Store::open_pg(app, operator).await?;
+    mcp_forge::hosted::startup::check(&store).await?;
+    let store = store.operator();
+    match args.action {
+        OperatorAction::Add {
+            username,
+            admin,
+            scope,
+            password_stdin,
+        } => {
+            let scopes = if admin {
+                OPERATOR_SCOPES.iter().map(|s| (*s).to_owned()).collect()
+            } else {
+                scope
+            };
+            OperatorAccount::validate_scopes(&scopes)?;
+            let password = read_new_password(password_stdin)?;
+            store
+                .create_operator(&username, &hash_password(&password), &scopes)
+                .await?;
+            eprintln!("Created dashboard operator `{username}`");
+        }
+        OperatorAction::Passwd {
+            username,
+            password_stdin,
+        } => {
+            let password = read_new_password(password_stdin)?;
+            store
+                .reset_operator(&username, &hash_password(&password))
+                .await?;
+            eprintln!("Password changed for operator `{username}`. All sessions ended.");
+        }
+        OperatorAction::Disable { username } => {
+            store.disable_operator(&username).await?;
+            eprintln!("Disabled operator `{username}`. All sessions ended.");
         }
     }
     Ok(())

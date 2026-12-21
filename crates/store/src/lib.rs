@@ -141,6 +141,8 @@ mod oauth;
 #[cfg(feature = "pg")]
 mod operator;
 #[cfg(feature = "pg")]
+mod operator_accounts;
+#[cfg(feature = "pg")]
 mod people;
 #[cfg(feature = "pg")]
 mod pg;
@@ -189,6 +191,8 @@ pub use operator::{
     NewTenant, OperatorStore, OperatorToken, TenantPatch, HOME_REF, OPERATOR_SCOPES,
     OPERATOR_TOKEN_PREFIX,
 };
+#[cfg(feature = "pg")]
+pub use operator_accounts::OperatorAccount;
 #[cfg(feature = "pg")]
 pub use people::{MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};
 #[cfg(feature = "pg")]
