@@ -1,18 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { parseRoute, href } from "./router";
-import { apiUrl, authHeaders, OPERATOR_TOKEN_KEY, operatorModeFrom, setTarget, type Target } from "./target";
+import { apiUrl, authHeaders, operatorModeFrom, setTarget, type Target } from "./target";
 import { operatorCanWrite } from "../api";
 import { emptyAuth } from "../pages/AuthTab";
-
-function memoryStore(init: Record<string, string> = {}) {
-  const m = new Map<string, string>(Object.entries(init));
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  };
-}
 
 const SELF: Target = { kind: "self" };
 const ACME: Target = { kind: "operator", tenant: "acme" };
@@ -20,28 +11,30 @@ const ACME: Target = { kind: "operator", tenant: "acme" };
 describe("api target", () => {
   it("self_target_uses_api_and_csrf", () => {
     expect(apiUrl(SELF, "/projects")).toBe("/api/projects");
-    const a = authHeaders(SELF, memoryStore());
+    const a = authHeaders(SELF.kind);
     expect(a.headers["X-Mcp-Forge"]).toBe("1");
     expect(a.credentials).toBe("same-origin");
   });
 
-  it("operator_target_uses_bearer_and_omits_credentials", () => {
+  it("operator_target_uses_dashboard_cookies_and_csrf", () => {
     expect(apiUrl(ACME, "/projects/p1/tools")).toBe("/operator/v1/tenants/acme/api/projects/p1/tools");
     expect(apiUrl({ kind: "operator", tenant: "a b" }, "/info")).toBe("/operator/v1/tenants/a%20b/api/info");
-    const a = authHeaders(ACME, memoryStore({ [OPERATOR_TOKEN_KEY]: "op_secret" }));
-    expect(OPERATOR_TOKEN_KEY).toBe("forge-operator-token");
-    expect(a.headers.Authorization).toBe("Bearer op_secret");
-    expect(a.credentials).toBe("omit");
-    expect(a.headers["X-Mcp-Forge"]).toBeUndefined();
+    const a = authHeaders(ACME.kind);
+    expect(a.credentials).toBe("same-origin");
+    expect(a.headers["X-Mcp-Forge"]).toBe("1");
+    expect(new Headers(a.headers).has("Authorization")).toBe(false);
   });
 
-  it("bearer_never_sent_to_api", () => {
-    // A token sitting in the tab must never reach the self-hosted API.
-    const store = memoryStore({ [OPERATOR_TOKEN_KEY]: "op_secret" });
-    const a = authHeaders(SELF, store);
-    expect(Object.keys(a.headers).map((k) => k.toLowerCase())).not.toContain("authorization");
-    expect(JSON.stringify(a)).not.toContain("op_secret");
-    expect(apiUrl(SELF, "/info").startsWith("/api/")).toBe(true);
+  it("clears only the obsolete operator token at startup", async () => {
+    const store = new Map([["forge-operator-token", "op_secret"], ["unrelated", "keep"]]);
+    vi.stubGlobal("sessionStorage", { removeItem: (key: string) => store.delete(key) });
+    try {
+      vi.resetModules();
+      await import("./target");
+      expect([...store]).toEqual([["unrelated", "keep"]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("routes_parse_tenant_segment", () => {
@@ -72,7 +65,7 @@ describe("api target", () => {
   });
 
   it("suspended_tenant_is_read_only", () => {
-    const who = { name: "op", token_id: "t1", scopes: ["tenants:read", "projects:write"] };
+    const who = { name: "op", token_id: "t1", home_tenant: null, scopes: ["tenants:read", "projects:write"] };
     expect(operatorCanWrite(who, { version: "1", auth_required: true, can_write: true })).toBe(true);
     // The tenant's info says no (suspended or being deleted): read-only.
     expect(operatorCanWrite(who, { version: "1", auth_required: true, can_write: false })).toBe(false);

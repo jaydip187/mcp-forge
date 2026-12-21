@@ -1,37 +1,114 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "./api";
-import { authHeaders, OPERATOR_TOKEN_KEY, setTarget } from "./lib/target";
+import { api, operator, operatorSession, setUnauthorizedHandler } from "./api";
+import { setTarget } from "./lib/target";
 
-function memoryStore(init: Record<string, string> = {}) {
-  const m = new Map<string, string>(Object.entries(init));
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  };
+function expectCookies(options: RequestInit) {
+  expect(options.credentials).toBe("same-origin");
+  const headers = new Headers(options.headers);
+  expect(headers.has("Authorization")).toBe(false);
+  expect(headers.get("X-Mcp-Forge")).toBe("1");
 }
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe("builder requests and the target", () => {
   beforeEach(() => {
-    vi.stubGlobal("sessionStorage", memoryStore({ [OPERATOR_TOKEN_KEY]: "op_secret" }));
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => (key === "forge-operator-token" ? "op_secret" : null),
+      removeItem: () => {},
+    });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+    setUnauthorizedHandler(() => {});
     setTarget({ kind: "self" });
   });
 
-  it("operator_request_uses_tenant_url_and_omits_credentials", async () => {
-    const fetch = vi.fn(async () => ok([]));
+  it("uses dashboard cookies in both clients", async () => {
+    const fetch = vi.fn(async (_url: string, _options: RequestInit) => ok([]));
     vi.stubGlobal("fetch", fetch);
     setTarget({ kind: "operator", tenant: "acme" });
     await api.listProjects();
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/operator/v1/tenants/acme/api/projects");
-    expect(init.credentials).toBe("omit");
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer op_secret");
+    await operator.tenants();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/operator/v1/tenants/acme/api/projects",
+      "/operator/v1/tenants?limit=100",
+    ]);
+    for (const [, options] of fetch.mock.calls) expectCookies(options);
+  });
+
+  it("logs in, restores and ends a dashboard session on the operator origin", async () => {
+    const who = { account_id: "a1", name: "Ada", scopes: ["projects:write"], home_tenant: "home" };
+    const fetch = vi.fn(async (url: string, _options: RequestInit) =>
+      url.endsWith("/logout") ? new Response(null, { status: 204 }) : ok(who),
+    );
+    vi.stubGlobal("fetch", fetch);
+    setTarget({ kind: "none" });
+    await expect(operatorSession.login("Ada", " password ")).resolves.toEqual(who);
+    await expect(operatorSession.status()).resolves.toEqual(who);
+    await expect(operatorSession.logout()).resolves.toBeUndefined();
+    expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+      ["/operator/auth/login", "POST"],
+      ["/operator/auth/session", "GET"],
+      ["/operator/auth/logout", "POST"],
+    ]);
+    for (const [, options] of fetch.mock.calls) expectCookies(options);
+    expect(fetch.mock.calls[0]![1].body).toBe(JSON.stringify({ username: "Ada", password: " password " }));
+    expect(fetch.mock.calls[1]![1].body).toBeUndefined();
+    expect(fetch.mock.calls[2]![1].body).toBeUndefined();
+  });
+
+  it("distinguishes an expired session from downtime and leaves login errors on the form", async () => {
+    const reset = vi.fn();
+    setUnauthorizedHandler(reset);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "invalid_credentials", message: "Wrong username or password." } }), { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(operatorSession.status()).rejects.toMatchObject({ status: 401 });
+    await expect(operatorSession.status()).rejects.toMatchObject({ status: 503 });
+    await expect(operatorSession.login("Ada", "wrong")).rejects.toMatchObject({ status: 401, code: "invalid_credentials" });
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing session identity instead of opening the dashboard", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok({})));
+    await expect(operatorSession.status()).rejects.toMatchObject({ code: "invalid_identity" });
+  });
+
+  it("discards a delayed management call after switching tenants", async () => {
+    const reset = vi.fn();
+    setUnauthorizedHandler(reset);
+    let release!: (r: Response) => void;
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (release = resolve)));
+    setTarget({ kind: "operator", tenant: "acme" });
+    const pending = operator.tenants();
+    setTarget({ kind: "operator", tenant: "other" });
+    release(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toMatchObject({ code: "target_changed" });
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("resets the gate on a tenant or management 401 and discards stale results after re-login", async () => {
+    const reset = vi.fn(() => setTarget({ kind: "none" }));
+    setUnauthorizedHandler(reset);
+    let release!: (r: Response) => void;
+    const fetch = vi.fn()
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (release = resolve)))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    setTarget({ kind: "operator", tenant: "acme" });
+    const oldProjects = api.listProjects();
+    await expect(api.info()).rejects.toMatchObject({ status: 401 });
+    expect(reset).toHaveBeenCalledTimes(1);
+    setTarget({ kind: "operator", tenant: "acme" });
+    release(ok([{ id: "old" }]));
+    await expect(oldProjects).rejects.toMatchObject({ code: "target_changed" });
+    await expect(operator.tenants()).rejects.toMatchObject({ status: 401 });
+    expect(reset).toHaveBeenCalledTimes(2);
   });
 
   it("call_started_under_tenant_is_refused_after_switching_tenant", async () => {
@@ -59,11 +136,5 @@ describe("builder requests and the target", () => {
     await expect(chain).rejects.toMatchObject({ code: "target_changed" });
     await expect(api.listProjects()).rejects.toMatchObject({ code: "no_target" });
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("no_empty_bearer_without_token", () => {
-    const a = authHeaders({ kind: "operator", tenant: "acme" }, memoryStore());
-    expect(a.headers.Authorization).toBeUndefined();
-    expect(a.credentials).toBe("omit");
   });
 });

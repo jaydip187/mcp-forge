@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRightIcon, ChevronDownIcon } from "lucide-react";
 
-import { auth, ApiError } from "@/api";
+import { auth, operatorSession, type Whoami } from "@/api";
 import { AuthLayout } from "@/components/AuthLayout";
 import { Field } from "@/components/FormSection";
 import { PasswordInput } from "@/components/PasswordInput";
@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { User } from "@/types";
 
-export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
+type LoginProps =
+  | { operator?: false; onSignedIn: (user: User) => void }
+  | { operator: true; onSignedIn: (who: Whoami) => void };
+
+export function Login(props: LoginProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -21,11 +25,15 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const { user } = await auth.login({ username: username.trim(), password });
-      onSignedIn(user);
+      if (props.operator) {
+        props.onSignedIn(await operatorSession.login(username.trim(), password));
+      } else {
+        const { user } = await auth.login({ username: username.trim(), password });
+        props.onSignedIn(user);
+      }
     } catch (err) {
       setPassword("");
-      setError(err instanceof ApiError || err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -70,7 +78,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: User) => void }) {
             <ChevronDownIcon className="size-3.5 group-open:rotate-180" aria-hidden="true" />
           </summary>
           <p className="mt-2 text-xs leading-relaxed">
-            On the server, run <code className="font-mono">mcp-forge user passwd &lt;name&gt;</code>.
+            On the server, run <code className="font-mono">mcp-forge {props.operator ? "operator" : "user"} passwd &lt;name&gt;</code>.
           </p>
         </details>
       </form>

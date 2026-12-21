@@ -1,4 +1,4 @@
-const KEY = "forge-operator-token";
+import { authHeaders, targetGeneration } from "@/lib/target";
 
 /** A failed operator API call. */
 export class ConsoleError extends Error {
@@ -13,49 +13,39 @@ export class ConsoleError extends Error {
   }
 }
 
-type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
-
-/**
- * The operator API (`/operator/v1`) with a pasted operator token. The token
- * lives in sessionStorage (gone when the tab closes) and is dropped as soon
- * as the API refuses it.
- */
+/** Management requests use the same dashboard session as tenant requests. */
 export function makeConsoleClient(opts: {
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
-  storage?: Storage;
   onSignedOut: () => void;
 }) {
   const doFetch = opts.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i));
-  const store = opts.storage ?? sessionStorage;
 
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers = new Headers({ accept: "application/json", authorization: `Bearer ${store.getItem(KEY) ?? ""}` });
+    const gen = targetGeneration();
+    const auth = authHeaders("operator");
+    const headers = new Headers({ ...auth.headers, accept: "application/json" });
     if (body !== undefined) headers.set("content-type", "application/json");
     const r = await doFetch(`/operator/v1${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: "omit",
+      credentials: auth.credentials,
     });
-    if (r.status === 204) return null as T;
     const data = await r.json().catch(() => null);
+    if (gen !== targetGeneration()) {
+      throw new ConsoleError(0, "target_changed", "The dashboard context changed before this finished.");
+    }
     if (!r.ok) {
       const err = (
         data as { error?: { code?: string; message?: string; fields?: { field: string; message: string }[] } } | null
       )?.error;
-      if (r.status === 401) {
-        store.removeItem(KEY);
-        opts.onSignedOut();
-      }
+      if (r.status === 401) opts.onSignedOut();
       throw new ConsoleError(r.status, err?.code ?? "error", err?.message ?? `Request failed (${r.status})`, err?.fields ?? []);
     }
     return data as T;
   }
 
   return {
-    signedIn: () => !!store.getItem(KEY),
-    signIn: (token: string) => store.setItem(KEY, token.trim()),
-    signOut: () => store.removeItem(KEY),
     get: <T = unknown>(path: string) => call<T>("GET", path),
     send: <T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) => call<T>(method, path, body),
   };

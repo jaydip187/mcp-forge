@@ -1,7 +1,7 @@
 /**
  * Which builder API the app talks to: the local server's `/api`
- * (self-hosted, session cookie + CSRF header) or one tenant's builder API
- * under the operator API (bearer operator token, no cookies). Builder pages
+ * (self-hosted) or one tenant's builder API
+ * under the operator API. Both use same-origin cookies. Builder pages
  * never see the difference: they pass the same `/projects/...` paths.
  */
 export type Target = { kind: "self" } | { kind: "operator"; tenant: string } | NoTarget;
@@ -12,20 +12,22 @@ export type Target = { kind: "self" } | { kind: "operator"; tenant: string } | N
  */
 export type NoTarget = { kind: "none" };
 
-/** Where the operator token lives: this tab only, gone when it closes. */
-export const OPERATOR_TOKEN_KEY = "forge-operator-token";
+// Older dashboards kept an API token in this tab. Never read or reuse it.
+try {
+  globalThis.sessionStorage?.removeItem("forge-operator-token");
+} catch {
+  // Storage can be disabled independently of the dashboard.
+}
 
 /**
- * Sent on every self-hosted call. The server rejects state-changing requests
+ * Sent on every dashboard call. The server rejects state-changing requests
  * without it, so other sites can't forge them with the session cookie
  * (custom headers need a CORS preflight, which the server never grants).
  */
 export const CSRF_HEADER = "X-Mcp-Forge";
 
-type TokenStore = Pick<globalThis.Storage, "getItem">;
-
 let current: Target = { kind: "self" };
-/** Bumped whenever the target really changes, so in-flight calls can tell. */
+/** In-flight calls must also stop when the operator session ends. */
 let generation = 0;
 
 const same = (a: Target, b: Target) =>
@@ -35,6 +37,12 @@ const same = (a: Target, b: Target) =>
 export function setTarget(t: Target) {
   if (same(current, t)) return;
   current = t;
+  generation += 1;
+}
+
+/** Even with no tenant open, discard pending console requests at sign-out. */
+export function clearOperatorTarget() {
+  current = { kind: "none" };
   generation += 1;
 }
 
@@ -53,21 +61,14 @@ export function apiUrl(target: Exclude<Target, NoTarget>, path: string): string 
   return `/operator/v1/tenants/${encodeURIComponent(target.tenant)}/api${path}`;
 }
 
-function defaultStore(): TokenStore | null {
-  return typeof sessionStorage === "undefined" ? null : sessionStorage;
-}
-
-/**
- * The auth part of a request. Self-hosted: the CSRF header and the session
- * cookie, never a bearer. Operator: the bearer from this tab and no cookies.
- */
-export function authHeaders(
-  target: Exclude<Target, NoTarget>,
-  store: TokenStore | null = defaultStore(),
-): { headers: Record<string, string>; credentials: RequestCredentials } {
-  if (target.kind === "self") return { headers: { [CSRF_HEADER]: "1" }, credentials: "same-origin" };
-  const token = store?.getItem(OPERATOR_TOKEN_KEY);
-  return { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: "omit" };
+export function authHeaders(_kind: "self" | "operator"): {
+  headers: Record<string, string>;
+  credentials: RequestCredentials;
+} {
+  return {
+    headers: { [CSRF_HEADER]: "1" },
+    credentials: "same-origin",
+  };
 }
 
 /**

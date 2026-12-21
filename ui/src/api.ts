@@ -43,7 +43,7 @@ import type {
   ToolInput,
   User,
 } from "./types";
-import { apiUrl, authHeaders, getTarget, OPERATOR_TOKEN_KEY, targetGeneration, type Target } from "./lib/target";
+import { apiUrl, authHeaders, getTarget, targetGeneration, type Target } from "./lib/target";
 import type { UpgradeRequest, UpgradeStatus } from "./lib/upgrade";
 
 export class ApiError extends Error {
@@ -65,12 +65,6 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-/** A 401: an operator token the API refused is dropped from the tab. */
-function unauthorized(target: Target) {
-  if (target.kind === "operator" && typeof sessionStorage !== "undefined") sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
-  onUnauthorized();
-}
-
 /** Seconds from the error body, else the `Retry-After` header. */
 function retryAfter(resp: Response, fromBody: number | undefined): number | null {
   if (typeof fromBody === "number") return fromBody;
@@ -81,7 +75,7 @@ function retryAfter(resp: Response, fromBody: number | undefined): number | null
 /** The common part of every call: the target's URL and auth. */
 function send(target: Target, method: string, path: string, headers: Record<string, string>, body?: string) {
   if (target.kind === "none") throw new ApiError(0, "no_target", "Open a tenant first.");
-  const a = authHeaders(target);
+  const a = authHeaders(target.kind);
   return fetch(apiUrl(target, path), { method, headers: { ...headers, ...a.headers }, credentials: a.credentials, body });
 }
 
@@ -123,7 +117,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const err = (
       data as { error?: { code?: string; message?: string; fields?: FieldError[]; retry_after_secs?: number } } | null
     )?.error;
-    if (resp.status === 401 && !path.startsWith("/auth/")) unauthorized(target);
+    if (resp.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
     throw new ApiError(
       resp.status,
       err?.code ?? "http_error",
@@ -141,7 +135,7 @@ async function requestText(method: string, path: string): Promise<string> {
   const gen = targetGeneration();
   const resp = await send(target, method, path, {});
   stillOn(gen);
-  if (resp.status === 401) unauthorized(target);
+  if (resp.status === 401) onUnauthorized();
   if (!resp.ok) throw new ApiError(resp.status, "http_error", `The server answered ${resp.status}.`);
   return resp.text();
 }
@@ -175,21 +169,22 @@ export const auth = {
     request<void>("POST", "/auth/password", input),
 };
 
-/** Who the operator token in this tab belongs to, and what it may do. */
-export interface Whoami {
+/** Identity and scopes of an operator account or an API client. */
+export type Whoami = {
   name: string;
-  token_id: string;
   scopes: string[];
   /** The built-in tenant behind My projects (hosted), or null. */
-  home_tenant?: string | null;
-}
+  home_tenant: string | null;
+} & ({ account_id: string } | { token_id: string });
 
-/** A call to the operator API itself (not a tenant's builder API), with the operator auth. */
+/** Operator management and session requests stay on the dashboard origin. */
 async function operatorRequest<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-  const a = authHeaders({ kind: "operator", tenant: "" });
+  const gen = targetGeneration();
+  const isSession = path.startsWith("/auth/");
+  const a = authHeaders("operator");
   let resp: Response;
   try {
-    resp = await fetch(`/operator/v1${path}`, {
+    resp = await fetch(`/operator${isSession ? "" : "/v1"}${path}`, {
       method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...a.headers },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -198,14 +193,39 @@ async function operatorRequest<T>(method: "GET" | "POST", path: string, body?: u
   } catch {
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
+  stillOn(gen);
+  if (resp.status === 204) return undefined as T;
   const data = await resp.json().catch(() => null);
+  stillOn(gen);
   if (!resp.ok) {
     const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
-    if (resp.status === 401) unauthorized({ kind: "operator", tenant: "" });
+    if (resp.status === 401 && !isSession) onUnauthorized();
     throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`);
   }
   return data as T;
 }
+
+function sessionIdentity(who: Whoami): Whoami {
+  if (
+    !who ||
+    typeof who.name !== "string" ||
+    !Array.isArray(who.scopes) ||
+    !who.scopes.every((scope) => typeof scope === "string") ||
+    (who.home_tenant !== null && typeof who.home_tenant !== "string") ||
+    !("account_id" in who) ||
+    typeof who.account_id !== "string"
+  ) {
+    throw new ApiError(200, "invalid_identity", "The server returned an invalid dashboard session.");
+  }
+  return who;
+}
+
+export const operatorSession = {
+  login: (username: string, password: string) =>
+    operatorRequest<Whoami>("POST", "/auth/login", { username, password }).then(sessionIdentity),
+  status: () => operatorRequest<Whoami>("GET", "/auth/session").then(sessionIdentity),
+  logout: () => operatorRequest<void>("POST", "/auth/logout"),
+};
 
 const operatorGet = <T>(path: string) => operatorRequest<T>("GET", path);
 
@@ -241,7 +261,7 @@ export const operator = {
 export const canWriteFrom = (w: Whoami) => w.scopes.includes("projects:write");
 
 /**
- * Whether an operator may change this tenant's projects: the token has
+ * Whether an operator may change this tenant's projects: the operator has
  * `projects:write` and the tenant takes writes (its hosted info says
  * `can_write: false` while it is suspended or being deleted).
  */

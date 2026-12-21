@@ -1,45 +1,55 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { clearOperatorTarget, setTarget } from "@/lib/target";
 import { makeConsoleClient } from "./client";
 
-function memoryStore() {
-  const m = new Map<string, string>();
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-  };
-}
-
 describe("console client", () => {
-  it("sends bearer and forgets token on 401", async () => {
-    const store = memoryStore();
-    let status = 200;
-    const f = vi.fn(async (_u: string, _i?: RequestInit) =>
-      new Response(JSON.stringify(status === 200 ? { items: [] } : { error: { code: "unauthorized", message: "bad token" } }), { status }),
+  beforeEach(() => {
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => (key === "forge-operator-token" ? "op_secret" : null),
+      removeItem: () => {},
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setTarget({ kind: "self" });
+  });
+
+  it("uses dashboard cookies and resets the gate on 401", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ error: { code: "unauthorized", message: "Sign in." } }), { status: 401 }),
     );
     const onSignedOut = vi.fn();
-    const c = makeConsoleClient({ fetch: f, storage: store, onSignedOut });
-    expect(c.signedIn()).toBe(false);
-    c.signIn("mcpo_secret");
-    expect(c.signedIn()).toBe(true);
-    await c.get("/tenants");
-    const [url, init] = f.mock.calls[0]!;
+    const client = makeConsoleClient({ fetch, onSignedOut });
+    await expect(client.get("/tenants")).rejects.toMatchObject({ status: 401, message: "Sign in." });
+    const [url, options] = fetch.mock.calls[0]!;
     expect(url).toBe("/operator/v1/tenants");
-    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer mcpo_secret");
-    status = 401;
-    await expect(c.get("/tenants")).rejects.toMatchObject({ status: 401, message: "bad token" });
-    expect(c.signedIn()).toBe(false);
-    expect(store.getItem("forge-operator-token")).toBeNull();
-    expect(onSignedOut).toHaveBeenCalled();
+    expect(options?.credentials).toBe("same-origin");
+    const headers = new Headers(options?.headers);
+    expect(headers.has("Authorization")).toBe(false);
+    expect(headers.get("X-Mcp-Forge")).toBe("1");
+    expect(onSignedOut).toHaveBeenCalledOnce();
+  });
+
+  it.each(["tenant change", "sign-out"])("ignores an earlier console 401 after %s", async (event) => {
+    const onSignedOut = vi.fn();
+    let release!: (response: Response) => void;
+    const client = makeConsoleClient({ fetch: () => new Promise((resolve) => (release = resolve)), onSignedOut });
+    setTarget({ kind: "none" });
+    const pending = client.get("/tenants");
+    if (event === "sign-out") clearOperatorTarget();
+    else setTarget({ kind: "operator", tenant: "acme" });
+    release(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toMatchObject({ code: "target_changed" });
+    expect(onSignedOut).not.toHaveBeenCalled();
   });
 
   it("sends json bodies and handles 204", async () => {
     const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response(null, { status: 204 }));
-    const c = makeConsoleClient({ fetch: f, storage: memoryStore(), onSignedOut: () => {} });
-    c.signIn("t");
+    const c = makeConsoleClient({ fetch: f, onSignedOut: () => {} });
     expect(await c.send("PATCH", "/tenants/acme", { name: "Acme" })).toBeNull();
     const [, init] = f.mock.calls[0]!;
+    expect(new Headers(init?.headers).get("X-Mcp-Forge")).toBe("1");
     expect(init?.method).toBe("PATCH");
     expect(init?.body).toBe(JSON.stringify({ name: "Acme" }));
     expect(new Headers(init?.headers).get("content-type")).toBe("application/json");

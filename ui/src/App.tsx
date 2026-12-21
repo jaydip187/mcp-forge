@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   BuildingIcon,
   ChevronRightIcon,
@@ -15,11 +15,9 @@ import {
   RotateCwIcon,
   ArrowLeftIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 
-import { api, ApiError, auth, canWriteFrom, operator, operatorCanWrite, setUnauthorizedHandler, type Whoami } from "@/api";
-import { AuthLayout } from "@/components/AuthLayout";
-import { Field } from "@/components/FormSection";
-import { PasswordInput } from "@/components/PasswordInput";
+import { api, ApiError, auth, canWriteFrom, operatorCanWrite, operatorSession, setUnauthorizedHandler, type Whoami } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
@@ -60,7 +58,7 @@ import { consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, useRoute, type ProjectTab, type Route } from "@/lib/router";
-import { isOperatorMode, OPERATOR_TOKEN_KEY, setTarget } from "@/lib/target";
+import { clearOperatorTarget, isOperatorMode, setTarget } from "@/lib/target";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { ConsentPage } from "@/pages/ConsentPage";
@@ -159,61 +157,66 @@ function useRetryWhileDown(down: boolean, retry: () => Promise<void>) {
 
 type OperatorGate =
   | { state: "checking" }
-  | { state: "token" }
+  | { state: "login" }
   | { state: "ready"; who: Whoami }
   | { state: "down"; message: string };
 
-/**
- * Operator mode (the hosted console, `{base}/console`): no `/api/info` or
- * `/auth/status`. `whoami` says who the token is and whether it may write.
- * The console pages (Tenants, Templates, Audit) talk to the operator API;
- * opening a tenant (`#/t/{slug}/...`) points every builder call at that
- * tenant's builder API.
- */
+/** Restore the dashboard session without changing the current hash route. */
 function OperatorApp() {
-  const [gate, setGate] = useState<OperatorGate>(() =>
-    sessionStorage.getItem(OPERATOR_TOKEN_KEY) ? { state: "checking" } : { state: "token" },
-  );
-  // The console pages' client. It shares the token and drops it on a 401.
-  const [client] = useState(() => makeConsoleClient({ onSignedOut: () => setGate({ state: "token" }) }));
+  const [gate, setGate] = useState<OperatorGate>({ state: "checking" });
+  const checkId = useRef(0);
+
+  function signedOut() {
+    checkId.current++;
+    clearOperatorTarget();
+    setGate({ state: "login" });
+  }
+
+  const [client] = useState(() => makeConsoleClient({ onSignedOut: signedOut }));
 
   async function check() {
+    // A retry may finish after another check has already restored the session.
+    const id = ++checkId.current;
     try {
-      setGate({ state: "ready", who: await operator.whoami() });
+      const who = await operatorSession.status();
+      if (id === checkId.current) setGate({ state: "ready", who });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setGate({ state: "token" });
+      if (id !== checkId.current) return;
+      if (e instanceof ApiError && e.status === 401) signedOut();
       else setGate({ state: "down", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setGate({ state: "token" }));
-    if (client.signedIn()) void check();
-  }, [client]);
+    setTarget({ kind: "none" });
+    setUnauthorizedHandler(signedOut);
+    void check();
+    return () => {
+      checkId.current++;
+      setUnauthorizedHandler(() => {});
+    };
+  }, []);
   useRetryWhileDown(gate.state === "down", check);
 
-  // Signed out or not checked yet: no tenant, so nothing in flight carries on.
-  if (gate.state !== "ready") setTarget({ kind: "none" });
-
-  const forget = () => {
-    client.signOut();
-    setGate({ state: "token" });
-  };
+  async function signOut() {
+    clearOperatorTarget();
+    setGate({ state: "checking" });
+    try {
+      await operatorSession.logout();
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) {
+        toast.error("Could not confirm sign-out. Your session may still be active.");
+      }
+    }
+    setGate({ state: "login" });
+  }
 
   return (
     <TooltipProvider>
       {gate.state === "checking" && <Loading />}
-      {gate.state === "token" && (
-        <OperatorSignIn
-          onToken={(t) => {
-            client.signIn(t);
-            setGate({ state: "checking" });
-            void check();
-          }}
-        />
-      )}
+      {gate.state === "login" && <Login operator onSignedIn={(who) => setGate({ state: "ready", who })} />}
       {gate.state === "down" && <ServerDown message={gate.message} onRetry={() => void check()} />}
-      {gate.state === "ready" && <OperatorRoutes who={gate.who} client={client} onForget={forget} />}
+      {gate.state === "ready" && <OperatorRoutes who={gate.who} client={client} onSignOut={signOut} />}
       <Toaster position="bottom-right" />
     </TooltipProvider>
   );
@@ -238,15 +241,15 @@ function useHash(): string {
 }
 
 /** A console page, or a tenant's builder. */
-function OperatorRoutes({ who, client, onForget }: { who: Whoami; client: ConsoleClient; onForget: () => void }) {
+function OperatorRoutes({ who, client, onSignOut }: { who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
   const r = parseOperatorRoute(useHash());
-  if (r.area === "tenant") return <OperatorTenant key={r.tenant} tenant={r.tenant} who={who} onForget={onForget} />;
+  if (r.area === "tenant") return <OperatorTenant key={r.tenant} tenant={r.tenant} who={who} onSignOut={onSignOut} />;
   // No tenant open: builder calls are refused before they're sent, never sent to /api.
   setTarget({ kind: "none" });
-  return <ConsolePages route={r.route} who={who} client={client} onForget={onForget} />;
+  return <ConsolePages route={r.route} who={who} client={client} onSignOut={onSignOut} />;
 }
 
-function ConsolePages({ route, who, client, onForget }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onForget: () => void }) {
+function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
   const active: NavId = route.page === "tenant" || route.page === "tenants" ? "tenants" : route.page === "template" || route.page === "templates" ? "templates" : "audit";
   const crumbs: Crumb[] =
     route.page === "tenant"
@@ -256,7 +259,7 @@ function ConsolePages({ route, who, client, onForget }: { route: ConsoleRoute; w
         : [{ label: route.page === "audit" ? "Audit log" : route.page === "templates" ? "Templates" : "Tenants" }];
   return (
     <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)} who={who}>
-      <Frame sidebar={<AppSidebar active={active} activeProject={null} user={null} onSignedOut={onForget} operator={who} />} crumbs={crumbs}>
+      <Frame sidebar={<AppSidebar active={active} activeProject={null} user={null} onSignedOut={onSignOut} operator={who} />} crumbs={crumbs}>
         <div className="space-y-8">
           {route.page === "tenants" && <Tenants client={client} />}
           {route.page === "tenant" && <TenantPage key={route.slug} client={client} slug={route.slug} />}
@@ -270,7 +273,7 @@ function ConsolePages({ route, who, client, onForget }: { route: ConsoleRoute; w
 }
 
 /** The builder for one tenant, loaded through its builder API. */
-function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami; onForget: () => void }) {
+function OperatorTenant({ tenant, who, onSignOut }: { tenant: string; who: Whoami; onSignOut: () => void }) {
   // Set while rendering, so the pages' first calls already go to this tenant.
   setTarget({ kind: "operator", tenant });
   const [info, setInfo] = useState<{ info: ServerInfo } | { error: string } | null>(null);
@@ -308,31 +311,9 @@ function OperatorTenant({ tenant, who, onForget }: { tenant: string; who: Whoami
   return (
     <PermissionsProvider user={null} access={null} operatorCanWrite={operatorCanWrite(who, info.info)} who={who}>
       <ProjectsProvider>
-        <Shell info={info.info} user={null} onSignedOut={onForget} operator={who} tenant={tenant} />
+        <Shell info={info.info} user={null} onSignedOut={onSignOut} operator={who} tenant={tenant} />
       </ProjectsProvider>
     </PermissionsProvider>
-  );
-}
-
-function OperatorSignIn({ onToken }: { onToken: (t: string) => void }) {
-  const [token, setToken] = useState("");
-  return (
-    <AuthLayout title="Operator sign-in" description="Paste an operator token. It's kept in this tab only and forgotten when you close it.">
-      <form
-        className="grid gap-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onToken(token);
-        }}
-      >
-        <Field id="op-token" label="Operator token">
-          <PasswordInput id="op-token" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} autoFocus required />
-        </Field>
-        <Button type="submit" size="lg" disabled={!token.trim()}>
-          Sign in
-        </Button>
-      </form>
-    </AuthLayout>
   );
 }
 
@@ -680,7 +661,7 @@ function AppSidebar({
             {!canWriteFrom(operator) ? <p>Read only (no projects:write)</p> : !isAdmin && <p>Read only (tenant not active)</p>}
             {version && <p>Version {version}</p>}
             <Button type="button" variant="ghost" size="sm" className="justify-start px-0" onClick={onSignedOut}>
-              <LogOutIcon /> Forget token
+              <LogOutIcon /> Sign out
             </Button>
           </div>
         ) : user ? (
