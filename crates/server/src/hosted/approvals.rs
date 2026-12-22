@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use axum::extract::{RawPathParams, State};
-use axum::http::StatusCode;
+use axum::http::request::Parts;
+use axum::http::{Method, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -40,6 +41,12 @@ pub fn operator_router() -> Router<HostedState> {
         .route("/approvals", get(list_approvals))
         .route("/approvals/{id}/approve", post(approve_call))
         .route("/approvals/{id}/deny", post(deny_call))
+}
+
+/// Whether a request only refreshes the list. Open pages do that every few
+/// seconds, so it doesn't count as someone being there.
+pub(super) fn is_refresh(parts: &Parts) -> bool {
+    parts.method == Method::GET && parts.uri.path().ends_with("/approvals")
 }
 
 const GONE: StoreError = StoreError::NotFound("pending approval");

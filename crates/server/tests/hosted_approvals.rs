@@ -1067,3 +1067,36 @@ async fn my_projects_event_opens_the_dashboard() {
         format!("https://{BASE}/#/approvals").as_str()
     );
 }
+
+/// The open page asks every few seconds; that must not keep someone who
+/// left signed in.
+#[tokio::test]
+async fn refreshing_the_list_is_not_activity() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let ann = f.person("admin").await;
+    let pool = pg_test::operator_pool(&f.h.state.store);
+    let minutes_idle = || async {
+        sqlx::query_scalar::<_, f64>(
+            "SELECT (extract(epoch FROM now() - max(last_seen_at)) / 60)::float8 \
+             FROM portal_sessions WHERE tenant_id = $1",
+        )
+        .bind(f.ts.tenant().0.to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    sqlx::query(
+        "UPDATE portal_sessions SET last_seen_at = now() - interval '1 hour' WHERE tenant_id = $1",
+    )
+    .bind(f.ts.tenant().0.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+    f.listed(&ann).await;
+    assert!(minutes_idle().await > 59.0);
+    let (s, _) = ann.b.api(Method::GET, &f.api("/session"), None, None).await;
+    assert_eq!(s, 200);
+    assert!(minutes_idle().await < 1.0);
+}

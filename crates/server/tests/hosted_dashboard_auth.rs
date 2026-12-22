@@ -92,6 +92,26 @@ async fn dashboard_auth() {
         status(get(SESSION).header("sec-fetch-site", "same-site")).await,
         403
     );
+    // The Approvals refresh doesn't keep an idle account signed in.
+    let minutes_idle = || async {
+        sqlx::query_scalar::<_, f64>(
+            "SELECT (extract(epoch FROM now() - last_seen_at) / 60)::float8 \
+             FROM operator_sessions WHERE session_hash = $1",
+        )
+        .bind(&hash)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    };
+    sqlx::query("UPDATE operator_sessions SET last_seen_at = now() - interval '1 hour' WHERE session_hash = $1")
+        .bind(&hash)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(status(get("/operator/v1/approvals")).await, 200);
+    assert!(minutes_idle().await > 59.0);
+    assert_eq!(status(get("/operator/v1/whoami")).await, 200);
+    assert!(minutes_idle().await < 1.0);
     assert_eq!(status(mutation(login().bearer_auth(BOOT))).await, 401);
     assert_eq!(status(get(SESSION).bearer_auth(BOOT)).await, 401);
     assert_eq!(status(mutation(post(LOGOUT).bearer_auth("bad"))).await, 401);

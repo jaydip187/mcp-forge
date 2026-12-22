@@ -339,7 +339,10 @@ impl FromRequestParts<HostedState> for Operator {
     type Rejection = OpError;
 
     async fn from_request_parts(parts: &mut Parts, state: &HostedState) -> OpResult<Self> {
-        let op = operator_auth::authenticate(state, &parts.headers).await?;
+        let op = {
+            let active = !super::approvals::is_refresh(parts);
+            operator_auth::authenticate(state, &parts.headers, active).await?
+        };
         if matches!(op.id, OperatorId::Account(_))
             && !matches!(parts.method, Method::GET | Method::HEAD)
         {

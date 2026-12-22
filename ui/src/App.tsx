@@ -41,7 +41,6 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
@@ -55,9 +54,11 @@ import { Audit } from "@/console/Audit";
 import { makeConsoleClient, type ConsoleClient } from "@/console/client";
 import { Templates, TemplatePage } from "@/console/Templates";
 import { Tenants, TenantPage } from "@/console/Tenants";
-import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
+import { Approvals, operatorApprovals } from "@/console/Approvals";
+import { WaitingBadge } from "@/components/WaitingBadge";
+import { ApprovalsProvider, useApprovals, type ApprovalsSource } from "@/lib/approvals";
 import { DashboardHistory, useMissingPage, useRememberPage } from "@/lib/missingPage";
-import { consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
+import { answersApprovals, consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
 import { SettingsPage } from "@/settings/SettingsPage";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
@@ -132,7 +133,7 @@ function SelfHostedApp() {
       {gate.state === "ready" && (
         <PermissionsProvider user={gate.user} access={gate.access}>
           <ProjectsProvider>
-            <ApprovalsProvider>
+            <ApprovalsProvider source={selfHostedApprovals}>
               <Dashboard hash={hash}>
                 <Shell route={parseRoute(hash)} info={gate.info} user={gate.user} onSignedOut={() => setGate({ state: "login" })} />
               </Dashboard>
@@ -168,6 +169,12 @@ function useRetryWhileDown(down: boolean, retry: () => Promise<void>) {
     return () => clearInterval(t);
   }, [down, retry]);
 }
+
+const selfHostedApprovals: ApprovalsSource = {
+  list: () => api.listApprovals(),
+  answer: (id, approve) => (approve ? api.approve(id) : api.deny(id)),
+  page: "#/approvals",
+};
 
 type OperatorGate =
   | { state: "checking" }
@@ -258,19 +265,21 @@ function OperatorRoutes({ who, client, onSignOut }: { who: Whoami; client: Conso
   const r = parseOperatorRoute(hash, who.home_tenant, who.scopes);
   // No tenant open: builder calls are refused before they're sent, never sent to /api.
   if (r.area === "console") setTarget({ kind: "none" });
-  return (
+  const [approvals] = useState(() => operatorApprovals(client));
+  const page = (
     <Dashboard hash={hash}>
       {r.area === "tenant"
         ? <OperatorTenant key={r.tenant} tenant={r.tenant} route={r.route} who={who} onSignOut={onSignOut} />
         : <ConsolePages route={r.route} who={who} client={client} onSignOut={onSignOut} />}
     </Dashboard>
   );
+  return answersApprovals(who.home_tenant, who.scopes) ? <ApprovalsProvider source={approvals}>{page}</ApprovalsProvider> : page;
 }
 
 function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
-  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit" || route.page === "settings");
+  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit" || route.page === "approvals" || route.page === "settings");
   const active = route.page === "tenant" ? "tenants" : route.page === "template" ? "templates" : route.page;
-  const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", settings: "Settings", notFound: "Not found", unavailable: "No access" };
+  const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", approvals: "Approvals", settings: "Settings", notFound: "Not found", unavailable: "No access" };
   const crumbs: Crumb[] =
     route.page === "tenant"
       ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: route.slug }]
@@ -290,6 +299,16 @@ function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; 
           {route.page === "templates" && <Templates client={client} />}
           {route.page === "template" && <TemplatePage key={route.slug} client={client} slug={route.slug} />}
           {route.page === "audit" && <Audit client={client} />}
+          {route.page === "approvals" &&
+            (answersApprovals(who.home_tenant, who.scopes) ? (
+              <Approvals home={who.home_tenant} canOpen={who.scopes.includes("tenants:read")} />
+            ) : (
+              <StatePage
+                kind="forbidden"
+                title="This page isn't open to you"
+                description="It shows calls waiting in My projects. Answering them needs the projects:write permission."
+              />
+            ))}
           {route.page === "settings" && <SettingsPage client={client} who={who} tab={route.tab} op={route.op} />}
         </div>
       </Frame>
@@ -333,7 +352,6 @@ function OperatorTenant({ tenant, route, who, onSignOut }: { tenant: string; rou
         }
       />
     );
-  // No Approvals here: hosted has no people waiting to approve calls.
   // A suspended or deleting tenant takes no writes: read-only.
   return (
     <PermissionsProvider user={null} access={null} operatorCanWrite={operatorCanWrite(who, info.info)} who={who}>
@@ -599,15 +617,9 @@ const NAV_ICON: Record<NavId, ComponentType> = {
   settings: SettingsIcon,
 };
 
-/** Calls waiting for approval (self-hosted only, under the approvals poll). */
+/** Calls waiting for approval (the link is shown only under the approvals poll). */
 function ApprovalsBadge() {
-  const { pending } = useApprovals();
-  if (pending.length === 0) return null;
-  return (
-    <SidebarMenuBadge className="rounded-full bg-foreground px-1.5 font-semibold text-background peer-data-active/menu-button:text-background" aria-label={`${pending.length} waiting`}>
-      {pending.length}
-    </SidebarMenuBadge>
-  );
+  return <WaitingBadge count={useApprovals().pending?.length ?? 0} />;
 }
 
 function AppSidebar({

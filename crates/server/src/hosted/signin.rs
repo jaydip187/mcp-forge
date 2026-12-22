@@ -318,8 +318,20 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 /// The person signed in on `site`, if any.
 pub(crate) async fn signed_in(s: &HostedState, site: &Site, headers: &HeaderMap) -> Option<Signed> {
+    signed_in_for(s, site, headers, true).await
+}
+
+/// [`signed_in`]; a request that isn't `active` doesn't keep the session
+/// alive.
+pub(crate) async fn signed_in_for(
+    s: &HostedState,
+    site: &Site,
+    headers: &HeaderMap,
+    active: bool,
+) -> Option<Signed> {
     let token = cookie(headers, site.cookie_name())?;
-    match s.store.tenant(site.tenant.id).session(token).await {
+    let ts = s.store.tenant(site.tenant.id);
+    match ts.session_for(token, active).await {
         Ok(Some((identity, member, csrf, from_link))) => Some(Signed {
             identity,
             member,

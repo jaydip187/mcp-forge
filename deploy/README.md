@@ -560,8 +560,8 @@ bearer token. Both use the same scope checks.
 - OpenAPI and GraphQL spec import and re-import work for tenants; specs fetched by URL can't
   reach private addresses.
 - Not available for tenants (404 `not_available_in_hosted_mode`): access keys, connected apps and upstream OAuth on the Connect tab, and Improve with Claude. The
-  Users and Approvals pages are hidden. Tool approvals work only through clients that can ask
-  (elicitation); others are refused at once.
+  Users page is hidden. Calls waiting for approval are answered on the Approvals pages (see
+  [Approvals](#approvals)), not in a tenant's builder.
 
 Both are served with a strict content security policy (`default-src 'self'`,
 `frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts.
@@ -632,6 +632,29 @@ hours). JSON is paged: pass `next_cursor` back as `cursor`. An hour's totals are
 hour is a few minutes old; the current hour is partial. After the worker was down, its next round
 catches up on the hours it missed (up to 7 days back). `calls` counts every call, including denied
 and rate-limited ones, which are also counted on their own.
+
+## Approvals
+
+An agent's call to a tool with **Require approval** on waits until a person answers it, for the
+project's waiting time (5 minutes unless changed, 10 seconds to 1 hour). A client that can ask
+(elicitation) asks too; the first answer counts.
+
+| Who | Where | Which calls |
+|---|---|---|
+| A member | Approvals in the tenant's portal | their own, in projects they can use |
+| A tenant administrator | Approvals in the tenant's portal | every call in the tenant, including those made with access keys |
+| Your team, with `projects:write` | Approvals in the dashboard, or `/operator/v1/approvals` | My projects only |
+
+- An approved call runs once, on the server that holds it, and the agent gets its result without
+  calling again. Any node can take the answer; Redis isn't needed.
+- **The agent's app has its own time limit**, often shorter than the waiting time. When it gives up,
+  the call leaves the page and can't be approved. Raise the app's limit if approvals take longer.
+- A call isn't run if nobody answers, its tool changed meanwhile, its server stopped or the database
+  can't be reached. At most 100 calls wait per tenant.
+- Secret-looking arguments are hidden on the page. The real ones stay in the memory of the server
+  holding the call.
+- The answer, who gave it and the wait are in the call log; answers given on a page are also in the
+  audit log. `approval.requested` (below) tells you when a call waits and its client can't ask.
 
 ## Webhooks
 
@@ -886,6 +909,5 @@ built-in authorization server keeps working alongside.
 Editing template instances from the portal
 (administrators can set secrets and switch tools, not change variables or overrides), changing a
 staged template's stage after it is created, tenant-created tools inside template-backed projects,
-per-tenant identity providers, approvals answered from another node (an approval is asked in the
-caller's own MCP session), resuming an interrupted stream on another node, usage-based limits or invoices (usage is reported,
+per-tenant identity providers, resuming an interrupted stream on another node, usage-based limits or invoices (usage is reported,
 not enforced or billed), and metrics or traces per tenant.

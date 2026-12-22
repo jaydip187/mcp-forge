@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { LogOutIcon, MonitorOffIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -10,6 +10,8 @@ import { client, message, SessionProvider } from "./context";
 import { siteBase } from "./client";
 import { href, parseHash, visiblePages, type Route } from "./routes";
 import type { Session } from "./types";
+import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
+import { Approvals, portalApprovals } from "./pages/Approvals";
 import { Overview } from "./pages/Overview";
 import { ServerPage, Servers } from "./pages/Servers";
 import { Secrets } from "./pages/Secrets";
@@ -72,6 +74,8 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Domains />;
     case "branding":
       return <Branding />;
+    case "approvals":
+      return <Approvals />;
     case "calls":
       return <Calls />;
     case "users":
@@ -83,6 +87,12 @@ function Page({ route, session }: { route: Route; session: Session }) {
     case "verify":
       return <Verify />;
   }
+}
+
+/** The frame, with the number of waiting calls next to Approvals. */
+function PortalShell({ nav, ...props }: ComponentProps<typeof Shell>) {
+  const waiting = useApprovals().pending?.length ?? 0;
+  return <Shell {...props} nav={nav.map((n) => (n.id === "approvals" ? { ...n, waiting } : n))} />;
 }
 
 function SignOut() {
@@ -190,23 +200,25 @@ export function Portal() {
   const active = route.page === "server" ? "servers" : route.page;
   return (
     <SessionProvider value={session}>
-      <Shell
-        title={brand?.product_name ?? session.tenant.name}
-        logo={brand?.logo_url ?? undefined}
-        subtitle={session.person.email ?? session.person.name ?? undefined}
-        nav={nav}
-        active={session.pages.includes(active) ? active : "overview"}
-        footer={
-          <>
-            <SignOut />
-            <SignOutEverywhere csrf={session.csrf} />
-            {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}
-          </>
-        }
-      >
-        {session.notice && <ResetNotice notice={session.notice} />}
-        <Page route={route} session={session} />
-      </Shell>
+      <ApprovalsProvider source={portalApprovals}>
+        <PortalShell
+          title={brand?.product_name ?? session.tenant.name}
+          logo={brand?.logo_url ?? undefined}
+          subtitle={session.person.email ?? session.person.name ?? undefined}
+          nav={nav}
+          active={session.pages.includes(active) ? active : "overview"}
+          footer={
+            <>
+              <SignOut />
+              <SignOutEverywhere csrf={session.csrf} />
+              {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}
+            </>
+          }
+        >
+          {session.notice && <ResetNotice notice={session.notice} />}
+          <Page route={route} session={session} />
+        </PortalShell>
+      </ApprovalsProvider>
     </SessionProvider>
   );
 }

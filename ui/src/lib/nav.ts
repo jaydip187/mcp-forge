@@ -2,7 +2,7 @@ import { hashParts, href, parseRoute, type Route } from "./router";
 
 /**
  * What the app shows where. Self-hosted: projects, Approvals, Users (admins).
- * Operator mode (the hosted console): Tenants, Templates, Audit, and inside a
+ * Operator mode (the hosted console): Tenants, Templates, Approvals, Audit, and inside a
  * tenant (`#/t/{slug}/...`) its projects in the normal builder. Pages and
  * controls the hosted builder API refuses are not shown in operator mode.
  */
@@ -25,6 +25,7 @@ export type ConsoleRoute =
   | { page: "templates" }
   | { page: "template"; slug: string }
   | { page: "audit" }
+  | { page: "approvals" }
   /** `op` opens one endpoint on the API tabs. */
   | { page: "settings"; tab: SettingsTab; op?: string }
   | { page: "notFound" }
@@ -38,6 +39,7 @@ export function parseConsoleHash(hash: string): ConsoleRoute {
   if (a === "tenants") return b ? { page: "tenant", slug: b } : { page: "tenants" };
   if (a === "templates") return b ? { page: "template", slug: b } : { page: "templates" };
   if (a === "audit" && !b) return { page: "audit" };
+  if (a === "approvals" && !b) return { page: "approvals" };
   return { page: "notFound" };
 }
 
@@ -69,6 +71,7 @@ export const consoleHref = {
   tenant: (slug: string) => `#/tenants/${encodeURIComponent(slug)}`,
   templates: () => "#/templates",
   audit: () => "#/audit",
+  approvals: () => "#/approvals",
   settings: (tab: SettingsTab = "overview", op?: string) =>
     `#/settings${tab === "overview" ? "" : `/${tab}`}${op ? `/${encodeURIComponent(op)}` : ""}`,
   /** A tenant's projects in the builder. */
@@ -84,6 +87,11 @@ export interface NavItem {
   group?: "Projects" | "Administration";
 }
 
+/** Whether this account answers calls waiting in My projects. */
+export function answersApprovals(home?: string | null, scopes?: string[]): home is string {
+  return !!home && (scopes === undefined || scopes.includes("projects:write"));
+}
+
 /** Use the sidebar order and read permissions for the initial landing page too. */
 function operatorNav(home?: string | null, scopes?: string[]): NavItem[] {
   const can = (scope: string) => scopes === undefined || scopes.includes(scope);
@@ -92,6 +100,8 @@ function operatorNav(home?: string | null, scopes?: string[]): NavItem[] {
     items.push({ group: "Projects", id: "my-projects", label: "All projects", href: consoleHref.builder(home) });
   if (can("templates:read"))
     items.push({ group: "Projects", id: "templates", label: "Templates", href: consoleHref.templates() });
+  if (answersApprovals(home, scopes))
+    items.push({ group: "Projects", id: "approvals", label: "Approvals", href: consoleHref.approvals() });
   if (can("tenants:read"))
     items.push({ group: "Administration", id: "tenants", label: "Tenants", href: consoleHref.tenants() });
   if (can("audit:read"))
@@ -117,7 +127,7 @@ export function mainNav({ operator, isAdmin, home, scopes }: { operator: boolean
 
 /** Which self-hosted-only features are on. All of them are, self-hosted. */
 export interface Features {
-  /** Calls waiting for a person (the Approvals page, its poll and settings). */
+  /** Calls waiting for a person, inside the builder. Hosted has a page per tenant (its portal) and one for My projects. */
   approvals: boolean;
   /** The Users page and a project's People card. */
   users: boolean;

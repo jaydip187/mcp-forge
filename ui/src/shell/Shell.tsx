@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
+import { WaitingBadge } from "@/components/WaitingBadge";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -25,6 +26,8 @@ export interface ShellNav {
   label: string;
   href: string;
   icon: ComponentType<{ className?: string }>;
+  /** Things waiting on that page. */
+  waiting?: number;
 }
 
 function Nav({ items, active }: { items: ShellNav[]; active: string }) {
@@ -39,6 +42,7 @@ function Nav({ items, active }: { items: ShellNav[]; active: string }) {
               <span>{n.label}</span>
             </a>
           </SidebarMenuButton>
+          <WaitingBadge count={n.waiting ?? 0} />
         </SidebarMenuItem>
       ))}
     </SidebarMenu>

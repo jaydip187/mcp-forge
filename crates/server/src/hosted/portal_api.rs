@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::operator_api::OpError;
-use super::signin::{signed_in, Signed, Site};
+use super::signin::{signed_in_for, Signed, Site};
 use super::templates::doc::{parse_template, tool_overridable};
 use super::{error, HostedState};
 use crate::security::constant_time_eq;
@@ -135,7 +135,8 @@ impl FromRequestParts<HostedState> for Portal {
 
     async fn from_request_parts(parts: &mut Parts, s: &HostedState) -> Result<Self, Response> {
         let site = Site::from_request_parts(parts, s).await?;
-        let Some(who) = signed_in(s, &site, &parts.headers).await else {
+        let active = !super::approvals::is_refresh(parts);
+        let Some(who) = signed_in_for(s, &site, &parts.headers, active).await else {
             let back = format!("{}/", site.prefix());
             let login = format!(
                 "{}/auth/login?next={}",

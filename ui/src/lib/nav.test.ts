@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { consoleHref, features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute, SETTINGS_TABS } from "./nav";
+import { answersApprovals, consoleHref, features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute, SETTINGS_TABS } from "./nav";
 import { parseRoute } from "./router";
 
 describe("compact workspace", () => {
   it("groups home projects and templates before administration", () => {
     const nav = mainNav({ operator: true, isAdmin: true, home: "home" });
-    expect(nav.map((n) => n.label)).toEqual(["All projects", "Templates", "Tenants", "Audit log", "Settings"]);
-    expect(nav.map((n) => n.group)).toEqual(["Projects", "Projects", "Administration", "Administration", "Administration"]);
+    expect(nav.map((n) => n.label)).toEqual(["All projects", "Templates", "Approvals", "Tenants", "Audit log", "Settings"]);
+    expect(nav.map((n) => n.group)).toEqual(["Projects", "Projects", "Projects", "Administration", "Administration", "Administration"]);
     expect(nav[0]?.href).toBe("#/t/home/");
     expect(parseOperatorRoute("", "home")).toEqual({ area: "tenant", tenant: "home", route: { name: "home", tenant: "home" } });
     expect(parseOperatorRoute("#/?new", "home")).toMatchObject({ area: "tenant", tenant: "home" });
@@ -38,9 +38,26 @@ describe("compact workspace", () => {
   });
 });
 
+describe("the dashboard's Approvals page", () => {
+  it("needs projects:write and a My projects tenant", () => {
+    const ids = (home: string | null, scopes: string[]) => mainNav({ operator: true, isAdmin: true, home, scopes }).map((n) => n.id);
+    expect(ids("home", ["projects:write"])).toContain("approvals");
+    expect(ids(null, ["projects:write"])).not.toContain("approvals");
+    expect(ids("home", ["projects:read", "tenants:read"])).not.toContain("approvals");
+    expect(answersApprovals("home", ["projects:write"])).toBe(true);
+    expect(answersApprovals(null, ["projects:write"])).toBe(false);
+  });
+
+  it("opens at #/approvals, outside any tenant", () => {
+    expect(consoleHref.approvals()).toBe("#/approvals");
+    expect(parseOperatorRoute("#/approvals", "home")).toEqual({ area: "console", route: { page: "approvals" } });
+    expect(parseConsoleHash("#/approvals/x")).toEqual({ page: "notFound" });
+  });
+});
+
 describe("nav model", () => {
   it("operator_mode_hides_self_hosted_pages", () => {
-    // Operator mode: the console pages, never Users or Approvals.
+    // Operator mode without My projects: the console pages, never Users or Approvals.
     expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["templates", "tenants", "audit", "settings"]);
     expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["templates", "tenants", "audit", "settings"]);
     // Self-hosted is as before.

@@ -461,7 +461,7 @@ function ApprovalsCard({ project, onSaved }: { project: Project; onSaved: (p: Pr
   const [secs, setSecs] = useState(String(st.approval_timeout_secs));
   const [err, setErr] = useState<unknown>(null);
   const dirty = secs !== String(st.approval_timeout_secs);
-  // Hosted mode has no Approvals page: only a client that can ask approves.
+  // Hosted: a tenant answers in its portal, the operator's team in the dashboard for My projects.
   const { approvals } = useFeatures();
 
   async function save(e: FormEvent) {
@@ -483,7 +483,7 @@ function ApprovalsCard({ project, onSaved }: { project: Project; onSaved: (p: Pr
         <CardDescription>
           {approvals
             ? "Tools with Require approval on make agent calls wait for a person."
-            : "Tools with Require approval on make agent calls wait for the person to approve them in the agent's app. Clients that can't ask are refused at once."}
+            : "Tools with Require approval on make agent calls wait for a person: the caller or an administrator in the tenant's portal, or your team on the Approvals page for My projects. The agent's app may give up sooner than this."}
         </CardDescription>
       </CardHeader>
       <CardContent>

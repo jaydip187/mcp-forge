@@ -105,14 +105,19 @@ pub(super) fn require_mutation_headers(headers: &HeaderMap) -> OpResult<()> {
     Ok(())
 }
 
-pub(super) async fn authenticate(s: &HostedState, headers: &HeaderMap) -> OpResult<Operator> {
+/// A request that isn't `active` doesn't keep a dashboard session alive.
+pub(super) async fn authenticate(
+    s: &HostedState,
+    headers: &HeaderMap,
+    active: bool,
+) -> OpResult<Operator> {
     if headers.contains_key(AUTHORIZATION) {
         return Operator::bearer(headers, s).await;
     }
-    account(s, headers).await
+    account(s, headers, active).await
 }
 
-async fn account(s: &HostedState, headers: &HeaderMap) -> OpResult<Operator> {
+async fn account(s: &HostedState, headers: &HeaderMap, active: bool) -> OpResult<Operator> {
     let dashboard = Dashboard::checked(s, headers)?;
     let hash = dashboard.session_hash(headers).ok_or(OpError::SignIn)?;
     let store = s.store.operator();
@@ -125,7 +130,7 @@ async fn account(s: &HostedState, headers: &HeaderMap) -> OpResult<Operator> {
         store.delete_operator_session(&hash).await?;
         return Err(OpError::SignIn);
     }
-    if now - seen > login::touch_interval() {
+    if active && now - seen > login::touch_interval() {
         store.touch_operator_session(&hash).await?;
     }
     Ok(Operator::account(account))
@@ -209,7 +214,10 @@ async fn sign_in(
 }
 
 async fn session(State(s): State<HostedState>, headers: HeaderMap) -> OpResult<Response> {
-    Ok(account(&s, &headers).await?.identity(&s).into_response())
+    Ok(account(&s, &headers, true)
+        .await?
+        .identity(&s)
+        .into_response())
 }
 
 async fn logout(State(s): State<HostedState>, headers: HeaderMap) -> OpResult<Response> {

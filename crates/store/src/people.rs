@@ -457,6 +457,16 @@ impl TenantStore {
         &self,
         token: &str,
     ) -> Result<Option<(Identity, Member, String, bool)>, StoreError> {
+        self.session_for(token, true).await
+    }
+
+    /// [`session`](Self::session); only an `active` request keeps an idle
+    /// session alive (a page refreshing itself isn't one).
+    pub async fn session_for(
+        &self,
+        token: &str,
+        active: bool,
+    ) -> Result<Option<(Identity, Member, String, bool)>, StoreError> {
         if !token.starts_with(SESSION_PREFIX) {
             return Ok(None);
         }
@@ -501,7 +511,7 @@ impl TenantStore {
             tx.commit().await?;
             return Ok(None);
         };
-        if ts - row.last_seen_at > Duration::seconds(TOUCH_SECS) {
+        if active && ts - row.last_seen_at > Duration::seconds(TOUCH_SECS) {
             sqlx::query("UPDATE portal_sessions SET last_seen_at = $1 WHERE token_hash = $2")
                 .bind(ts)
                 .bind(&hash)

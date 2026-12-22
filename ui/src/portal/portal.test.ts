@@ -96,6 +96,12 @@ describe("routes", () => {
     expect(href({ page: "connections" })).toBe("#/connections");
   });
 
+  it("shows Approvals after the servers when the session offers it", () => {
+    expect(parseHash("#/approvals")).toEqual({ page: "approvals" });
+    expect(visiblePages(["overview", "calls", "approvals", "servers"]).map((p) => p.id)).toEqual(["overview", "servers", "approvals", "calls"]);
+    expect(visiblePages(["overview", "servers"]).some((p) => p.id === "approvals")).toBe(false);
+  });
+
   it("routes Branding for admins", () => {
     expect(parseHash("#/branding")).toEqual({ page: "branding" });
     expect(visiblePages(["overview", "branding"]).map((p) => p.id)).toEqual(["overview", "branding"]);
