@@ -1,12 +1,33 @@
+import { useMemo, useState } from "react";
+
 import type { Whoami } from "@/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { PageHeader } from "@/components/PageHeader";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { ConsoleClient } from "@/console/client";
+import { useOp } from "@/console/useOp";
 import { consoleHref, SETTINGS_TABS, type SettingsTab } from "@/lib/nav";
 import { cn } from "@/lib/utils";
+import { ApiReference } from "./ApiReference";
+import { ContextPicker } from "./ContextPicker";
+import type { ApiContext, Lang } from "./examples";
+import { parseSpec } from "./spec";
 import { Tokens } from "./Tokens";
 
 /** The developer hub: operator API tokens, endpoint reference and MCP server guides. */
-export function SettingsPage({ client, who, tab }: { client: ConsoleClient; who: Whoami; tab: SettingsTab; op?: string }) {
+export function SettingsPage({ client, who, tab, op }: { client: ConsoleClient; who: Whoami; tab: SettingsTab; op?: string }) {
+  // Both stay while moving between the tabs.
+  const [ctx, setCtx] = useState<ApiContext>({});
+  const [lang, setLang] = useState<Lang>("curl");
+  const { data, error, reload } = useOp<unknown>(client, "/openapi.json");
+  const { spec, broken } = useMemo(() => {
+    try {
+      return { spec: data ? parseSpec(data) : null, broken: null };
+    } catch (e) {
+      return { spec: null, broken: e };
+    }
+  }, [data]);
+
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" description="Connect your own systems to mcp-forge: API tokens, every endpoint with examples, and guides for running MCP servers." />
@@ -31,6 +52,13 @@ export function SettingsPage({ client, who, tab }: { client: ConsoleClient; who:
         </ul>
       </nav>
       {tab === "tokens" && <Tokens client={client} who={who} />}
+      {tab !== "tokens" && !spec && (error || broken ? <ErrorBanner error={error ?? broken} onRetry={reload} /> : <Skeleton className="h-64 w-full" aria-label="Loading" />)}
+      {spec && (tab === "tenant-apis" || tab === "project-apis") && (
+        <>
+          <ContextPicker client={client} who={who} value={ctx} onChange={setCtx} />
+          <ApiReference key={tab} tab={tab} op={op} {...spec} ctx={ctx} who={who} lang={lang} onLang={setLang} />
+        </>
+      )}
     </div>
   );
 }
