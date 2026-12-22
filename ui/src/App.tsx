@@ -8,6 +8,7 @@ import {
   LogOutIcon,
   PlusIcon,
   ScrollTextIcon,
+  SettingsIcon,
   ShieldCheckIcon,
   UsersIcon,
   ArrowUpCircleIcon,
@@ -57,6 +58,7 @@ import { Tenants, TenantPage } from "@/console/Tenants";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
 import { DashboardHistory, useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
+import { SettingsPage } from "@/settings/SettingsPage";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, parseRoute, type ProjectTab, type Route } from "@/lib/router";
@@ -266,9 +268,9 @@ function OperatorRoutes({ who, client, onSignOut }: { who: Whoami; client: Conso
 }
 
 function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
-  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit");
+  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit" || route.page === "settings");
   const active = route.page === "tenant" ? "tenants" : route.page === "template" ? "templates" : route.page;
-  const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", notFound: "Not found", unavailable: "No access" };
+  const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", settings: "Settings", notFound: "Not found", unavailable: "No access" };
   const crumbs: Crumb[] =
     route.page === "tenant"
       ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: route.slug }]
@@ -288,6 +290,7 @@ function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; 
           {route.page === "templates" && <Templates client={client} />}
           {route.page === "template" && <TemplatePage key={route.slug} client={client} slug={route.slug} />}
           {route.page === "audit" && <Audit client={client} />}
+          {route.page === "settings" && <SettingsPage client={client} who={who} tab={route.tab} op={route.op} />}
         </div>
       </Frame>
     </PermissionsProvider>
@@ -593,6 +596,7 @@ const NAV_ICON: Record<NavId, ComponentType> = {
   tenants: BuildingIcon,
   templates: LayersIcon,
   audit: ScrollTextIcon,
+  settings: SettingsIcon,
 };
 
 /** Calls waiting for approval (self-hosted only, under the approvals poll). */

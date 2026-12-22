@@ -7,6 +7,17 @@ import { hashParts, href, parseRoute, type Route } from "./router";
  * controls the hosted builder API refuses are not shown in operator mode.
  */
 
+/** The Settings page's tabs, in order. */
+export const SETTINGS_TABS = [
+  { tab: "overview", label: "Overview" },
+  { tab: "tokens", label: "API tokens" },
+  { tab: "tenant-apis", label: "Tenant APIs" },
+  { tab: "project-apis", label: "Project APIs" },
+  { tab: "mcp-servers", label: "MCP servers" },
+] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number]["tab"];
+
 /** The console's own pages (operator mode, no tenant open). */
 export type ConsoleRoute =
   | { page: "tenants" }
@@ -14,17 +25,27 @@ export type ConsoleRoute =
   | { page: "templates" }
   | { page: "template"; slug: string }
   | { page: "audit" }
+  /** `op` opens one endpoint on the API tabs. */
+  | { page: "settings"; tab: SettingsTab; op?: string }
   | { page: "notFound" }
   | { page: "unavailable" };
 
 export function parseConsoleHash(hash: string): ConsoleRoute {
   const parts = hashParts(hash);
+  if (parts?.[0] === "settings") return parseSettings(parts.slice(1));
   if (!parts || parts.length > 2) return { page: "notFound" };
   const [a, b] = parts;
   if (a === "tenants") return b ? { page: "tenant", slug: b } : { page: "tenants" };
   if (a === "templates") return b ? { page: "template", slug: b } : { page: "templates" };
   if (a === "audit" && !b) return { page: "audit" };
   return { page: "notFound" };
+}
+
+function parseSettings([name = "overview", op, ...rest]: string[]): ConsoleRoute {
+  const tab = SETTINGS_TABS.find((t) => t.tab === name)?.tab;
+  if (!tab || rest.length > 0) return { page: "notFound" };
+  if (op === undefined) return { page: "settings", tab };
+  return tab === "tenant-apis" || tab === "project-apis" ? { page: "settings", tab, op } : { page: "notFound" };
 }
 
 /** Operator mode: a console page, or the builder for one tenant. */
@@ -48,11 +69,13 @@ export const consoleHref = {
   tenant: (slug: string) => `#/tenants/${encodeURIComponent(slug)}`,
   templates: () => "#/templates",
   audit: () => "#/audit",
+  settings: (tab: SettingsTab = "overview", op?: string) =>
+    `#/settings${tab === "overview" ? "" : `/${tab}`}${op ? `/${encodeURIComponent(op)}` : ""}`,
   /** A tenant's projects in the builder. */
   builder: (slug: string) => `#/t/${encodeURIComponent(slug)}/`,
 };
 
-export type NavId = "projects" | "approvals" | "users" | "upgrade" | "my-projects" | "tenants" | "templates" | "audit";
+export type NavId = "projects" | "approvals" | "users" | "upgrade" | "my-projects" | "tenants" | "templates" | "audit" | "settings";
 
 export interface NavItem {
   id: NavId;
@@ -73,6 +96,8 @@ function operatorNav(home?: string | null, scopes?: string[]): NavItem[] {
     items.push({ group: "Administration", id: "tenants", label: "Tenants", href: consoleHref.tenants() });
   if (can("audit:read"))
     items.push({ group: "Administration", id: "audit", label: "Audit log", href: consoleHref.audit() });
+  // Last, so it is the landing page only for an account with nothing else to open.
+  items.push({ group: "Administration", id: "settings", label: "Settings", href: consoleHref.settings() });
   return items;
 }
 
