@@ -91,6 +91,7 @@
     <h1>Sign-in</h1>
 <!-- body -->
 <section id="hosted-signin">  <p>People sign in through your OIDC provider (one client, one redirect URI on the base domain) or through a one-time link your own app asks for with <code>POST /tenants/{t}/embed-sessions</code>, so people already signed in to your product don't sign in twice. Only members can sign in; add them by email or by the provider's subject, as <code>admin</code> or <code>member</code>, and optionally limit them to some MCP servers.</p>
+  <p>This is how a tenant's people sign in. Your own team signs in to the dashboard with separate <a href="../hosted/running-hosted-mode.html#dashboard-accounts">dashboard accounts</a>.</p>
   <p>Each tenant's site is its own OAuth authorization server, so Claude and other MCP clients connect without access keys: add the server's URL as a custom connector, sign in, and approve the app.</p>
   <figure class="shot"><a href="../img/examples/portal-server.webp"><img src="../img/examples/portal-server.webp" width="1440" height="920" alt="Order desk server page in the tenant portal with client connection instructions." loading="lazy" decoding="async"></a><figcaption>Open a server from the portal to get its client-specific connection instructions.</figcaption></figure>
 
@@ -106,7 +107,7 @@
 <h3 id="worked-example">Connect a client as a tenant member</h3>
 <p>Use a member account that can access Order desk, then open the tenant portal’s Connect page. Choose the server and client, copy the MCP URL into the client, and follow its sign-in prompt. Verify the app, redirect destination and server on the consent page before allowing access.</p>
 <p>Later, open Connected apps to revoke that grant. An admin invited to use a local password follows the one-time invite link first. An OIDC member follows the identity-provider flow. A key-only user uses a bearer access key instead of opening the portal.</p>
-<figure class="shot"><a href="../img/examples/portal-connect.webp"><img src="../img/examples/portal-connect.webp" width="1440" height="920" alt="Tenant Connect screen for configuring a client to reach Order desk." loading="lazy" decoding="async"></a><figcaption>Use the URL for your tenant and server. The address for the operator console is separate.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/portal-connect.webp"><img src="../img/examples/portal-connect.webp" width="1440" height="920" alt="Tenant Connect screen for configuring a client to reach Order desk." loading="lazy" decoding="async"></a><figcaption>Use the URL for your tenant and server. The address for the operator dashboard is separate.</figcaption></figure>
 
 </section>
 <!-- /body -->

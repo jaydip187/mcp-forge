@@ -118,9 +118,29 @@
 
 
 <figure class="shot"><a href="../img/examples/approval-rule.webp"><img src="../img/examples/approval-rule.webp" width="742" height="512" alt="ship_order editor with the Require approval switch turned on." loading="lazy" decoding="async"></a><figcaption>Set approval per tool before testing the review flow from an agent.</figcaption></figure>
+<h3 id="hosted-mode">In hosted mode</h3>
+<p>A waiting call can be answered on the web, so approvals work even when the agent's app can't ask. Who may answer depends on whose call it is:</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Who</th><th scope="col">Where</th><th scope="col">Which calls</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A member</th><td>Approvals in the tenant's portal</td><td>Their own, on servers they can use</td></tr>
+      <tr><th scope="row">A tenant admin</th><td>Approvals in the tenant's portal</td><td>Every call in the tenant, including those made with access keys</td></tr>
+      <tr><th scope="row">Your team</th><td>Approvals in the dashboard, with the <code>projects:write</code> permission</td><td>My projects only</td></tr>
+    </tbody>
+  </table>
+</div>
+<ul>
+  <li>An approved call runs once, and the agent gets the result without calling again.</li>
+  <li>The agent's app has its own time limit, often shorter than the waiting time. When it gives up, the call leaves the page and can't be approved. Raise the app's limit if approvals take longer.</li>
+  <li>A call isn't run if nobody answers in time, its tool changed meanwhile or its server stopped. At most 100 calls wait per tenant.</li>
+  <li>Values that look like secrets are hidden on the page. Very long arguments are cut short, and the card says so: approving runs the call with everything the agent sent.</li>
+  <li>The answer, who gave it and how long it took are in the call log. An <code>approval.requested</code> <a href="../hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">webhook</a> can tell your own systems that a call is waiting when its app can't ask.</li>
+</ul>
+<figure class="shot"><a href="../img/examples/portal-approvals.webp"><img src="../img/examples/portal-approvals.webp" width="1440" height="920" alt="Approvals page in the Acme Studio portal with a refund_order call for order 1042 waiting, its arguments, the time left, and Deny and Approve buttons." loading="lazy" decoding="async"></a><figcaption>A tenant admin can answer this call, which a reporting job made with an access key.</figcaption></figure>
 <h3 id="worked-example">Review an order update</h3>
 <p>In the editor for <code>ship_order</code>, turn on Require approval and save. Have an MCP client call it with <code>order_id = 1042</code> and <code>dry_run = true</code>. Open Approvals in the self-hosted sidebar. Inspect the project, tool, arguments and remaining time before choosing Approve or Deny.</p>
-<p>In this example Deny completes the agent request without running the SQL. To inspect it afterwards, open the project’s Calls tab and filter Result to Not approved. A test-console execution is an operator action and bypasses the pending queue. In hosted mode, tools requiring approval rely on a client that can ask the person.</p>
+<p>In this example Deny completes the agent request without running the SQL. To inspect it afterwards, open the project’s Calls tab and filter Result to Not approved. A test-console execution is an operator action and bypasses the pending queue. In hosted mode the same call would appear on the tenant’s Approvals page.</p>
 <figure class="shot"><a href="../img/examples/approvals.webp"><img src="../img/examples/approvals.webp" width="1440" height="920" alt="Pending dry-run call to ship_order showing order 1042 and the review actions." loading="lazy" decoding="async"></a><figcaption>This call was made through MCP against the demo project. The reviewer denied it.</figcaption></figure>
 
 </section>
@@ -135,6 +155,7 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#hosted-mode">In hosted mode</a></li>
       <li><a href="#worked-example">Review an order update</a></li>
     </ol>
   </nav>

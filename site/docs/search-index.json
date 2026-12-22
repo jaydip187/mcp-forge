@@ -34,7 +34,7 @@
    "REST API",
    "Match CLI operations to the workspace"
   ],
-  "text": "Environment variableSame as MCP_FORGE_BIND--bind MCP_FORGE_ADMIN_TOKEN--admin-token MCP_FORGE_BLOCK_PRIVATE_EGRESS--block-private-egress: tools, OAuth token requests and spec downloads can't reach private, loopback or cloud-metadata addresses MCP_FORGE_DATA_DIR--data-dir MCP_FORGE_PROJECTstdio --pro"
+  "text": "user manages self-hosted accounts. operator manages dashboard accounts in hosted mode. Environment variableSame as MCP_FORGE_BIND--bind MCP_FORGE_ADMIN_TOKEN--admin-token MCP_FORGE_BLOCK_PRIVATE_EGRESS--block-private-egress: tools, OAuth token requests and spec downloads can't reach private, loopbac"
  },
  {
   "path": "introduction/troubleshooting.html",
@@ -163,6 +163,7 @@
   "path": "operating/approvals.html",
   "title": "Approvals",
   "headings": [
+   "In hosted mode",
    "Review an order update"
   ],
   "text": "Turn on Require approval for a tool, and agent calls to it wait for a person before anything is sent. New tools start with it on when they can change things, such as HTTP DELETE or SQL that writes. The call appears on the Approvals page with the tool, arguments and client; a badge in the sidebar cou"
@@ -196,6 +197,7 @@
   "path": "hosted/tenants.html",
   "title": "Tenants",
   "headings": [
+   "Adding a project",
    "Open a customer workspace"
   ],
   "text": "A tenant is a workspace: its projects (MCP servers), sealed secrets, access keys, members and call log. Every row carries the tenant's id and Postgres row-level security keeps each request inside one tenant, so a bug in a query can't read another tenant's data. Secrets are encrypted with the tenant'"
@@ -212,9 +214,11 @@
   "path": "hosted/my-projects.html",
   "title": "My projects",
   "headings": [
+   "Share one project with many tenants",
+   "Approve calls",
    "Build once and choose how to distribute it"
   ],
-  "text": "My projects is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug my-projects) that serve makes on first start and leaves out of the tenant list. Its projects answer at the short address"
+  "text": "My projects is your own workspace, under All projects in the dashboard's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug my-projects) that serve makes on first start and leaves out of the tenant list. Its p"
  },
  {
   "path": "hosted/templates.html",
@@ -247,10 +251,11 @@
   "headings": [
    "Building a server",
    "Members, keys and apps",
+   "Approvals",
    "Calls",
    "Navigate the tenant portal by task"
   ],
-  "text": "The portal is the web page at the root of each tenant's site. Members see the servers they may use and the apps they've connected. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call log, and, with the http_tools or db_con"
+  "text": "The portal is the web page at the root of each tenant's site. Members see the servers they may use, the apps they've connected and their own calls waiting for approval. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call l"
  },
  {
   "path": "hosted/domains-and-branding.html",
@@ -264,6 +269,8 @@
   "path": "hosted/running-hosted-mode.html",
   "title": "Running hosted mode",
   "headings": [
+   "Dashboard accounts",
+   "Settings and API tokens",
    "Usage, webhooks and the audit log",
    "Keys",
    "Several nodes",
@@ -271,6 +278,6 @@
    "Not in this preview",
    "Follow an operator change"
   ],
-  "text": "A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from /operator/v1/usage. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes,"
+  "text": "Your team signs in to the dashboard at https://mcp.example.com/ with a username and password. It is on when MCP_FORGE_UI=console+portal. Create accounts on the server, with the same database settings as the service: --admin gives every permission; otherwise repeat --scope. add and passwd ask for the"
  }
 ]

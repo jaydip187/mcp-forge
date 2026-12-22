@@ -103,6 +103,10 @@
     <dd>Set <code>MCP_FORGE_ADMIN_TOKEN</code>, or bind to <code>127.0.0.1</code>.</dd>
     <dt>Lost the setup code or forgot a password</dt>
     <dd>The setup code is printed on every start until the first account exists. Or run <code>mcp-forge user add &lt;name&gt;</code>, or <code>mcp-forge user passwd &lt;name&gt;</code> to reset a password.</dd>
+    <dt>Can't sign in to the hosted dashboard</dt>
+    <dd>Run <code>mcp-forge operator passwd &lt;name&gt;</code> on the server, or <code>mcp-forge operator add &lt;name&gt; --admin</code> if there is no account yet. Tenant logins and API tokens don't work there.</dd>
+    <dt>A call waiting for approval disappears before anyone answers</dt>
+    <dd>The agent's app stopped waiting. Raise its tool time limit, or answer sooner: the project's waiting time can't keep an app connected.</dd>
     <dt>Port 7410 is in use</dt>
     <dd>Run <code>mcp-forge serve --bind 127.0.0.1:7420</code> and use that port in client URLs.</dd>
   </dl>

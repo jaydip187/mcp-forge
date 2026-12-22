@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Running hosted mode · mcp-forge docs</title>
-<meta name="description" content="Usage, webhooks and the audit log A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited,…">
+<meta name="description" content="Dashboard accounts, API tokens and Settings, usage, webhooks and the audit log, keys, several nodes, and metrics for a hosted mcp-forge.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/running-hosted-mode.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -90,8 +90,25 @@
     <p class="crumb">Hosted</p>
     <h1>Running hosted mode</h1>
 <!-- body -->
-<section id="hosted-ops">  <h3 id="usage-webhooks-and-the-audit-log">Usage, webhooks and the audit log</h3>
-  <p>A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from <code>/operator/v1/usage</code>. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes, or an hour of usage closes; each delivery is signed with HMAC-SHA256 and retried with backoff.</p>
+<section id="hosted-ops">  <h3 id="dashboard-accounts">Dashboard accounts</h3>
+  <p>Your team signs in to the dashboard at <code>https://mcp.example.com/</code> with a username and password. It is on when <code>MCP_FORGE_UI=console+portal</code>. Create accounts on the server, with the same database settings as the service:</p>
+<pre class="code"><code>mcp-forge operator add alex --admin
+mcp-forge operator add reader --scope tenants:read --scope calls:read
+mcp-forge operator passwd alex                   <span class="c"># forgot the password</span>
+mcp-forge operator disable reader                <span class="c"># stop sign-in</span></code></pre>
+  <p><code>--admin</code> gives every permission; otherwise repeat <code>--scope</code>. <code>add</code> and <code>passwd</code> ask for the password without showing it. A new password or <code>disable</code> ends that account's sessions on every node. After an upgrade, the admin who started it already has an account.</p>
+  <h3 id="settings-and-api-tokens">Settings and API tokens</h3>
+  <p><strong>Settings</strong> in the dashboard has what you need to connect your own systems:</p>
+  <ul>
+    <li><strong>API tokens</strong>: create, regenerate and revoke tokens for <code>/operator/v1</code>. A token has only the permissions you choose and is shown once.</li>
+    <li><strong>Tenant APIs</strong> and <strong>Project APIs</strong>: every endpoint with its permission, parameters and examples in curl, JavaScript and Python. Pick a tenant and project to fill them in.</li>
+    <li><strong>MCP servers</strong>: the address and client settings for a project, and step-by-step guides for running servers through the API, webhooks included.</li>
+  </ul>
+  <p>A token works on <strong>every tenant</strong>, so keep it on your own servers and never give one to a customer. Tenants don't get API tokens. The bootstrap token in the configuration isn't listed; remove it once you have an account or a token.</p>
+  <figure class="shot"><a href="../img/examples/settings-tokens.webp"><img src="../img/examples/settings-tokens.webp" width="1440" height="920" alt="API tokens tab in Settings listing billing-sync and customer-onboarding with their permissions, dates, and Regenerate and Revoke buttons." loading="lazy" decoding="async"></a><figcaption>Give each system its own token, with only the permissions it needs.</figcaption></figure>
+  <figure class="shot"><a href="../img/examples/settings-api.webp"><img src="../img/examples/settings-api.webp" width="1440" height="920" alt="Project APIs tab in Settings with a tenant and project picker, endpoint search, a choice of curl, JavaScript or Python, and a list of endpoints." loading="lazy" decoding="async"></a><figcaption>Open an endpoint to see its permission, fields and a request you can copy.</figcaption></figure>
+  <h3 id="usage-webhooks-and-the-audit-log">Usage, webhooks and the audit log</h3>
+  <p>A worker rolls the call log up into hourly totals per tenant, server and tool (calls, errors, denied, rate-limited, duration, response size and latency percentiles), readable as JSON or CSV from <code>/operator/v1/usage</code>. Webhooks tell you when a tenant is suspended or resumed, a template rollout finishes, an hour of usage closes, or a call waits for approval and its app can't ask; each delivery is signed with HMAC-SHA256 and retried with backoff.</p>
   <p>The audit log records every change made through the operator API and the portals and every consent-page decision: who, which route and which tenant, never the request body or a value.</p>
 
 
@@ -106,7 +123,7 @@
 
 
 <h3 id="worked-example">Follow an operator change</h3>
-<p>Open Audit log in the operator console after creating tenant <code>acme</code> and adding its Order desk project. Find the event by tenant and action. This log records administrative changes. The tenant’s Calls page answers a different question, which tool ran for which app and with what result.</p>
+<p>Open Audit log in the operator dashboard after creating tenant <code>acme</code> and adding its Order desk project. Find the event by tenant and action. This log records administrative changes. The tenant’s Calls page answers a different question, which tool ran for which app and with what result.</p>
 <p>For aggregate reporting, use the usage endpoint with a time window and tenant filter. Use webhooks for events your service needs to react to. Separate API and worker roles when running multiple processes, and monitor the health and metrics endpoints alongside the service logs.</p>
 <figure class="shot"><a href="../img/examples/operator-log.webp"><img src="../img/examples/operator-log.webp" width="1440" height="920" alt="Operator audit showing administrative events for the example tenant." loading="lazy" decoding="async"></a><figcaption>Use tenant audit events to trace a configuration change before investigating individual tool calls.</figcaption></figure>
 
@@ -122,6 +139,8 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#dashboard-accounts">Dashboard accounts</a></li>
+      <li><a href="#settings-and-api-tokens">Settings and API tokens</a></li>
       <li><a href="#usage-webhooks-and-the-audit-log">Usage, webhooks and the audit log</a></li>
       <li><a href="#keys">Keys</a></li>
       <li><a href="#several-nodes">Several nodes</a></li>

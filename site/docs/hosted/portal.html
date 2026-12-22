@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portal · mcp-forge docs</title>
-<meta name="description" content="The portal is the web page at the root of each tenant's site. Members see the servers they may use and the apps they've connected. Administrators also…">
+<meta name="description" content="The portal is the web page at the root of each tenant's site. Members see the servers they may use, the apps they've connected and their own calls waiting for approval…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/portal.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -90,7 +90,7 @@
     <p class="crumb">Hosted</p>
     <h1>Portal</h1>
 <!-- body -->
-<section id="hosted-portal">  <p>The portal is the web page at the root of each tenant's site. Members see the servers they may use and the apps they've connected. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call log, and, with the <code>http_tools</code> or <code>db_connections</code> capability, build their own MCP servers.</p>
+<section id="hosted-portal">  <p>The portal is the web page at the root of each tenant's site. Members see the servers they may use, the apps they've connected and their own calls waiting for approval. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call log, and, with the <code>http_tools</code> or <code>db_connections</code> capability, build their own MCP servers.</p>
   <h3 id="building-a-server">Building a server</h3>
   <p><strong>MCP servers → New server</strong>, then <strong>Import bundle</strong>: paste a bundle (what <code>mcp-forge export</code> writes) and press <strong>Check</strong> to see what would change before importing. It goes through the same checks as your own imports: the egress allowlist, allowed drivers and capabilities.</p>
   <figure class="shot">
@@ -110,6 +110,9 @@
     <figcaption>Every app someone approved, which server it uses and when it was last used. Disconnecting signs it out at once.</figcaption>
   </figure>
 
+  <h3 id="approvals">Approvals</h3>
+  <p>When a call needs approval, the portal shows a message and a count beside <strong>Approvals</strong>. Members answer their own calls; administrators answer any call in the tenant, including those made with access keys. <a href="../operating/approvals.html#hosted-mode">Approvals in hosted mode</a> explains the time limits.</p>
+  <figure class="shot"><a href="../img/examples/portal-approvals.webp"><img src="../img/examples/portal-approvals.webp" width="1440" height="920" alt="Approvals page in the Acme Studio portal with one refund_order call waiting and Deny and Approve buttons." loading="lazy" decoding="async"></a><figcaption>The card shows who asked, from which app, the arguments and the time left.</figcaption></figure>
   <h3 id="calls">Calls</h3>
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / calls</span></p>
@@ -122,8 +125,8 @@
 <h3 id="worked-example">Navigate the tenant portal by task</h3>
 <p>Sign in to Acme Studio and open Order desk under MCP servers. A member can copy connection details and see the servers shared with them. Admins can build a server from a bundle when the tenant policy grants the required capabilities. Check the import preview and provide missing secrets before enabling affected tools.</p>
 <p>Use Members for people who sign in, Users for key-only identities, and Access keys for their credentials. Access enables inbound methods. Connect supplies client configuration. Connected apps lists OAuth grants. Connections is where a person connects their own upstream account. Verify gives upstream developers the settings for identity assertions.</p>
-<p>Secrets holds write-only values and supports restoring a previous value during its history window. Calls shows tool activity. Domains and Branding control the tenant address, logo and colours. The sidebar only offers pages the current session may use.</p>
-<figure class="shot"><a href="../img/examples/portal-home.webp"><img src="../img/examples/portal-home.webp" width="1440" height="920" alt="Acme Studio tenant portal showing the Order desk MCP server." loading="lazy" decoding="async"></a><figcaption>The same tenant may expose different navigation to a member and an administrator.</figcaption></figure>
+<p>Secrets holds write-only values and supports restoring a previous value during its history window. Approvals holds calls waiting for an answer. Calls shows tool activity. Domains and Branding control the tenant address, logo and colours. The sidebar only offers pages the current session may use.</p>
+<figure class="shot"><a href="../img/examples/portal-home.webp"><img src="../img/examples/portal-home.webp" width="1440" height="920" alt="Acme Studio tenant portal showing the Order desk and Repository review MCP servers." loading="lazy" decoding="async"></a><figcaption>The same tenant may expose different navigation to a member and an administrator.</figcaption></figure>
 
 </section>
 <!-- /body -->
@@ -139,6 +142,7 @@
     <ol>
       <li><a href="#building-a-server">Building a server</a></li>
       <li><a href="#members-keys-and-apps">Members, keys and apps</a></li>
+      <li><a href="#approvals">Approvals</a></li>
       <li><a href="#calls">Calls</a></li>
       <li><a href="#worked-example">Navigate the tenant portal by task</a></li>
     </ol>

@@ -98,7 +98,11 @@ mcp-forge migrate
 mcp-forge user add NAME [--role admin|member] [--password-stdin]
 mcp-forge user passwd NAME [--password-stdin]
 mcp-forge user list
-mcp-forge user remove NAME</code></pre>
+mcp-forge user remove NAME
+mcp-forge operator add NAME (--admin | --scope SCOPE ...) [--password-stdin]
+mcp-forge operator passwd NAME [--password-stdin]
+mcp-forge operator disable NAME</code></pre>
+  <p><code>user</code> manages self-hosted accounts. <code>operator</code> manages <a href="../hosted/running-hosted-mode.html#dashboard-accounts">dashboard accounts</a> in hosted mode.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th scope="col">Environment variable</th><th scope="col">Same as</th></tr></thead>
@@ -114,7 +118,7 @@ mcp-forge user remove NAME</code></pre>
   </div>
   <figure class="shot"><a href="../img/examples/cli.webp"><img src="../img/examples/cli.webp" width="913" height="500" alt="Output of mcp-forge --help with serve, stdio, export, import, user and migrate." loading="lazy" decoding="async"></a><figcaption>Use the subcommand with <code>--help</code> to see its flags, for example <code>mcp-forge migrate --help</code>.</figcaption></figure>
 <h3 id="rest-api">REST API</h3>
-  <p>The UI uses a REST API under <code>/api</code>; scripts authenticate with the admin token. To validate without saving, POST the same body to <code>…/check</code>: <code>tools/check</code>, <code>auth-configs/check</code>, <code>db-connections/check</code>, <code>resources/check</code>, <code>prompts/check</code> or <code>api-keys/check</code> under <code>/api/projects/{id}/</code>. The answer is <code>204</code> when it would save, or <code>422</code> listing every problem at once. Add <code>?id=&lt;item id&gt;</code> when checking an edit, so the item may keep its own name.</p>
+  <p>The UI uses a REST API under <code>/api</code>; scripts authenticate with the admin token. Hosted mode has its own API under <code>/operator/v1</code>, described in the dashboard under <a href="../hosted/running-hosted-mode.html#settings-and-api-tokens">Settings</a>. To validate without saving, POST the same body to <code>…/check</code>: <code>tools/check</code>, <code>auth-configs/check</code>, <code>db-connections/check</code>, <code>resources/check</code>, <code>prompts/check</code> or <code>api-keys/check</code> under <code>/api/projects/{id}/</code>. The answer is <code>204</code> when it would save, or <code>422</code> listing every problem at once. Add <code>?id=&lt;item id&gt;</code> when checking an edit, so the item may keep its own name.</p>
 
 
 <h3 id="worked-example">Match CLI operations to the workspace</h3>

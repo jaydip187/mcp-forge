@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My projects · mcp-forge docs</title>
-<meta name="description" content="My projects is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it…">
+<meta name="description" content="My projects is your own workspace in the hosted dashboard: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/my-projects.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -90,10 +90,11 @@
     <p class="crumb">Hosted</p>
     <h1>My projects</h1>
 <!-- body -->
-<section id="hosted-my-projects">  <p><strong>My projects</strong> is first in the console's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug <code>my-projects</code>) that <code>serve</code> makes on first start and leaves out of the tenant list. Its projects answer at the short address <code>https://mcp.example.com/mcp/&lt;project&gt;</code>, and the base domain's root opens the console. After an <strong>Upgrade to hosted</strong>, the upgraded tenant plays this part instead.</p>
+<section id="hosted-my-projects">  <p><strong>My projects</strong> is your own workspace, under <strong>All projects</strong> in the dashboard's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug <code>my-projects</code>) that <code>serve</code> makes on first start and leaves out of the tenant list. Its projects answer at the short address <code>https://mcp.example.com/mcp/&lt;project&gt;</code>, and the base domain's root opens the dashboard. After an <strong>Upgrade to hosted</strong>, the upgraded tenant plays this part instead.</p>
   <p>Agents connect with an access key. Every hosted key acts for someone, so My projects has a user called <code>operator</code> who may use every project: issue keys to that user from the project's <strong>Connect</strong> tab.</p>
-  <p>Each project's page has two ways to hand it to tenants:</p>
+  <p>There are three ways to hand a project to tenants:</p>
   <ul>
+    <li><strong>Existing project</strong>: one project shared by many tenants, updated only when you publish. See <a href="#share-one-project">Share one project with many tenants</a>.</li>
     <li><strong>Copy to tenant</strong>: a one-time copy of its tools, auth, connections, resources, prompts and settings into a tenant you pick, under that tenant's policy. Secrets go by name: the copy lists the ones the tenant must set. Later edits don't reach the copy.</li>
     <li><strong>Make template</strong>: publishes the project as the next version of a <a href="../hosted/templates.html">template</a>. Each sealed secret becomes a slot every tenant fills in, and tenants on the template get the new version by its rollout.</li>
   </ul>
@@ -103,10 +104,21 @@
 # {"project":{"slug":"github",...},"secrets":["GH_TOKEN"]}</code></pre>
 
 
+<h3 id="share-one-project">Share one project with many tenants</h3>
+<ol>
+  <li><strong>Save</strong> your edits in the project. They reach its own MCP address at once, and no tenant.</li>
+  <li>Choose <strong>Publish changes</strong> on the project. It shows what is different, which tenants get it and which secrets each must set, then makes it the next version. The first publish makes the project available to tenants.</li>
+  <li>On a tenant's page choose <strong>Add project</strong>, then <strong>Existing project</strong>.</li>
+</ol>
+<p>The tenant's copy is marked <strong>Linked</strong>. Its tools can be switched off or given their own description, tags, response shape and approval setting; everything else comes from your project. Those overrides survive later versions, and <strong>Reset</strong> goes back to the published value.</p>
+<p>If a tenant can't take a version, for example because its policy doesn't allow a new host, it stays on the one it has. The project says why and offers <strong>Retry</strong>. Other tenants are updated as usual.</p>
+<figure class="shot"><a href="../img/examples/shared-project.webp"><img src="../img/examples/shared-project.webp" width="1440" height="920" alt="Repository review project page with a Shared with tenants panel: acme and northwind are on version 1 and up to date, with a Publish changes button." loading="lazy" decoding="async"></a><figcaption>Both tenants stay on version 1 until you choose Publish changes.</figcaption></figure>
+<h3 id="approve-calls">Approve calls</h3>
+<p>Calls to My projects tools with <strong>Require approval</strong> on wait on the dashboard's <strong>Approvals</strong> page, for operators with <code>projects:write</code>. Each tenant <a href="../operating/approvals.html#hosted-mode">answers its own calls</a> in its portal.</p>
 <h3 id="worked-example">Build once and choose how to distribute it</h3>
-<p>Open the operator console and select My projects. Create a project named <code>Repository review</code> with slug <code>repo-review</code>. Use the normal builder to add a tool and test it. On the base domain the short MCP path is <code>/mcp/repo-review</code>.</p>
-<p>Open the project and choose Copy to tenant for an independent copy in <code>acme</code>, or Make template for a versioned definition that can receive rollouts. For a template enter a slug such as <code>repo-review</code> and a change note such as “Add repository lookup.” Supply any required sealed secrets in the receiving workspace.</p>
-<figure class="shot"><a href="../img/examples/my-projects.webp"><img src="../img/examples/my-projects.webp" width="1440" height="920" alt="Operator My projects screen showing Repository review in the home workspace." loading="lazy" decoding="async"></a><figcaption>The operator’s home project is available before any customer tenant is created.</figcaption></figure>
+<p>Open the operator dashboard and select All projects. Create a project named <code>Repository review</code> with slug <code>repo-review</code>. Use the normal builder to add a tool and test it. On the base domain the short MCP path is <code>/mcp/repo-review</code>.</p>
+<p>Publish the project and add it to <code>acme</code> as an existing project to keep one definition for everyone. Choose Copy to tenant for an independent copy, or Make template for a versioned definition that can receive rollouts. For a template enter a slug such as <code>repo-review</code> and a change note such as “Add repository lookup.” Supply any required sealed secrets in the receiving workspace.</p>
+<figure class="shot"><a href="../img/examples/my-projects.webp"><img src="../img/examples/my-projects.webp" width="1440" height="920" alt="Operator dashboard’s All projects screen showing Repository review." loading="lazy" decoding="async"></a><figcaption>The operator’s home project is available before any customer tenant is created.</figcaption></figure>
 
 </section>
 <!-- /body -->
@@ -120,6 +132,8 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#share-one-project">Share one project with many tenants</a></li>
+      <li><a href="#approve-calls">Approve calls</a></li>
       <li><a href="#worked-example">Build once and choose how to distribute it</a></li>
     </ol>
   </nav>

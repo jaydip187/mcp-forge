@@ -92,18 +92,19 @@
 <!-- body -->
 <section id="hosted">  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: <code>mcp-forge serve</code> starts hosted when given a database, and a self-hosted install can upgrade itself from <strong>Upgrade to hosted</strong> in its sidebar.</p>
 <pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
+mcp-forge operator add alex --admin              <span class="c"># your dashboard sign-in</span>
 MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
 MCP_FORGE_UI=console+portal \
 mcp-forge serve --bind 0.0.0.0:7410</code></pre>
-  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <code>/operator/v1</code> API with scoped operator tokens, or from the operator console at <code>/console</code>. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
+  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <code>/operator/v1</code> API with scoped operator tokens, or by signing in to the operator dashboard at the base domain’s root, <code>https://mcp.example.com/</code>. Old <code>/console</code> bookmarks still lead there. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th scope="col">Who</th><th scope="col">Where</th><th scope="col">What they do</th></tr></thead>
       <tbody>
-        <tr><th scope="row">You, the operator</th><td><code>/operator/v1</code>, <code>/console</code></td><td>Create tenants and their policy, publish templates, read usage and the audit log</td></tr>
+        <tr><th scope="row">You, the operator</th><td>The dashboard at <code>/</code>, or <code>/operator/v1</code></td><td>Create tenants and their policy, share projects, publish templates, make API tokens, read usage and the audit log</td></tr>
         <tr><th scope="row">Tenant admins</th><td>The tenant portal</td><td>Add members, set secrets, turn tools on and off, issue keys, brand it, build servers</td></tr>
-        <tr><th scope="row">Tenant members</th><td>The portal and their AI app</td><td>Connect Claude and other clients with OAuth, and connect their own accounts</td></tr>
+        <tr><th scope="row">Tenant members</th><td>The portal and their AI app</td><td>Connect Claude and other clients with OAuth, connect their own accounts, and approve their own calls</td></tr>
         <tr><th scope="row">Scripts</th><td>The MCP URL with an access key</td><td>Call tools without a person, within the server's tool list</td></tr>
       </tbody>
     </table>
@@ -112,7 +113,7 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
 
 <h3 id="worked-example">Upgrade an existing self-hosted workspace</h3>
 <p>An admin opens Upgrade to hosted and supplies a Postgres superuser URL, a new database name, the public scheme and host, and the first tenant’s name and slug. For example, use database <code>mcp_forge</code>, public host <code>mcp.example.com</code> and tenant slug <code>example-studio</code>. The host field takes a name without a port. Arrange the proxy and HTTPS endpoint before handing out hosted links.</p>
-<p>During the upgrade, follow the step list. On success, copy the operator token and any replacement project keys shown in the report. Keep the SQLite data directory as a backup. Existing projects retain their short MCP addresses through the default tenant. Imported tools become manual tools, and OAuth clients must reconnect.</p>
+<p>During the upgrade, follow the step list. On success, copy any replacement project keys from the report: they are shown once. Then sign in to the dashboard at the new address with the username and password you started the upgrade with. Only that account gets the dashboard; other admins keep access to the tenant’s portal at <code>/t/example-studio/</code>. Keep the SQLite data directory as a backup. Existing projects retain their short MCP addresses through the default tenant. Imported tools become manual tools, and OAuth clients must reconnect.</p>
 <p>If setup fails before the switch to hosted mode, read the failed step. When the Postgres roles already exist, the retry form offers choices for handling them. Clean up removes the database, roles and key file the upgrade itself created. Review the report for disabled tools. An unreadable secret or a SQLite or DuckDB file connection needs attention after migration.</p>
 <figure class="shot"><a href="../img/examples/upgrade.webp"><img src="../img/examples/upgrade.webp" width="784" height="699" alt="Upgrade form with the public host mcp.example.com and tenant Example Studio." loading="lazy" decoding="async"></a><figcaption>The example shows the form before submission. Hosting a fresh service uses the operator setup described above.</figcaption></figure>
 

@@ -107,17 +107,18 @@ tools:
   kind: { type: http, method: GET, base_url: "{{var.api}}/v1", path_template: /items }</code></pre>
   <p>Versions start as drafts, are checked when added, and become permanent when published. A template's rollout is <code>manual</code>, <code>auto</code> (every instance moves in the background, 20 at a time) or <code>staged</code>: the canary tenants you name, plus a stable percentage of the rest, get a new version first, and <strong>Promote</strong> sends it to everyone. Connected agents get <code>notifications/tools/list_changed</code>, and an instance can be rolled back to an older version.</p>
   <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com/console / templates / gh</span></p>
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>mcp.example.com / templates / gh</span></p>
     <a href="../img/hosted/template-rollout.png"><img src="../img/hosted/template-rollout.png" width="1120" height="525" alt="The operator console's template page for GitHub lookup: rollout staged, latest published version 3, one instance on v2 and one on v3, the text Staged: acme first; the rest wait for Promote, a Promote button, and a list of versions v1 to v3." loading="lazy" decoding="async"></a>
     <figcaption>Version 3 has reached the canary tenant; the other tenant waits on version 2 until you press Promote.</figcaption>
   </figure>
 
 
 
+<p>Choose a template when each tenant needs its own variables or a staged rollout. When every tenant gets the same server and differs only in secrets, <a href="../hosted/my-projects.html#share-one-project">sharing one project</a> is simpler.</p>
 <h3 id="worked-example">Publish and roll out a version</h3>
-<p>Use Make template from a working project, or open Templates in the console to inspect an existing template such as <code>order-tools</code>. A template page shows its versions. For a new draft, paste the versioned document and add a label explaining the change.</p>
+<p>Use Make template from a working project, or open Templates in the dashboard to inspect an existing template such as <code>order-tools</code>. A template page shows its versions. For a new draft, paste the versioned document and add a label explaining the change.</p>
 <p>Publish a validated draft before installing it for tenants. For a staged rollout, send the new version to a canary tenant first. Confirm the tool list and run a representative lookup there before choosing Promote. Changing the rollout differs from copying a project, which gives the destination an independent definition.</p>
-<figure class="shot"><a href="../img/examples/templates.webp"><img src="../img/examples/templates.webp" width="1440" height="920" alt="Templates list in the operator console with the order-tools example." loading="lazy" decoding="async"></a><figcaption>Open Order tools to inspect version history and rollout settings.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/templates.webp"><img src="../img/examples/templates.webp" width="1440" height="920" alt="Templates list in the operator dashboard with the order-tools example." loading="lazy" decoding="async"></a><figcaption>Open Order tools to inspect version history and rollout settings.</figcaption></figure>
 
 </section>
 <!-- /body -->

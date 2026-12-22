@@ -95,6 +95,7 @@
   -H 'content-type: application/json' \
   -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
 # ... "invite": {"url": "https://acme.mcp.example.com/auth/link?token=...", "expires_at": ...}</code></pre>
+  <p><code>$OP</code> is an operator API token, which you make under <a href="../hosted/running-hosted-mode.html#settings-and-api-tokens">Settings</a>. The dashboard’s Tenants page does the same without code.</p>
   <ul>
     <li><strong>First admin</strong>: create the tenant with <code>admin_login</code> and pass on the invite link (24 hours). The admin chooses their own password: at least 12 characters, not a common one and not the login. Five wrong tries lock the login for 15 minutes.</li>
     <li><strong>More admins and lost passwords</strong>: admins invite admins and give each other reset links (1 hour) from the portal. When a tenant's only admin is locked out, you issue the reset link (<code>POST /tenants/{t}/members/{id}/reset-link</code>, scope <code>credentials:write</code>); their next sign-in shows who reset it and when.</li>
