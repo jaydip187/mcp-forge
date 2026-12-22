@@ -2334,7 +2334,7 @@
       "post": {
         "operationId": "create-webhook",
         "summary": "Add a webhook",
-        "description": "Sends events to your address as signed POST requests. Events are `tenant.suspended`, `tenant.resumed`, `tenant.purged` and `template.rollout_completed`, or `*` for all. The answer holds the signing secret once.",
+        "description": "Sends events to your address as signed POST requests. Events are `tenant.suspended`, `tenant.resumed`, `template.rollout_completed` and `usage.hourly` (totals for billing), or `*` for all. The answer holds the signing secret once.",
         "tags": ["Webhooks"],
         "x-level": "install",
         "x-scope": "webhooks:write",
@@ -8023,7 +8023,7 @@
       "post": {
         "operationId": "create-access-key",
         "summary": "Create an access key",
-        "description": "Makes a key for an MCP client. The answer holds it once. Each key acts for a member or user of the tenant, and works only while the tenant allows access keys.",
+        "description": "Makes a key for an MCP client. The answer holds it once. Each key acts for a member or user of the tenant, and works only once the tenant’s administrator has turned access keys on (portal, Access page).",
         "tags": ["Access keys"],
         "x-level": "project",
         "x-scope": "keys:write",
