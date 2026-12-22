@@ -80,6 +80,30 @@ pub fn needs_approval(t: &ToolDef, tools: &HashMap<String, ToolDef>, depth: usiz
         }
 }
 
+/// Whether `a` (among `old`) and `b` (among `new`) are the same tool, and so
+/// is every tool they run as a chain.
+pub fn same(
+    a: &ToolDef,
+    b: &ToolDef,
+    old: &HashMap<String, ToolDef>,
+    new: &HashMap<String, ToolDef>,
+    depth: usize,
+) -> bool {
+    a == b
+        && match &a.kind {
+            ToolKind::Chain(c) if depth < MAX_CHAIN_DEPTH => {
+                c.steps
+                    .iter()
+                    .all(|s| match (old.get(&s.tool), new.get(&s.tool)) {
+                        (Some(x), Some(y)) => same(x, y, old, new, depth + 1),
+                        (None, None) => true,
+                        _ => false,
+                    })
+            }
+            _ => true,
+        }
+}
+
 /// Problems with a chain about to be saved as `name`: missing steps, calls
 /// to itself, cycles, nesting deeper than allowed, jq that doesn't compile.
 pub fn check(name: &str, spec: &ChainSpec, tools: &[ToolDef]) -> Vec<(String, String)> {

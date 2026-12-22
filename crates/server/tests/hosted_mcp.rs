@@ -80,7 +80,9 @@ impl Harness {
                 .gate
                 .clone()
                 .expect("hosted executors have a gate");
+            let approvals = state.exec.approvals.clone();
             state.exec = forge_mcp::Executors::new(state.secrets.clone()).with_gate(gate);
+            state.exec.approvals = approvals;
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -484,46 +486,6 @@ async fn tool_rate_is_an_error_result() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(n, 1);
-}
-
-#[tokio::test]
-async fn approval_without_elicitation_fails_at_once() {
-    // Hosted mode has no approvals page: a client that can't show the
-    // prompt gets the refusal now, not after the approval timeout.
-    let Some(h) = Harness::start().await else {
-        return;
-    };
-    let a = h.tenant("ping_a").await;
-    let ts = h.state.store.tenant(a.id);
-    let crm = ts.get_project_by_slug("crm").await.unwrap();
-    let input: ToolInput = serde_json::from_value(json!({
-        "name": "guarded", "description": "Needs a person",
-        "kind": { "type": "http", "method": "POST", "base_url": "http://127.0.0.1:9", "path_template": "/" },
-        "require_approval": true
-    }))
-    .unwrap();
-    ts.create_tool(crm.id, &input).await.unwrap();
-    let started = std::time::Instant::now();
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        h.call(&a.slug, &a.key, "guarded"),
-    )
-    .await
-    .expect("the call waited for an approval nobody can give");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
-    assert!(out[0].0, "{out:?}");
-    // Hosted has no web UI or `mcp-forge serve` to point at.
-    assert_eq!(
-        out[0].1,
-        "Not run: this tool needs a person's approval, and this app can't ask for it. \
-         Use an MCP client that supports approval prompts (elicitation), or ask the \
-         workspace owner to turn off approval for this tool.",
-        "{out:?}"
-    );
 }
 
 #[tokio::test]

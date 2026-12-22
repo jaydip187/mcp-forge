@@ -2,6 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
+mod approvals;
 pub mod branding;
 pub mod builder_api;
 pub mod connections;

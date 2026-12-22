@@ -43,6 +43,8 @@ pub async fn rewrap_keys(state: &HostedState) -> Result<(usize, usize), String> 
     forge_hosted::rotation::rewrap_keys(&state.store.operator(), &state.deks).await
 }
 
+/// How long an ended approval request is kept (the call log keeps the record).
+const KEEP_APPROVALS_HOURS: i64 = 24;
 /// How often due webhook deliveries are sent.
 const WEBHOOKS_EVERY: Duration = Duration::from_secs(2);
 
@@ -102,6 +104,26 @@ pub fn spawn(state: &HostedState) {
             tokio::select! {
                 () = s.shutdown.cancelled() => break,
                 () = tokio::time::sleep(ROLLUP_EVERY) => {}
+            }
+        }
+    });
+    let s = state.clone();
+    tokio::spawn(async move {
+        loop {
+            let st = s.clone();
+            let ran = run_locked(&s.store, "approvals-cleanup", || async move {
+                let before = chrono::Utc::now() - chrono::Duration::hours(KEEP_APPROVALS_HOURS);
+                if let Err(e) = st.store.operator().delete_ended_approvals(before).await {
+                    tracing::error!(error = %e, "could not delete old approval requests");
+                }
+            })
+            .await;
+            if let Err(e) = ran {
+                tracing::error!(error = %e, "could not take the approvals cleanup lock");
+            }
+            tokio::select! {
+                () = s.shutdown.cancelled() => break,
+                () = tokio::time::sleep(PURGE_EVERY) => {}
             }
         }
     });

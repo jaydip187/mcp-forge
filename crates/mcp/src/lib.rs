@@ -181,9 +181,9 @@ impl Executors {
     }
 
     /// Executors for hosted mode: private-network egress always blocked and
-    /// file databases (SQLite, DuckDB) refused. There is no approvals page,
-    /// so a tool needing approval can only be approved in a client that can
-    /// ask (elicitation); other clients are refused at once.
+    /// file databases (SQLite, DuckDB) refused. Until `approvals` is set to
+    /// [`approvals::Approvals::shared`], a tool needing approval can only be
+    /// approved in a client that can ask (elicitation).
     pub fn hosted(secrets: Arc<dyn SecretResolver>) -> Self {
         Self {
             http: HttpExecutor::with_egress(
@@ -367,10 +367,24 @@ impl ForgeMcp {
             _ => tool.require_approval,
         };
         if needs_approval {
-            match self
+            let mut answer = self
                 .await_approval(&tool, args, settings, &caller, peer, ct)
-                .await
+                .await;
+            // Someone else may have taken a while to answer: run only the
+            // tool they were shown.
+            if answer.is_ok()
+                && self.exec.approvals.shared_store().is_some()
+                && !self.unchanged(&tool, &snap.by_name).await
             {
+                let wait_ms = answer.as_ref().map_or(0, |r| r.wait_ms);
+                let record = ApprovalRecord {
+                    decision: ApprovalDecision::Cancelled,
+                    decided_by: None,
+                    wait_ms,
+                };
+                answer = Err((record, approvals::TOOL_CHANGED.into()));
+            }
+            match answer {
                 Ok(record) => caller.approval = Some(record),
                 Err((record, text)) => {
                     let entry = CallEntry {
@@ -437,6 +451,11 @@ impl ForgeMcp {
         let can_elicit = peer
             .supported_elicitation_modes()
             .contains(&ElicitationMode::Form);
+        if let Some(shared) = approvals.shared_store() {
+            return self
+                .await_shared(shared, tool, args, settings, caller, peer, ct, can_elicit)
+                .await;
+        }
         if !approvals.has_ui() && !can_elicit {
             let record = ApprovalRecord {
                 decision: ApprovalDecision::Cancelled,
@@ -463,29 +482,7 @@ impl ForgeMcp {
         // Older protocols only: 2026-07-28 forbids server-to-client requests,
         // so those clients get an error here and rely on the web UI.
         let mut handle = if can_elicit {
-            let params = ElicitRequestParams::FormElicitationParams {
-                meta: None,
-                message: format!(
-                    "mcp-forge: allow the tool `{}` to run with these arguments?\n{}\n\n\
-                     Accept to run it, decline to refuse.",
-                    tool.name,
-                    serde_json::to_string_pretty(&arguments).expect("JSON serializes")
-                ),
-                requested_schema: confirm_schema(),
-            };
-            match peer
-                .send_cancellable_request(
-                    ServerRequest::ElicitRequest(ElicitRequest::new(params)),
-                    PeerRequestOptions::no_options(),
-                )
-                .await
-            {
-                Ok(h) => Some(h),
-                Err(e) => {
-                    tracing::warn!(error = %e, "could not ask the client for approval");
-                    None
-                }
-            }
+            ask_client(peer, &tool.name, &arguments).await
         } else {
             None
         };
@@ -531,23 +528,152 @@ impl ForgeMcp {
             // Answered elsewhere: close the client's prompt.
             let _ = h.cancel(Some("answered in mcp-forge".into())).await;
         }
-        let record = ApprovalRecord {
-            decision: decision.decision,
-            decided_by: decision.by.clone(),
-            wait_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-        };
-        tracing::info!(
-            tool = %tool.name,
-            decision = record.decision.as_str(),
-            by = record.decided_by.as_deref().unwrap_or("-"),
-            "approval"
-        );
+        let record = approval_record(&tool.name, &decision, started);
         if record.decision == ApprovalDecision::Approved {
             Ok(record)
         } else {
             let text = approvals::not_approved_text(&decision, timeout_secs);
             Err((record, text))
         }
+    }
+
+    /// [`await_approval`](Self::await_approval) with the waiting call kept
+    /// in the hosted database: answered on a page, on any server, or in the
+    /// client.
+    #[allow(clippy::too_many_arguments)]
+    async fn await_shared(
+        &self,
+        shared: &Arc<dyn approvals::SharedApprovals>,
+        tool: &ToolDef,
+        args: &Map<String, Value>,
+        settings: &ProjectSettings,
+        caller: &Caller,
+        peer: &Peer<RoleServer>,
+        ct: &CancellationToken,
+        can_elicit: bool,
+    ) -> Result<ApprovalRecord, (ApprovalRecord, String)> {
+        use approvals::{Decision, EndOnDrop, PendingApproval};
+        let started = Instant::now();
+        let store = &self.store;
+        let timeout_secs = settings.approval_timeout_secs;
+        let now = chrono::Utc::now();
+        let unanswered = |decision| Decision { decision, by: None };
+        let call = PendingApproval {
+            id: Uuid::new_v4(),
+            project_id: self.project_id,
+            tool_id: tool.id,
+            tool_name: tool.name.clone(),
+            client: caller.client.clone(),
+            arguments: logged_arguments(args),
+            created_at: now,
+            expires_at: now + chrono::Duration::seconds(i64::from(timeout_secs)),
+            asked_client: can_elicit,
+        };
+        // Armed first: a caller leaving during `open` must not leave a row.
+        let mut guard = EndOnDrop {
+            shared: shared.clone(),
+            store: store.clone(),
+            id: call.id,
+            armed: true,
+        };
+        if let Err(text) = shared.open(store, &call, caller).await {
+            guard.armed = false;
+            let decision = unanswered(ApprovalDecision::Cancelled);
+            return Err((approval_record(&tool.name, &decision, started), text));
+        }
+        let mut handle = if can_elicit {
+            let h = ask_client(peer, &tool.name, &call.arguments).await;
+            if h.is_none() {
+                shared.prompt_failed(store, &call, caller).await;
+            }
+            h
+        } else {
+            None
+        };
+        let mut open = handle.is_some();
+        let sleep = tokio::time::sleep(Duration::from_secs(u64::from(timeout_secs)));
+        tokio::pin!(sleep);
+        let mut look = tokio::time::interval(approvals::LOOK_EVERY);
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut looks = 0u32;
+        let closing = approvals::Approvals::closing(&self.exec.approvals);
+        let decision = loop {
+            tokio::select! {
+                biased;
+                // The caller is gone, or this server is stopping: the call
+                // can't run here, whatever anyone answered.
+                () = async { tokio::select! { () = ct.cancelled() => {}, () = closing.cancelled() => {} } } => {
+                    let d = unanswered(ApprovalDecision::Cancelled);
+                    shared.end(store, call.id, d.clone()).await;
+                    break d;
+                }
+                answer = async {
+                    match handle.as_mut() {
+                        Some(h) => (&mut h.rx).await,
+                        None => std::future::pending().await,
+                    }
+                }, if open => {
+                    open = false;
+                    match answer {
+                        Ok(Ok(ClientResult::ElicitResult(r))) => {
+                            let d = Decision {
+                                decision: match r.action {
+                                    ElicitationAction::Accept => ApprovalDecision::Approved,
+                                    _ => ApprovalDecision::Denied,
+                                },
+                                by: caller.client.clone().or_else(|| Some("MCP client".into())),
+                            };
+                            break shared.end(store, call.id, d).await;
+                        }
+                        // The client failed to ask; the page still can.
+                        _ => shared.prompt_failed(store, &call, caller).await,
+                    }
+                }
+                // A last-second answer stands.
+                () = &mut sleep => {
+                    break shared.end(store, call.id, unanswered(ApprovalDecision::TimedOut)).await;
+                }
+                found = async {
+                    look.tick().await;
+                    looks = looks.wrapping_add(1);
+                    shared.poll(store, call.id, looks % approvals::RENEW_EVERY_LOOKS == 0).await
+                } => {
+                    if let Some(d) = found {
+                        break d;
+                    }
+                }
+            }
+        };
+        guard.armed = false;
+        if let Some(h) = handle.filter(|_| open) {
+            // Answered elsewhere: close the client's prompt.
+            let _ = h.cancel(Some("answered in mcp-forge".into())).await;
+        }
+        let record = approval_record(&tool.name, &decision, started);
+        match decision.decision {
+            ApprovalDecision::Approved => Ok(record),
+            ApprovalDecision::TimedOut => {
+                Err((record, approvals::nobody_answered_hosted(timeout_secs)))
+            }
+            _ => {
+                let text = approvals::not_approved_text(&decision, timeout_secs);
+                Err((record, text))
+            }
+        }
+    }
+
+    /// Whether `tool`, and every tool it runs as a chain, is still exactly
+    /// what it was in `before`, read past the cache. `false` if unknown.
+    async fn unchanged(&self, tool: &ToolDef, before: &HashMap<String, ToolDef>) -> bool {
+        self.changes.snapshots.invalidate(self.project_id);
+        let Ok(now) = self.snapshot().await else {
+            return false;
+        };
+        let Some(current) = now.by_name.get(&tool.name) else {
+            return false;
+        };
+        exposed(&now.settings, current, &now.conns)
+            && chain::same(tool, current, before, &now.by_name, 0)
     }
 
     async fn search(
@@ -884,6 +1010,51 @@ impl Caller {
             parent: None,
             depth: 0,
         }
+    }
+}
+
+/// Asks the client to approve a call; `None` if it couldn't be asked.
+async fn ask_client(
+    peer: &Peer<RoleServer>,
+    tool: &str,
+    arguments: &Value,
+) -> Option<rmcp::service::RequestHandle<RoleServer>> {
+    let params = ElicitRequestParams::FormElicitationParams {
+        meta: None,
+        message: format!(
+            "mcp-forge: allow the tool `{tool}` to run with these arguments?\n{}\n\n\
+             Accept to run it, decline to refuse.",
+            serde_json::to_string_pretty(arguments).expect("JSON serializes")
+        ),
+        requested_schema: confirm_schema(),
+    };
+    match peer
+        .send_cancellable_request(
+            ServerRequest::ElicitRequest(ElicitRequest::new(params)),
+            PeerRequestOptions::no_options(),
+        )
+        .await
+    {
+        Ok(h) => Some(h),
+        Err(e) => {
+            tracing::warn!(error = %e, "could not ask the client for approval");
+            None
+        }
+    }
+}
+
+/// The record of how a wait ended, which is also logged.
+fn approval_record(tool: &str, d: &approvals::Decision, started: Instant) -> ApprovalRecord {
+    tracing::info!(
+        tool = %tool,
+        decision = d.decision.as_str(),
+        by = d.by.as_deref().unwrap_or("-"),
+        "approval"
+    );
+    ApprovalRecord {
+        decision: d.decision,
+        decided_by: d.by.clone(),
+        wait_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     }
 }
 

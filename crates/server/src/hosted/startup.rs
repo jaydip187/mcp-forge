@@ -226,6 +226,16 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         .external_as
         .clone()
         .map(|c| Arc::new(super::external_as::ExternalAs::new(c)));
+    let mut exec = Executors::hosted(secrets.clone())
+        .with_gate(gate)
+        .with_identity(signer.clone())
+        .with_tokens(Arc::new(forge_hosted::tokens::PersonTokens::new(
+            deks.clone(),
+        )))
+        .with_user_agent(&cfg.user_agent)
+        .map_err(|e| anyhow::anyhow!("MCP_FORGE_USER_AGENT: {e}"))?;
+    exec.approvals =
+        forge_mcp::approvals::Approvals::shared(Arc::new(super::approvals::PgApprovals));
     Ok(HostedState {
         oidc,
         redis,
@@ -238,14 +248,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         sign_in_limits: Arc::default(),
         webhooks: Arc::new(super::webhooks::WebhookSender::guarded()),
         signer: signer.clone(),
-        exec: Executors::hosted(secrets.clone())
-            .with_gate(gate)
-            .with_identity(signer.clone())
-            .with_tokens(Arc::new(forge_hosted::tokens::PersonTokens::new(
-                deks.clone(),
-            )))
-            .with_user_agent(&cfg.user_agent)
-            .map_err(|e| anyhow::anyhow!("MCP_FORGE_USER_AGENT: {e}"))?,
+        exec,
         limits,
         store,
         changes,
