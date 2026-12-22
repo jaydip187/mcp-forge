@@ -24,6 +24,7 @@ describe("API catalogue", () => {
     expect([...t, ...p].sort()).toEqual(operations.map((o) => o.id).sort());
     expect(t).toContain("list-webhooks");
     expect(p).toContain("import-project");
+    expect(p).toContain("list-approvals");
     expect(forTab(operations, "tenant-apis")[0]!.category).toBe("Tenants");
     expect(forTab(operations, "project-apis")[0]!.category).toBe("Projects");
   });

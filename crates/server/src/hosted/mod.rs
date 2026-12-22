@@ -291,6 +291,7 @@ pub fn router(state: HostedState) -> Router {
         .merge(ui::router())
         .merge(
             portal_api::router()
+                .merge(approvals::portal_router())
                 .merge(connections::router())
                 .merge(domains::portal_router())
                 .merge(branding::portal_router())

@@ -75,6 +75,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::tokens_api::router())
+        .merge(super::approvals::operator_router())
         .merge(super::templates::api::router())
         .merge(super::my_projects::router())
         .merge(super::managed_projects::router())

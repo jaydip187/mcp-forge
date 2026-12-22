@@ -1,6 +1,7 @@
 /** Reads the operator API's description (`/operator/v1/openapi.json`) for the Settings pages. */
 
-export type Level = "install" | "tenant" | "project";
+/** `home`: My projects only. */
+export type Level = "install" | "home" | "tenant" | "project";
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Param {
@@ -156,7 +157,7 @@ export function forTab(ops: Operation[], tab: ApiTab): { category: string; opera
 }
 
 export function tabOf(o: Operation): ApiTab {
-  return o.level === "project" ? "project-apis" : "tenant-apis";
+  return o.level === "project" || o.level === "home" ? "project-apis" : "tenant-apis";
 }
 
 /** Endpoints whose name, address or description has every word of `query`. */

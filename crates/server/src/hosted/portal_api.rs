@@ -297,9 +297,9 @@ async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
         "base": p.site.prefix(),
         "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
         "pages": if admin {
-            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "calls", "domains", "branding"])
+            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "domains", "branding"])
         } else {
-            json!(["overview", "servers", "connections", "apps", "calls"])
+            json!(["overview", "servers", "connections", "apps", "approvals", "calls"])
         },
     }))
 }

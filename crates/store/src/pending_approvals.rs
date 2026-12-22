@@ -52,6 +52,8 @@ pub struct WaitingApproval {
     pub asked_client: bool,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// Until `expires_at`, by the database's clock.
+    pub seconds_left: i64,
 }
 
 /// How a call ended, and who decided it.
@@ -72,6 +74,7 @@ struct Row {
     asked_client: bool,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
+    seconds_left: i64,
 }
 
 impl TryFrom<Row> for WaitingApproval {
@@ -92,6 +95,7 @@ impl TryFrom<Row> for WaitingApproval {
             asked_client: r.asked_client,
             created_at: r.created_at,
             expires_at: r.expires_at,
+            seconds_left: r.seconds_left,
         })
     }
 }
@@ -100,7 +104,8 @@ fn select(filter: &str) -> String {
     format!(
         "SELECT a.id, a.project_id, p.slug AS project_slug, p.name AS project_name, a.tool_id, \
          a.tool_name, a.client, a.asked_by, a.identity_id, a.arguments, a.asked_client, \
-         a.created_at, a.expires_at \
+         a.created_at, a.expires_at, \
+         CEIL(EXTRACT(EPOCH FROM a.expires_at - now()))::bigint AS seconds_left \
          FROM pending_approvals a JOIN projects p ON p.id = a.project_id \
          WHERE {WAITING} AND {filter} ORDER BY a.created_at, a.id"
     )

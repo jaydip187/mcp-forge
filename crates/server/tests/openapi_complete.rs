@@ -98,6 +98,7 @@ fn served() -> BTreeSet<(String, String)> {
     for f in [
         "operator_api",
         "tokens_api",
+        "approvals",
         "templates/api",
         "my_projects",
         "managed_projects",
@@ -208,13 +209,13 @@ fn every_operation_is_complete() {
             fail("operationId is used twice".into());
         }
         let level = op["x-level"].as_str().unwrap_or_default();
-        let group = if level == "project" {
+        let group = if ["project", "home"].contains(&level) {
             "project"
         } else {
             "tenant"
         };
         let tag = op["tags"][0].as_str().unwrap_or_default();
-        if !["install", "tenant", "project"].contains(&level) {
+        if !["install", "home", "tenant", "project"].contains(&level) {
             fail(format!("x-level is {level:?}"));
         }
         if !CATEGORIES

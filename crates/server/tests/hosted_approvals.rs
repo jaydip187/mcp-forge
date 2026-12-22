@@ -9,7 +9,10 @@ use std::time::Duration;
 
 use forge_core::{ApprovalDecision, ProjectInput, ToolInput};
 use forge_store::{pg_test, CallFilter, NewPendingApproval, TenantStore, WaitingApproval};
+use hosted_common::browser::Browser;
 use hosted_common::{Hosted, BASE};
+use mcp_forge::hosted::home::ensure_home;
+use reqwest::Method;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ElicitRequestParams,
     ElicitResult, ElicitationAction, ErrorData, Implementation,
@@ -72,6 +75,13 @@ impl ClientHandler for Asking {
             Answer::Break => Err(ErrorData::internal_error("no window", None)),
         }
     }
+}
+
+struct Person {
+    b: Browser,
+    csrf: String,
+    member: String,
+    email: String,
 }
 
 struct Fixture {
@@ -152,10 +162,18 @@ impl Fixture {
         &self,
         client: C,
     ) -> rmcp::service::RunningService<RoleClient, C> {
+        self.connect_with(client, &self.key).await
+    }
+
+    async fn connect_with<C: ClientHandler>(
+        &self,
+        client: C,
+        key: &str,
+    ) -> rmcp::service::RunningService<RoleClient, C> {
         let host = format!("{}.{BASE}", self.slug);
         let config =
             StreamableHttpClientTransportConfig::with_uri(self.h.url(&host, "/mcp/orders"))
-                .auth_header(&self.key);
+                .auth_header(key);
         client
             .serve(StreamableHttpClientTransport::with_client(
                 self.h.http(&host),
@@ -169,6 +187,68 @@ impl Fixture {
     async fn call<C: ClientHandler>(&self, client: C) -> JoinHandle<CallToolResult> {
         let c = self.connect(client).await;
         tokio::spawn(async move { c.call_tool(refund()).await.unwrap() })
+    }
+
+    async fn call_with(&self, key: &str) -> JoinHandle<CallToolResult> {
+        let c = self.connect_with(Plain, key).await;
+        tokio::spawn(async move { c.call_tool(refund()).await.unwrap() })
+    }
+
+    fn api(&self, path: &str) -> String {
+        format!("https://{}.{BASE}/portal/api{path}", self.slug)
+    }
+
+    /// Someone signed in to the portal.
+    async fn person(&self, role: &str) -> Person {
+        let subject = format!("sub{}", &Uuid::new_v4().simple().to_string()[..10]);
+        let email = format!("{subject}@acme.test");
+        let link = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/embed-sessions", self.slug),
+                json!({ "subject": subject, "email": email, "role": role }),
+            )
+            .await;
+        let b = Browser::new(&self.h, &[&self.slug]);
+        b.follow(link["url"].as_str().unwrap()).await;
+        let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
+        assert_eq!(s, 200, "{session}");
+        assert!(session["pages"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("approvals")));
+        Person {
+            b,
+            csrf: session["csrf"].as_str().unwrap().into(),
+            member: session["member_id"].as_str().unwrap().into(),
+            email,
+        }
+    }
+
+    async fn key_for(&self, owner: Value) -> String {
+        let v = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/projects/orders/keys", self.slug),
+                json!({ "name": format!("k{}", Uuid::new_v4().simple()), "owner": owner }),
+            )
+            .await;
+        v["key"].as_str().unwrap_or_else(|| panic!("{v}")).into()
+    }
+
+    async fn listed(&self, p: &Person) -> Vec<Value> {
+        let (s, v) =
+            p.b.api(Method::GET, &self.api("/approvals"), None, None)
+                .await;
+        assert_eq!(s, 200, "{v}");
+        v.as_array().unwrap().clone()
+    }
+
+    async fn answer_as(&self, p: &Person, id: Uuid, what: &str) -> u16 {
+        let url = self.api(&format!("/approvals/{id}/{what}"));
+        p.b.api(Method::POST, &url, None, Some(&p.csrf)).await.0
     }
 
     /// Waits until one call is listed.
@@ -237,6 +317,21 @@ impl Fixture {
 fn refund() -> CallToolRequestParams {
     let args = json!({ "order": 42, "password": "hunter2-very-secret" });
     CallToolRequestParams::new("refund").with_arguments(args.as_object().unwrap().clone())
+}
+
+fn waiting_call(project_id: Uuid) -> NewPendingApproval {
+    NewPendingApproval {
+        id: Uuid::new_v4(),
+        project_id,
+        tool_id: Uuid::new_v4(),
+        tool_name: "refund".into(),
+        client: None,
+        asked_by: "x".into(),
+        identity: None,
+        arguments: json!({}),
+        asked_client: false,
+        timeout: Duration::from_secs(300),
+    }
 }
 
 fn text(r: &CallToolResult) -> String {
@@ -537,20 +632,7 @@ async fn too_many_waiting_is_refused_clearly() {
         return;
     };
     for _ in 0..forge_store::MAX_PENDING_APPROVALS {
-        f.ts.open_approval(&NewPendingApproval {
-            id: Uuid::new_v4(),
-            project_id: f.project,
-            tool_id: f.tool,
-            tool_name: "refund".into(),
-            client: None,
-            asked_by: "x".into(),
-            identity: None,
-            arguments: json!({}),
-            asked_client: false,
-            timeout: Duration::from_secs(300),
-        })
-        .await
-        .unwrap();
+        f.ts.open_approval(&waiting_call(f.project)).await.unwrap();
     }
     let (is_error, text) = answer(f.call(Plain).await).await;
     assert!(is_error);
@@ -560,4 +642,255 @@ async fn too_many_waiting_is_refused_clearly() {
          approval in this workspace. Try again when some have been answered."
     );
     assert_eq!(f.hits().await, 0);
+}
+
+// ---- answering in the portal and the dashboard ------------------------------
+
+#[tokio::test]
+async fn member_sees_only_their_own() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let (ann, ben) = (f.person("member").await, f.person("member").await);
+    let key = f.key_for(json!({ "member": ann.member })).await;
+    let call = f.call_with(&key).await;
+    let w = f.waiting().await;
+
+    let mine = f.listed(&ann).await;
+    assert_eq!(mine.len(), 1);
+    let c = &mine[0];
+    assert_eq!(c["id"], json!(w.id));
+    assert_eq!(c["asked_by"], json!(ann.email));
+    assert_eq!(
+        (&c["tool_name"], &c["project_slug"]),
+        (&json!("refund"), &json!("orders"))
+    );
+    assert_eq!(c["project_name"], "Orders");
+    assert_eq!(c["arguments"]["order"], 42);
+    let left = c["seconds_left"].as_i64().unwrap();
+    assert!((280..=300).contains(&left), "{left}");
+    assert!(!mine[0].to_string().contains("hunter2"));
+    assert!(c.get("identity").is_none(), "{c}");
+
+    assert!(f.listed(&ben).await.is_empty());
+    assert_eq!(f.answer_as(&ben, w.id, "approve").await, 404);
+    assert_eq!(f.hits().await, 0);
+    assert_eq!(f.answer_as(&ann, w.id, "approve").await, 204);
+    let (is_error, text) = answer(call).await;
+    assert!(!is_error, "{text}");
+    // Too late for a second answer.
+    assert_eq!(f.answer_as(&ann, w.id, "deny").await, 404);
+}
+
+#[tokio::test]
+async fn admin_answers_key_user_calls() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let (admin, member) = (f.person("admin").await, f.person("member").await);
+    let user =
+        f.ts.add_user(
+            &forge_store::NewTenantUser {
+                login: "ravi".into(),
+                display_name: "Ravi".into(),
+                projects: None,
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+    let key = f.key_for(json!({ "user": user.id })).await;
+    let call = f.call_with(&key).await;
+    let w = f.waiting().await;
+    assert_eq!(f.answer_as(&member, w.id, "approve").await, 404);
+    let all = f.listed(&admin).await;
+    assert_eq!(all[0]["asked_by"], "ravi (access key)");
+    assert_eq!(f.answer_as(&admin, w.id, "approve").await, 204);
+    let (is_error, text) = answer(call).await;
+    assert!(!is_error, "{text}");
+}
+
+#[tokio::test]
+async fn ownerless_key_needs_an_admin() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let (admin, member) = (f.person("admin").await, f.person("member").await);
+    let call = f.call(Plain).await;
+    let w = f.waiting().await;
+    assert!(f.listed(&member).await.is_empty());
+    assert_eq!(f.answer_as(&member, w.id, "deny").await, 404);
+    assert_eq!(f.answer_as(&admin, w.id, "deny").await, 204);
+    let (is_error, text) = answer(call).await;
+    assert!(is_error);
+    assert!(text.contains(&format!("{} denied", admin.email)), "{text}");
+    assert_eq!(f.hits().await, 0);
+}
+
+#[tokio::test]
+async fn lost_project_access_blocks_the_answer() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    f.ts.create_project(&ProjectInput {
+        name: "Other".into(),
+        slug: Some("other".into()),
+    })
+    .await
+    .unwrap();
+    // A member who loses the project, and an admin who loses the role,
+    // both with the page open.
+    let (ann, boss) = (f.person("member").await, f.person("admin").await);
+    let key = f.key_for(json!({ "member": ann.member })).await;
+    let _call = f.call_with(&key).await;
+    let w = f.waiting().await;
+    assert_eq!(f.listed(&boss).await.len(), 1);
+    for (id, change) in [
+        (&ann.member, json!({ "projects": ["other"] })),
+        (&boss.member, json!({ "role": "member" })),
+    ] {
+        f.h.ok(
+            Method::PATCH,
+            &format!("/tenants/{}/members/{id}", f.slug),
+            change,
+        )
+        .await;
+    }
+    for p in [&ann, &boss] {
+        assert!(f.listed(p).await.is_empty());
+        assert_eq!(f.answer_as(p, w.id, "approve").await, 404);
+    }
+    assert_eq!(f.hits().await, 0);
+}
+
+#[tokio::test]
+async fn other_tenant_gets_404() {
+    let (Some(f), Some(g)) = (Fixture::start().await, Fixture::start().await) else {
+        return;
+    };
+    let _call = f.call(Plain).await;
+    let w = f.waiting().await;
+    let stranger = g.person("admin").await;
+    assert!(g.listed(&stranger).await.is_empty());
+    assert_eq!(g.answer_as(&stranger, w.id, "approve").await, 404);
+    // Not a call id at all.
+    let url = g.api("/approvals/nonsense/approve");
+    let r = stranger
+        .b
+        .api(Method::POST, &url, None, Some(&stranger.csrf))
+        .await;
+    assert_eq!(r.0, 404);
+    assert_eq!(f.waiting().await.id, w.id);
+}
+
+#[tokio::test]
+async fn missing_csrf_is_refused() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let admin = f.person("admin").await;
+    let _call = f.call(Plain).await;
+    let w = f.waiting().await;
+    let url = f.api(&format!("/approvals/{}/approve", w.id));
+    for csrf in [None, Some("wrong")] {
+        assert_eq!(admin.b.api(Method::POST, &url, None, csrf).await.0, 403);
+    }
+    let out = Browser::new(&f.h, &[&f.slug]);
+    assert_eq!(out.api(Method::POST, &url, None, None).await.0, 401);
+    assert_eq!(f.waiting().await.id, w.id);
+}
+
+#[tokio::test]
+async fn answer_is_audited_and_in_the_call_log() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let admin = f.person("admin").await;
+    let call = f.call(Plain).await;
+    let w = f.waiting().await;
+    assert_eq!(f.answer_as(&admin, w.id, "approve").await, 204);
+    answer(call).await;
+    let logged = f.last_call().await;
+    assert_eq!(logged["approval"]["decided_by"], json!(admin.email));
+    let audit =
+        f.h.ok(
+            Method::GET,
+            &format!("/audit?tenant={}", f.slug),
+            Value::Null,
+        )
+        .await
+        .to_string();
+    assert!(
+        audit.contains(&format!("/portal/api/approvals/{}/approve", w.id)),
+        "{audit}"
+    );
+}
+
+#[tokio::test]
+async fn operator_only_reaches_home_tenant() {
+    let Some(mut f) = Fixture::start().await else {
+        return;
+    };
+    let mut state = f.h.state.clone();
+    let home = ensure_home(&mut state).await.unwrap();
+    f.h = f.h.restart_with(state).await;
+    let op = f.h.state.store.operator();
+    let home =
+        f.h.state
+            .store
+            .tenant(op.tenant_by_slug(&home).await.unwrap().id);
+    let project = home
+        .create_project(&ProjectInput {
+            name: "Mine".into(),
+            slug: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let mut mine = waiting_call(project);
+    mine.asked_by = "operator (access key)".into();
+    home.open_approval(&mine).await.unwrap();
+    let theirs = waiting_call(f.project);
+    f.ts.open_approval(&theirs).await.unwrap();
+
+    let list = f.h.ok(Method::GET, "/approvals", Value::Null).await;
+    let ids: Vec<&Value> = list.as_array().unwrap().iter().map(|c| &c["id"]).collect();
+    assert_eq!(ids, [&json!(mine.id)]);
+    assert_eq!(list[0]["project_name"], "Mine");
+    assert!(list[0].get("identity").is_none());
+    // Exactly the documented fields.
+    let doc: Value = serde_json::from_str(include_str!("../src/hosted/openapi.json")).unwrap();
+    let example = &doc["paths"]["/operator/v1/approvals"]["get"]["responses"]["200"]["content"]
+        ["application/json"]["example"][0];
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&list[0]), keys(example));
+
+    let post = |id: Uuid, what: &str| (Method::POST, format!("/approvals/{id}/{what}"));
+    let boot = hosted_common::BOOT;
+    let (m, p) = post(theirs.id, "approve");
+    assert_eq!(f.h.api(m, &p, boot, Value::Null).await.0, 404);
+    assert!(f.ts.get_approval(theirs.id).await.is_ok());
+
+    let weak =
+        f.h.ok(
+            Method::POST,
+            "/tokens",
+            json!({ "name": format!("w{}", Uuid::new_v4().simple()), "scopes": ["tenants:read"] }),
+        )
+        .await;
+    let weak = weak["token"].as_str().unwrap();
+    assert_eq!(
+        f.h.api(Method::GET, "/approvals", weak, Value::Null)
+            .await
+            .0,
+        403
+    );
+    let (m, p) = post(mine.id, "approve");
+    assert_eq!(f.h.api(m, &p, weak, Value::Null).await.0, 403);
+
+    let (m, p) = post(mine.id, "deny");
+    assert_eq!(f.h.api(m, &p, boot, Value::Null).await.0, 204);
+    let (d, by) = home.poll_approval(mine.id, false).await.unwrap().unwrap();
+    assert_eq!(d, ApprovalDecision::Denied);
+    assert!(by.is_some());
 }

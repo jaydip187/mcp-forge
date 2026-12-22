@@ -124,6 +124,7 @@ export function ApiReference({
                   <MethodLabel method={o.method} className="w-[4.5em] shrink-0 text-sm" />
                   <span className="text-sm font-medium">{o.name}</span>
                   {o.level === "install" && <Badge variant="secondary">All tenants</Badge>}
+                  {o.level === "home" && <Badge variant="secondary">My projects</Badge>}
                   <span className="w-full min-w-0 pl-7 font-mono text-xs break-all text-muted-foreground lg:ml-auto lg:w-auto lg:max-w-[55%] lg:pl-0 lg:text-right">
                     {fillPath(o.path, ctx)}
                   </span>

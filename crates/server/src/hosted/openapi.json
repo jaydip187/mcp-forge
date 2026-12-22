@@ -7550,6 +7550,122 @@
         }
       }
     },
+    "/operator/v1/approvals": {
+      "get": {
+        "operationId": "list-approvals",
+        "summary": "List calls waiting for approval",
+        "description": "Calls in My projects that wait for a person, oldest first. Secret-looking arguments are hidden. The project’s approval time limit decides how long a call waits. Calls in a tenant are answered in that tenant’s portal, not here.",
+        "tags": ["Calls"],
+        "x-level": "home",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type":"string","format":"uuid"},
+                      "project_id": {"type":"string","format":"uuid"},
+                      "project_name": {"type":"string"},
+                      "project_slug": {"type":"string"},
+                      "tool_id": {"type":"string","format":"uuid"},
+                      "tool_name": {"type":"string"},
+                      "client": {"type":"string"},
+                      "asked_by": {"type":"string"},
+                      "arguments": {"type":"object","properties":{"order_id":{"type":"integer"}}},
+                      "created_at": {"type":"string","format":"date-time"},
+                      "expires_at": {"type":"string","format":"date-time"},
+                      "seconds_left": {"type":"integer"},
+                      "asked_client": {"type":"boolean"}
+                    }
+                  }
+                },
+                "example": [
+                  {
+                    "id": "9d1f0f0c-3f0e-4f3a-9d55-0c6a1f6f3b52",
+                    "project_id": "afe2dc8a-0235-4909-9496-537c32904085",
+                    "project_name": "Orders",
+                    "project_slug": "orders",
+                    "tool_id": "80fd4b46-a20f-47a7-8410-f2a1887c9662",
+                    "tool_name": "refund_order",
+                    "client": "cursor 1.0",
+                    "asked_by": "ravi (access key)",
+                    "arguments": {"order_id":1042},
+                    "created_at": "2026-12-22T09:15:02Z",
+                    "expires_at": "2026-12-22T09:20:02Z",
+                    "seconds_left": 252,
+                    "asked_client": false
+                  }
+                ]
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/approvals/{id}/approve": {
+      "post": {
+        "operationId": "approve-call",
+        "summary": "Approve a waiting call",
+        "description": "Runs the call; the agent gets its result. The first answer counts: 404 means it was already answered, timed out or cancelled.",
+        "tags": ["Calls"],
+        "x-level": "home",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The waiting call’s id, from “List calls waiting for approval”",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "responses": {
+          "204": {"description":"Done; the answer has no body"},
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/approvals/{id}/deny": {
+      "post": {
+        "operationId": "deny-call",
+        "summary": "Deny a waiting call",
+        "description": "Refuses the call and tells the agent who denied it. The first answer counts: 404 means it was already answered, timed out or cancelled.",
+        "tags": ["Calls"],
+        "x-level": "home",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The waiting call’s id, from “List calls waiting for approval”",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "responses": {
+          "204": {"description":"Done; the answer has no body"},
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
     "/operator/v1/tenants/{tenant}/calls": {
       "get": {
         "operationId": "list-calls-by-slug",
