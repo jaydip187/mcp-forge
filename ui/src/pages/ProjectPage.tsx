@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { EyeIcon } from "lucide-react";
+import { EyeIcon, LinkIcon } from "lucide-react";
 
 import { api } from "@/api";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { useMissingBuilderPage, useRememberPage } from "@/lib/missingPage";
 import { ProjectShare } from "@/console/ProjectShare";
+import { SharedProject } from "@/console/SharedProject";
 import { McpAddress } from "@/components/McpAddress";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LoadFailed } from "@/components/StatePage";
 import { Skeleton } from "@/components/ui/skeleton";
 import { href, type ProjectTab } from "@/lib/router";
-import { useCanWrite, usePermissions, WriteGuard } from "@/lib/permissions";
+import { LinkedProject, useCanWrite, usePermissions, WriteGuard } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { AuditTab } from "@/pages/AuditTab";
 import { CallsTab } from "@/pages/CallsTab";
@@ -58,6 +59,9 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
     void load();
   }, [load]);
 
+  // Saves answer without the link details; keep the ones loaded.
+  const saved = (p: Project) => setProject((now) => ({ ...p, managed: p.managed ?? now?.managed }));
+
   useRememberPage(!!project && !error);
   if (useMissingBuilderPage(error)) return <NotFoundPage />;
   if (error)
@@ -81,15 +85,46 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
       </div>
     );
 
-  if (!tab) return children;
+  const managed = project.managed;
+  const isHome = !!home && info.tenant?.slug === home;
+  const notice = managed && (
+    <Alert>
+      <LinkIcon />
+      <AlertTitle>Linked to a shared project, version {managed.version}</AlertTitle>
+      <AlertDescription>
+        <p>
+          Tools, auth, databases, resources and prompts come from{" "}
+          {home ? (
+            <a className="underline underline-offset-4" href={`#/t/${encodeURIComponent(home)}/p/${encodeURIComponent(managed.source_id)}`}>
+              the source project
+            </a>
+          ) : (
+            "the source project"
+          )}
+          . Open a tool to give this tenant its own values.
+        </p>
+      </AlertDescription>
+    </Alert>
+  );
+  // Imports and new tools belong in the source project.
+  if (!tab)
+    return managed ? (
+      <div className="space-y-6">
+        <PageHeader title={project.name} back={{ href: href.project(project.id), label: "Tools" }} />
+        {notice}
+      </div>
+    ) : (
+      children
+    );
   return (
+    <LinkedProject linked={!!managed}>
     <div className="space-y-6">
       <PageHeader
         title={project.name}
         back={who ? { href: href.home(), label: "All projects" } : undefined}
         description="Agents connect to every visible tool in this project at one URL."
       >
-        {canWrite && home && info.tenant?.slug === home && (
+        {canWrite && home && isHome && (
           <ProjectShare home={home} project={project} canTemplates={!!who?.scopes.includes("templates:write")} />
         )}
         <div className="max-w-2xl">
@@ -100,6 +135,16 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
           )}
         </div>
       </PageHeader>
+
+      {isHome && who?.scopes.includes("tenants:read") && (
+        <SharedProject
+          key={tab}
+          projectId={project.id}
+          canPublish={canWrite && who.scopes.includes("templates:write")}
+          canRetry={who.scopes.includes("projects:write")}
+        />
+      )}
+      {notice}
 
       <nav aria-label="Project sections" className="-mx-4 overflow-x-auto overflow-y-hidden border-b px-4 sm:mx-0 sm:px-0">
         <ul className="flex gap-1">
@@ -136,20 +181,27 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
       <div>
         {/* Calls, the audit log and Connect stay interactive (filters, copy); the rest is read-only without write. */}
         <WriteGuard projectId={project.id}>
-          {tab === "tools" && <ToolsTab projectId={project.id} settings={project.settings} />}
+          {tab === "tools" && (
+            <ToolsTab
+              projectId={project.id}
+              settings={project.settings}
+              linked={managed && info.tenant ? { tenant: info.tenant.slug, slug: project.slug, managed, onChanged: load } : undefined}
+            />
+          )}
           {tab === "specs" && <SpecsTab projectId={project.id} />}
           {tab === "auth" && <AuthTab projectId={project.id} info={info} />}
           {tab === "databases" && <DatabasesTab projectId={project.id} />}
-          {tab === "context" && <ContextTab project={project} onSaved={setProject} />}
-          {tab === "quality" && <QualityTab project={project} onSaved={setProject} />}
-          {tab === "settings" && <SettingsTab project={project} onSaved={setProject} />}
+          {tab === "context" && <ContextTab project={project} onSaved={saved} />}
+          {tab === "quality" && <QualityTab project={project} onSaved={saved} />}
+          {tab === "settings" && <SettingsTab project={project} tenant={info.tenant?.slug} onSaved={saved} />}
         </WriteGuard>
         {tab === "calls" && <CallsTab projectId={project.id} />}
         {tab === "audit" && <AuditTab projectId={project.id} />}
-        {tab === "connect" && <ConnectTab project={project} info={info} onSaved={setProject} />}
+        {tab === "connect" && <ConnectTab project={project} info={info} onSaved={saved} />}
       </div>
-      {children}
+      {!managed && children}
     </div>
+    </LinkedProject>
   );
 }
 

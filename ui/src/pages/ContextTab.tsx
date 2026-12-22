@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { useCanWrite } from "@/lib/permissions";
+import { useCanEditDefinitions, useCanWrite } from "@/lib/permissions";
 import { nosqlPlaceholders } from "@/lib/nosqlForm";
 import {
   RESOURCE_MIME_TYPES,
@@ -33,6 +33,7 @@ const fieldMsg = (err: unknown, prefix: string) =>
 /** MCP resources and prompts: what agents can read and reuse besides tools. */
 export function ContextTab({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
   const canWrite = useCanWrite(project.id);
+  const canEdit = useCanEditDefinitions(project.id);
   const [resources, setResources] = useState<ResourceDef[] | null>(null);
   const [prompts, setPrompts] = useState<PromptDef[] | null>(null);
   const [visible, setVisible] = useState<McpResourceView[]>([]);
@@ -96,7 +97,7 @@ export function ContextTab({ project, onSaved }: { project: Project; onSaved: (p
                   <p className="font-mono text-sm">{r.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{r.description || r.mime_type}</p>
                 </div>
-                {canWrite && (
+                {canEdit && (
                   <Button size="sm" variant="outline" onClick={() => setEditingRes(r)}>
                     Edit
                   </Button>
@@ -104,7 +105,7 @@ export function ContextTab({ project, onSaved }: { project: Project; onSaved: (p
               </li>
             ))}
           </ul>
-          {canWrite && (
+          {canEdit && (
             <Button size="sm" variant="outline" onClick={() => setEditingRes("new")}>
               <PlusIcon /> Add resource
             </Button>
@@ -149,7 +150,7 @@ export function ContextTab({ project, onSaved }: { project: Project; onSaved: (p
                   <Button size="sm" variant="ghost" onClick={() => setTrying(trying === p.id ? null : p.id)} aria-expanded={trying === p.id}>
                     Try
                   </Button>
-                  {canWrite && (
+                  {canEdit && (
                     <Button size="sm" variant="outline" onClick={() => setEditingPrompt(p)}>
                       Edit
                     </Button>
@@ -159,7 +160,7 @@ export function ContextTab({ project, onSaved }: { project: Project; onSaved: (p
               </li>
             ))}
           </ul>
-          {canWrite && (
+          {canEdit && (
             <Button size="sm" variant="outline" onClick={() => setEditingPrompt("new")}>
               <PlusIcon /> Add prompt
             </Button>

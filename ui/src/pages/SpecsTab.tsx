@@ -6,13 +6,13 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCanWrite } from "@/lib/permissions";
+import { useCanEditDefinitions } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import { specKindLabel } from "@/lib/specKind";
 import type { SpecRecord, Tool } from "@/types";
 
 export function SpecsTab({ projectId }: { projectId: string }) {
-  const canWrite = useCanWrite(projectId);
+  const canWrite = useCanEditDefinitions(projectId);
   const [specs, setSpecs] = useState<SpecRecord[] | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export function SpecsTab({ projectId }: { projectId: string }) {
       ) : (
         <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
           {specs.map((s) => {
-            const count = tools.filter((t) => t.source.type !== "manual" && t.source.spec_id === s.id).length;
+            const count = tools.filter((t) => "spec_id" in t.source && t.source.spec_id === s.id).length;
             return (
               <li key={s.id} className="flex flex-wrap items-center gap-4 px-4 py-3">
                 <div className="min-w-0 flex-1">

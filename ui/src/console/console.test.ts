@@ -70,10 +70,11 @@ describe("embed link form", () => {
   });
 });
 
-import { projectBody, projectErrors, type ProjectForm } from "./addProject";
+import { assignmentBody, choiceProblem, projectBody, projectErrors, type ProjectForm } from "./addProject";
+import { issueLines, needsPoll, overridePatch, publishSummary } from "./shared";
 
 describe("add project form", () => {
-  const ok: ProjectForm = { name: "Catalog", slug: "catalog", source: "empty", bundle: "", template: "" };
+  const ok: ProjectForm = { name: "Catalog", slug: "catalog", source: "empty", bundle: "", template: "", sourceId: "", version: null };
   it("accepts a good form and starts empty with a valid bundle", () => {
     expect(projectErrors(ok, [])).toEqual({});
     expect(projectBody(ok)).toEqual({ slug: "catalog", name: "Catalog", bundle: "version: 1\ntools: []\n" });
@@ -83,6 +84,50 @@ describe("add project form", () => {
     expect(projectErrors(ok, ["catalog"]).slug).toMatch(/already/);
     expect(projectErrors({ ...ok, source: "template" }, []).template).toBeTruthy();
     expect(projectBody({ ...ok, source: "template", template: "crm" })).toEqual({ slug: "catalog", name: "Catalog", template: "crm" });
+  });
+  it("assigns reviewed version", () => {
+    const f = { ...ok, source: "existing" as const, sourceId: "p1", version: 2 };
+    expect(projectErrors(f, [])).toEqual({});
+    expect(assignmentBody(f)).toEqual({ source_id: "p1", version: 2, name: "Catalog", slug: "catalog" });
+    expect(projectErrors({ ...f, version: null }, []).sourceId).toBeTruthy();
+    expect(projectErrors({ ...f, sourceId: "" }, []).sourceId).toBeTruthy();
+    expect(projectErrors(f, ["catalog"]).slug).toBeTruthy();
+    expect(projectErrors({ ...f, slug: "Bad Slug" }, []).slug).toBeTruthy();
+    expect(() => assignmentBody({ ...f, version: null })).toThrow();
+  });
+  it("says why a shared project can't be picked", () => {
+    const p = { id: "p1", name: "Orders", slug: "orders", version: 1, assigned: false, secret_names: [] };
+    expect(choiceProblem(p)).toBeNull();
+    expect(choiceProblem({ ...p, version: null })).toMatch(/publish/i);
+    expect(choiceProblem({ ...p, assigned: true })).toMatch(/already/i);
+  });
+});
+
+describe("shared projects", () => {
+  it("explains each kind of issue", () => {
+    expect(issueLines(null)).toEqual([]);
+    // Policy problems name a `path`, validation problems a `field`.
+    expect(issueLines({ error: "not allowed", fields: [{ path: "tools[0]", message: "host x" }] })).toEqual(["not allowed", "tools[0]: host x"]);
+    expect(issueLines({ error: "not allowed", fields: [{ field: "tools[0]", message: "host x isn't allowed" }] })).toEqual(["not allowed", "tools[0]: host x isn't allowed"]);
+    expect(issueLines({ error: "reset these", overrides: [{ tool_key: "t", field: "description" }] })).toEqual(["reset these"]);
+  });
+  it("polls only while something is pending", () => {
+    expect(needsPoll([{ status: "applied" }, { status: "failed" }, { status: "setup_required" }])).toBe(false);
+    expect(needsPoll([{ status: "applied" }, { status: "pending" }])).toBe(true);
+  });
+  it("sends only the overrides that changed", () => {
+    const now = { enabled: true, description: "a", tags: ["x"], response_shape: null, require_approval: false };
+    expect(overridePatch(now, now)).toEqual({});
+    expect(overridePatch(now, { ...now, enabled: false, tags: ["x", "y"], response_shape: ".id" })).toEqual({ enabled: false, tags: ["x", "y"], response_shape: ".id" });
+    expect(overridePatch({ ...now, response_shape: ".id" }, { ...now, response_shape: null })).toEqual({ response_shape: null });
+  });
+  it("lists what a release changes", () => {
+    const none = { added: [], updated: [], removed: [] };
+    const changes = { tools: { added: ["a"], updated: ["b", "c"], removed: [] }, auth_configs: none, db_connections: none, resources: none, prompts: { added: [], updated: [], removed: ["p"] } };
+    expect(publishSummary(changes)).toEqual([
+      { label: "Tools", added: ["a"], updated: ["b", "c"], removed: [] },
+      { label: "Prompts", added: [], updated: [], removed: ["p"] },
+    ]);
   });
 });
 

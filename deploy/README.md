@@ -496,8 +496,20 @@ every project: issue keys to that user (the project's Connect tab links to the k
 [upgrade](#upgrade-an-existing-install) the upgraded tenant plays this part instead and no
 separate one is made.
 
-A project in My projects goes to tenants two ways:
+A project in My projects goes to tenants three ways:
 
+- **Existing project** (shared): one project, many tenants, updated only when you publish.
+  `GET /operator/v1/shared-projects/{project}/preview` answers what is unpublished and a
+  `revision`; `POST …/publish` `{"revision": "…"}` (`projects:write` and `templates:write`)
+  publishes exactly that, or answers 409 if the project has changed since.
+  `POST /operator/v1/tenants/{tenant}/assignments`
+  `{"source_id": "…", "version": 2, "name": "GitHub", "slug": "github"}` (`projects:write`) links
+  a tenant to the latest version. `GET …/shared-projects/{project}/assignments` lists each
+  tenant's version and status (`applied`, `pending`, `setup_required`, `failed`), and
+  `POST /operator/v1/tenants/{tenant}/assignments/{project}/retry` tries a failed one again. The
+  tenant's copy takes only overrides (`enabled`, `description`, `tags`, `response_shape`,
+  `require_approval`); other edits answer 403 `linked_project`. A version that no longer allows
+  an override the tenant has fails for that tenant only, until the override is reset.
 - **Copy to tenant** — `POST /operator/v1/tenants/{home}/projects/{project}/copy`
   `{"tenant": "acme", "slug": "optional-new-slug"}` (`projects:write`): a one-time copy of its
   tools, auth configs, connections, resources, prompts and settings, under the tenant's policy.

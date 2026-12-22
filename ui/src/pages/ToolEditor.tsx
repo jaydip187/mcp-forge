@@ -347,7 +347,7 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
         <div className="overflow-x-auto rounded-lg border border-input bg-background px-4 py-3">
           <RequestLine method={form.method} baseUrl={form.base_url} path={form.path_template} size="lg" />
         </div>
-        {saved.source.type !== "manual" && (
+        {"spec_id" in saved.source && (
           <ImportedNote
             tool={saved}
             onReset={async () => {

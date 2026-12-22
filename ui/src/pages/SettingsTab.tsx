@@ -17,7 +17,8 @@ import { fieldError, useProjects } from "@/lib/projects";
 import { href, navigate } from "@/lib/router";
 import type { Project, ProjectPerson, ProjectSettings } from "@/types";
 
-export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (p: Project) => void }) {
+export function SettingsTab({ project, tenant, onSaved }: { project: Project; tenant?: string; onSaved: (p: Project) => void }) {
+  const linked = !!project.managed;
   const { reload } = useProjects();
   const { isAdmin } = usePermissions();
   // Operator mode: no People here, and the slug is the tenant's live MCP URL.
@@ -45,7 +46,7 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
     try {
       await api.deleteProject(project.id);
       await reload();
-      toast.success(`Deleted ${project.name}`);
+      toast.success(linked ? `Removed ${project.name} from ${tenant}` : `Deleted ${project.name}`);
       navigate(href.home());
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -94,14 +95,18 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
       {isAdmin && (
       <Card className="border-destructive/40">
         <CardHeader>
-          <CardTitle>Delete project</CardTitle>
-          <CardDescription>Deletes the project with all its tools and auth configs. This can't be undone.</CardDescription>
+          <CardTitle>{linked ? `Remove from ${tenant}` : "Delete project"}</CardTitle>
+          <CardDescription>
+            {linked
+              ? `Removes ${tenant}'s copy, with its overrides, access keys and MCP address. The shared project and other tenants stay as they are. This can't be undone.`
+              : "Deletes the project with all its tools and auth configs. This can't be undone."}
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex gap-2">
           {confirming ? (
             <>
               <Button variant="destructive" onClick={() => void remove()}>
-                Delete {project.name} for good
+                {linked ? `Remove ${project.name} from ${tenant}` : `Delete ${project.name} for good`}
               </Button>
               <Button variant="outline" onClick={() => setConfirming(false)}>
                 Keep it
@@ -109,7 +114,7 @@ export function SettingsTab({ project, onSaved }: { project: Project; onSaved: (
             </>
           ) : (
             <Button variant="outline" className="text-destructive" onClick={() => setConfirming(true)}>
-              Delete project
+              {linked ? `Remove from ${tenant}` : "Delete project"}
             </Button>
           )}
         </CardContent>
@@ -167,7 +172,7 @@ function BundleCard({ project, onImported }: { project: Project; onImported: () 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Export and import</CardTitle>
+        <CardTitle>{project.managed ? "Export" : "Export and import"}</CardTitle>
         <CardDescription>
           A YAML file with this project's tools, auth configs and database connections. Secrets stay as references, so the
           file is safe to share.
@@ -177,6 +182,8 @@ function BundleCard({ project, onImported }: { project: Project; onImported: () 
         <Button variant="outline" onClick={() => void download()}>
           <DownloadIcon /> Download tools.yaml
         </Button>
+        {!project.managed && (
+        <>
         <div className="grid gap-1">
           <Label htmlFor="b-policy" className="text-xs text-muted-foreground">
             If a name already exists
@@ -202,6 +209,8 @@ function BundleCard({ project, onImported }: { project: Project; onImported: () 
           <UploadIcon className="size-4" /> {busy ? "Importing…" : "Import tools.yaml"}
           <input id="b-file" type="file" accept=".yaml,.yml,.json" className="sr-only" onChange={upload} disabled={busy} />
         </Label>
+        </>
+        )}
       </CardContent>
     </Card>
   );

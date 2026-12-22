@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDownIcon, DatabaseIcon, FileJsonIcon, GlobeIcon, LayersIcon, WaypointsIcon, WorkflowIcon, KeyRoundIcon, PlusIcon, SearchIcon, ShieldCheckIcon, WrenchIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { api, ApiError } from "@/api";
+import { api, ApiError, operator } from "@/api";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { Segmented } from "@/components/Segmented";
@@ -15,15 +15,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCanWrite } from "@/lib/permissions";
+import { useCanEditDefinitions, useCanWrite } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import { looksLikeWrite } from "@/lib/sqlForm";
 import { filterTools, toolCounts, type ToolFilter } from "@/lib/toolFilter";
 import { HIDDEN_LABEL, hiddenReason } from "@/lib/visibility";
-import { nosqlWrites, type ProjectSettings, type Tool } from "@/types";
+import { nosqlWrites, type ManagedProject, type ProjectSettings, type Tool } from "@/types";
 
-export function ToolsTab({ projectId, settings }: { projectId: string; settings: ProjectSettings }) {
+/** A project linked to a shared one: its tools take the tenant's overrides only. */
+export interface LinkedTools {
+  tenant: string;
+  slug: string;
+  managed: ManagedProject;
+  onChanged: () => Promise<void>;
+}
+
+export function ToolsTab({ projectId, settings, linked }: { projectId: string; settings: ProjectSettings; linked?: LinkedTools }) {
   const canWrite = useCanWrite(projectId);
+  const canEdit = useCanEditDefinitions(projectId);
+  const held = (t: Tool) => (linked && t.source.type === "template" ? (linked.managed.tools[t.source.key]?.setup_enabled ?? null) : null);
   const [tools, setTools] = useState<Tool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connections, setConnections] = useState<Map<string, string>>(new Map());
@@ -46,6 +56,22 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
   }, [load]);
 
   async function setEnabled(t: Tool, enabled: boolean) {
+    if (linked) {
+      try {
+        await operator.overrideTool(linked.tenant, linked.slug, t.name, { enabled });
+        toast.success(
+          held(t) !== null
+            ? `${t.name} will be ${enabled ? "visible" : "hidden"} once its secret is set`
+            : enabled
+              ? `${t.name} is now visible to agents`
+              : `${t.name} is now hidden from agents`,
+        );
+        await Promise.all([load(), linked.onChanged()]);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     setTools((ts) => ts?.map((x) => (x.id === t.id ? { ...x, enabled } : x)) ?? null);
     try {
       await api.updateTool(projectId, t.id, {
@@ -92,7 +118,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
             <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools" className="h-8 pl-8" />
           </label>
         </div>
-        {canWrite && (
+        {canEdit && (
         <div className="flex shrink-0 gap-2">
           <Button asChild variant="outline">
             <a href={href.import(projectId)}>
@@ -143,12 +169,14 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
           icon={WrenchIcon}
           title="Describe an HTTP request, a GraphQL query or a SQL query, and agents can call it"
           description={
-            canWrite
+            linked
+              ? "The shared project's published version has no tools."
+              : canEdit
               ? "Say which parts the agent fills in, and test it right here before any agent sees it."
               : "Someone with write access to this project adds them."
           }
         >
-          {canWrite && (
+          {canEdit && (
             <div className="mt-2 w-full max-w-2xl">
               <SourceCards
                 cards={[
@@ -196,6 +224,8 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
                       <TooltipContent>Agent calls wait for a person's approval</TooltipContent>
                     </Tooltip>
                   )}
+                  {linked && t.overrides.fields.length > 0 && <Badge variant="outline">{t.overrides.fields.length === 1 ? "1 override" : `${t.overrides.fields.length} overrides`}</Badge>}
+                  {held(t) !== null && <Badge variant="warning">Needs a secret</Badge>}
                   {(t.kind.type === "http" || t.kind.type === "graphql") && t.kind.auth_ref && (
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -232,7 +262,7 @@ export function ToolsTab({ projectId, settings }: { projectId: string; settings:
               </a>
               <Switch
                 className="justify-self-center"
-                checked={t.enabled}
+                checked={held(t) ?? t.enabled}
                 onCheckedChange={(v) => void setEnabled(t, v)}
                 disabled={!canWrite}
                 aria-label={`${t.name} visible to agents`}

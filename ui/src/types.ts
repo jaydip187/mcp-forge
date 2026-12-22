@@ -79,6 +79,60 @@ export interface Project {
   settings: ProjectSettings;
   created_at: string;
   updated_at: string;
+  /** Hosted: set when the project is linked to a shared one. */
+  managed?: ManagedProject;
+}
+
+/** What a linked project gets from its source's release. */
+export interface ManagedProject {
+  source_id: string;
+  version: number;
+  /** By tool key. */
+  tools: Record<string, ManagedTool>;
+}
+
+export interface ManagedTool {
+  tool_id: string;
+  inherited: {
+    enabled: boolean;
+    description: string;
+    tags: string[];
+    response_shape: string | null;
+    require_approval: boolean;
+  };
+  overridable: string[];
+  /** The choice that applies once the missing secret is set; null when none is missing. */
+  setup_enabled: boolean | null;
+}
+
+export type LinkStatus = "applied" | "pending" | "setup_required" | "failed";
+
+export interface LinkIssue {
+  error: string;
+  /** Validation problems name a `field`, policy problems a `path`. */
+  fields?: { field?: string; path?: string; message: string }[];
+  /** Local values the new version no longer allows. */
+  overrides?: { tool_key: string; field: string }[];
+  secrets?: string[];
+}
+
+/** One tenant's copy of a shared project. */
+export interface Assignment {
+  tenant: string;
+  project_id: string;
+  version: number;
+  status: LinkStatus;
+  issue: LinkIssue | null;
+}
+
+/** A home project offered when adding a project to a tenant. */
+export interface SharedChoice {
+  id: string;
+  name: string;
+  slug: string;
+  version: number | null;
+  assigned: boolean;
+  secret_names: string[];
 }
 
 export interface ParamDef {
@@ -191,7 +245,8 @@ export interface ToolInput {
 
 export type ToolSource =
   | { type: "manual" }
-  | { type: "open_api" | "swagger"; spec_id: string; op_id: string };
+  | { type: "open_api" | "swagger"; spec_id: string; op_id: string }
+  | { type: "template"; template_id: string; key: string };
 
 export interface Tool extends ToolInput {
   id: string;

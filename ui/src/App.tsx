@@ -75,6 +75,7 @@ import { NosqlToolEditor } from "@/pages/NosqlToolEditor";
 import { ChainToolEditor } from "@/pages/ChainToolEditor";
 import { SqlToolEditor } from "@/pages/SqlToolEditor";
 import { ToolEditor } from "@/pages/ToolEditor";
+import { ToolPage } from "@/pages/LinkedTool";
 import { Login } from "@/pages/Login";
 import { Setup } from "@/pages/Setup";
 import type { Access, ServerInfo, User } from "@/types";
@@ -569,11 +570,17 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
           </ProjectPage>
         );
       // Read-only users see the tool; inputs, Save and the test console are disabled.
-      return (
-        <WriteGuard projectId={route.projectId}>
-          <ToolEditor key={`${route.projectId}/${route.toolId}`} projectId={route.projectId} toolId={route.toolId} />
-        </WriteGuard>
-      );
+      {
+        const key = `${route.projectId}/${route.toolId}`;
+        const editor = (
+          <WriteGuard projectId={route.projectId}>
+            <ToolEditor key={key} projectId={route.projectId} toolId={route.toolId} />
+          </WriteGuard>
+        );
+        // Only hosted projects can be linked to a shared one.
+        if (!operator || !info.tenant) return editor;
+        return <ToolPage key={key} projectId={route.projectId} toolId={route.toolId} tenant={info.tenant.slug} editor={editor} />;
+      }
   }
 }
 

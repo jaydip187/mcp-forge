@@ -65,6 +65,24 @@ export function useCanWrite(projectId: string): boolean {
   return usePermissions().access(projectId) === "write";
 }
 
+const LinkedCtx = createContext(false);
+
+/** Marks the pages of a project linked to a shared one: its source owns the definitions. */
+export function LinkedProject({ linked, children }: { linked: boolean; children: ReactNode }) {
+  return <LinkedCtx.Provider value={linked}>{children}</LinkedCtx.Provider>;
+}
+
+/** Whether this project is linked to a shared one. */
+export function useLinked(): boolean {
+  return useContext(LinkedCtx);
+}
+
+/** Whether tools, specs, auth, databases, resources and prompts can be added, edited or removed here. */
+export function useCanEditDefinitions(projectId: string): boolean {
+  const canWrite = useCanWrite(projectId);
+  return !useLinked() && canWrite;
+}
+
 /**
  * Disables every input and button inside for read-only users (a disabled
  * fieldset); links keep working. `display: contents` keeps layout as is.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { consoleHref } from "@/lib/nav";
@@ -43,8 +43,11 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Loaded, when } from "@/portal/pages/common";
+import type { Assignment, LinkIssue, LinkStatus, SharedChoice } from "@/types";
 import type { ConsoleClient } from "./client";
 import {
+  assignmentBody,
+  choiceProblem,
   projectBody,
   projectErrors,
   suggestSlug,
@@ -61,6 +64,8 @@ import {
   type AccessForm,
   type TenantForm,
 } from "./tenantForm";
+import { issueLines } from "./shared";
+import { LinkBadge, LinkIssueText } from "./SharedProject";
 import { errText, useOp } from "./useOp";
 
 interface Tenant {
@@ -103,18 +108,28 @@ const SUBDOMAIN_HINT = (slug: string) =>
   `Off: the tenant is reached only at /t/${slug || "{slug}"}/ (or its custom domain).`;
 
 interface ProjectRow {
+  id: string;
   slug: string;
   name: string;
+  /** Set when it is a tenant's copy of a shared project. */
+  linked?: {
+    source_id: string;
+    version: number;
+    status: LinkStatus;
+    issue: LinkIssue | null;
+  };
   tools: { name: string; description: string; enabled: boolean }[];
 }
 
 function AddProject({
   client,
+  tenant,
   base,
   taken,
   onAdded,
 }: {
   client: ConsoleClient;
+  tenant: string;
   base: string;
   taken: string[];
   onAdded: (slug: string) => void;
@@ -125,6 +140,8 @@ function AddProject({
     source: "empty",
     bundle: "",
     template: "",
+    sourceId: "",
+    version: null,
   };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<ProjectForm>(blank);
@@ -133,8 +150,15 @@ function AddProject({
   const [busy, setBusy] = useState(false);
   const templates = useOp<{ slug: string; name: string }[]>(
     client,
-    open ? "/templates" : null,
+    open && f.source === "template" ? "/templates" : null,
   );
+  const sharedPath = `/shared-projects?tenant=${encodeURIComponent(tenant)}`;
+  const shared = useOp<{ items: SharedChoice[] }>(
+    client,
+    open && f.source === "existing" ? sharedPath : null,
+  );
+  const [notice, setNotice] = useState<string[]>([]);
+  const choice = shared.data?.items.find((p) => p.id === f.sourceId);
   const errs = projectErrors(f, taken);
   const set = (p: Partial<ProjectForm>) => setF((x) => ({ ...x, ...p }));
   function close() {
@@ -142,6 +166,53 @@ function AddProject({
     setF(blank);
     setSlugEdited(false);
     setShown(false);
+    setNotice([]);
+  }
+  function pick(id: string) {
+    const p = shared.data?.items.find((x) => x.id === id);
+    if (!p) return;
+    setNotice([]);
+    set({
+      sourceId: p.id,
+      version: p.version,
+      name: p.name,
+      ...(slugEdited ? {} : { slug: p.slug }),
+    });
+  }
+  async function assign() {
+    setNotice([]);
+    try {
+      const made = await client.send<
+        Pick<Assignment, "project_id" | "version" | "status"> & {
+          secret_names: string[];
+        }
+      >("POST", `${base}/assignments`, assignmentBody(f));
+      if (made.status === "setup_required")
+        toast.success(
+          `Added. Set ${made.secret_names.join(", ")} for this tenant to turn on every tool.`,
+        );
+      else toast.success(`Added at version ${made.version}`);
+      onAdded(f.slug);
+      close();
+    } catch (err) {
+      if (err instanceof ConsoleError && err.status === 422) {
+        // The tenant's policy, or a field, refuses it: say exactly what.
+        setNotice(
+          issueLines({ error: "This tenant can't take it", fields: err.fields }),
+        );
+        return;
+      }
+      if (!(err instanceof ConsoleError) || err.status !== 409) throw err;
+      // Show what is current; the operator decides again.
+      setNotice([err.message]);
+      const now = await client.get<{ items: SharedChoice[] }>(sharedPath);
+      shared.reload();
+      const p = now.items.find((x) => x.id === f.sourceId);
+      if (!p || p.assigned || p.version !== f.version) {
+        setShown(false);
+        set({ sourceId: "", version: null });
+      }
+    }
   }
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -149,6 +220,10 @@ function AddProject({
     if (Object.keys(errs).length > 0) return;
     setBusy(true);
     try {
+      if (f.source === "existing") {
+        await assign();
+        return;
+      }
       await client.send(
         "POST",
         `${base}/projects?dry_run=false`,
@@ -225,11 +300,74 @@ function AddProject({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="empty">An empty project</SelectItem>
+                  <SelectItem value="existing">Existing project</SelectItem>
                   <SelectItem value="bundle">A bundle I paste</SelectItem>
                   <SelectItem value="template">A template</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {f.source === "existing" && (
+              <div className="space-y-2">
+                <Label>Existing project</Label>
+                <Select value={f.sourceId} onValueChange={pick}>
+                  <SelectTrigger
+                    aria-label="Existing project"
+                    aria-invalid={shown && !!errs.sourceId}
+                    disabled={!shared.data}
+                  >
+                    <SelectValue
+                      placeholder={
+                        !shared.data
+                          ? "Loading…"
+                          : shared.data.items.length === 0
+                            ? "No projects yet"
+                            : "Pick a project"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(shared.data?.items ?? []).map((p) => {
+                      const why = choiceProblem(p);
+                      return (
+                        <SelectItem key={p.id} value={p.id} disabled={!!why}>
+                          {p.name} ({p.slug}){why && ` · ${why}`}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {msg("sourceId")}
+                {shared.error && (
+                  <p className="text-sm text-destructive">{shared.error}</p>
+                )}
+                {notice.length > 0 && (
+                  <div role="alert" className="text-sm text-destructive">
+                    {notice.map((l) => (
+                      <p key={l}>{l}</p>
+                    ))}
+                  </div>
+                )}
+                {choice && f.version !== null && (
+                  <p className="text-sm">
+                    Adds version {f.version}.
+                    {choice.secret_names.length > 0 && (
+                      <>
+                        {" "}
+                        This tenant needs its own{" "}
+                        <span className="font-mono text-xs">
+                          {choice.secret_names.join(", ")}
+                        </span>
+                        .
+                      </>
+                    )}
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  The tenant gets each version you publish, with its own
+                  secrets and overrides.
+                </p>
+              </div>
+            )}
             {f.source === "bundle" && (
               <div className="space-y-1">
                 <Label htmlFor="proj-bundle">Bundle</Label>
@@ -289,11 +427,13 @@ function AddProject({
 
 function ProjectTools({
   client,
+  tenant,
   base,
   list,
   onChanged,
 }: {
   client: ConsoleClient;
+  tenant: string;
   base: string;
   list: ProjectRow[];
   onChanged: () => void;
@@ -301,9 +441,17 @@ function ProjectTools({
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const project = list.find((p) => p.slug === picked) ?? list[0];
+  // Follow an update that is on its way.
+  const pending = list.some((p) => p.linked?.status === "pending");
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(onChanged, 2000);
+    return () => clearInterval(timer);
+  }, [pending, onChanged]);
   const add = (
     <AddProject
       client={client}
+      tenant={tenant}
       base={base}
       taken={list.map((p) => p.slug)}
       onAdded={(slug) => (setPicked(slug), onChanged())}
@@ -332,6 +480,23 @@ function ProjectTools({
       setBusy(null);
     }
   }
+  async function retry(id: string) {
+    setBusy(id);
+    try {
+      const now = await client.send<Assignment>(
+        "POST",
+        `${base}/assignments/${encodeURIComponent(id)}/retry`,
+      );
+      if (now.status === "failed") toast.error("It still can't be updated");
+      else toast.success(`Now on version ${now.version}`);
+      onChanged();
+    } catch (e) {
+      toast.error(errText(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  const link = project.linked;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -349,6 +514,32 @@ function ProjectTools({
         </Select>
         {add}
       </div>
+      {link && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Badge variant="outline">Linked</Badge>
+            <span>
+              {link.version > 0 ? `Version ${link.version}` : "Being set up"}
+            </span>
+            <LinkBadge status={link.status} />
+            {link.status === "failed" && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy === project.id}
+                onClick={() => retry(project.id)}
+              >
+                Retry
+              </Button>
+            )}
+          </div>
+          <LinkIssueText
+            tenant={tenant}
+            projectId={project.id}
+            issue={link.issue}
+          />
+        </div>
+      )}
       {project.tools.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           This project has no tools yet.
@@ -1512,6 +1703,7 @@ export function TenantPage({
               {(list) => (
                 <ProjectTools
                   client={client}
+                  tenant={tenant.slug}
                   base={base}
                   list={list}
                   onChanged={projects.reload}

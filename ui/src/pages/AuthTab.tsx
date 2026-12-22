@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useFeatures, usePermissions } from "@/lib/permissions";
+import { useFeatures, useLinked, usePermissions } from "@/lib/permissions";
 import { headerChoice, IDENTITY_HEADERS, identityDefaults, identityErrors, secretSent, verifyInfoFor, type IdentityKind } from "@/lib/authKinds";
 import { fieldError } from "@/lib/projects";
 import { IdentityVerify } from "@/pages/IdentityVerify";
@@ -65,6 +65,7 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
   const [oauth, setOauth] = useState<OAuthStatus[]>([]);
   const [editing, setEditing] = useState<AuthConfig | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const linked = useLinked();
   // Operator mode: operators aren't the tenant's people, so no upstream sign-in.
   const { connectAsPerson } = useFeatures();
 
@@ -117,9 +118,11 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
           An auth config says how to sign requests and where the secret lives. mcp-forge stores only the
           reference and reads the secret each time a tool runs.
         </p>
-        <Button className="shrink-0" onClick={() => setEditing("new")}>
-          <PlusIcon /> Add auth config
-        </Button>
+        {!linked && (
+          <Button className="shrink-0" onClick={() => setEditing("new")}>
+            <PlusIcon /> Add auth config
+          </Button>
+        )}
       </div>
       {!configs ? (
         <Skeleton className="h-24 w-full" />
@@ -129,7 +132,7 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
           title="No auth configs yet"
           description="Add one if your API needs a key or token. Tools then sign their requests with it."
         >
-          <Button onClick={() => setEditing("new")}>Add an auth config</Button>
+          {!linked && <Button onClick={() => setEditing("new")}>Add an auth config</Button>}
         </EmptyState>
       ) : (
         <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
@@ -164,7 +167,7 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
                   )}
                 </div>
               )}
-              {confirmDelete === c.id ? (
+              {linked ? null : confirmDelete === c.id ? (
                 <div className="flex gap-2">
                   <Button size="sm" variant="destructive" onClick={() => void remove(c)}>
                     Delete

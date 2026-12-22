@@ -1,4 +1,5 @@
 import type {
+  Assignment,
   Access,
   ProjectPerson,
   Role,
@@ -44,6 +45,7 @@ import type {
   User,
 } from "./types";
 import { apiUrl, authHeaders, getTarget, targetGeneration, type Target } from "./lib/target";
+import type { Changes, OverrideValues } from "./console/shared";
 import type { UpgradeRequest, UpgradeStatus } from "./lib/upgrade";
 
 export class ApiError extends Error {
@@ -63,6 +65,13 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
+}
+
+/** Called after each builder call that saved something; returns how to stop. */
+const savedListeners = new Set<() => void>();
+export function onSaved(fn: () => void): () => void {
+  savedListeners.add(fn);
+  return () => void savedListeners.delete(fn);
 }
 
 /** Seconds from the error body, else the `Retry-After` header. */
@@ -104,6 +113,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
   stillOn(gen);
+  if (resp.ok && method !== "GET") savedListeners.forEach((fn) => fn());
   if (resp.status === 204) return undefined as T;
   const text = await resp.text();
   stillOn(gen);
@@ -178,7 +188,7 @@ export type Whoami = {
 } & ({ account_id: string } | { token_id: string });
 
 /** Operator management and session requests stay on the dashboard origin. */
-async function operatorRequest<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function operatorRequest<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<T> {
   const gen = targetGeneration();
   const isSession = path.startsWith("/auth/");
   const a = authHeaders("operator");
@@ -239,6 +249,16 @@ export interface McpEndpoint {
   url: string;
 }
 
+export interface SharePreview {
+  revision: string;
+  version: number | null;
+  changed: boolean;
+  changes: Changes;
+  targets: string[];
+  removed_tools: { key: string; name: string; overrides: { tenant: string; fields: string[] }[] }[];
+  secret_names: string[];
+}
+
 export const operator = {
   whoami: () => operatorGet<Whoami>("/whoami"),
   /** Every project's MCP URL for a tenant (custom domain, else subdomain, else `/t/{slug}`). */
@@ -258,6 +278,20 @@ export const operator = {
       "POST",
       `/tenants/${encodeURIComponent(home)}/projects/${encodeURIComponent(project)}/template`,
       input,
+    ),
+  /** What publishing a home project would change; its `revision` confirms exactly that. */
+  previewShared: (project: string) => operatorGet<SharePreview>(`/shared-projects/${encodeURIComponent(project)}/preview`),
+  publishShared: (project: string, revision: string) =>
+    operatorRequest<{ version: number }>("POST", `/shared-projects/${encodeURIComponent(project)}/publish`, { revision }),
+  assignments: (project: string) => operatorGet<{ items: Assignment[] }>(`/shared-projects/${encodeURIComponent(project)}/assignments`),
+  retryAssignment: (tenant: string, project: string) =>
+    operatorRequest<Assignment>("POST", `/tenants/${encodeURIComponent(tenant)}/assignments/${encodeURIComponent(project)}/retry`),
+  /** Sets a linked project's own values for a tool. */
+  overrideTool: (tenant: string, projectSlug: string, tool: string, patch: Partial<OverrideValues>) =>
+    operatorRequest<unknown>(
+      "PATCH",
+      `/tenants/${encodeURIComponent(tenant)}/projects/${encodeURIComponent(projectSlug)}/tools/${encodeURIComponent(tool)}`,
+      patch,
     ),
 };
 

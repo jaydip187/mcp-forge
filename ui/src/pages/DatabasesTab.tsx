@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldError } from "@/lib/projects";
+import { useLinked } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import { EXPLORATION_LABEL, splitList } from "@/lib/sqlForm";
 import {
@@ -99,6 +100,7 @@ export function DatabasesTab({ projectId }: { projectId: string }) {
   const [reports, setReports] = useState<Record<string, ConnectionReport | "running">>({});
   const [tools, setTools] = useState<Tool[]>([]);
   const [agentPanel, setAgentPanel] = useState<string | null>(null);
+  const linked = useLinked();
 
   const load = useCallback(async () => {
     const [cs, ts] = await Promise.all([api.listConnections(projectId), api.listTools(projectId)]);
@@ -154,9 +156,11 @@ export function DatabasesTab({ projectId }: { projectId: string }) {
           A connection lets SQL tools query a database. Queries are read-only: each one runs in a read-only
           transaction with a time limit, and anything but a single SELECT is refused before it reaches the database.
         </p>
-        <Button className="shrink-0" onClick={() => setEditing("new")}>
-          <PlusIcon /> Add database
-        </Button>
+        {!linked && (
+          <Button className="shrink-0" onClick={() => setEditing("new")}>
+            <PlusIcon /> Add database
+          </Button>
+        )}
       </div>
       {!conns ? (
         <Skeleton className="h-24 w-full" />
@@ -166,7 +170,7 @@ export function DatabasesTab({ projectId }: { projectId: string }) {
           title="No databases yet"
           description="Add a connection, then create database tools for it on the Tools tab."
         >
-          <Button onClick={() => setEditing("new")}>Add a database</Button>
+          {!linked && <Button onClick={() => setEditing("new")}>Add a database</Button>}
         </EmptyState>
       ) : (
         <ul className="divide-y overflow-hidden rounded-lg border border-input bg-background">
@@ -204,15 +208,19 @@ export function DatabasesTab({ projectId }: { projectId: string }) {
                       <Button size="sm" variant="outline" onClick={() => void test(c)} disabled={report === "running"}>
                         <PlugZapIcon /> {report === "running" ? "Testing…" : "Test"}
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => setAgentPanel(agentPanel === c.id ? null : c.id)} aria-expanded={agentPanel === c.id}>
-                        <BotIcon /> Agent tools
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
-                        Edit
-                      </Button>
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDelete(c.id)}>
-                        Delete
-                      </Button>
+                      {!linked && (
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => setAgentPanel(agentPanel === c.id ? null : c.id)} aria-expanded={agentPanel === c.id}>
+                            <BotIcon /> Agent tools
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDelete(c.id)}>
+                            Delete
+                          </Button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

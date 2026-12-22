@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, operator, operatorSession, setUnauthorizedHandler } from "./api";
+import { api, onSaved, operator, operatorSession, setUnauthorizedHandler } from "./api";
 import { setTarget } from "./lib/target";
 
 function expectCookies(options: RequestInit) {
@@ -154,5 +154,22 @@ describe("builder requests and the target", () => {
     await expect(chain).rejects.toMatchObject({ code: "target_changed" });
     await expect(api.listProjects()).rejects.toMatchObject({ code: "no_target" });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells_listeners_about_saved_changes_only", async () => {
+    setTarget({ kind: "operator", tenant: "acme" });
+    const seen = vi.fn();
+    const stop = onSaved(seen);
+    vi.stubGlobal("fetch", async () => new Response("[]", { status: 200 }));
+    await api.listProjects();
+    expect(seen).not.toHaveBeenCalled();
+    await api.deleteTool("p1", "t1");
+    expect(seen).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 422 }));
+    await expect(api.deleteTool("p1", "t1")).rejects.toMatchObject({ status: 422 });
+    stop();
+    vi.stubGlobal("fetch", async () => new Response("[]", { status: 200 }));
+    await api.deleteTool("p1", "t1");
+    expect(seen).toHaveBeenCalledTimes(1);
   });
 });

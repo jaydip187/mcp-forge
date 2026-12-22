@@ -664,7 +664,7 @@ users who never sign in get access keys whose calls act as them, and each tenant
 sign-in methods it allows. Each tenant gets a web portal for its people and
 secrets. Operators with `projects:write` can edit tenant projects in the optional dashboard's
 full builder. **My projects** holds the operator's own projects,
-served at `{base}/mcp/{project}`, which can be copied to a tenant or published as a template. Several nodes can share one Postgres and one
+served at `{base}/mcp/{project}`, which can be shared with tenants, copied to one, or published as a template. Several nodes can share one Postgres and one
 Redis (shared limits, tool-change notices and MCP sessions), split into api and worker roles; a
 Helm chart and a load generator are included. Operators get hourly usage per tenant and tool
 (JSON or CSV) for billing, signed webhooks, Prometheus metrics and OpenTelemetry traces, and a
@@ -675,6 +675,21 @@ RFC 8693 token exchange. Tenants can be white-labelled: their own verified domai
 name, colours and logo; administrators can build their own MCP servers within the operator's
 policy; template versions can reach canary tenants first; and MCP clients may present tokens
 from the operator's own authorization server. Self-hosted mode is unchanged.
+
+One project can serve many tenants:
+
+1. **Save** edits in the project under **All projects**. They reach its own MCP address at once,
+   and no tenant.
+2. **Publish changes** on the project shows what is different and which tenants get it, then
+   makes it the next version. The first publish makes the project available to tenants.
+3. On a tenant's page, **Add project → Existing project** links the project to that tenant,
+   with its own name, slug and secrets.
+4. A tenant's tools can be switched off or given their own description, tags, response shape
+   and approval setting. Those overrides survive later versions; **Reset** on the tool goes back to
+   the published value.
+
+If one tenant can't take a version, it stays on the one it has and the project lists why, with
+**Retry**. The other tenants are updated.
 
 [deploy/README.md](deploy/README.md) covers the database roles, `mcp-forge migrate`, the key
 setup, the environment variables, an operator quick start, templates, sign-in and OAuth, the portal and console, running several nodes, usage and
