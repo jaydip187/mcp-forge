@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use forge_core::{is_secret_name, AuthKind, ToolKind, ValidationErrors};
+use forge_core::{is_secret_name, AuthKind, ParamLocation, ToolKind, ValidationErrors};
 use forge_store::{managed_projects::SourceLock, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,6 +40,18 @@ struct Snapshot {
 
 fn credential(name: &str) -> bool {
     is_secret_name(name) || name.eq_ignore_ascii_case("key")
+}
+
+// Vendor authentication headers often carry opaque values. Match whole
+// header words, including the actual upstream spelling when aliased.
+fn credential_header(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if matches!(lower.as_str(), "idempotency-key" | "x-idempotency-key") {
+        return false;
+    }
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "key" | "auth" | "signature"))
 }
 
 fn inline_secret(v: &Value) -> bool {
@@ -95,7 +107,11 @@ fn validate(document: &str) -> OpResult<()> {
         if let ToolKind::Http(http) = &t.input.kind {
             if http.params.iter().any(|p| {
                 p.fixed_value.as_ref().is_some_and(|v| {
-                    credential(p.wire()) || credential(&p.name) || inline_secret(v)
+                    credential(p.wire())
+                        || credential(&p.name)
+                        || (p.location == ParamLocation::Header
+                            && (credential_header(p.wire()) || credential_header(&p.name)))
+                        || inline_secret(v)
                 })
             }) {
                 return Err(ValidationErrors::single(

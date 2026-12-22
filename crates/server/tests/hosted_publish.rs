@@ -270,20 +270,43 @@ async fn only_confirmed_revision_publishes() {
     );
     assert_eq!(h.ok(Method::POST, &publish, body).await["version"], 1);
 
-    let mut unsafe_tool = tool.clone();
-    if let forge_core::ToolKind::Http(http) = &mut unsafe_tool.kind {
+    for header in [
+        "Authorization",
+        "Ocp-Apim-Subscription-Key",
+        "X-Functions-Key",
+        "x-CuStOm-kEy",
+        "X-Auth",
+        "X-Signature",
+    ] {
+        let mut unsafe_tool = tool.clone();
+        let forge_core::ToolKind::Http(http) = &mut unsafe_tool.kind else {
+            unreachable!()
+        };
+        http.params.push(serde_json::from_value(json!({
+            "location":"header", "name":"setting", "wire_name":header, "fixed_value":secret_value
+        })).unwrap());
+        let invalid_tool = ts.create_tool(p.id, &unsafe_tool).await.unwrap();
+        let invalid = h.api(Method::GET, &preview, BOOT, json!(null)).await;
+        assert_eq!(invalid.0, 422, "{header}");
+        assert!(!invalid.1.to_string().contains(&secret_value));
+        ts.delete_tool(p.id, invalid_tool.id).await.unwrap();
+    }
+    let forge_core::ToolKind::Http(http) = &mut tool.kind else {
+        unreachable!()
+    };
+    for (header, value) in [
+        ("X-API-Version", "2026-12"),
+        ("Idempotency-Key", "orders-bootstrap"),
+    ] {
         http.params.push(
             serde_json::from_value(json!({
-                "location":"header","name":"Authorization","fixed_value":secret_value
+                "location":"header", "name":header, "fixed_value":value
             }))
             .unwrap(),
         );
     }
-    let invalid_tool = ts.create_tool(p.id, &unsafe_tool).await.unwrap();
-    let invalid = h.api(Method::GET, &preview, BOOT, json!(null)).await;
-    assert_eq!(invalid.0, 422);
-    assert!(!invalid.1.to_string().contains(&secret_value));
-    ts.delete_tool(p.id, invalid_tool.id).await.unwrap();
+    ts.create_tool(p.id, &tool).await.unwrap();
+    h.ok(Method::GET, &preview, json!(null)).await;
 
     auth.secret_ref = forge_core::SecretRef::parse("env:HOME_ONLY").unwrap();
     ts.update_auth_config(p.id, a.id, &auth).await.unwrap();
