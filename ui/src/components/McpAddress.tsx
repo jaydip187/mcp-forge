@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 
@@ -15,6 +16,7 @@ export function McpAddress({ url }: { url: string }) {
       setTimeout(() => setCopied(false), 1500);
     } catch {
       window.getSelection()?.selectAllChildren(document.getElementById("mcp-address")!);
+      toast.error("Copy failed, select the text.");
     }
   }
 
