@@ -42,8 +42,9 @@ completion page. They appear only once.
 Imported tools become manual tools because the upgrade leaves the original specs behind.
 
 The administrator who starts the upgrade in a signed-in session becomes the first dashboard
-operator with all scopes. After restart, sign in at `https://{base}/console` with the same
-username and password. Other admins retain tenant access at `https://{base}/t/{tenant}/`.
+operator with all scopes. After restart, sign in at `https://{base}/` with the same
+username and password. Direct tenant users to `https://{base}/t/{tenant}/` for their portal.
+Existing MCP clients keep using `https://{base}/mcp/{project}`.
 The dashboard and tenant accounts have independent passwords after the upgrade. If operator
 setup fails, the server stays self-hosted.
 
@@ -88,7 +89,7 @@ mcp-forge operator add reader --scope tenants:read --scope calls:read
 `--admin` grants all current scopes. For limited access, repeat `--scope` for each permission.
 The command prompts for a password without echoing it. Use `--password-stdin` to read one
 line from a secret manager. Start the service with `MCP_FORGE_UI=console+portal` and check
-sign-in at `https://{base}/console`. Existing bootstrap and scoped bearer credentials continue
+sign-in at `https://{base}/`. Existing bootstrap and scoped bearer credentials continue
 to work for API clients.
 
 To recover a forgotten password, run `mcp-forge operator passwd alice`. To disable sign-in,
@@ -127,14 +128,14 @@ self-hosted. Settings from flags and environment variables win over `hosted.json
 | `MCP_FORGE_KMS_PREVIOUS` | KEKs replaced by `MCP_FORGE_KMS`, comma-separated, kept until every workspace key is rewrapped |
 | `MCP_FORGE_PUBLIC_SCHEME` | `https` (default) or `http`, for the URLs mcp-forge shows |
 | `MCP_FORGE_MODE` | `self-hosted` or `hosted`, to force a mode (optional; see above) |
-| `MCP_FORGE_DEFAULT_TENANT` | a tenant whose projects are also served at the base domain's `/mcp/{project}`, and whose portal `/` opens; set by an upgrade so old client URLs keep working |
+| `MCP_FORGE_DEFAULT_TENANT` | a tenant whose projects are also served at the base domain's `/mcp/{project}`. An upgrade sets this to keep old client URLs working. In portal-only mode, `/` redirects to this tenant's portal. |
 | `MCP_FORGE_OPERATOR_BOOTSTRAP_TOKEN` | at least 32 characters; use it to create scoped operator tokens, then remove it |
 | `MCP_FORGE_PURGE_GRACE_DAYS` | days a deleted tenant is kept before it is purged (default 30) |
 | `MCP_FORGE_OIDC_ISSUER` | your identity provider's issuer URL, for signing people in (optional; see [Sign-in and OAuth](#sign-in-and-oauth)) |
 | `MCP_FORGE_OIDC_CLIENT_ID`, `MCP_FORGE_OIDC_CLIENT_SECRET` | the client mcp-forge signs in as; all three OIDC settings go together |
 | `MCP_FORGE_OIDC_SCOPES` | scopes to ask for (default `openid email profile`) |
 | `MCP_FORGE_TRUSTED_PROXIES` | comma-separated addresses of your load balancer or proxy; their `X-Forwarded-For` names the client for per-client rate limits |
-| `MCP_FORGE_UI` | `portal` (default): the tenant portal on each tenant's site; `console+portal`: also the operator console at `{base}/console`; `none`: APIs only |
+| `MCP_FORGE_UI` | `portal` (default) serves the portal on each tenant's site. `console+portal` also serves the operator console at `{base}/`. `none` serves APIs only. |
 | `MCP_FORGE_REDIS_URL` | `redis://…` or `rediss://…`; required to run more than one node (see [Running several nodes](#running-several-nodes)) |
 | `MCP_FORGE_ROLE` | `all` (default), `api` or `worker` |
 | `MCP_FORGE_CALL_LOG_RETENTION_DAYS` | days of tool calls kept (default 30); older whole months are dropped |
@@ -468,8 +469,9 @@ The page talks to `{site}/portal/api`, signed in with the session cookie; every 
 session's CSRF token, and is recorded in the audit log as `portal <METHOD> <route>` by
 `person:<id>`.
 
-The **operator console** is at `https://{base}/console` when `MCP_FORGE_UI=console+portal`. Sign
-in with your [dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
+The **operator console** is at `https://{base}/` when `MCP_FORGE_UI=console+portal`.
+Existing `/console` bookmarks redirect there and keep their query string and selected tab.
+Sign in with your [dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
 resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
 publish, follow the rollout) and the audit log. It uses the same `/operator/v1` API, so the
 account's scopes apply.
@@ -527,8 +529,9 @@ bearer token. Both use the same scope checks.
   (elicitation); others are refused at once.
 
 Both are served with a strict content security policy (`default-src 'self'`,
-`frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts and the
-portal never on the base domain; with `MCP_FORGE_UI=none` neither is.
+`frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts.
+On the base domain the portal is available under `/t/{tenant}/`.
+`MCP_FORGE_UI=none` disables both pages.
 
 ## Running several nodes
 

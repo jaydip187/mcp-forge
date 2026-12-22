@@ -68,6 +68,7 @@ impl Harness {
             base_domain: Some(BASE.into()),
             kms: Some(format!("local:{}", kek.path().display())),
             public_scheme: "http".into(),
+            ui: "portal".into(),
             bootstrap_token: None,
             purge_grace_days: 30,
             ..Default::default()
@@ -665,7 +666,7 @@ async fn self_hosted_paths_serve_the_default_tenant() {
 }
 
 #[tokio::test]
-async fn base_root_goes_to_the_default_tenant_portal() {
+async fn portal_only_base_root_goes_to_the_default_tenant_portal() {
     let Some(h) = Harness::start().await else {
         return;
     };

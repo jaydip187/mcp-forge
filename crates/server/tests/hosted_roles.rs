@@ -31,7 +31,13 @@ async fn worker_serves_only_health() {
     };
     assert_eq!(status(&w, "/healthz").await, 200);
     assert_eq!(status(&w, "/livez").await, 200);
-    for p in ["/operator/v1/tenants", "/console", "/mcp/x", "/t/x/mcp/y"] {
+    for p in [
+        "/operator/v1/tenants",
+        "/",
+        "/console",
+        "/mcp/x",
+        "/t/x/mcp/y",
+    ] {
         assert_eq!(status(&w, p).await, 404, "{p}");
     }
     // An api node serves the API.

@@ -644,7 +644,8 @@ upgrade writes) and self-hosted otherwise; `--mode` forces either. An existing i
 hosted from its own UI: **Upgrade to hosted** (admins) sets up Postgres, the keys and a tenant
 holding every project, then restarts. Existing project keys and tenant admin passwords keep
 working. Only the admin who started the upgrade can sign in to the hosted dashboard at
-`/console` with the same credentials. The tenant portal is at `/t/{tenant}/`.
+`/` with the same credentials. Existing `/console` bookmarks redirect there. Tenant users
+can open `/t/{tenant}/` or their tenant site's root. MCP clients keep using `/mcp/{project}`.
 
 For fresh and existing hosted deployments, run `mcp-forge migrate`, then create a dashboard
 account with `mcp-forge operator add alice --admin` before deploying the password login.

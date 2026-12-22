@@ -1,11 +1,11 @@
-//! The tenant portal (`{site}/`) and operator console (`{base}/console`)
+//! The tenant portal (`{site}/`) and operator console (`{base}/`)
 //! pages and their built assets, when `MCP_FORGE_UI` turns them on. Both
 //! are single pages with hash routing, so only these paths are served.
 //! The console is the mcp-forge app itself (`index.html`), marked so it
 //! starts in operator mode.
 
 use axum::extract::{Path, State};
-use axum::http::header::{CACHE_CONTROL, HOST};
+use axum::http::header::{CACHE_CONTROL, HOST, LOCATION};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -17,10 +17,10 @@ use crate::assets;
 
 pub fn router() -> Router<HostedState> {
     Router::new()
-        .route("/", get(portal_subdomain))
+        .route("/", get(root))
         .route("/t/{tenant}", get(portal_path))
         .route("/t/{tenant}/", get(portal_path))
-        .route("/console", get(console))
+        .route("/console", get(legacy_console))
         .route("/assets/{*file}", get(asset))
 }
 
@@ -68,11 +68,24 @@ fn page(file: &str, base: &str, head: &str) -> Response {
     r
 }
 
-async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> Response {
-    if !s.cfg.portal {
-        return not_found();
-    }
+fn redirect(location: &str) -> Response {
+    (
+        StatusCode::FOUND,
+        [(LOCATION, location), (CACHE_CONTROL, "no-store")],
+    )
+        .into_response()
+}
+
+async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
     match super::resolve::resolve_host(&s, host(&headers), "/").await {
+        Resolved::Base if s.cfg.console => page("index.html", "", OPERATOR_MARKER),
+        _ if !s.cfg.portal => not_found(),
+        // Portal-only upgrades retain their old landing page. The built-in
+        // home is for operators and has no portal to redirect to.
+        Resolved::Base if !s.cfg.home_builtin => match &s.cfg.default_tenant {
+            Some(t) => redirect(&format!("/t/{t}/")),
+            None => not_found(),
+        },
         r @ (Resolved::Subdomain(_) | Resolved::Custom { .. }) => {
             let (slug, on_subdomain) = match r {
                 Resolved::Subdomain(slug) => (slug, true),
@@ -84,21 +97,6 @@ async fn portal_subdomain(State(s): State<HostedState>, headers: HeaderMap) -> R
                 Err(r) => *r,
             }
         }
-        // The built-in home tenant has no portal: `/` opens the console.
-        Resolved::Base if s.cfg.home_builtin => (
-            axum::http::StatusCode::FOUND,
-            [(axum::http::header::LOCATION, "/console".to_owned())],
-        )
-            .into_response(),
-        // An upgraded self-hosted install: its old address opens the portal.
-        Resolved::Base => match &s.cfg.default_tenant {
-            Some(t) => (
-                axum::http::StatusCode::FOUND,
-                [(axum::http::header::LOCATION, format!("/t/{t}/"))],
-            )
-                .into_response(),
-            None => not_found(),
-        },
         _ => not_found(),
     }
 }
@@ -124,13 +122,16 @@ async fn portal_path(
     }
 }
 
-async fn console(State(s): State<HostedState>, headers: HeaderMap) -> Response {
-    if !s.cfg.console {
+async fn legacy_console(State(s): State<HostedState>, headers: HeaderMap, uri: Uri) -> Response {
+    if !s.cfg.console
+        || resolve_tenant(host(&headers), "/console", &s.cfg.base_domain) != Resolved::Base
+    {
         return not_found();
     }
-    match resolve_tenant(host(&headers), "/console", &s.cfg.base_domain) {
-        Resolved::Base => page("index.html", "", OPERATOR_MARKER),
-        _ => not_found(),
+    // Leave out the fragment so browsers retain the bookmarked hash route.
+    match uri.query() {
+        Some(query) => redirect(&format!("/?{query}")),
+        None => redirect("/"),
     }
 }
 

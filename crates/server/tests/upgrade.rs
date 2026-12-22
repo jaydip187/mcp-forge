@@ -198,6 +198,7 @@ async fn upgrade_carries_projects() {
         .is_none());
     assert_eq!(report.disabled_tools, ["crm/broken"]);
     assert_eq!(report.portal_url, format!("http://localhost/t/{slug}/"));
+    assert_eq!(report.console_url, "http://localhost/");
     assert!(dir.path().join("kek.hex").exists());
 
     let s = hosted_state(dir.path()).await;
@@ -746,7 +747,7 @@ mod api {
         assert_eq!(done["state"], "succeeded");
         let report = &done["report"];
         assert_eq!(report["portal_url"], portal);
-        assert_eq!(report["console_url"], "http://localhost/console");
+        assert_eq!(report["console_url"], "http://localhost/");
         assert!(report.get("operator_setup").is_none());
         // The report, with its secrets, is shown once.
         let (_, again) = s.call(reqwest::Method::GET, &zoe, None).await;

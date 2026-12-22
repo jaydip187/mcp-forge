@@ -8,7 +8,7 @@ import { parseRoute } from "./router";
 
 describe("upgrade completion", () => {
   const report = {
-    console_url: "https://new.example.org/console",
+    console_url: "https://new.example.org/",
     portal_url: "https://new.example.org/t/demo/",
     disabled_tools: [],
     reconnect_apps: [],

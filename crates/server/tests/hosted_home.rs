@@ -32,6 +32,24 @@ async fn home_tenants(h: &Hosted) -> Vec<String> {
         .collect()
 }
 
+async fn base_page(h: &Hosted, path: &str) -> reqwest::Response {
+    reqwest::Client::builder()
+        .resolve(BASE, h.addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(h.url(BASE, path))
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn assert_dashboard(h: &Hosted) {
+    let r = base_page(h, "/").await;
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("content=\"operator\""));
+}
+
 #[tokio::test]
 async fn home_tenant_lifecycle() {
     let Some(mut h) = Hosted::start(NAME, false).await else {
@@ -52,6 +70,22 @@ async fn home_tenant_lifecycle() {
     assert_eq!(ensure_home(&mut upgraded).await.unwrap(), "acme");
     assert!(!upgraded.cfg.home_builtin);
     assert!(home_tenants(&h).await.is_empty());
+
+    let original = h.state.clone();
+    h = h.restart_with(upgraded.clone()).await;
+    assert_dashboard(&h).await;
+    let portal = base_page(&h, "/t/acme/").await;
+    assert_eq!(portal.status(), 200);
+    assert!(portal.text().await.unwrap().contains("forge-portal"));
+
+    // Portal-only upgrades keep their original landing page.
+    std::sync::Arc::make_mut(&mut upgraded.cfg).console = false;
+    h = h.restart_with(upgraded).await;
+    let r = base_page(&h, "/").await;
+    assert_eq!(r.status(), 302);
+    assert_eq!(r.headers()["location"], "/t/acme/");
+    assert_eq!(base_page(&h, "/console").await.status(), 404);
+    h = h.restart_with(original).await;
 
     // A real tenant already has the slug `my-projects`: home takes the next.
     h.ok(
@@ -100,8 +134,15 @@ async fn home_tenant_lifecycle() {
         1
     );
 
+    // The built-in home has no portal to redirect to.
+    let mut portal_only = state.clone();
+    std::sync::Arc::make_mut(&mut portal_only.cfg).console = false;
+    h = h.restart_with(portal_only).await;
+    assert_eq!(base_page(&h, "/").await.status(), 404);
+
     // Serve with the home tenant from here on.
     h = h.restart_with(state).await;
+    assert_dashboard(&h).await;
 
     // Hidden from the list, still readable by slug; whoami names it.
     let list = h.ok(Method::GET, "/tenants", json!(null)).await;
@@ -117,16 +158,6 @@ async fn home_tenant_lifecycle() {
         .await;
     let me = h.ok(Method::GET, "/whoami", json!(null)).await;
     assert_eq!(me["home_tenant"], "my-projects-2");
-
-    // `/` on the base domain opens the console.
-    let client = reqwest::Client::builder()
-        .resolve(BASE, h.addr)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap();
-    let r = client.get(h.url(BASE, "/")).send().await.unwrap();
-    assert_eq!(r.status().as_u16(), 302);
-    assert_eq!(r.headers()["location"], "/console");
 
     // A home project answers on the short path with a home key only.
     let op = h.state.store.operator();

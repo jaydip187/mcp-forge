@@ -267,9 +267,9 @@ async fn portal_end_to_end() {
         .to_str()
         .unwrap()
         .contains("frame-ancestors 'none'"));
-    let r = get(BASE.into(), "/console").await;
+    let r = get(BASE.into(), "/").await;
     assert_eq!(r.status(), 200);
     assert!(r.headers().contains_key("content-security-policy"));
+    assert!(r.text().await.unwrap().contains("content=\"operator\""));
     assert_eq!(get(format!("{t}.{BASE}"), "/console").await.status(), 404);
-    assert_eq!(get(BASE.into(), "/").await.status(), 404);
 }

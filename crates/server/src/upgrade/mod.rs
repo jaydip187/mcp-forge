@@ -518,7 +518,7 @@ async fn hosted_steps<F: Fn(StepState)>(
         disabled_tools: copied.disabled_tools,
         reconnect_apps: plan.reconnect_apps.clone(),
         portal_url: format!("{origin}/t/{}/", input.tenant_slug),
-        console_url: format!("{origin}/console"),
+        console_url: format!("{origin}/"),
     })
 }
 
