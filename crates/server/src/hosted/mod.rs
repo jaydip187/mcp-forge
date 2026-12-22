@@ -29,6 +29,7 @@ pub mod startup;
 pub mod state_file;
 pub mod telemetry;
 pub mod templates;
+mod tokens_api;
 mod ui;
 mod usage_api;
 pub mod webhooks;

@@ -506,6 +506,73 @@ impl OperatorStore {
         Ok((tok, secret))
     }
 
+    /// Every operator token, by name (never the token itself).
+    pub async fn list_operator_tokens(&self) -> Result<Vec<OperatorToken>, StoreError> {
+        sqlx::query_as::<_, TokenRow>(&format!(
+            "SELECT {TOKEN_COLUMNS} FROM operator_tokens ORDER BY name"
+        ))
+        .fetch_all(self.pool())
+        .await?
+        .into_iter()
+        .map(OperatorToken::try_from)
+        .collect()
+    }
+
+    pub async fn get_operator_token(&self, id: Uuid) -> Result<OperatorToken, StoreError> {
+        sqlx::query_as::<_, TokenRow>(&format!(
+            "SELECT {TOKEN_COLUMNS} FROM operator_tokens WHERE id = $1"
+        ))
+        .bind(id.to_string())
+        .fetch_optional(self.pool())
+        .await?
+        .ok_or(StoreError::NotFound("token"))?
+        .try_into()
+    }
+
+    /// Gives the token a new secret (returned, shown once) and expiry; the
+    /// old secret stops working. `expected_scopes` are the ones the caller
+    /// was checked against: a token that changed meanwhile is a conflict.
+    pub async fn regenerate_operator_token(
+        &self,
+        id: Uuid,
+        expected_scopes: &[String],
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<(OperatorToken, String), StoreError> {
+        let secret = random_secret(OPERATOR_TOKEN_PREFIX);
+        let row = sqlx::query_as::<_, TokenRow>(&format!(
+            "UPDATE operator_tokens SET token_hash = $3, prefix = $4, expires_at = $5, \
+             last_used_at = NULL WHERE id = $1 AND scopes = $2 RETURNING {TOKEN_COLUMNS}"
+        ))
+        .bind(id.to_string())
+        .bind(to_json(&expected_scopes))
+        .bind(key_hash(&secret))
+        .bind(secret.chars().take(SHOWN_CHARS).collect::<String>())
+        .bind(expires_at)
+        .fetch_optional(self.pool())
+        .await?;
+        match row {
+            Some(r) => Ok((r.try_into()?, secret)),
+            None => {
+                self.get_operator_token(id).await?;
+                Err(StoreError::Conflict(
+                    "this token changed meanwhile; try again".into(),
+                ))
+            }
+        }
+    }
+
+    /// Deletes the token: it stops working at once.
+    pub async fn delete_operator_token(&self, id: Uuid) -> Result<(), StoreError> {
+        let r = sqlx::query("DELETE FROM operator_tokens WHERE id = $1")
+            .bind(id.to_string())
+            .execute(self.pool())
+            .await?;
+        if r.rows_affected() == 0 {
+            return Err(StoreError::NotFound("token"));
+        }
+        Ok(())
+    }
+
     /// The unexpired token `secret` is, if any. Records the use.
     pub async fn find_operator_token(
         &self,

@@ -29,7 +29,6 @@ pub fn router() -> Router<HostedState> {
     Router::new()
         .route("/openapi.json", get(openapi))
         .route("/whoami", get(whoami))
-        .route("/tokens", post(create_token))
         .route("/tenants", post(create_tenant).get(list_tenants))
         .route(
             "/tenants/{tenant}",
@@ -75,6 +74,7 @@ pub fn router() -> Router<HostedState> {
         )
         .route("/tenants/{tenant}/mcp-endpoints", get(mcp_endpoints))
         .route("/tenants/{tenant}/calls", get(list_calls))
+        .merge(super::tokens_api::router())
         .merge(super::templates::api::router())
         .merge(super::my_projects::router())
         .merge(super::managed_projects::router())
@@ -374,41 +374,6 @@ async fn whoami(op: Operator, State(s): State<HostedState>) -> Json<Value> {
 
 async fn openapi(_op: Operator) -> Response {
     ([("content-type", "application/json")], OPENAPI).into_response()
-}
-
-#[derive(Deserialize)]
-struct TokenBody {
-    name: String,
-    scopes: Vec<String>,
-    #[serde(default)]
-    expires_at: Option<DateTime<Utc>>,
-}
-
-async fn create_token(
-    op: Operator,
-    State(s): State<HostedState>,
-    Json(b): Json<TokenBody>,
-) -> OpResult<(StatusCode, Json<Value>)> {
-    op.need("tokens:write")?;
-    // A token can't grant scopes its creator lacks.
-    for sc in &b.scopes {
-        if let Some(scope) = OPERATOR_SCOPES.iter().find(|x| *x == sc) {
-            op.need(scope)?;
-        }
-    }
-    let scopes: Vec<&str> = b.scopes.iter().map(String::as_str).collect();
-    let (t, token) = s
-        .store
-        .operator()
-        .create_operator_token(&b.name, &scopes, b.expires_at)
-        .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "id": t.id, "name": t.name, "scopes": t.scopes,
-            "expires_at": t.expires_at, "token": token,
-        })),
-    ))
 }
 
 #[derive(Deserialize)]
