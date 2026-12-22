@@ -715,91 +715,24 @@ async fn calls_are_scoped_to_the_tenant() {
 }
 
 #[tokio::test]
-async fn openapi_document_lists_every_route() {
+async fn openapi_document_names_this_install_and_needs_sign_in() {
     let Some(h) = Harness::start().await else {
         return;
     };
+    // What it lists is checked in openapi_complete.rs.
     let doc = h.ok(Method::GET, "/openapi.json", Value::Null).await;
-    let paths = doc["paths"].as_object().unwrap();
-    for (method, path) in [
-        ("post", "/operator/v1/tokens"),
-        ("get", "/operator/v1/whoami"),
-        ("post", "/operator/v1/tenants"),
-        ("get", "/operator/v1/tenants"),
-        ("get", "/operator/v1/tenants/{tenant}"),
-        ("patch", "/operator/v1/tenants/{tenant}"),
-        ("delete", "/operator/v1/tenants/{tenant}"),
-        ("post", "/operator/v1/tenants/{tenant}/suspend"),
-        ("post", "/operator/v1/tenants/{tenant}/resume"),
-        ("put", "/operator/v1/tenants/{tenant}/secrets/{name}"),
-        ("get", "/operator/v1/tenants/{tenant}/secrets"),
-        (
-            "post",
-            "/operator/v1/tenants/{tenant}/projects/{project}/keys",
-        ),
-        ("delete", "/operator/v1/tenants/{tenant}/keys/{id}"),
-        (
-            "get",
-            "/operator/v1/tenants/{tenant}/projects/{project}/keys",
-        ),
-        ("get", "/operator/v1/tenants/{tenant}/users"),
-        ("get", "/operator/v1/tenants/{tenant}/mcp-endpoints"),
-        ("get", "/operator/v1/tenants/{tenant}/calls"),
-        ("post", "/operator/v1/tenants/{tenant}/projects"),
-        (
-            "patch",
-            "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}",
-        ),
-        ("post", "/operator/v1/templates"),
-        ("get", "/operator/v1/templates/{template}/rollout"),
-        ("get", "/operator/v1/tenants/{tenant}/members"),
-        ("post", "/operator/v1/tenants/{tenant}/members"),
-        ("patch", "/operator/v1/tenants/{tenant}/members/{id}"),
-        ("delete", "/operator/v1/tenants/{tenant}/members/{id}"),
-        (
-            "post",
-            "/operator/v1/tenants/{tenant}/members/{id}/reset-link",
-        ),
-        ("get", "/operator/v1/tenants/{tenant}/grants"),
-        ("delete", "/operator/v1/tenants/{tenant}/grants/{id}"),
-        ("post", "/operator/v1/tenants/{tenant}/embed-sessions"),
-        ("get", "/operator/v1/audit"),
-        ("get", "/operator/v1/tenants/{tenant}/projects"),
-        ("delete", "/operator/v1/tenants/{tenant}/secrets/{name}"),
-        ("get", "/operator/v1/templates"),
-        ("get", "/operator/v1/templates/{template}"),
-        ("post", "/operator/v1/templates/{template}/versions"),
-        ("get", "/operator/v1/templates/{template}/versions"),
-        (
-            "get",
-            "/operator/v1/templates/{template}/versions/{version}",
-        ),
-        (
-            "delete",
-            "/operator/v1/templates/{template}/versions/{version}",
-        ),
-        (
-            "post",
-            "/operator/v1/templates/{template}/versions/{version}/publish",
-        ),
-        (
-            "post",
-            "/operator/v1/tenants/{tenant}/projects/{project}/update",
-        ),
-        (
-            "patch",
-            "/operator/v1/tenants/{tenant}/projects/{project}/instance",
-        ),
-        (
-            "get",
-            "/operator/v1/tenants/{tenant}/projects/{project}/updates",
-        ),
-    ] {
-        assert!(
-            paths.get(path).and_then(|p| p.get(method)).is_some(),
-            "{method} {path}"
-        );
-    }
+    assert_eq!(
+        doc["servers"],
+        json!([{ "url": format!("https://{BASE}") }])
+    );
+    assert!(doc["paths"]["/operator/v1/whoami"]["get"].is_object());
+    let r = h
+        .http(BASE)
+        .get(h.url(BASE, "/operator/v1/openapi.json"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
 }
 
 fn bundle(upstream: &str, with_sqlite: bool) -> String {

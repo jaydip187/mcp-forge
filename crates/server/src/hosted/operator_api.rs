@@ -372,8 +372,14 @@ async fn whoami(op: Operator, State(s): State<HostedState>) -> Json<Value> {
     op.identity(&s)
 }
 
-async fn openapi(_op: Operator) -> Response {
-    ([("content-type", "application/json")], OPENAPI).into_response()
+/// The API's description, with this install's address filled in.
+async fn openapi(_op: Operator, State(s): State<HostedState>) -> OpResult<Json<Value>> {
+    let mut doc: Value =
+        serde_json::from_str(OPENAPI).map_err(|e| OpError::Internal(e.to_string()))?;
+    doc["servers"] = json!([{
+        "url": format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain)
+    }]);
+    Ok(Json(doc))
 }
 
 #[derive(Deserialize)]
