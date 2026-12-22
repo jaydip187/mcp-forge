@@ -219,6 +219,7 @@ fn st(key: &str, input: ToolInput, auth: Option<&str>, overridable: &[&str]) -> 
             .map(|s| (*s).to_owned())
             .collect::<BTreeSet<_>>(),
         needs_setup: false,
+        secret: None,
     }
 }
 

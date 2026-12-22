@@ -229,6 +229,7 @@ async fn only_confirmed_revision_publishes() {
                     connection: None,
                     overridable: ["description".to_string()].into_iter().collect(),
                     needs_setup: false,
+                    secret: None,
                 }],
                 resources: &[],
                 prompts: &[],

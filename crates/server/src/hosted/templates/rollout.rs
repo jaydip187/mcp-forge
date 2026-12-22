@@ -64,6 +64,9 @@ pub(crate) async fn sync_instance(
         .into_iter()
         .map(|x| x.name)
         .collect();
+    // The policy check turns off tools whose secret is missing; the sync
+    // needs what the template says.
+    let defaults: Vec<bool> = bundle.tools.iter().map(|t| t.input.enabled).collect();
     let policy = check_bundle(
         &mut bundle.auth_configs,
         &mut bundle.db_connections,
@@ -73,16 +76,36 @@ pub(crate) async fn sync_instance(
     )
     .map_err(OpError::Policy)?;
     crate::bundle::check_sql_tools(&ts, project_id, &bundle).await?;
+    let secret_of = |bt: &forge_store::BundleTool| {
+        let auth = bundle
+            .auth_configs
+            .iter()
+            .find(|a| Some(&a.name) == bt.auth.as_ref())
+            .map(|a| &a.secret_ref);
+        let conn = || {
+            bundle
+                .db_connections
+                .iter()
+                .find(|c| Some(&c.name) == bt.connection.as_ref())
+                .map(|c| &c.dsn_ref)
+        };
+        auth.or_else(conn).map(|r| r.name().to_owned())
+    };
     let tools: Vec<SyncTool> = bundle
         .tools
         .iter()
-        .map(|bt| {
+        .zip(defaults)
+        .map(|(bt, enabled)| {
             let key = bt.key.clone().unwrap_or_else(|| bt.input.name.clone());
             SyncTool {
                 overridable: tool_overridable(&doc, &key, &bt.input.kind),
                 needs_setup: policy.needs_setup.contains(&bt.input.name),
+                secret: secret_of(bt),
                 key,
-                input: bt.input.clone(),
+                input: forge_core::ToolInput {
+                    enabled,
+                    ..bt.input.clone()
+                },
                 auth: bt.auth.clone(),
                 connection: bt.connection.clone(),
             }

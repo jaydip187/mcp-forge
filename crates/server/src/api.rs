@@ -318,8 +318,28 @@ async fn create_project(
     ))
 }
 
-async fn get_project(ws: Workspace, ApiPath(id): ApiPath<Uuid>) -> ApiResult<Json<Project>> {
-    Ok(Json(ws.store.get_project(id).await?))
+/// What a hosted project linked to a shared one inherits; set by the hosted
+/// builder API on project reads.
+#[derive(Clone)]
+pub(crate) struct Linked(pub Value);
+
+#[derive(serde::Serialize)]
+struct ProjectView {
+    #[serde(flatten)]
+    project: Project,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    managed: Option<Value>,
+}
+
+async fn get_project(
+    ws: Workspace,
+    linked: Option<Extension<Linked>>,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<ProjectView>> {
+    Ok(Json(ProjectView {
+        project: ws.store.get_project(id).await?,
+        managed: linked.map(|Extension(Linked(v))| v),
+    }))
 }
 
 async fn update_project(

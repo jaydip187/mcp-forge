@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{FromRequestParts, MatchedPath, RawPathParams, Request, State};
+use axum::extract::{FromRequest, FromRequestParts, MatchedPath, RawPathParams, Request, State};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
@@ -20,10 +20,12 @@ use axum::{Extension, Json, Router};
 use forge_core::{SecretResolver, TenantStatus};
 use forge_exec_http::egress::EgressPolicy;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
+use super::managed_projects;
 use super::operator_api::{tenant, OpError, Operator};
 use super::{error, HostedState};
-use crate::api::ApiError;
+use crate::api::{ApiError, ApiJson};
 use crate::workspace::{Actor, Mode, Workspace};
 
 /// The scope that lets a token change a tenant's projects.
@@ -118,6 +120,31 @@ async fn guard(State(s): State<HostedState>, req: Request, next: Next) -> Respon
             "this workspace is suspended or being deleted; its projects can't be changed",
         );
     }
+    let linked = match linked_project(&s, &t, &mut parts).await {
+        Ok(found) => found,
+        Err(e) => return e.into_response(),
+    };
+    if let Some((project, source, route)) = linked {
+        let ts = s.store.tenant(t.id);
+        if let Err(e) = managed_projects::check_edit(&parts.method, &route) {
+            return e.into_response();
+        }
+        if !reading && managed_projects::is_reset(&route) {
+            if let Err(e) = managed_projects::need_override(&op) {
+                return e.into_response();
+            }
+            return match reset_linked(&s, &ts, project, Request::from_parts(parts, body)).await {
+                Ok(tool) => Json(tool).into_response(),
+                Err(r) => r,
+            };
+        }
+        if reading && route.ends_with("/projects/{project_id}") {
+            match managed_projects::metadata(&s, &ts, project, source).await {
+                Ok(v) => parts.extensions.insert(crate::api::Linked(v)),
+                Err(e) => return e.into_response(),
+            };
+        }
+    }
     let can_write =
         t.status == TenantStatus::Active && op.scope_list().iter().any(|sc| sc == WRITE_SCOPE);
     parts.extensions.insert(crate::api::UnderTenantParam);
@@ -130,6 +157,46 @@ async fn guard(State(s): State<HostedState>, req: Request, next: Next) -> Respon
         can_write,
     });
     next.run(Request::from_parts(parts, body)).await
+}
+
+/// The linked project a request names: its id, its source's and the route.
+async fn linked_project(
+    s: &HostedState,
+    t: &forge_core::Tenant,
+    parts: &mut Parts,
+) -> Result<Option<(Uuid, Uuid, String)>, OpError> {
+    let Some(route) = parts.extensions.get::<MatchedPath>().cloned() else {
+        return Ok(None);
+    };
+    let Some(project) = path_uuid(s, parts, "project_id").await else {
+        return Ok(None);
+    };
+    let source = s.store.tenant(t.id).managed_source(project).await?;
+    Ok(source.map(|source| (project, source, route.as_str().to_owned())))
+}
+
+async fn path_uuid(s: &HostedState, parts: &mut Parts, name: &str) -> Option<Uuid> {
+    let params = RawPathParams::from_request_parts(parts, s).await.ok()?;
+    let found = params.iter().find(|(k, _)| *k == name)?.1.parse().ok();
+    found
+}
+
+async fn reset_linked(
+    s: &HostedState,
+    ts: &forge_store::TenantStore,
+    project: Uuid,
+    req: Request,
+) -> Result<forge_core::ToolDef, Response> {
+    let (mut parts, body) = req.into_parts();
+    let tool = path_uuid(s, &mut parts, "tool_id")
+        .await
+        .ok_or_else(|| OpError::BadRequest("the tool id isn't valid".into()).into_response())?;
+    let ApiJson(body) = ApiJson::from_request(Request::from_parts(parts, body), s)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    managed_projects::reset(s, ts, project, tool, body)
+        .await
+        .map_err(IntoResponse::into_response)
 }
 
 impl FromRequestParts<HostedState> for Workspace {

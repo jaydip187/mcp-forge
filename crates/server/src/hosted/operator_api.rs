@@ -92,6 +92,8 @@ pub enum OpError {
     SignIn,
     CrossOrigin,
     Forbidden(&'static str),
+    /// The source project owns this part of a linked project.
+    Linked,
     BadRequest(String),
     /// The bundle breaks the tenant's policy.
     Policy(Vec<forge_hosted::policy::PolicyError>),
@@ -114,10 +116,21 @@ impl OpError {
             Self::Store(StoreError::NotFound(what)) => {
                 json!({ "error": format!("{what} not found") })
             }
+            Self::Store(e @ StoreError::Overrides(lost)) => {
+                json!({ "error": e.to_string(), "overrides": overrides_json(lost) })
+            }
             _ => json!({ "error": "internal error; see server logs" }),
         }
     }
 }
+
+fn overrides_json(lost: &[(String, String)]) -> Value {
+    lost.iter()
+        .map(|(key, field)| json!({ "tool_key": key, "field": field }))
+        .collect()
+}
+
+const LINKED: &str = "this project is linked to a shared project; change it in the source project and publish, or override what the tool allows";
 
 /// The failure as plain text, internals included (for the upgrade's log,
 /// which only the self-hosted admin sees).
@@ -127,6 +140,7 @@ pub(crate) fn op_error_text(e: &OpError) -> String {
         OpError::SignIn => "sign in required".into(),
         OpError::CrossOrigin => "invalid dashboard request".into(),
         OpError::Forbidden(m) => (*m).into(),
+        OpError::Linked => LINKED.into(),
         OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
         OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
         OpError::Store(e) => e.to_string(),
@@ -168,6 +182,7 @@ impl IntoResponse for OpError {
                 "forbidden",
                 format!("missing the `{scope}` scope"),
             ),
+            Self::Linked => error(StatusCode::FORBIDDEN, "linked_project", LINKED),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
             Self::Policy(errs) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -185,6 +200,16 @@ impl IntoResponse for OpError {
                 format!("{what} not found"),
             ),
             Self::Store(StoreError::Conflict(m)) => error(StatusCode::CONFLICT, "conflict", m),
+            Self::Store(ref e @ StoreError::Overrides(ref lost)) => (
+                StatusCode::CONFLICT,
+                Json(json!({ "error": {
+                    "code": "override_conflict",
+                    "message": e.to_string(),
+                    "type": "https://mcp-forge.dev/errors/override_conflict",
+                    "overrides": overrides_json(lost),
+                } })),
+            )
+                .into_response(),
             Self::Store(StoreError::Validation(errs)) => {
                 let mut r = error(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -776,6 +801,7 @@ pub(crate) async fn put_secret_core(
         .put(tenant, name, value, Some(by))
         .await
         .map_err(OpError::Internal)?;
+    super::managed_projects::recheck_secrets(s, tenant).await;
     // Tools using it must pick up the new value.
     for p in s.store.tenant(tenant).list_projects().await? {
         s.changes.notify(p.id);
@@ -846,6 +872,7 @@ pub(crate) async fn restore_secret_core(
                 "secret {name} has no previous version to restore"
             )))
         })?;
+    super::managed_projects::recheck_secrets(s, tenant).await;
     for p in s.store.tenant(tenant).list_projects().await? {
         s.changes.notify(p.id);
     }
@@ -875,6 +902,7 @@ pub(crate) async fn delete_secret_core(
     if !ts.delete_secret(name).await? {
         return Err(StoreError::NotFound("secret").into());
     }
+    super::managed_projects::recheck_secrets(s, tenant).await;
     for p in ts.list_projects().await? {
         s.changes.notify(p.id);
     }
@@ -1302,6 +1330,11 @@ pub(crate) async fn import_bundle(
     self_service: bool,
 ) -> OpResult<(StatusCode, Value)> {
     let ts = s.store.tenant(t.id);
+    match ts.get_project_by_slug(slug).await {
+        Ok(p) if ts.managed_source(p.id).await?.is_some() => return Err(OpError::Linked),
+        Ok(_) | Err(StoreError::NotFound(_)) => {}
+        Err(e) => return Err(e.into()),
+    }
     let mut bundle = crate::bundle::parse_bundle(bundle_text)?;
     shape_check(&bundle)?;
     if self_service {
@@ -1410,17 +1443,30 @@ async fn import_project(
 
 /// Changes a tool's `enabled`, `description`, `tags`, `response_shape` or
 /// `require_approval`. On a tool from a template, only the fields its
-/// template lets the instance change.
+/// template lets the instance change. A linked project's overrides need
+/// `tenants:read` and `projects:write` instead of `tenants:write`.
 async fn patch_tool(
     op: Operator,
     State(s): State<HostedState>,
     Path((t, project, tool)): Path<(String, String, String)>,
     Json(b): Json<Value>,
 ) -> OpResult<Json<Value>> {
-    op.need("tenants:write")?;
+    // Neither scope: refused before saying whether the project exists.
+    op.need("tenants:write")
+        .or_else(|e| op.need("projects:write").map_err(|_| e))?;
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
-    let p = ts.get_project_by_slug(&project).await?;
+    let found = ts.get_project_by_slug(&project).await;
+    let linked = match &found {
+        Ok(p) => ts.managed_source(p.id).await?.is_some(),
+        Err(_) => false,
+    };
+    if linked {
+        super::managed_projects::need_override(&op)?;
+    } else {
+        op.need("tenants:write")?;
+    }
+    let p = found?;
     Ok(Json(
         patch_tool_core(&s, &ts, &p, &tool, &b, &op.creator()).await?,
     ))
@@ -1440,13 +1486,40 @@ pub(crate) async fn patch_tool_core(
     let Some(fields) = b.as_object() else {
         return Err(OpError::BadRequest("send a JSON object".into()));
     };
-    let allowed = match def.source.template_key() {
-        Some((_, key)) => {
-            Some(super::templates::api::overridable(s, ts, p.id, key, &def.kind).await?)
-        }
-        None => None,
+    let def = if ts.managed_source(p.id).await?.is_some() {
+        super::managed_projects::override_tool(s, ts, p.id, &def, |input, allowed| {
+            patch_input(input, fields, Some(allowed))
+        })
+        .await?
+    } else {
+        let allowed = match def.source.template_key() {
+            Some((_, key)) => {
+                Some(super::templates::api::overridable(s, ts, p.id, key, &def.kind).await?)
+            }
+            None => None,
+        };
+        let mut input = def.input();
+        patch_input(&mut input, fields, allowed.as_ref())?;
+        ts.update_tool(p.id, def.id, &input).await?
     };
-    let mut input = def.input();
+    s.changes.notify(p.id);
+    tracing::info!(project = %p.slug, tool = %def.name, enabled = def.enabled, by = %by, "tool changed");
+    Ok(json!({
+        "name": def.name,
+        "enabled": def.enabled,
+        "description": def.description,
+        "tags": def.tags,
+        "response_shape": def.response_shape,
+        "require_approval": def.require_approval,
+    }))
+}
+
+/// Applies a tool patch to `input`; `allowed` limits a template tool.
+fn patch_input(
+    input: &mut forge_core::ToolInput,
+    fields: &serde_json::Map<String, Value>,
+    allowed: Option<&std::collections::BTreeSet<String>>,
+) -> Result<(), ValidationErrors> {
     let mut errs = ValidationErrors::default();
     for (k, v) in fields {
         const KNOWN: [&str; 5] = [
@@ -1460,7 +1533,7 @@ pub(crate) async fn patch_tool_core(
             errs.push(k, "can't be changed here");
             continue;
         }
-        if allowed.as_ref().is_some_and(|a| !a.contains(k)) {
+        if allowed.is_some_and(|a| !a.contains(k)) {
             errs.push(k, format!("{k} is set by the template"));
             continue;
         }
@@ -1480,16 +1553,5 @@ pub(crate) async fn patch_tool_core(
             },
         }
     }
-    errs.into_result()?;
-    let def = ts.update_tool(p.id, def.id, &input).await?;
-    s.changes.notify(p.id);
-    tracing::info!(project = %p.slug, tool = %def.name, enabled = def.enabled, by = %by, "tool changed");
-    Ok(json!({
-        "name": def.name,
-        "enabled": def.enabled,
-        "description": def.description,
-        "tags": def.tags,
-        "response_shape": def.response_shape,
-        "require_approval": def.require_approval,
-    }))
+    errs.into_result()
 }

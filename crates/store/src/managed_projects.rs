@@ -1,10 +1,12 @@
 //! Published home projects. A source's project row serializes releases,
 //! deletion and assignment, including before its first template exists.
 
+use std::collections::HashMap;
+
 use forge_core::{
     AuthConfig, DbConnection, PromptDef, ResourceDef, TemplateVersion, TenantId, ToolDef,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -37,6 +39,124 @@ impl TenantStore {
         tx.commit().await?;
         id.as_deref().map(parse_id).transpose()
     }
+
+    /// Tool id → the `enabled` it goes back to once its secret is set, for
+    /// the tools of a linked project a missing secret holds off.
+    pub async fn setup_preferences(
+        &self,
+        project: Uuid,
+    ) -> Result<HashMap<Uuid, bool>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let found = setup_preferences(&mut tx, &project.to_string()).await?;
+        tx.commit().await?;
+        Ok(found)
+    }
+
+    /// Changes one tool of a linked project that is still on `version`.
+    /// `edit` sees the tenant's choice of `enabled`; while a secret is
+    /// missing that choice is saved and the tool stays off.
+    pub async fn edit_linked_tool(
+        &self,
+        project: Uuid,
+        id: Uuid,
+        version: i32,
+        edit: impl FnOnce(&mut ToolDef) -> Result<(), StoreError>,
+    ) -> Result<ToolDef, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let current: Option<i32> = sqlx::query_scalar(
+            "SELECT version FROM template_instances \
+             WHERE project_id = $1 AND managed_source_id IS NOT NULL FOR UPDATE",
+        )
+        .bind(project.to_string())
+        .fetch_optional(&mut *tx)
+        .await?;
+        match current {
+            None => return Err(StoreError::NotFound("linked project")),
+            Some(v) if v != version => {
+                return Err(StoreError::Conflict(crate::STALE_INSTANCE.into()))
+            }
+            Some(_) => {}
+        }
+        let mut tool: ToolDef = sqlx::query_as::<_, tools::ToolRow>(&format!(
+            "SELECT {} FROM tools WHERE project_id = $1 AND id = $2",
+            tools::COLUMNS
+        ))
+        .bind(project.to_string())
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound("tool"))?
+        .try_into()?;
+        let held = setup_preferences(&mut tx, &project.to_string())
+            .await?
+            .get(&id)
+            .copied();
+        tool.enabled = held.unwrap_or(tool.enabled);
+        edit(&mut tool)?;
+        tool.input().validate()?;
+        if held.is_some() {
+            set_setup_preference(&mut tx, id, Some(tool.enabled)).await?;
+            tool.enabled = false;
+        }
+        tool.updated_at = now();
+        write_tool!(&mut *tx, &tool);
+        tx.commit().await?;
+        Ok(tool)
+    }
+
+    /// Turns off the tools of a linked project whose secret isn't set,
+    /// keeping the tenant's choice. Never turns one on.
+    pub async fn hold_tools_without_secret(&self, project: Uuid) -> Result<(), StoreError> {
+        let mut tx = self.pg_tx().await?;
+        sqlx::query("SELECT 1 FROM template_instances WHERE project_id = $1 FOR UPDATE")
+            .bind(project.to_string())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE tools SET setup_enabled = enabled, enabled = false, updated_at = $2 \
+             WHERE project_id = $1 AND setup_enabled IS NULL AND EXISTS ( \
+               SELECT 1 FROM ( \
+                 SELECT secret_ref AS ref FROM auth_configs WHERE id = tools.auth_ref \
+                 UNION ALL SELECT dsn_ref FROM db_connections WHERE id = tools.connection_ref \
+               ) used WHERE used.ref LIKE 'sealed:%' AND NOT EXISTS ( \
+                 SELECT 1 FROM tenant_secrets s \
+                 WHERE s.status = 'active' AND used.ref = 'sealed:' || s.name))",
+        )
+        .bind(project.to_string())
+        .bind(now())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+pub(crate) async fn setup_preferences(
+    conn: &mut PgConnection,
+    project: &str,
+) -> Result<HashMap<Uuid, bool>, StoreError> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT id, setup_enabled FROM tools WHERE project_id = $1 AND setup_enabled IS NOT NULL",
+    )
+    .bind(project)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|(id, on)| Ok((parse_id(&id)?, on)))
+        .collect()
+}
+
+pub(crate) async fn set_setup_preference(
+    conn: &mut PgConnection,
+    tool: Uuid,
+    enabled: Option<bool>,
+) -> Result<(), StoreError> {
+    sqlx::query("UPDATE tools SET setup_enabled = $1 WHERE id = $2")
+        .bind(enabled)
+        .bind(tool.to_string())
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 impl OperatorStore {

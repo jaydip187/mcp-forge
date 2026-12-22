@@ -29,6 +29,9 @@ pub struct SyncTool {
     pub overridable: BTreeSet<String>,
     /// A secret it needs isn't set: the tool is kept disabled.
     pub needs_setup: bool,
+    /// The sealed secret it uses, if any. Linked projects check it again
+    /// inside the sync, so a secret removed meanwhile can't enable a tool.
+    pub secret: Option<String>,
 }
 
 /// A rendered template version to apply to an instance.
@@ -129,13 +132,14 @@ impl TenantStore {
 
         let pid = project_id.to_string();
         let mut tx = self.pg_tx().await?;
-        let locked: Option<(i32, String)> = sqlx::query_as(
-            "SELECT version, variables FROM template_instances WHERE project_id = $1 FOR UPDATE",
+        let locked: Option<(i32, String, bool)> = sqlx::query_as(
+            "SELECT version, variables, managed_source_id IS NOT NULL \
+             FROM template_instances WHERE project_id = $1 FOR UPDATE",
         )
         .bind(&pid)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((locked_version, locked_vars)) = locked else {
+        let Some((locked_version, locked_vars, managed)) = locked else {
             return Err(StoreError::NotFound("template instance"));
         };
         if let Some((version, vars)) = s.expect {
@@ -145,6 +149,28 @@ impl TenantStore {
                 return Err(StoreError::Conflict(STALE_INSTANCE.into()));
             }
         }
+
+        // Linked projects keep the tenant's choice of `enabled` apart while
+        // a missing secret holds a tool off.
+        let (preferences, secrets) = if managed {
+            (
+                crate::managed_projects::setup_preferences(&mut tx, &pid).await?,
+                sqlx::query_scalar("SELECT name FROM tenant_secrets WHERE status = 'active'")
+                    .fetch_all(&mut *tx)
+                    .await?
+                    .into_iter()
+                    .collect::<BTreeSet<String>>(),
+            )
+        } else {
+            Default::default()
+        };
+        let needs_setup = |st: &SyncTool| {
+            if managed {
+                st.secret.as_ref().is_some_and(|n| !secrets.contains(n))
+            } else {
+                st.needs_setup
+            }
+        };
 
         let mut report = SyncReport::default();
         let ts = now();
@@ -304,6 +330,24 @@ impl TenantStore {
             }
         }
 
+        if managed {
+            // A linked project never loses a local edit silently.
+            let lost: Vec<(String, String)> = s
+                .tools
+                .iter()
+                .filter_map(|st| Some((st, by_key.get(&st.key)?)))
+                .flat_map(|(st, cur)| {
+                    cur.overrides
+                        .fields
+                        .difference(&st.overridable)
+                        .map(|f| (st.key.clone(), f.clone()))
+                })
+                .collect();
+            if !lost.is_empty() {
+                return Err(StoreError::Overrides(lost));
+            }
+        }
+
         // Removed keys first, so their names are free for the rest.
         let mut removed: Vec<&ToolDef> = by_key
             .iter()
@@ -346,13 +390,17 @@ impl TenantStore {
                 .intersection(&st.overridable)
                 .cloned()
                 .collect();
-            if st.needs_setup {
+            let setup = needs_setup(st);
+            if setup && !managed {
                 // Off until its secret is set; then the template's value
                 // applies, not the value this forced.
                 kept.remove("enabled");
             }
+            let preference = preferences.get(&cur.id).copied();
+            let mut local = cur.input();
+            local.enabled = preference.unwrap_or(local.enabled);
             let mut merged = merge_overrides(
-                &cur.input(),
+                &local,
                 &Overrides {
                     fields: kept.clone(),
                 },
@@ -363,7 +411,11 @@ impl TenantStore {
                     .overrides_dropped
                     .push((merged.name.clone(), f.clone()));
             }
-            if st.needs_setup {
+            let held = (managed && setup).then_some(merged.enabled);
+            if held != preference {
+                crate::managed_projects::set_setup_preference(&mut tx, cur.id, held).await?;
+            }
+            if setup {
                 merged.enabled = false;
                 report.needs_setup.push(merged.name.clone());
             }
@@ -383,12 +435,17 @@ impl TenantStore {
             report.tools_updated.push(t.name.clone());
         }
         for (st, mut input) in fresh {
-            if st.needs_setup {
+            let setup = needs_setup(st);
+            let default = input.enabled;
+            if setup {
                 input.enabled = false;
                 report.needs_setup.push(input.name.clone());
             }
             let t = new_tool_def(project_id, &input, source(&st.key));
             insert_tool!(&mut *tx, &t);
+            if managed && setup {
+                crate::managed_projects::set_setup_preference(&mut tx, t.id, Some(default)).await?;
+            }
             report.tools_created.push(t.name.clone());
         }
 

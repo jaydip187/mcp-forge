@@ -244,6 +244,10 @@ pub enum StoreError {
     NotFound(&'static str),
     #[error("{0}")]
     Conflict(String),
+    /// `(tool key, field)`: local edits a release of a linked project no
+    /// longer allows.
+    #[error("{}", overrides_message(.0))]
+    Overrides(Vec<(String, String)>),
     #[error("invalid input: {0}")]
     Validation(#[from] ValidationErrors),
     #[error("stored data is corrupt: {0}")]
@@ -259,6 +263,17 @@ pub enum StoreError {
     Migrate(#[from] sqlx::migrate::MigrateError),
     #[error("{0} isn't available in hosted mode")]
     Unsupported(&'static str),
+}
+
+fn overrides_message(lost: &[(String, String)]) -> String {
+    let list: Vec<String> = lost
+        .iter()
+        .map(|(tool, field)| format!("`{field}` of tool `{tool}`"))
+        .collect();
+    format!(
+        "reset these local overrides, which the new version no longer allows, then retry: {}",
+        list.join(", ")
+    )
 }
 
 /// Maps a unique-constraint violation to `Conflict(msg)`; other errors pass through.
