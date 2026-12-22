@@ -2344,7 +2344,7 @@
       "post": {
         "operationId": "create-webhook",
         "summary": "Add a webhook",
-        "description": "Sends events to your address as signed POST requests. Events are `tenant.suspended`, `tenant.resumed`, `template.rollout_completed` and `usage.hourly` (totals for billing), or `*` for all. The answer holds the signing secret once.",
+        "description": "Sends events to your address as signed POST requests. Events are `tenant.suspended`, `tenant.resumed`, `template.rollout_completed`, `usage.hourly` (totals for billing) and `approval.requested` (a call waits for a person and its client can’t ask; without the arguments), or `*` for all. The answer holds the signing secret once.",
         "tags": ["Webhooks"],
         "x-level": "install",
         "x-scope": "webhooks:write",

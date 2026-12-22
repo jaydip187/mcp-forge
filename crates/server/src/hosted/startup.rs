@@ -234,8 +234,10 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         )))
         .with_user_agent(&cfg.user_agent)
         .map_err(|e| anyhow::anyhow!("MCP_FORGE_USER_AGENT: {e}"))?;
-    exec.approvals =
-        forge_mcp::approvals::Approvals::shared(Arc::new(super::approvals::PgApprovals));
+    let cfg = Arc::new(cfg);
+    exec.approvals = forge_mcp::approvals::Approvals::shared(Arc::new(
+        super::approvals::PgApprovals::new(store.clone(), cfg.clone()),
+    ));
     Ok(HostedState {
         oidc,
         redis,
@@ -254,7 +256,7 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         changes,
         deks,
         secrets,
-        cfg: Arc::new(cfg),
+        cfg,
         shutdown,
         call_writer: Arc::new(std::sync::Mutex::new(Some(call_writer))),
         mcp: Arc::default(),

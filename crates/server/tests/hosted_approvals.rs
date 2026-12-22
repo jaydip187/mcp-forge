@@ -11,6 +11,7 @@ use forge_core::{ApprovalDecision, ProjectInput, ToolInput};
 use forge_store::{pg_test, CallFilter, NewPendingApproval, TenantStore, WaitingApproval};
 use hosted_common::browser::Browser;
 use hosted_common::{Hosted, BASE};
+use mcp_forge::hosted::approvals::PgApprovals;
 use mcp_forge::hosted::home::ensure_home;
 use reqwest::Method;
 use rmcp::model::{
@@ -28,6 +29,9 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const NAME: &str = env!("CARGO_CRATE_NAME");
+
+/// All tests share one My projects tenant: one test at a time uses it.
+static HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A client that can't show prompts.
 #[derive(Clone)]
@@ -288,6 +292,43 @@ impl Fixture {
             .await
             .unwrap();
         self.h.state.changes.notify(self.project);
+    }
+
+    /// A webhook that gets `approval.requested`.
+    async fn hook(&self) -> String {
+        let v = self
+            .h
+            .ok(
+                Method::POST,
+                "/webhooks",
+                json!({ "url": "https://hooks.example.com/in", "events": ["approval.requested"] }),
+            )
+            .await;
+        v["id"].as_str().unwrap().into()
+    }
+
+    /// Events queued for `hook` about this tenant (other tests queue too).
+    async fn events(&self, hook: &str) -> Vec<Value> {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT body::text FROM webhook_outbox WHERE endpoint_id = $1")
+                .bind(hook)
+                .fetch_all(pg_test::operator_pool(&self.h.state.store))
+                .await
+                .unwrap();
+        rows.iter()
+            .map(|b| serde_json::from_str::<Value>(b).unwrap())
+            .filter(|b| b["data"]["tenant"] == self.slug.as_str())
+            .collect()
+    }
+
+    async fn event(&self, hook: &str) -> Value {
+        for _ in 0..100 {
+            if let Some(e) = self.events(hook).await.pop() {
+                return e;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("no event was queued");
     }
 
     async fn hits(&self) -> usize {
@@ -828,6 +869,7 @@ async fn answer_is_audited_and_in_the_call_log() {
 
 #[tokio::test]
 async fn operator_only_reaches_home_tenant() {
+    let _home = HOME.lock().await;
     let Some(mut f) = Fixture::start().await else {
         return;
     };
@@ -893,4 +935,135 @@ async fn operator_only_reaches_home_tenant() {
     let (d, by) = home.poll_approval(mine.id, false).await.unwrap().unwrap();
     assert_eq!(d, ApprovalDecision::Denied);
     assert!(by.is_some());
+}
+
+#[tokio::test]
+async fn approval_event_has_no_arguments() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let hook = f.hook().await;
+    let call = f.call(Plain).await;
+    let w = f.waiting().await;
+    let e = f.event(&hook).await;
+    assert_eq!(e["type"], "approval.requested");
+    let d = &e["data"];
+    assert_eq!(d["approval_id"], json!(w.id));
+    assert_eq!(d["tenant_id"], json!(f.ts.tenant()));
+    assert_eq!(d["project"], "orders");
+    assert_eq!(d["project_id"], json!(f.project));
+    assert_eq!(d["tool"], "refund");
+    assert_eq!(d["asked_by"], json!(w.asked_by));
+    assert_eq!(d["client"], json!(w.client));
+    assert!(d["expires_at"].is_string());
+    let page = format!("https://{}.{BASE}/#/approvals", f.slug);
+    assert_eq!(d["url"], page.as_str());
+    assert!(d.get("arguments").is_none());
+    let all = e.to_string();
+    assert!(
+        !all.contains("hunter2") && !all.contains("password"),
+        "{all}"
+    );
+    assert!(f.decide(w.id, ApprovalDecision::Denied).await);
+    answer(call).await;
+    assert_eq!(f.events(&hook).await.len(), 1);
+}
+
+#[tokio::test]
+async fn no_event_while_the_client_is_asking() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let hook = f.hook().await;
+    let call = f.call(asking(Answer::Never)).await;
+    let w = f.waiting().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(f.events(&hook).await.is_empty());
+    assert!(f.decide(w.id, ApprovalDecision::Denied).await);
+    answer(call).await;
+    assert!(f.events(&hook).await.is_empty());
+
+    // A prompt that fails is announced, once.
+    let call = f.call(asking(Answer::Break)).await;
+    let w = f.waiting().await;
+    assert_eq!(f.event(&hook).await["data"]["approval_id"], json!(w.id));
+    assert!(f.decide(w.id, ApprovalDecision::Denied).await);
+    answer(call).await;
+    assert_eq!(f.events(&hook).await.len(), 1);
+}
+
+#[tokio::test]
+async fn event_failure_does_not_stop_the_call() {
+    let Some(mut f) = Fixture::start().await else {
+        return;
+    };
+    let hook = f.hook().await;
+    // Approvals queue events over connections that are closed.
+    let broken = forge_store::Store::open_pg(
+        &pg_test::url_for(NAME, "forge_app").unwrap(),
+        &pg_test::url_for(NAME, "forge_operator").unwrap(),
+    )
+    .await
+    .unwrap();
+    pg_test::operator_pool(&broken).close().await;
+    let mut state = f.h.state.clone();
+    let shared = PgApprovals::new(broken, state.cfg.clone());
+    state.exec.approvals = forge_mcp::approvals::Approvals::shared(Arc::new(shared));
+    f.h = f.h.restart_with(state).await;
+    let call = f.call(Plain).await;
+    let w = f.waiting().await;
+    assert!(f.decide(w.id, ApprovalDecision::Approved).await);
+    let (is_error, text) = answer(call).await;
+    assert!(!is_error, "{text}");
+    assert_eq!(f.hits().await, 1);
+    assert!(f.events(&hook).await.is_empty());
+}
+
+#[tokio::test]
+async fn my_projects_event_opens_the_dashboard() {
+    use forge_mcp::approvals::{PendingApproval, SharedApprovals};
+    let _home = HOME.lock().await;
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let hook = f.hook().await;
+    let mut state = f.h.state.clone();
+    let home = ensure_home(&mut state).await.unwrap();
+    let t = state.store.operator().tenant_by_slug(&home).await.unwrap();
+    let ts = state.store.tenant(t.id);
+    let input = ProjectInput {
+        name: "Announced".into(),
+        slug: None,
+    };
+    let now = chrono::Utc::now();
+    let call = PendingApproval {
+        id: Uuid::new_v4(),
+        project_id: ts.create_project(&input).await.unwrap().id,
+        tool_id: Uuid::new_v4(),
+        tool_name: "refund".into(),
+        client: None,
+        arguments: json!({}),
+        created_at: now,
+        expires_at: now + chrono::Duration::seconds(60),
+        asked_client: false,
+    };
+    let caller = forge_mcp::Caller {
+        origin: "mcp",
+        client: None,
+        approval: None,
+        key: None,
+        parent: None,
+        depth: 0,
+    };
+    // Made at startup, before the My projects tenant is known.
+    let shared = PgApprovals::new(f.h.state.store.clone(), f.h.state.cfg.clone());
+    shared.open(&ts, &call, &caller).await.unwrap();
+    ts.end_approval(call.id, ApprovalDecision::Cancelled, None)
+        .await
+        .unwrap();
+    let f = Fixture { slug: home, ..f };
+    assert_eq!(
+        f.event(&hook).await["data"]["url"],
+        format!("https://{BASE}/#/approvals").as_str()
+    );
 }

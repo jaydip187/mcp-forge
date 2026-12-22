@@ -2,7 +2,7 @@
 //! database. No web UI yet: MCP endpoints, the operator API, sign-in and
 //! the per-tenant OAuth server, with small server-rendered pages.
 
-mod approvals;
+pub mod approvals;
 pub mod branding;
 pub mod builder_api;
 pub mod connections;
@@ -334,9 +334,13 @@ impl Via {
 /// verified custom domain (independent of the subdomain switch), else its
 /// subdomain when that is on, else its path on the base domain.
 pub async fn canonical_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
-    let fallback = || tenant_origin(&s.cfg, tenant);
-    match s.store.operator().primary_domain(tenant.id).await {
-        Ok(Some(d)) => format!("{}://{d}", s.cfg.public_scheme),
+    origin_of(&s.store, &s.cfg, tenant).await
+}
+
+async fn origin_of(store: &Store, cfg: &HostedConfig, tenant: &forge_core::Tenant) -> String {
+    let fallback = || tenant_origin(cfg, tenant);
+    match store.operator().primary_domain(tenant.id).await {
+        Ok(Some(d)) => format!("{}://{d}", cfg.public_scheme),
         Ok(None) => fallback(),
         Err(e) => {
             tracing::error!(error = %e, "looking up a tenant's custom domain");

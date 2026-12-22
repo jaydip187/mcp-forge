@@ -649,6 +649,7 @@ curl -X POST -H "Authorization: Bearer $OP" -H "Content-Type: application/json" 
 | `tenant.suspended`, `tenant.resumed` | a tenant's status changes | `tenant_id`, `tenant`, `status` |
 | `template.rollout_completed` | a template rollout finishes | template, version, updated and failed counts |
 | `usage.hourly` | an hour has closed (about 5 minutes after it ends) | `tenant_id`, `tenant`, `hour`, `items` (the hour's totals per project and tool) |
+| `approval.requested` | a call waits for approval and its client can't ask, or failed to | `approval_id`, `tenant_id`, `tenant`, `project`, `project_id`, `tool`, `asked_by`, `client`, `expires_at`, `url` (the Approvals page). Never the arguments |
 
 `"*"` subscribes to every event. Each delivery is a `POST` of
 `{"id", "type", "created_at", "data"}` with headers `X-Forge-Event`, `Idempotency-Key` (the same on

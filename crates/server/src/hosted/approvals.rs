@@ -5,20 +5,23 @@
 //! In the portal people answer their own calls and administrators anyone's;
 //! in the dashboard the operator's team answers calls in My projects.
 
+use std::sync::Arc;
+
 use axum::extract::{RawPathParams, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::Utc;
 use forge_core::ApprovalDecision;
 use forge_mcp::approvals::{ApprovalFuture, Decision, PendingApproval, SharedApprovals};
 use forge_mcp::{Caller, PersonKind};
-use forge_store::{NewPendingApproval, StoreError, TenantStore, WaitingApproval};
+use forge_store::{NewPendingApproval, Store, StoreError, TenantStore, WaitingApproval, HOME_REF};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::operator_api::{OpResult, Operator};
 use super::portal_api::{Portal, PortalResult};
-use super::HostedState;
+use super::{HostedConfig, HostedState};
 
 pub fn portal_router() -> Router<HostedState> {
     let mut r = Router::new();
@@ -192,7 +195,56 @@ async fn deny_call(
 }
 
 /// [`SharedApprovals`] on the `pending_approvals` table.
-pub struct PgApprovals;
+pub struct PgApprovals {
+    store: Store,
+    cfg: Arc<HostedConfig>,
+}
+
+impl PgApprovals {
+    pub fn new(store: Store, cfg: Arc<HostedConfig>) -> Self {
+        Self { store, cfg }
+    }
+
+    /// Queues `approval.requested` for a call its client doesn't ask about.
+    /// In the background: the call waits for its answer either way.
+    fn announce(&self, store: &TenantStore, call: &PendingApproval, asked_by: String) {
+        let (all, cfg, ts) = (self.store.clone(), self.cfg.clone(), store.clone());
+        let (id, project_id) = (call.id, call.project_id);
+        // Never the arguments, not even hidden ones.
+        let mut data = json!({
+            "approval_id": id,
+            "project_id": project_id,
+            "tool": call.tool_name,
+            "asked_by": asked_by,
+            "client": call.client,
+            "expires_at": call.expires_at,
+        });
+        tokio::spawn(async move {
+            let queued = async {
+                let t = all.operator().get_tenant(ts.tenant()).await?;
+                data["tenant_id"] = json!(t.id);
+                data["tenant"] = json!(t.slug);
+                data["project"] = json!(ts.get_project(project_id).await?.slug);
+                // Calls in My projects are answered in the dashboard.
+                let site = if t.external_ref.as_deref() == Some(HOME_REF) {
+                    format!("{}://{}", cfg.public_scheme, cfg.base_domain)
+                } else {
+                    super::origin_of(&all, &cfg, &t).await
+                };
+                data["url"] = json!(format!("{site}/#/approvals"));
+                let key = format!("{EVENT}:{id}");
+                all.operator()
+                    .enqueue_event(EVENT, &data, &key, Utc::now())
+                    .await
+            };
+            if let Err(e) = queued.await {
+                tracing::error!(error = %e, event = EVENT, "could not queue a webhook event");
+            }
+        });
+    }
+}
+
+const EVENT: &str = "approval.requested";
 
 const NOT_SAVED: &str = "Not run: this tool needs a person's approval, and the request for it \
                          couldn't be saved. Try again in a moment.";
@@ -252,7 +304,11 @@ impl SharedApprovals for PgApprovals {
                     .to_std()
                     .unwrap_or_default(),
             };
-            store.open_approval(&new).await.map_err(|e| match e {
+            let saved = store.open_approval(&new).await;
+            if saved.is_ok() && !call.asked_client {
+                self.announce(store, call, new.asked_by);
+            }
+            saved.map_err(|e| match e {
                 StoreError::Conflict(why) => format!(
                     "Not run: this tool needs a person's approval, and {why}. Try again when some \
                      have been answered."
@@ -308,10 +364,13 @@ impl SharedApprovals for PgApprovals {
 
     fn prompt_failed<'a>(
         &'a self,
-        _store: &'a TenantStore,
-        _call: &'a PendingApproval,
-        _caller: &'a Caller,
+        store: &'a TenantStore,
+        call: &'a PendingApproval,
+        caller: &'a Caller,
     ) -> ApprovalFuture<'a, ()> {
-        Box::pin(async {})
+        Box::pin(async move {
+            let who = asked_by(store, caller).await;
+            self.announce(store, call, who);
+        })
     }
 }
