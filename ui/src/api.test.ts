@@ -59,6 +59,15 @@ describe("builder requests and the target", () => {
     expect(fetch.mock.calls[2]![1].body).toBeUndefined();
   });
 
+  it.each([
+    [200, "<html>proxy warning</html>"],
+    [200, JSON.stringify({ ok: true })],
+    [401, JSON.stringify({ error: { code: "unauthorized" } })],
+  ] as const)("rejects unconfirmed logout responses (%i, %s)", async (status, body) => {
+    vi.stubGlobal("fetch", async () => new Response(body, { status }));
+    await expect(operatorSession.logout()).rejects.toMatchObject({ status, code: "logout_unconfirmed" });
+  });
+
   it("distinguishes an expired session from downtime and leaves login errors on the form", async () => {
     const reset = vi.fn();
     setUnauthorizedHandler(reset);

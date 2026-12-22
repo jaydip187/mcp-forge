@@ -194,6 +194,10 @@ async function operatorRequest<T>(method: "GET" | "POST", path: string, body?: u
     throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
   }
   stillOn(gen);
+  // The logout endpoint returns 204 even when the session has already expired.
+  if (path === "/auth/logout" && resp.status !== 204) {
+    throw new ApiError(resp.status, "logout_unconfirmed", "The server did not confirm sign-out.");
+  }
   if (resp.status === 204) return undefined as T;
   const data = await resp.json().catch(() => null);
   stillOn(gen);

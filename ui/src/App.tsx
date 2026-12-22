@@ -203,10 +203,8 @@ function OperatorApp() {
     setGate({ state: "checking" });
     try {
       await operatorSession.logout();
-    } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) {
-        toast.error("Could not confirm sign-out. Your session may still be active.");
-      }
+    } catch {
+      toast.error("Could not confirm sign-out. Your session may still be active.");
     }
     setGate({ state: "login" });
   }
