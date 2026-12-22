@@ -296,7 +296,7 @@ pub fn router(state: HostedState) -> Router {
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))
-        .fallback(not_found)
+        .fallback(ui::fallback)
         .layer(TraceLayer::new_for_http().make_span_with(request_span))
         .with_state(state)
 }

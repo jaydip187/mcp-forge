@@ -3,8 +3,8 @@
 //! Release builds embed the files; debug builds read them from disk. If the UI
 //! hasn't been built, `/` serves a short page explaining how to build it.
 
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
@@ -42,7 +42,7 @@ const NOT_BUILT: &str = concat!(
     "<p>The REST API (<code>/api</code>) and MCP endpoints (<code>/mcp/&lt;slug&gt;</code>) work without it.</p>"
 );
 
-pub async fn serve(uri: Uri) -> Response {
+pub async fn serve(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     match Assets::get(path) {
@@ -62,13 +62,89 @@ pub async fn serve(uri: Uri) -> Response {
             "no-cache",
             StatusCode::OK,
         ),
-        None => with_headers(
-            b"not found".to_vec(),
-            "text/plain; charset=utf-8",
-            "no-cache",
-            StatusCode::NOT_FOUND,
-        ),
+        None => dashboard_404(&method, &uri, &headers, "").unwrap_or_else(|| {
+            with_headers(
+                b"not found".to_vec(),
+                "text/plain; charset=utf-8",
+                "no-cache",
+                StatusCode::NOT_FOUND,
+            )
+        }),
     }
+}
+
+fn accepts_html(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(ACCEPT)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|value| {
+            value.split(',').any(|item| {
+                let mut parts = item.split(';').map(str::trim);
+                parts
+                    .next()
+                    .is_some_and(|mime| mime.eq_ignore_ascii_case("text/html"))
+                    && parts
+                        .filter_map(|part| part.split_once('='))
+                        .all(|(name, value)| {
+                            !name.trim().eq_ignore_ascii_case("q")
+                                || value
+                                    .trim()
+                                    .parse::<f32>()
+                                    .is_ok_and(|q| q > 0.0 && q <= 1.0)
+                        })
+            })
+        })
+}
+
+/// Only dashboard navigations get a shell. Protocol and asset misses retain
+/// the deployment's usual response even when opened directly in a browser.
+pub(crate) fn dashboard_404(
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    mode: &str,
+) -> Option<Response> {
+    let path = uri.path().trim_start_matches('/');
+    if !matches!(*method, Method::GET | Method::HEAD)
+        || headers
+            .get("sec-fetch-mode")
+            .is_some_and(|mode| mode != "navigate")
+        || !accepts_html(headers)
+        || matches!(
+            path.split('/').next()?,
+            "api"
+                | "operator"
+                | "mcp"
+                | "oauth"
+                | ".well-known"
+                | "assets"
+                | "favicon.ico"
+                | "portal"
+                | "portal.html"
+                | "t"
+                | "auth"
+                | "branding"
+                | "internal"
+                | "healthz"
+                | "livez"
+                | "metrics"
+        )
+    {
+        return None;
+    }
+    // Vite builds index.html with root-relative /assets/ URLs.
+    let (body, _) = file("index.html")?;
+    let mut html = String::from_utf8(body).ok()?;
+    let at = html.find("</head>")?;
+    html.insert_str(at, "<meta name=\"forge-not-found\" content=\"1\">");
+    html.insert_str(at, mode);
+    Some(with_headers(
+        html.into_bytes(),
+        "text/html; charset=utf-8",
+        "no-store",
+        StatusCode::NOT_FOUND,
+    ))
 }
 
 /// A built UI file and its MIME type.

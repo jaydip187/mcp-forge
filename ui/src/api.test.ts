@@ -25,6 +25,15 @@ describe("builder requests and the target", () => {
     setTarget({ kind: "self" });
   });
 
+  it("keeps a missing dashboard record distinct from a stale request", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    setTarget({ kind: "operator", tenant: "first" });
+    await expect(api.getProject("gone")).rejects.toMatchObject({ status: 404 });
+    const pending = api.getTool("one", "gone");
+    setTarget({ kind: "operator", tenant: "second" });
+    await expect(pending).rejects.toMatchObject({ status: 0, code: "target_changed" });
+  });
+
   it("uses dashboard cookies in both clients", async () => {
     const fetch = vi.fn(async (_url: string, _options: RequestInit) => ok([]));
     vi.stubGlobal("fetch", fetch);

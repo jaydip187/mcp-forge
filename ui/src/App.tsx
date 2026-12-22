@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
 import { StatePage } from "@/components/StatePage";
+import { NotFoundPage } from "@/components/NotFoundPage";
 import { OfflineBanner } from "@/components/ErrorBanner";
 import { useOnline } from "@/lib/online";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -54,10 +55,11 @@ import { makeConsoleClient, type ConsoleClient } from "@/console/client";
 import { Templates, TemplatePage } from "@/console/Templates";
 import { Tenants, TenantPage } from "@/console/Tenants";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
+import { DashboardHistory, useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
-import { href, useRoute, type ProjectTab, type Route } from "@/lib/router";
+import { href, parseRoute, type ProjectTab, type Route } from "@/lib/router";
 import { clearOperatorTarget, isOperatorMode, setTarget } from "@/lib/target";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
@@ -86,12 +88,18 @@ type Gate =
 
 export default function App() {
   const [operatorMode] = useState(isOperatorMode);
+  if (document.querySelector('meta[name="forge-not-found"][content="1"]')) return <NotFoundPage fullScreen />;
   return operatorMode ? <OperatorApp /> : <SelfHostedApp />;
+}
+
+function Dashboard({ hash, children }: { hash: string; children: ReactNode }) {
+  const [previous, remember] = useState<string | null>(null);
+  return <DashboardHistory.Provider value={{ hash, previous, remember }}>{children}</DashboardHistory.Provider>;
 }
 
 function SelfHostedApp() {
   const [gate, setGate] = useState<Gate>({ state: "checking" });
-  const route = useRoute();
+  const hash = useHash();
 
   async function check() {
     try {
@@ -122,7 +130,9 @@ function SelfHostedApp() {
         <PermissionsProvider user={gate.user} access={gate.access}>
           <ProjectsProvider>
             <ApprovalsProvider>
-              <Shell route={route} info={gate.info} user={gate.user} onSignedOut={() => setGate({ state: "login" })} />
+              <Dashboard hash={hash}>
+                <Shell route={parseRoute(hash)} info={gate.info} user={gate.user} onSignedOut={() => setGate({ state: "login" })} />
+              </Dashboard>
             </ApprovalsProvider>
           </ProjectsProvider>
         </PermissionsProvider>
@@ -241,14 +251,21 @@ function useHash(): string {
 
 /** A console page, or a tenant's builder. */
 function OperatorRoutes({ who, client, onSignOut }: { who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
-  const r = parseOperatorRoute(useHash(), who.home_tenant, who.scopes);
-  if (r.area === "tenant") return <OperatorTenant key={r.tenant} tenant={r.tenant} route={r.route} who={who} onSignOut={onSignOut} />;
+  const hash = useHash();
+  const r = parseOperatorRoute(hash, who.home_tenant, who.scopes);
   // No tenant open: builder calls are refused before they're sent, never sent to /api.
-  setTarget({ kind: "none" });
-  return <ConsolePages route={r.route} who={who} client={client} onSignOut={onSignOut} />;
+  if (r.area === "console") setTarget({ kind: "none" });
+  return (
+    <Dashboard hash={hash}>
+      {r.area === "tenant"
+        ? <OperatorTenant key={r.tenant} tenant={r.tenant} route={r.route} who={who} onSignOut={onSignOut} />
+        : <ConsolePages route={r.route} who={who} client={client} onSignOut={onSignOut} />}
+    </Dashboard>
+  );
 }
 
 function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
+  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit");
   const active = route.page === "tenant" ? "tenants" : route.page === "template" ? "templates" : route.page;
   const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", notFound: "Not found", unavailable: "No access" };
   const crumbs: Crumb[] =
@@ -261,7 +278,7 @@ function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; 
     <PermissionsProvider user={null} access={null} operatorCanWrite={canWriteFrom(who)} who={who}>
       <Frame sidebar={<AppSidebar active={active === "notFound" || active === "unavailable" ? null : active} activeProject={null} user={null} onSignedOut={onSignOut} operator={who} />} crumbs={crumbs}>
         <div className="space-y-8">
-          {route.page === "notFound" && <NotFound />}
+          {route.page === "notFound" && <NotFoundPage />}
           {route.page === "unavailable" && (
             <StatePage kind="unavailable" title="No dashboard access" description="Ask an administrator for read access to tenants, templates or the audit log." />
           )}
@@ -280,13 +297,14 @@ function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; 
 function OperatorTenant({ tenant, route, who, onSignOut }: { tenant: string; route: Route; who: Whoami; onSignOut: () => void }) {
   // Set while rendering, so the pages' first calls already go to this tenant.
   setTarget({ kind: "operator", tenant });
-  const [info, setInfo] = useState<{ info: ServerInfo } | { error: string } | null>(null);
+  const [info, setInfo] = useState<{ info: ServerInfo } | { error: string; status?: number } | null>(null);
+  const missing = useMissingPage(info && "error" in info ? info.status : undefined);
 
   useEffect(() => {
     let live = true;
     api.info().then(
       (i) => live && setInfo({ info: i }),
-      (e) => live && setInfo({ error: e instanceof Error ? e.message : String(e) }),
+      (e) => live && setInfo({ error: e instanceof Error ? e.message : String(e), status: e instanceof ApiError ? e.status : undefined }),
     );
     return () => {
       live = false;
@@ -294,6 +312,7 @@ function OperatorTenant({ tenant, route, who, onSignOut }: { tenant: string; rou
   }, []);
 
   if (!info) return <Loading />;
+  if (missing) return <NotFoundPage fullScreen />;
   if ("error" in info)
     return (
       <StatePage
@@ -487,8 +506,10 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 
 function Page({ route, info, user }: { route: Route; info: ServerInfo; user: User | null }) {
   const { operator } = usePermissions();
+  const available = pageAvailable(route, operator);
+  useRememberPage(available && route.name !== "notFound" && !("projectId" in route));
   // Hidden in operator mode, also when the hash is typed by hand.
-  if (!pageAvailable(route, operator))
+  if (!available)
     return (
       <StatePage
         kind="unavailable"
@@ -503,7 +524,7 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
     );
   switch (route.name) {
     case "notFound":
-      return <NotFound />;
+      return <NotFoundPage />;
     case "home":
       return <Home />;
     case "approvals":
@@ -515,31 +536,23 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
     case "upgrade":
       return <UpgradePage />;
     case "project":
-      // Same shape as a new tool below, so opening and closing its dialog keeps the page.
-      return (
-        <>
-          <ProjectPage key={route.projectId} projectId={route.projectId} tab={route.tab} info={info} />
-          {null}
-        </>
-      );
+      return <ProjectPage key={route.projectId} projectId={route.projectId} tab={route.tab} info={info} />;
     case "import":
-      return (
-        <WriteGuard projectId={route.projectId}>
-          <ImportPage key={route.projectId} projectId={route.projectId} />
-        </WriteGuard>
-      );
     case "reimport":
       return (
-        <WriteGuard projectId={route.projectId}>
-          <ReimportPage key={route.specId} projectId={route.projectId} specId={route.specId} />
-        </WriteGuard>
+        <ProjectPage key={route.projectId} projectId={route.projectId} info={info}>
+          <WriteGuard projectId={route.projectId}>
+            {route.name === "import"
+              ? <ImportPage projectId={route.projectId} />
+              : <ReimportPage key={route.specId} projectId={route.projectId} specId={route.specId} />}
+          </WriteGuard>
+        </ProjectPage>
       );
     case "tool":
       // New tools open in a dialog over the tool list.
       if (!route.toolId)
         return (
-          <>
-            <ProjectPage key={route.projectId} projectId={route.projectId} tab="tools" info={info} />
+          <ProjectPage key={route.projectId} projectId={route.projectId} tab="tools" info={info}>
             <WriteGuard projectId={route.projectId}>
               {route.kind === "sql" ? (
                 <SqlToolEditor key={`${route.projectId}/new-sql`} projectId={route.projectId} tool={null} />
@@ -553,7 +566,7 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
                 <ToolEditor key={`${route.projectId}/new`} projectId={route.projectId} toolId={null} />
               )}
             </WriteGuard>
-          </>
+          </ProjectPage>
         );
       // Read-only users see the tool; inputs, Save and the test console are disabled.
       return (
@@ -727,25 +740,5 @@ function ProjectsGroup({ activeProject, close, query }: { activeProject: string 
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  );
-}
-
-/** An unknown address, or a project or tool that no longer exists. */
-export function NotFound({ description }: { description?: string }) {
-  return (
-    <StatePage
-      kind="notFound"
-      description={description}
-      actions={
-        <>
-          <Button asChild>
-            <a href={href.home()}>All projects</a>
-          </Button>
-          <Button type="button" variant="outline" onClick={() => window.history.back()}>
-            <ArrowLeftIcon /> Go back
-          </Button>
-        </>
-      }
-    />
   );
 }

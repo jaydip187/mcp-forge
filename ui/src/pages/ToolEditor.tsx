@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
+import { NotFoundPage } from "@/components/NotFoundPage";
+import { useMissingBuilderPage, useRememberPage } from "@/lib/missingPage";
 import { PageHeader } from "@/components/PageHeader";
 import { Field, Section } from "@/components/FormSection";
 import { RequestLine } from "@/components/RequestLine";
@@ -67,6 +69,8 @@ export function ToolEditor({ projectId, toolId }: { projectId: string; toolId: s
     return JSON.stringify(built.input) !== JSON.stringify({ name, description, enabled, tags, response_shape, require_approval, kind });
   }, [saved, built]);
 
+  useRememberPage(!!(saved || otherTool) && !loadErr);
+  if (useMissingBuilderPage(loadErr)) return <NotFoundPage />;
   if (otherTool?.kind.type === "sql") return <SqlToolEditor projectId={projectId} tool={otherTool} />;
   if (otherTool?.kind.type === "nosql") return <NosqlToolEditor projectId={projectId} tool={otherTool} />;
   if (otherTool?.kind.type === "chain") return <ChainToolEditor projectId={projectId} tool={otherTool} />;

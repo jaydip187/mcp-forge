@@ -6,7 +6,7 @@
 
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, HOST, LOCATION};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -37,6 +37,22 @@ fn host(headers: &HeaderMap) -> &str {
 
 /// Tells the app (`index.html`) to start in operator mode.
 const OPERATOR_MARKER: &str = "<meta name=\"forge-mode\" content=\"operator\">";
+
+pub(super) async fn fallback(
+    State(s): State<HostedState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if s.cfg.console
+        && resolve_tenant(host(&headers), uri.path(), &s.cfg.base_domain) == Resolved::Base
+    {
+        if let Some(page) = assets::dashboard_404(&method, &uri, &headers, OPERATOR_MARKER) {
+            return page;
+        }
+    }
+    not_found()
+}
 
 /// A built page with the site's path prefix filled in, and `head` added
 /// at the end of its `<head>`.

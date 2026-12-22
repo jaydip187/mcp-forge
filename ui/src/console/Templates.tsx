@@ -2,6 +2,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
+import { NotFoundPage } from "@/components/NotFoundPage";
+import { useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -73,6 +75,8 @@ export function TemplatePage({ client, slug }: { client: ConsoleClient; slug: st
   const rollout = useOp<{ latest: number | null; instances: Record<string, number>; running: boolean; stage: RolloutStage | null }>(client, `${base}/rollout`);
   const [doc, setDoc] = useState("");
   const [label, setLabel] = useState("");
+  useRememberPage(!!t.data && !t.error);
+  if (useMissingPage(t.status)) return <NotFoundPage />;
 
   async function run(method: "POST" | "DELETE", path: string, body?: unknown, done?: string) {
     try {

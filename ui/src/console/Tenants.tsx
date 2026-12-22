@@ -2,6 +2,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { consoleHref } from "@/lib/nav";
+import { useMissingPage, useRememberPage } from "@/lib/missingPage";
+import { NotFoundPage } from "@/components/NotFoundPage";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { Badge } from "@/components/ui/badge";
@@ -1465,6 +1467,9 @@ export function TenantPage({
     }[]
   >(client, `${base}/grants`);
   const projects = useOp<ProjectRow[]>(client, `${base}/projects`);
+  useRememberPage(!!t.data && !t.error);
+  if (useMissingPage(t.status)) return <NotFoundPage />;
+
   async function act(path: string, method: "POST" | "DELETE" = "POST") {
     try {
       await client.send(method, path);

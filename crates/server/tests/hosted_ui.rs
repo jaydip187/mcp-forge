@@ -34,6 +34,64 @@ async fn get(h: &Hosted, host: &str, path: &str) -> (u16, reqwest::header::Heade
     (s, hd, r.text().await.unwrap())
 }
 
+fn navigation(h: &Hosted, host: &str, path: &str) -> reqwest::RequestBuilder {
+    reqwest::Client::builder()
+        .resolve(host, h.addr)
+        .build()
+        .unwrap()
+        .get(h.url(host, path))
+        .header("accept", "text/html")
+}
+
+async fn assert_json_404(r: reqwest::Response) {
+    assert_eq!(r.status(), 404);
+    assert_eq!(r.headers()["content-type"], "application/json");
+    assert!(!r.text().await.unwrap().contains("forge-not-found"));
+}
+
+#[tokio::test]
+async fn html_navigation_only() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let html = navigation(&h, BASE, "/old/bookmark").send().await.unwrap();
+    assert_eq!(html.status(), 404);
+    assert!(html.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+    assert_eq!(html.headers()["cache-control"], "no-store");
+    assert!(html.headers().contains_key("content-security-policy"));
+    let body = html.text().await.unwrap();
+    assert!(body.contains("forge-not-found"));
+    assert!(body.contains("name=\"forge-mode\" content=\"operator\""));
+    assert!(body.contains("src=\"/assets/"));
+    for path in [
+        "/operator/v1/unknown",
+        "/operator/auth/unknown",
+        "/api/gone",
+        "/assets/gone.js",
+        "/oauth/gone",
+        "/mcp/gone/extra",
+        "/auth/gone",
+        "/t/acme/gone",
+        "/.well-known/gone",
+        "/internal/gone",
+    ] {
+        assert_json_404(navigation(&h, BASE, path).send().await.unwrap()).await;
+    }
+    assert_json_404(
+        navigation(&h, "outside.example", "/gone")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    let (s, hd, _) = get(&h, BASE, "/old/bookmark").await;
+    assert_eq!(s, 404);
+    assert_eq!(hd["content-type"], "application/json");
+}
+
 #[tokio::test]
 async fn ui_served_only_where_configured() {
     let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
@@ -81,6 +139,9 @@ async fn ui_served_only_where_configured() {
     assert!(portal.contains("forge-portal"));
     assert!(!portal.contains("forge-mode"));
     assert_eq!(get(&h, &custom, "/console").await.0, 404);
+    for host in [&site, &custom] {
+        assert_json_404(navigation(&h, host, "/gone").send().await.unwrap()).await;
+    }
     // An unknown tenant has no portal.
     let ghost = format!("{}.{BASE}", uniq("nobody"));
     assert_eq!(get(&h, &ghost, "/").await.0, 404);
@@ -120,6 +181,7 @@ async fn ui_served_only_where_configured() {
     };
     let t = tenant(&h).await;
     assert_eq!(get(&h, BASE, "/").await.0, 404);
+    assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
     assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 200);
 
@@ -133,6 +195,7 @@ async fn ui_served_only_where_configured() {
     };
     let t = tenant(&h).await;
     assert_eq!(get(&h, BASE, "/").await.0, 404);
+    assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
     assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 404);
 }

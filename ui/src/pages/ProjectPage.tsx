@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { EyeIcon } from "lucide-react";
 
 import { api } from "@/api";
+import { NotFoundPage } from "@/components/NotFoundPage";
+import { useMissingBuilderPage, useRememberPage } from "@/lib/missingPage";
 import { ProjectShare } from "@/console/ProjectShare";
 import { McpAddress } from "@/components/McpAddress";
 import { PageHeader } from "@/components/PageHeader";
@@ -36,7 +38,8 @@ const SECTIONS: { tab: ProjectTab; label: string }[] = [
   { tab: "settings", label: "Settings" },
 ];
 
-export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: ProjectTab; info: ServerInfo }) {
+/** Imports replace the tab, while new-tool dialogs open over it. Both need a valid project. */
+export function ProjectPage({ projectId, tab, info, children }: { projectId: string; tab?: ProjectTab; info: ServerInfo; children?: ReactNode }) {
   const canWrite = useCanWrite(projectId);
   // Operator mode: only home projects can be shared with tenants.
   const { who } = usePermissions();
@@ -55,6 +58,8 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
     void load();
   }, [load]);
 
+  useRememberPage(!!project && !error);
+  if (useMissingBuilderPage(error)) return <NotFoundPage />;
   if (error)
     return (
       <LoadFailed
@@ -76,6 +81,7 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
       </div>
     );
 
+  if (!tab) return children;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -142,6 +148,7 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
         {tab === "audit" && <AuditTab projectId={project.id} />}
         {tab === "connect" && <ConnectTab project={project} info={info} onSaved={setProject} />}
       </div>
+      {children}
     </div>
   );
 }
