@@ -322,6 +322,32 @@ pub fn catch_up(state: &HostedState) {
     });
 }
 
+/// A linked project left on its old version goes in the admin audit log.
+async fn audit_failure(
+    state: &HostedState,
+    tenant: forge_core::TenantId,
+    inst: &forge_core::Instance,
+    version: i32,
+    e: &OpError,
+) -> Result<(), StoreError> {
+    let ts = state.store.tenant(tenant);
+    let Some(source) = ts.managed_source(inst.project_id).await? else {
+        return Ok(());
+    };
+    state
+        .store
+        .operator()
+        .record_audit(
+            "system:rollout",
+            "project.update_failed",
+            Some(tenant),
+            Some(&inst.project_id.to_string()),
+            &json!({ "source_id": source, "version": version, "issue": e.describe() }),
+        )
+        .await?;
+    Ok(())
+}
+
 /// One pass: every instance following auto that is behind the latest
 /// published version is updated, in batches. A failing instance is
 /// recorded (by `apply_update`) and skipped.
@@ -374,7 +400,13 @@ pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreErro
                 Ok(Some(_)) => ok += 1,
                 // Already there (another update got to it first).
                 Ok(None) => {}
-                Err(_) => failed += 1,
+                Err(e) => {
+                    failed += 1;
+                    if let Err(e) = audit_failure(state, *tenant_id, inst, latest.version, &e).await
+                    {
+                        tracing::error!(error = %e, "could not record an admin audit entry");
+                    }
+                }
             }
         }
         tokio::task::yield_now().await;

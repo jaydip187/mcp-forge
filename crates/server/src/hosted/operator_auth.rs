@@ -99,7 +99,7 @@ impl Dashboard {
 
 /// Dashboard::checked verifies the origin when present. Writes require it.
 pub(super) fn require_mutation_headers(headers: &HeaderMap) -> OpResult<()> {
-    if !headers.contains_key(ORIGIN) || !headers.get(login::CSRF_HEADER).is_some_and(|v| v == "1") {
+    if !headers.contains_key(ORIGIN) || headers.get(login::CSRF_HEADER).is_none_or(|v| v != "1") {
         return Err(OpError::CrossOrigin);
     }
     Ok(())

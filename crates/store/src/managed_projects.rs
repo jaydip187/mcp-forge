@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use forge_core::{
-    AuthConfig, DbConnection, PromptDef, ResourceDef, TemplateVersion, TenantId, ToolDef,
+    AuthConfig, DbConnection, Project, ProjectInput, ProjectSettings, PromptDef, ResourceDef,
+    TemplateVersion, TenantId, ToolDef,
 };
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -20,6 +21,54 @@ pub struct SourceLock {
     source: Uuid,
     name: String,
     pub latest: Option<TemplateVersion>,
+}
+
+/// A home project that can be shared, with its latest release.
+pub struct SharedProject {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub version: Option<i32>,
+    pub document: Option<String>,
+    /// The asked-about tenant already has it.
+    pub assigned: bool,
+}
+
+/// Which assignments to look at.
+#[derive(Debug, Clone, Copy)]
+pub enum Links {
+    OfSource(Uuid),
+    InTenant(TenantId),
+}
+
+/// One tenant's assignment of a shared project.
+#[derive(sqlx::FromRow)]
+pub struct Link {
+    pub tenant: String,
+    #[sqlx(try_from = "String")]
+    pub project_id: LinkId,
+    #[sqlx(try_from = "String")]
+    pub source_id: LinkId,
+    #[sqlx(try_from = "String")]
+    pub template_id: LinkId,
+    pub version: i32,
+    pub latest: i32,
+    /// The report of the last attempt, when that was a failed move to `latest`.
+    pub failure: Option<String>,
+    /// Tools a missing secret holds off.
+    pub held: Vec<String>,
+    pub missing_secrets: Vec<String>,
+}
+
+/// A stored id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkId(pub Uuid);
+
+impl TryFrom<String> for LinkId {
+    type Error = StoreError;
+    fn try_from(s: String) -> Result<Self, StoreError> {
+        parse_id(&s).map(Self)
+    }
 }
 
 pub struct Definitions {
@@ -38,6 +87,59 @@ impl TenantStore {
             .bind(project.to_string()).fetch_optional(&mut *tx).await?;
         tx.commit().await?;
         id.as_deref().map(parse_id).transpose()
+    }
+
+    /// Makes a project linked to `source`, in one step. It starts at version
+    /// 0, before every release, so if its first sync never finishes the
+    /// rollout catch-up completes it.
+    pub async fn create_linked_project(
+        &self,
+        input: &ProjectInput,
+        template: Uuid,
+        source: Uuid,
+    ) -> Result<Project, StoreError> {
+        let (name, slug) = input.validate()?;
+        let ts = now();
+        let project = Project {
+            id: Uuid::new_v4(),
+            name,
+            slug,
+            settings: ProjectSettings::default(),
+            created_at: ts,
+            updated_at: ts,
+        };
+        let mut tx = self.pg_tx().await?;
+        sqlx::query(
+            "INSERT INTO projects (id, name, slug, settings, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $5)",
+        )
+        .bind(project.id.to_string())
+        .bind(&project.name)
+        .bind(&project.slug)
+        .bind(crate::to_json(&project.settings))
+        .bind(ts)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            crate::on_unique(e, || {
+                format!("a project with slug `{}` already exists", project.slug)
+            })
+        })?;
+        sqlx::query(
+            "INSERT INTO template_instances (id, project_id, template_id, version, variables, \
+             rollout, keep_removed, created_at, updated_at, managed_source_id) \
+             VALUES ($1, $2, $3, 0, '{}', 'auto', false, $4, $4, $5)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(project.id.to_string())
+        .bind(template.to_string())
+        .bind(ts)
+        .bind(source.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| crate::on_unique(e, || "this tenant already has the shared project".into()))?;
+        tx.commit().await?;
+        Ok(project)
     }
 
     /// Tool id → the `enabled` it goes back to once its secret is set, for
@@ -160,6 +262,78 @@ pub(crate) async fn set_setup_preference(
 }
 
 impl OperatorStore {
+    /// The home tenant's projects; `tenant` marks the ones it already has.
+    pub async fn shared_projects(
+        &self,
+        home: TenantId,
+        tenant: Option<TenantId>,
+    ) -> Result<Vec<SharedProject>, StoreError> {
+        type Row = (String, String, String, Option<i32>, Option<String>, bool);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT p.id, p.name, p.slug, v.version, v.document, EXISTS ( \
+               SELECT 1 FROM template_instances i \
+               WHERE i.managed_source_id = p.id AND i.tenant_id = $2) \
+             FROM projects p \
+             LEFT JOIN templates t ON t.home_tenant_id = p.tenant_id AND t.managed_source_id = p.id \
+             LEFT JOIN LATERAL ( \
+               SELECT version, document FROM template_versions \
+               WHERE template_id = t.id AND status = 'published' \
+               ORDER BY version DESC LIMIT 1) v ON true \
+             WHERE p.tenant_id = $1 ORDER BY lower(p.name), p.slug",
+        )
+        .bind(home.0.to_string())
+        .bind(tenant.map(|t| t.0.to_string()))
+        .fetch_all(self.pool())
+        .await?;
+        rows.into_iter()
+            .map(|(id, name, slug, version, document, assigned)| {
+                Ok(SharedProject {
+                    id: parse_id(&id)?,
+                    name,
+                    slug,
+                    version,
+                    document,
+                    assigned,
+                })
+            })
+            .collect()
+    }
+
+    /// Assignments with what their status is worked out from, by tenant.
+    pub async fn links(&self, which: Links) -> Result<Vec<Link>, StoreError> {
+        let (column, id) = match which {
+            Links::OfSource(id) => ("i.managed_source_id", id.to_string()),
+            Links::InTenant(t) => ("i.tenant_id", t.0.to_string()),
+        };
+        Ok(sqlx::query_as::<_, Link>(&format!(
+            "SELECT t.slug AS tenant, i.project_id, i.managed_source_id AS source_id, \
+               i.template_id, i.version, l.latest, \
+               CASE WHEN NOT u.ok AND u.to_version = l.latest THEN u.report END AS failure, \
+               ARRAY(SELECT x.name FROM tools x WHERE x.tenant_id = i.tenant_id \
+                 AND x.project_id = i.project_id AND x.setup_enabled IS NOT NULL \
+                 ORDER BY x.name) AS held, \
+               ARRAY(SELECT DISTINCT substr(r.ref, 8) FROM ( \
+                   SELECT a.secret_ref AS ref FROM auth_configs a \
+                   WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
+                   UNION SELECT c.dsn_ref FROM db_connections c \
+                   WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
+                 WHERE r.ref LIKE 'sealed:%' AND NOT EXISTS ( \
+                   SELECT 1 FROM tenant_secrets s WHERE s.tenant_id = i.tenant_id \
+                   AND s.status = 'active' AND 'sealed:' || s.name = r.ref) \
+                 ORDER BY 1) AS missing_secrets \
+             FROM template_instances i \
+             JOIN tenants t ON t.id = i.tenant_id \
+             JOIN LATERAL (SELECT max(version) AS latest FROM template_versions \
+               WHERE template_id = i.template_id AND status = 'published') l ON true \
+             LEFT JOIN LATERAL (SELECT ok, to_version, report FROM instance_updates \
+               WHERE instance_id = i.id ORDER BY at DESC, id LIMIT 1) u ON true \
+             WHERE i.managed_source_id IS NOT NULL AND {column} = $1 ORDER BY t.slug, i.created_at"
+        ))
+        .bind(id)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
     pub async fn lock_source(
         &self,
         home: TenantId,

@@ -1371,7 +1371,7 @@
     },
     "/operator/v1/tenants/{tenant}/projects/{project}/tools/{tool}": {
       "patch": {
-        "summary": "Change a tool's enabled, description, tags, response_shape or require_approval. On a tool from a template, only the fields the template lets instances change (422 otherwise)",
+        "summary": "Change a tool's enabled, description, tags, response_shape or require_approval. On a tool from a template, only the fields the template lets instances change (422 otherwise). On a project linked to a shared one, needs `tenants:read` and `projects:write` instead",
         "x-scope": "tenants:write",
         "security": [
           {
@@ -3406,6 +3406,320 @@
             "description": "Member id"
           }
         ]
+      }
+    },
+    "/operator/v1/shared-projects": {
+      "get": {
+        "summary": "The projects in My projects that can be assigned to tenants, with their latest published version",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Marks the ones this tenant already has; slug or id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{items: [{id, name, slug, version, assigned, secret_names}]}; `version` is null before the first publish"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/shared-projects/{id}/preview": {
+      "get": {
+        "summary": "What publishing a shared project would change. Pass `revision` to publish",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Source project id (in My projects)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{revision, version, changed, changes, targets, removed_tools, secret_names}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/shared-projects/{id}/publish": {
+      "post": {
+        "summary": "Publish the previewed revision to every assigned tenant. 409 when the project changed since; repeating a revision returns its version",
+        "x-scope": "tenants:read projects:write templates:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Source project id (in My projects)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{version}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/shared-projects/{id}/assignments": {
+      "get": {
+        "summary": "The tenants a shared project is assigned to",
+        "x-scope": "tenants:read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Source project id (in My projects)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{items: [{tenant, project_id, version, status, issue}]}; `status` is applied, pending, setup_required or failed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/assignments": {
+      "post": {
+        "summary": "Assign a shared project to a tenant, at the version reviewed. 409 when a newer one was published, the slug is taken or the tenant already has it",
+        "x-scope": "tenants:read projects:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "source_id",
+                  "version",
+                  "name",
+                  "slug"
+                ],
+                "properties": {
+                  "source_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "slug": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{project_id, version, status, secret_names}"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/assignments/{project_id}/retry": {
+      "post": {
+        "summary": "Try the latest published version again on a linked project",
+        "x-scope": "tenants:read projects:write",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Tenant slug or id"
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The tenant's linked project id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{tenant, project_id, version, status, issue}: the status after the attempt"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     }
   },

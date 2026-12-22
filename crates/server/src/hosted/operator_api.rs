@@ -94,6 +94,8 @@ pub enum OpError {
     Forbidden(&'static str),
     /// The source project owns this part of a linked project.
     Linked,
+    /// The tenant is suspended or being deleted.
+    Inactive,
     BadRequest(String),
     /// The bundle breaks the tenant's policy.
     Policy(Vec<forge_hosted::policy::PolicyError>),
@@ -119,6 +121,7 @@ impl OpError {
             Self::Store(e @ StoreError::Overrides(lost)) => {
                 json!({ "error": e.to_string(), "overrides": overrides_json(lost) })
             }
+            Self::Inactive => json!({ "error": INACTIVE }),
             _ => json!({ "error": "internal error; see server logs" }),
         }
     }
@@ -129,6 +132,9 @@ fn overrides_json(lost: &[(String, String)]) -> Value {
         .map(|(key, field)| json!({ "tool_key": key, "field": field }))
         .collect()
 }
+
+const INACTIVE: &str =
+    "this workspace is suspended or being deleted; its projects can't be changed";
 
 const LINKED: &str = "this project is linked to a shared project; change it in the source project and publish, or override what the tool allows";
 
@@ -141,6 +147,7 @@ pub(crate) fn op_error_text(e: &OpError) -> String {
         OpError::CrossOrigin => "invalid dashboard request".into(),
         OpError::Forbidden(m) => (*m).into(),
         OpError::Linked => LINKED.into(),
+        OpError::Inactive => INACTIVE.into(),
         OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
         OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
         OpError::Store(e) => e.to_string(),
@@ -182,6 +189,7 @@ impl IntoResponse for OpError {
                 "forbidden",
                 format!("missing the `{scope}` scope"),
             ),
+            Self::Inactive => error(StatusCode::FORBIDDEN, "tenant_not_active", INACTIVE),
             Self::Linked => error(StatusCode::FORBIDDEN, "linked_project", LINKED),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
             Self::Policy(errs) => (
@@ -689,7 +697,9 @@ async fn patch_tenant(
 async fn set_status(s: &HostedState, key: &str, status: TenantStatus) -> OpResult<Tenant> {
     let t = tenant(s, key).await?;
     let t = s.store.operator().set_status(t.id, status).await?;
-    if status != TenantStatus::Active {
+    if status == TenantStatus::Active {
+        super::managed_projects::catch_up_tenant(s, t.id).await;
+    } else {
         s.mcp.close_tenant(t.id);
     }
     let event = match status {
@@ -918,10 +928,12 @@ async fn list_projects(
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
+    let mut linked = super::managed_projects::linked(&s, t.id).await?;
     let mut out = Vec::new();
     for p in ts.list_projects().await? {
+        let link = linked.remove(&p.id);
         let template = match ts.instance_for_project(p.id).await? {
-            Some(i) => {
+            Some(i) if link.is_none() => {
                 let tpl = s
                     .store
                     .operator()
@@ -929,7 +941,7 @@ async fn list_projects(
                     .await?;
                 json!({ "slug": tpl.slug, "version": i.version })
             }
-            None => Value::Null,
+            _ => Value::Null,
         };
         let tools: Vec<Value> = ts
             .list_tools(p.id)
@@ -937,7 +949,11 @@ async fn list_projects(
             .into_iter()
             .map(|t| json!({ "name": t.name, "description": t.description, "enabled": t.enabled }))
             .collect();
-        out.push(json!({ "slug": p.slug, "name": p.name, "id": p.id, "template": template, "tools": tools }));
+        let mut row = json!({ "slug": p.slug, "name": p.name, "id": p.id, "template": template, "tools": tools });
+        if let Some(link) = link {
+            row["linked"] = link;
+        }
+        out.push(row);
     }
     out.sort_by(|a, b| a["slug"].as_str().cmp(&b["slug"].as_str()));
     Ok(Json(json!(out)))

@@ -2,27 +2,37 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::extract::{Path, State};
-use axum::http::Method;
+use axum::extract::{Path, Query, State};
+use axum::http::{Method, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::{
-    is_secret_name, merge_overrides, AuthKind, ParamLocation, Tenant, TenantId, ToolDef, ToolInput,
-    ToolKind, ValidationErrors,
+    is_secret_name, merge_overrides, AuthKind, ParamLocation, ProjectInput, Tenant, TenantId,
+    TenantStatus, ToolDef, ToolInput, ToolKind, ValidationErrors,
 };
-use forge_store::{managed_projects::SourceLock, StoreError, TenantStore, STALE_INSTANCE};
+use forge_store::{
+    managed_projects::{Link, Links, SourceLock},
+    StoreError, TenantStore, STALE_INSTANCE,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::operator_api::{audit, shape_check, OpError, OpResult, Operator};
+use super::operator_api::{audit, shape_check, tenant, OpError, OpResult, Operator};
 use super::templates::{doc, rollout};
 use super::HostedState;
 
 pub fn router() -> Router<HostedState> {
     Router::new()
+        .route("/shared-projects", get(list_shared))
         .route("/shared-projects/{id}/preview", get(preview))
+        .route("/shared-projects/{id}/assignments", get(list_assignments))
+        .route("/tenants/{tenant}/assignments", post(assign))
+        .route(
+            "/tenants/{tenant}/assignments/{project_id}/retry",
+            post(retry),
+        )
         .route("/shared-projects/{id}/publish", post(publish))
 }
 
@@ -282,6 +292,291 @@ async fn resync(s: &HostedState, t: &Tenant, ts: &TenantStore, project: Uuid) ->
             other => return other.map(|_| ()),
         }
     }
+}
+
+/// `applied`, `pending`, `setup_required` or `failed`, and why.
+fn status(l: &Link) -> (&'static str, Value) {
+    if l.version < l.latest {
+        return match &l.failure {
+            Some(report) => (
+                "failed",
+                serde_json::from_str(report).unwrap_or_else(|_| json!({ "error": report })),
+            ),
+            None => ("pending", Value::Null),
+        };
+    }
+    if !l.held.is_empty() {
+        let issue = json!({
+            "error": format!("set {} to turn on {} tool(s)", l.missing_secrets.join(", "), l.held.len()),
+            "secrets": l.missing_secrets,
+            "tools": l.held,
+        });
+        return ("setup_required", issue);
+    }
+    ("applied", Value::Null)
+}
+
+fn row(l: &Link) -> Value {
+    let (status, issue) = status(l);
+    json!({
+        "tenant": l.tenant, "project_id": l.project_id.0,
+        "version": l.version, "status": status, "issue": issue,
+    })
+}
+
+/// Project id → its link, for a tenant's project list.
+pub(crate) async fn linked(s: &HostedState, t: TenantId) -> OpResult<BTreeMap<Uuid, Value>> {
+    let links = s.store.operator().links(Links::InTenant(t)).await?;
+    Ok(links
+        .iter()
+        .map(|l| {
+            let (status, issue) = status(l);
+            let v = json!({
+                "source_id": l.source_id.0, "version": l.version,
+                "status": status, "issue": issue,
+            });
+            (l.project_id.0, v)
+        })
+        .collect())
+}
+
+/// Rollouts skip a suspended tenant; once it's active again, brings its
+/// linked projects up to date.
+pub(crate) async fn catch_up_tenant(s: &HostedState, t: TenantId) {
+    match s.store.operator().links(Links::InTenant(t)).await {
+        Ok(links) => {
+            for l in links.iter().filter(|l| l.version < l.latest) {
+                rollout::trigger(s, l.template_id.0);
+            }
+        }
+        Err(e) => tracing::error!(error = %e, "could not resume linked project updates"),
+    }
+}
+
+fn secret_names(document: &str) -> OpResult<Vec<String>> {
+    let doc = doc::parse_template(document)
+        .map_err(|e| OpError::Internal(format!("stored release doesn't parse: {e}")))?;
+    Ok(doc.secrets.into_keys().collect())
+}
+
+#[derive(Deserialize)]
+struct SharedQuery {
+    tenant: Option<String>,
+}
+
+/// The home projects, for the Existing project choice of `tenant`.
+async fn list_shared(
+    op: Operator,
+    State(s): State<HostedState>,
+    Query(q): Query<SharedQuery>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let home = home(&s).await?;
+    let target = match &q.tenant {
+        Some(t) => Some(tenant(&s, t).await?.id),
+        None => None,
+    };
+    let mut items = vec![];
+    // A tenant isn't offered its own projects.
+    if target != Some(home.id) {
+        for p in s.store.operator().shared_projects(home.id, target).await? {
+            let secrets = match &p.document {
+                Some(d) => secret_names(d)?,
+                None => vec![],
+            };
+            items.push(json!({
+                "id": p.id, "name": p.name, "slug": p.slug, "version": p.version,
+                "assigned": p.assigned, "secret_names": secrets,
+            }));
+        }
+    }
+    Ok(Json(json!({ "items": items })))
+}
+
+async fn list_assignments(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(id): Path<Uuid>,
+) -> OpResult<Json<Value>> {
+    op.need("tenants:read")?;
+    let home = home(&s).await?;
+    s.store.tenant(home.id).get_project(id).await?;
+    let links = s.store.operator().links(Links::OfSource(id)).await?;
+    let items: Vec<Value> = links.iter().map(row).collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+#[derive(Deserialize)]
+struct AssignBody {
+    source_id: Uuid,
+    /// The release the operator reviewed.
+    version: i32,
+    name: String,
+    slug: String,
+}
+
+async fn active_tenant(s: &HostedState, key: &str) -> OpResult<Tenant> {
+    let t = tenant(s, key).await?;
+    if t.status != TenantStatus::Active {
+        return Err(OpError::Inactive);
+    }
+    Ok(t)
+}
+
+/// Links a tenant to a shared project's latest release.
+async fn assign(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path(t): Path<String>,
+    Json(b): Json<AssignBody>,
+) -> OpResult<(StatusCode, Json<Value>)> {
+    need_override(&op)?;
+    let t = active_tenant(&s, &t).await?;
+    let made = assign_core(&s, &op, &t, &b).await;
+    let (action, target, details) = match &made {
+        Ok(v) => (
+            "project.assign",
+            v["project_id"].as_str().unwrap_or_default().to_owned(),
+            json!({ "source_id": b.source_id, "version": b.version }),
+        ),
+        Err(e) => (
+            "project.assign_failed",
+            b.source_id.to_string(),
+            json!({ "version": b.version, "issue": e.describe() }),
+        ),
+    };
+    audit(&s, &op, action, t.id, &target, details).await;
+    Ok((StatusCode::CREATED, Json(made?)))
+}
+
+async fn assign_core(
+    s: &HostedState,
+    op: &Operator,
+    t: &Tenant,
+    b: &AssignBody,
+) -> OpResult<Value> {
+    let home = home(s).await?;
+    if t.id == home.id {
+        return Err(
+            ValidationErrors::single("tenant", "pick another tenant than My projects").into(),
+        );
+    }
+    let store = s.store.operator();
+    // Held until the first sync is done: releases and other assignments of
+    // this project wait, so none can slip in between.
+    let source = store.lock_source(home.id, b.source_id).await?;
+    let Some(latest) = source.latest.as_ref() else {
+        return Err(StoreError::Conflict("publish this project before assigning it".into()).into());
+    };
+    if latest.version != b.version {
+        return Err(StoreError::Conflict(format!(
+            "version {} was published meanwhile; review it and try again",
+            latest.version
+        ))
+        .into());
+    }
+    let secrets = secret_names(latest.document.as_deref().unwrap_or_default())?;
+    let ts = s.store.tenant(t.id);
+    let input = ProjectInput {
+        name: b.name.clone(),
+        slug: Some(b.slug.clone()),
+    };
+    let project = ts
+        .create_linked_project(&input, latest.template_id, b.source_id)
+        .await?;
+    let first = async {
+        let inst = ts
+            .instance_for_project(project.id)
+            .await?
+            .ok_or(StoreError::NotFound("linked project"))?;
+        let none = BTreeMap::new();
+        let applied = rollout::sync_instance(
+            s,
+            t,
+            project.id,
+            latest,
+            &none,
+            &BTreeSet::new(),
+            false,
+            false,
+            Some((0, &none)),
+        )
+        .await?;
+        ts.record_update(
+            inst.id,
+            None,
+            latest.version,
+            true,
+            &json!(applied.report),
+            &op.creator(),
+        )
+        .await?;
+        OpResult::Ok(())
+    }
+    .await;
+    match first {
+        Ok(()) => {}
+        // A rollout already running reached the new link first.
+        Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE => {}
+        Err(e) => {
+            ts.delete_project(project.id).await?;
+            return Err(e);
+        }
+    }
+    drop(source);
+    // A secret or a release may have changed while this ran.
+    let l = link(s, t.id, project.id).await?;
+    if l.version < l.latest {
+        rollout::trigger(s, l.template_id.0);
+    }
+    tracing::info!(tenant = %t.slug, project = %project.slug, source = %b.source_id, version = b.version, by = %op.name, "shared project assigned");
+    let (status, _) = status(&l);
+    Ok(json!({
+        "project_id": project.id, "version": l.version, "status": status, "secret_names": secrets,
+    }))
+}
+
+async fn link(s: &HostedState, t: TenantId, project: Uuid) -> OpResult<Link> {
+    let links = s.store.operator().links(Links::InTenant(t)).await?;
+    links
+        .into_iter()
+        .find(|l| l.project_id.0 == project)
+        .ok_or_else(|| StoreError::NotFound("assignment").into())
+}
+
+/// Tries the latest release again. A refusal is the row's status, not an
+/// error of this request.
+async fn retry(
+    op: Operator,
+    State(s): State<HostedState>,
+    Path((t, project)): Path<(String, Uuid)>,
+) -> OpResult<Json<Value>> {
+    need_override(&op)?;
+    let t = active_tenant(&s, &t).await?;
+    link(&s, t.id, project).await?;
+    let tried =
+        rollout::apply_update(&s, &t, project, None, None, &op.creator(), false, true).await;
+    match tried {
+        Ok(_)
+        | Err(
+            OpError::Policy(_)
+            | OpError::Store(
+                StoreError::Validation(_) | StoreError::Conflict(_) | StoreError::Overrides(_),
+            ),
+        ) => {}
+        Err(e) => return Err(e),
+    }
+    let l = link(&s, t.id, project).await?;
+    audit(
+        &s,
+        &op,
+        "project.retry",
+        t.id,
+        &project.to_string(),
+        json!({ "version": l.latest, "status": status(&l).0 }),
+    )
+    .await;
+    Ok(Json(row(&l)))
 }
 
 async fn home(s: &HostedState) -> OpResult<forge_core::Tenant> {

@@ -358,7 +358,12 @@ async fn summarize(s: &HostedState, ts: &TenantStore, p: &Project) -> PortalResu
             let doc = parse_template(v.document.as_deref().unwrap_or_default()).map_err(|e| {
                 OpError::Internal(format!("stored template version doesn't parse: {e}"))
             })?;
-            Some((t.slug, inst.version, doc))
+            // A linked project's template is an internal record: show its name.
+            let shown = match ts.managed_source(p.id).await? {
+                Some(_) => t.name,
+                None => t.slug,
+            };
+            Some((shown, inst.version, doc))
         }
     };
     Ok(Summary {
