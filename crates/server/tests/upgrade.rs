@@ -318,6 +318,59 @@ async fn demoted_initiator_prevents_switch() {
     assert!(!database_exists(&admin, &db).await);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn operator_change_after_copy_prevents_switch() {
+    let Some(admin) = admin_url() else { return };
+    let hash = mcp_forge::login::hash_password("correct horse battery");
+    for demote in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let local = Store::open(dir.path()).await.unwrap();
+        local.create_user("ada", &hash).await.unwrap();
+        let id = local.create_user("zoe", &hash).await.unwrap().id;
+        let db = uniq("mcp_forge_upgrade_");
+        let inp = input(&admin, &db);
+        let result = upgrade::run(inp.clone(), &local, dir.path(), false, Some(id), |step| {
+            // Interleave a committed change after the Postgres insert, before hosted.json.
+            if step.id == StepId::Switch && step.status == upgrade::StepStatus::Running {
+                tokio::task::block_in_place(|| {
+                    tokio::runtime::Handle::current().block_on(async {
+                        if demote {
+                            local
+                                .set_user_role(id, forge_store::Role::Member)
+                                .await
+                                .unwrap();
+                        } else {
+                            let reset =
+                                mcp_forge::login::hash_password("new administrator password");
+                            local.set_password(id, &reset, None).await.unwrap();
+                        }
+                    })
+                });
+            }
+        })
+        .await;
+        let err = result.unwrap_err();
+        assert_eq!(err.step, StepId::Switch);
+        assert!(!dir.path().join(state_file::FILE_NAME).exists());
+        let mut target = PgConnectOptions::from_str(&admin)
+            .unwrap()
+            .database(&db)
+            .connect()
+            .await
+            .unwrap();
+        let active: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM operator_accounts WHERE NOT disabled)")
+                .fetch_one(&mut target)
+                .await
+                .unwrap();
+        drop(target);
+        upgrade::clean_up(&inp, dir.path(), &err.created)
+            .await
+            .unwrap();
+        assert!(!active, "failed upgrade left an active operator");
+    }
+}
+
 #[tokio::test]
 async fn check_refuses_non_empty_database() {
     let Some(admin) = admin_url() else { return };
@@ -556,6 +609,19 @@ mod api {
             (st, r.json().await.unwrap_or(Value::Null))
         }
 
+        async fn reject_invalid_bearer(&self, method: reqwest::Method, session: &str) {
+            let response = self
+                .http
+                .request(method, format!("{}/api/upgrade", self.base))
+                .bearer_auth("wrong-token")
+                .header(CSRF_HEADER, "1")
+                .header(COOKIE, format!("{SESSION_COOKIE}={session}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+
         /// Polls until the run leaves `running`.
         async fn settle(&self, session: &str) -> Value {
             for _ in 0..300 {
@@ -667,6 +733,15 @@ mod api {
             .call(reqwest::Method::POST, &zoe, Some(body(&admin, &db)))
             .await;
         assert_eq!(st, StatusCode::CONFLICT);
+        // Don't consume the one-time report while waiting for the switch.
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !s._dir.path().join(super::state_file::FILE_NAME).exists() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        s.reject_invalid_bearer(reqwest::Method::GET, &zoe).await;
         let done = s.settle(&zoe).await;
         assert_eq!(done["state"], "succeeded");
         let report = &done["report"];
@@ -823,6 +898,8 @@ mod api {
             .collect();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0]["id"], "copy");
+        assert!(super::database_exists(&admin, &db).await);
+        s.reject_invalid_bearer(reqwest::Method::DELETE, &ada).await;
         assert!(super::database_exists(&admin, &db).await);
         let (st, v) = s.call(reqwest::Method::DELETE, &ada, None).await;
         assert_eq!(st, StatusCode::OK, "{v}");

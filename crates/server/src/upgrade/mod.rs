@@ -479,13 +479,34 @@ async fn hosted_steps<F: Fn(StepState)>(
 
     t.start(StepId::Copy)?;
     let copied = copy::copy(local, state, tenant.id, plan).await?;
-    if let Some(id) = initiator {
-        copy::operator(local, state, id).await?;
-    }
+    let operator = match initiator {
+        Some(id) => Some(copy::operator(local, state, id).await?),
+        None => None,
+    };
     t.done(Some(copied.summary()));
 
     t.start(StepId::Switch)?;
-    state_file::save(data_dir, file).map_err(|e| format!("{e:#}"))?;
+    let save = || state_file::save(data_dir, file).map_err(|e| format!("{e:#}"));
+    if let Some(op) = operator {
+        let switched = local
+            .with_upgrade_admin(op.id, &op.username, &op.phc, save)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|result| result);
+        if let Err(error) = switched {
+            // An existing target database may outlive cleanup. Revoke the
+            // newly provisioned operator after releasing the SQLite lock.
+            state
+                .store
+                .operator()
+                .disable_operator(&op.username)
+                .await
+                .map_err(|_| format!("{error}. Could not disable the new dashboard operator"))?;
+            return Err(error);
+        }
+    } else {
+        save()?;
+    }
     t.done(None);
 
     let origin = format!("{}://{}", file.public_scheme, file.base_domain);

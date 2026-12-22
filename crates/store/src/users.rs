@@ -203,6 +203,37 @@ impl Store {
             .ok_or(StoreError::NotFound("user"))
     }
 
+    /// Revalidate the copied administrator and prevent changes until the
+    /// synchronous hosted.json switch finishes. No SQLite rows are changed.
+    pub async fn with_upgrade_admin<T>(
+        &self,
+        id: Uuid,
+        username: &str,
+        phc: &str,
+        switch: impl FnOnce() -> T,
+    ) -> Result<T, StoreError> {
+        let mut tx = self
+            .sqlite("accounts")?
+            .begin_with("BEGIN IMMEDIATE")
+            .await?;
+        let valid: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND role = 'admin'
+             AND username = $2 COLLATE BINARY AND password_hash = $3)",
+        )
+        .bind(id.to_string())
+        .bind(username)
+        .bind(phc)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !valid {
+            return Err(StoreError::Conflict(
+                "the upgrading administrator changed during the upgrade".into(),
+            ));
+        }
+        // Dropping the read-only transaction releases the writer reservation.
+        Ok(switch())
+    }
+
     /// Replaces the password and ends every session of the user except `keep`
     /// (the token hash of the session that made the change, if any).
     pub async fn set_password(

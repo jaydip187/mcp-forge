@@ -374,9 +374,20 @@ pub(super) async fn copy(
     Ok(out)
 }
 
+/// Credentials inserted in Postgres, to revalidate at the final switch.
+pub(super) struct CopiedOperator {
+    pub id: Uuid,
+    pub username: String,
+    pub phc: String,
+}
+
 /// Recheck the administrator after the potentially long tenant copy. A
 /// deleted or demoted initiator must stop the upgrade before hosted.json.
-pub(super) async fn operator(local: &Store, state: &HostedState, id: Uuid) -> Result<(), String> {
+pub(super) async fn operator(
+    local: &Store,
+    state: &HostedState,
+    id: Uuid,
+) -> Result<CopiedOperator, String> {
     let user = local
         .get_user(id)
         .await
@@ -404,7 +415,11 @@ pub(super) async fn operator(local: &Store, state: &HostedState, id: Uuid) -> Re
         .create_operator(&user.username, &phc, &scopes)
         .await
         .map_err(|_| "could not create the dashboard operator".to_owned())?;
-    Ok(())
+    Ok(CopiedOperator {
+        id,
+        username: user.username,
+        phc,
+    })
 }
 
 fn usable_password_hash(phc: &str) -> bool {

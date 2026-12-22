@@ -6,14 +6,15 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
+use axum::extract::{FromRequestParts, State};
+use axum::http::{header::AUTHORIZATION, request::Parts, StatusCode};
 use axum::routing::get;
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use forge_store::StoreError;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{Created, StepId, StepState, StepStatus, UpgradeInput, UpgradeReport};
 use crate::api::{ApiError, ApiJson};
@@ -107,19 +108,28 @@ fn conflict(msg: &str) -> ApiError {
     ApiError::Store(StoreError::Conflict(msg.into()))
 }
 
+/// The guard bypasses session lookup for an accepted bearer. If both
+/// reach us, the credential failed and must not borrow the cookie.
+struct UpgradeAuth(Option<Uuid>);
+
+impl FromRequestParts<AppState> for UpgradeAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, s: &AppState) -> Result<Self, ApiError> {
+        let current = parts.extensions.get::<CurrentUser>();
+        match (current, parts.headers.contains_key(AUTHORIZATION)) {
+            (Some(current), false) => Ok(Self(Some(current.user.id))),
+            (None, true) if s.security.admin_token.is_some() => Ok(Self(None)),
+            _ => Err(ApiError::Forbidden),
+        }
+    }
+}
+
 async fn start(
     State(s): State<AppState>,
-    current: Option<Extension<CurrentUser>>,
-    headers: HeaderMap,
+    UpgradeAuth(initiator): UpgradeAuth,
     ApiJson(mut input): ApiJson<UpgradeInput>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    // The guard bypasses session lookup for an accepted bearer. If both
-    // reach us, the credential failed and must not borrow the cookie.
-    let initiator = match (current, headers.contains_key(AUTHORIZATION)) {
-        (Some(Extension(current)), false) => Some(current.user.id),
-        (None, true) if s.security.admin_token.is_some() => None,
-        _ => return Err(ApiError::Forbidden),
-    };
     let errs = super::input_errors(&input);
     if !errs.is_empty() {
         return Err(StoreError::Validation(errs).into());
@@ -185,7 +195,7 @@ async fn start(
     Ok((StatusCode::ACCEPTED, Json(json!({ "steps": steps }))))
 }
 
-async fn status(State(s): State<AppState>) -> Json<Value> {
+async fn status(State(s): State<AppState>, _: UpgradeAuth) -> Json<Value> {
     let (phase, steps, report) = {
         let mut g = s.upgrade.lock();
         let report = g.report.take();
@@ -219,7 +229,7 @@ fn machine_name() -> String {
         .unwrap_or_default()
 }
 
-async fn clean(State(s): State<AppState>) -> Result<Json<Value>, ApiError> {
+async fn clean(State(s): State<AppState>, _: UpgradeAuth) -> Result<Json<Value>, ApiError> {
     let (input, created) = {
         let g = s.upgrade.lock();
         match (&g.phase, &g.input) {
