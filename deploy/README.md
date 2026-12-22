@@ -149,7 +149,13 @@ routing on `localhost`.
 ## Operator quick start
 
 The operator API lives at `/operator/v1` on the base domain. Its OpenAPI document is at
-`/operator/v1/openapi.json`. Errors look like `{"error": {"code", "message", "type"}}`.
+`/operator/v1/openapi.json` (sign-in or a token needed). Errors look like
+`{"error": {"code", "message", "type"}}`. **Settings** in the operator console lists every
+endpoint with its permission, parameters and examples in curl, JavaScript and Python, and has
+step-by-step guides for running MCP servers.
+
+Create the first token in the console under **Settings → API tokens**, or with the bootstrap
+token as below.
 
 ```sh
 API=https://mcp.example.com/operator/v1
@@ -194,6 +200,22 @@ curl -s $API/tenants/acme/mcp-endpoints -H "Authorization: Bearer $TOKEN"
 
 The agent connects to `https://acme.mcp.example.com/mcp/crm` with `Authorization: Bearer mcpf_…`.
 A key works only on its own tenant.
+
+### Operator tokens
+
+A token works on every tenant, within its scopes: keep it on your own servers and never give one
+to a customer. Only a hash is kept, so a token is shown once, when it is made or regenerated.
+These need `tokens:write`, in the console or over the API:
+
+| Request | Does |
+|---|---|
+| `GET /operator/v1/tokens` | lists tokens: name, first characters, scopes, created, last used, expiry |
+| `POST /operator/v1/tokens` | creates one, with scopes the caller holds |
+| `POST /operator/v1/tokens/{id}/regenerate` | replaces the token at once; name, scopes and expiry stay. An expired one needs a new `expires_at` |
+| `DELETE /operator/v1/tokens/{id}` | revokes it at once |
+
+The bootstrap token isn't listed: it lives in the configuration. Remove it once you have a
+dashboard account or a token.
 
 ## What a tenant may do
 
@@ -473,7 +495,8 @@ The **operator console** is at `https://{base}/` when `MCP_FORGE_UI=console+port
 Existing `/console` bookmarks redirect there and keep their query string and selected tab.
 Sign in with your [dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
 resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
-publish, follow the rollout) and the audit log. It uses the same `/operator/v1` API, so the
+publish, follow the rollout), the audit log and **Settings** (API tokens, the API reference and
+MCP server guides). It uses the same `/operator/v1` API, so the
 account's scopes apply.
 
 The console is part of the mcp-forge app. Open a tenant and its projects open in the full

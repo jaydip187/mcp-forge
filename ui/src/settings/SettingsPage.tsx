@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { ApiReference } from "./ApiReference";
 import { ContextPicker } from "./ContextPicker";
 import type { ApiContext, Lang } from "./examples";
+import { McpServers } from "./McpServers";
+import { Overview } from "./Overview";
 import { parseSpec } from "./spec";
 import { Tokens } from "./Tokens";
 
@@ -53,10 +55,15 @@ export function SettingsPage({ client, who, tab, op }: { client: ConsoleClient; 
       </nav>
       {tab === "tokens" && <Tokens client={client} who={who} />}
       {tab !== "tokens" && !spec && (error || broken ? <ErrorBanner error={error ?? broken} onRetry={reload} /> : <Skeleton className="h-64 w-full" aria-label="Loading" />)}
-      {spec && (tab === "tenant-apis" || tab === "project-apis") && (
+      {spec && tab === "overview" && <Overview doc={data} {...spec} who={who} lang={lang} onLang={setLang} />}
+      {spec && tab !== "overview" && tab !== "tokens" && (
         <>
           <ContextPicker client={client} who={who} value={ctx} onChange={setCtx} />
-          <ApiReference key={tab} tab={tab} op={op} {...spec} ctx={ctx} who={who} lang={lang} onLang={setLang} />
+          {tab === "mcp-servers" ? (
+            <McpServers client={client} who={who} ctx={ctx} {...spec} lang={lang} onLang={setLang} />
+          ) : (
+            <ApiReference key={tab} tab={tab} op={op} {...spec} ctx={ctx} who={who} lang={lang} onLang={setLang} />
+          )}
         </>
       )}
     </div>
