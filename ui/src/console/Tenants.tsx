@@ -332,9 +332,9 @@ function ProjectTools({
   }
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Select value={project.slug} onValueChange={setPicked}>
-          <SelectTrigger className="w-72" aria-label="Project">
+          <SelectTrigger className="w-72 max-w-full" aria-label="Project">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -1480,7 +1480,7 @@ export function TenantPage({
         <>
           <PageHeader
             title={tenant.name}
-            back={{ href: "#/tenants", label: "Tenants" }}
+            back={{ href: consoleHref.tenants(), label: "Tenants" }}
             description={`${tenant.slug} · ${tenant.status}`}
             actions={
               <>

@@ -3,23 +3,45 @@ import { describe, expect, it } from "vitest";
 import { features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute } from "./nav";
 import { parseRoute } from "./router";
 
+describe("compact workspace", () => {
+  it("groups home projects and templates before administration", () => {
+    const nav = mainNav({ operator: true, isAdmin: true, home: "home" });
+    expect(nav.map((n) => n.label)).toEqual(["All projects", "Templates", "Tenants", "Audit log"]);
+    expect(nav.map((n) => n.group)).toEqual(["Projects", "Projects", "Administration", "Administration"]);
+    expect(nav[0]?.href).toBe("#/t/home/");
+    expect(parseOperatorRoute("", "home")).toEqual({ area: "tenant", tenant: "home", route: { name: "home", tenant: "home" } });
+    expect(parseOperatorRoute("#/?new", "home")).toMatchObject({ area: "tenant", tenant: "home" });
+  });
+
+  it("opens the first permitted page when the home builder is unavailable", () => {
+    const operator = { operator: true, isAdmin: false, home: "home" };
+    expect(mainNav({ ...operator, scopes: ["templates:read", "audit:read"] }).map((n) => n.id)).toEqual(["templates", "audit"]);
+    expect(mainNav({ ...operator, scopes: ["tenants:read"] }).map((n) => n.label)).toEqual(["All projects", "Tenants"]);
+    expect(parseOperatorRoute("", null, ["tenants:read", "templates:read"])).toMatchObject({ route: { page: "templates" } });
+    expect(parseOperatorRoute("#/", null, ["tenants:read"])).toMatchObject({ route: { page: "tenants" } });
+    expect(parseOperatorRoute("", "home", ["audit:read"])).toMatchObject({ route: { page: "audit" } });
+    expect(parseOperatorRoute("", "home", [])).toMatchObject({ route: { page: "unavailable" } });
+  });
+
+  it.each(["#/tenants/a/b", "#/templates/a/b", "#/audit/extra", "#/tenants//a", "#/templates/%E0%A4%A", "#/t/%", "#/unknown"])(
+    "rejects %s instead of opening the default page",
+    (hash) => expect(parseOperatorRoute(hash, "home")).toEqual({ area: "console", route: { page: "notFound" } }),
+  );
+
+  it("keeps explicit tenant and template bookmarks when home is available", () => {
+    expect(parseOperatorRoute("#/t/acme/p/p1/auth", "home")).toMatchObject({
+      area: "tenant", tenant: "acme", route: { name: "project", projectId: "p1", tab: "auth" },
+    });
+    expect(parseOperatorRoute("#/templates/base", "home")).toEqual({ area: "console", route: { page: "template", slug: "base" } });
+    expect(parseOperatorRoute("#/tenants/acme", "home")).toEqual({ area: "console", route: { page: "tenant", slug: "acme" } });
+  });
+});
+
 describe("nav model", () => {
-  it("operator nav puts My projects first when home is set", () => {
-    const nav = mainNav({ operator: true, isAdmin: true, home: "my-projects" });
-    expect(nav[0]).toEqual({ id: "my-projects", label: "My projects", href: "#/t/my-projects/" });
-    expect(nav.map((n) => n.id)).toEqual(["my-projects", "tenants", "templates", "audit"]);
-  });
-
-  it("no My projects without home", () => {
-    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
-    // Self-hosted never shows it.
-    expect(mainNav({ operator: false, isAdmin: true, home: "x" }).map((n) => n.id)).not.toContain("my-projects");
-  });
-
   it("operator_mode_hides_self_hosted_pages", () => {
     // Operator mode: the console pages, never Users or Approvals.
-    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
-    expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["tenants", "templates", "audit"]);
+    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["templates", "tenants", "audit"]);
+    expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["templates", "tenants", "audit"]);
     // Self-hosted is as before.
     expect(mainNav({ operator: false, isAdmin: true }).map((n) => n.id)).toEqual(["projects", "approvals", "users", "upgrade"]);
     expect(mainNav({ operator: false, isAdmin: false }).map((n) => n.id)).toEqual(["projects", "approvals"]);
@@ -46,7 +68,7 @@ describe("nav model", () => {
   });
 
   it("operator_routes_split_console_and_tenant", () => {
-    expect(parseOperatorRoute("")).toEqual({ area: "console", route: { page: "tenants" } });
+    expect(parseOperatorRoute("")).toEqual({ area: "console", route: { page: "templates" } });
     expect(parseOperatorRoute("#/tenants/acme")).toEqual({ area: "console", route: { page: "tenant", slug: "acme" } });
     expect(parseOperatorRoute("#/templates")).toEqual({ area: "console", route: { page: "templates" } });
     expect(parseOperatorRoute("#/templates/base")).toEqual({ area: "console", route: { page: "template", slug: "base" } });
@@ -56,7 +78,7 @@ describe("nav model", () => {
       tenant: "acme",
       route: { name: "project", projectId: "p1", tab: "tools", tenant: "acme" },
     });
-    expect(parseConsoleHash("#/nonsense")).toEqual({ page: "tenants" });
+    expect(parseConsoleHash("#/nonsense")).toEqual({ page: "notFound" });
   });
 });
 

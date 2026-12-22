@@ -5,6 +5,7 @@ import { api, ApiError } from "@/api";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
 import { StepDialog } from "@/components/StepDialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,27 +17,33 @@ import { fieldError, useProjects } from "@/lib/projects";
 import { href, navigate } from "@/lib/router";
 import { slugify } from "@/lib/template";
 
+function newProjectRequested() {
+  return new URLSearchParams(window.location.hash.split("?")[1]).has("new");
+}
+
 export function Home() {
-  const { isAdmin } = usePermissions();
+  const { isAdmin, operator } = usePermissions();
   const { projects, error, reload } = useProjects();
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const visible = projects && filterProjects(projects, query);
 
   // The sidebar's New project link (#/?new) opens the form, even from this page.
   useEffect(() => {
-    const check = () => window.location.hash.includes("new") && setCreating(true);
+    const check = () => setCreating(newProjectRequested());
     check();
     window.addEventListener("hashchange", check);
     return () => window.removeEventListener("hashchange", check);
   }, []);
   function close() {
     setCreating(false);
-    if (window.location.hash.includes("new")) navigate(href.home());
+    if (newProjectRequested()) navigate(href.home());
   }
 
   return (
     <div className="space-y-8">
       <PageHeader
-        title="Projects"
+        title={operator ? "All projects" : "Projects"}
         description="A project is one MCP server: a set of tools that agents reach at a single URL."
         actions={
           isAdmin && (
@@ -55,11 +62,16 @@ export function Home() {
         <h2 id="list-heading" className="sr-only">
           All projects
         </h2>
-        {projects === null ? (
+        {operator && (
+          <div className="max-w-sm">
+            <SidebarSearch value={query} onChange={setQuery} />
+          </div>
+        )}
+        {visible === null ? (
           <Skeleton className="h-40 w-full rounded-lg" />
-        ) : projects.length > 0 ? (
+        ) : visible.length > 0 ? (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-            {projects.map((p) => (
+            {visible.map((p) => (
               <li key={p.id} className="min-w-0">
                 <a
                   href={href.project(p.id)}
@@ -80,6 +92,8 @@ export function Home() {
               </li>
             ))}
           </ul>
+        ) : projects?.length ? (
+          <p role="status" className="text-sm text-muted-foreground">No project matches “{query.trim()}”.</p>
         ) : (
           <EmptyState
             icon={ServerIcon}
@@ -92,7 +106,7 @@ export function Home() {
       {!isAdmin && (
         <p className="text-sm text-muted-foreground">Projects you've been given access to are listed here. Ask an admin for more.</p>
       )}
-      {creating && <CreateProject onClose={close} onCreated={reload} />}
+      {isAdmin && creating && <CreateProject onClose={close} onCreated={reload} />}
     </div>
   );
 }

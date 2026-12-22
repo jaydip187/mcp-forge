@@ -38,7 +38,7 @@ const SECTIONS: { tab: ProjectTab; label: string }[] = [
 
 export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: ProjectTab; info: ServerInfo }) {
   const canWrite = useCanWrite(projectId);
-  // Operator mode: My projects' projects can go to tenants.
+  // Operator mode: only home projects can be shared with tenants.
   const { who } = usePermissions();
   const home = who?.home_tenant;
   const [project, setProject] = useState<Project | null>(null);
@@ -78,7 +78,11 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
 
   return (
     <div className="space-y-6">
-      <PageHeader title={project.name} description="Agents connect to every visible tool in this project at one URL.">
+      <PageHeader
+        title={project.name}
+        back={who ? { href: href.home(), label: "All projects" } : undefined}
+        description="Agents connect to every visible tool in this project at one URL."
+      >
         {canWrite && home && info.tenant?.slug === home && (
           <ProjectShare home={home} project={project} canTemplates={!!who?.scopes.includes("templates:write")} />
         )}
@@ -144,6 +148,7 @@ export function ProjectPage({ projectId, tab, info }: { projectId: string; tab: 
 
 /** Operator mode: the project's URL on the tenant's own origin. */
 function TenantAddress({ tenant, slug }: { tenant: string; slug: string }) {
-  const { url } = useTenantEndpoint(tenant, slug);
+  const { url, error } = useTenantEndpoint(tenant, slug);
+  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   return url ? <McpAddress url={url} /> : <Skeleton className="h-10 w-full" />;
 }

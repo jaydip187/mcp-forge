@@ -40,6 +40,20 @@ export function ConnectTab({ project, info, onSaved }: { project: Project; info:
   return <SelfHostedConnect project={project} info={info} onSaved={onSaved} />;
 }
 
+/** Browsers reject subdomains of IPv4 literals. The tenant path also works on the dashboard origin. */
+export function tenantEndpointUrl(url: string, tenant: string, slug: string, dashboard: Pick<Location, "hostname" | "origin">): string | null {
+  try {
+    new URL(url);
+    return url;
+  } catch {
+    const host = url.match(/^https?:\/\/([^/:]+)(?::\d+)?\//)?.[1];
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(dashboard.hostname) && host === `${tenant}.${dashboard.hostname}`) {
+      return `${dashboard.origin}/t/${encodeURIComponent(tenant)}/mcp/${encodeURIComponent(slug)}`;
+    }
+    return null;
+  }
+}
+
 /** A tenant project's MCP URL, from the operator API (the console's origin isn't the tenant's). */
 export function useTenantEndpoint(tenant: string, slug: string): { url: string | null; error: string | null } {
   const [state, setState] = useState<{ key: string; url: string | null; error: string | null } | null>(null);
@@ -50,7 +64,8 @@ export function useTenantEndpoint(tenant: string, slug: string): { url: string |
       (list) => {
         if (!live) return;
         const e = list.find((x) => x.project === slug);
-        setState({ key, url: e?.url ?? null, error: e ? null : "This project has no MCP endpoint yet." });
+        const url = e && tenantEndpointUrl(e.url, tenant, slug, window.location);
+        setState({ key, url: url ?? null, error: url ? null : e ? "This project's MCP endpoint is invalid." : "This project has no MCP endpoint yet." });
       },
       (e) => live && setState({ key, url: null, error: e instanceof Error ? e.message : String(e) }),
     );

@@ -8,6 +8,7 @@ import { parseTyped, placeholders, slugify, splitTemplate, syncPathParams } from
 import { buildToolInput, newForm, paramIndex, type RowText } from "./toolForm";
 import type { ParamDef } from "../types";
 import { owns } from "../components/StepDialog";
+import { tenantEndpointUrl } from "../pages/ConnectTab";
 import { problemField } from "./fields";
 
 const param = (p: Partial<ParamDef>): ParamDef => ({
@@ -84,7 +85,7 @@ describe("router", () => {
     expect(parseRoute("")).toEqual({ name: "home" });
     expect(parseRoute("#/p/abc")).toEqual({ name: "project", projectId: "abc", tab: "tools" });
     expect(parseRoute("#/p/abc/connect")).toEqual({ name: "project", projectId: "abc", tab: "connect" });
-    expect(parseRoute("#/p/abc/bogus")).toEqual({ name: "project", projectId: "abc", tab: "tools" });
+    expect(parseRoute("#/t/acme/p/p1/auth")).toMatchObject({ tenant: "acme", tab: "auth" });
     expect(parseRoute("#/p/abc/tools/new")).toEqual({ name: "tool", projectId: "abc", toolId: null, kind: "http" });
     expect(parseRoute("#/p/abc/tools/new-sql")).toEqual({ name: "tool", projectId: "abc", toolId: null, kind: "sql" });
     expect(parseRoute("#/p/abc/tools/t1")).toEqual({ name: "tool", projectId: "abc", toolId: "t1", kind: "http" });
@@ -95,17 +96,45 @@ describe("router", () => {
     expect(parseRoute("#/p/abc/specs/s1/reimport")).toEqual({ name: "reimport", projectId: "abc", specId: "s1" });
   });
 
-  it("sends unknown pages to not found, keeping the deliberate fallbacks", () => {
+  it.each([
+    "#/p/x/unknown", "#/p/x/%E0%A4%A", "#/p/%FF", "#/p/x/%", "#/p//auth", "#/p/x/tools/t1/edit",
+    "#/p/x/auth/extra", "#/p/x/import/extra", "#/p/x/specs/s1", "#/p/x/specs/s1/reimport/extra",
+    "#/oauth/consent/abc/extra", "#/t/acme/p/x/connect/extra", "#/t//p/x", "#/t/acme/?%",
+    "#/t/%2E%2E/p/x", "#/p/x%2Fy", "#/p/x/auth//",
+  ])("rejects malformed or unsupported hash %s", (hash) => {
+    expect(parseRoute(hash).name).toBe("notFound");
+  });
+
+  it("retains the home and tenant routes", () => {
     expect(parseRoute("#/nope")).toEqual({ name: "notFound" });
     expect(parseRoute("#/p")).toEqual({ name: "notFound" });
     expect(parseRoute("#/approvals/extra")).toEqual({ name: "notFound" });
     expect(parseRoute("#/")).toEqual({ name: "home" });
     // The sidebar's New project link.
     expect(parseRoute("#/?new")).toEqual({ name: "home" });
-    expect(parseRoute("#/p/abc/bogus")).toEqual({ name: "project", projectId: "abc", tab: "tools" });
+    expect(parseRoute("#/t/acme/?new")).toEqual({ name: "home", tenant: "acme" });
     expect(parseRoute("#/t/acme")).toEqual({ name: "home", tenant: "acme" });
     expect(parseRoute("#/t/acme/nope")).toEqual({ name: "notFound", tenant: "acme" });
   });
+});
+
+describe("tenant MCP address", () => {
+  const dashboard = new URL("http://127.0.0.1:7410/");
+  it("uses the path endpoint with the current port for an invalid IPv4 subdomain", () => {
+    expect(tenantEndpointUrl("http://northwind.127.0.0.1/mcp/inventory", "northwind", "inventory", dashboard))
+      .toBe("http://127.0.0.1:7410/t/northwind/mcp/inventory");
+  });
+
+  it("never rewrites another tenant or another dashboard's invalid address", () => {
+    expect(tenantEndpointUrl("http://other.127.0.0.1/mcp/inventory", "northwind", "inventory", dashboard)).toBeNull();
+    expect(tenantEndpointUrl("http://northwind.127.0.0.2/mcp/inventory", "northwind", "inventory", dashboard)).toBeNull();
+  });
+
+  it.each(["https://custom.example/mcp/inventory", "https://northwind.example.com/mcp/inventory", "http://127.0.0.1/mcp/inventory"])(
+    "preserves the canonical endpoint %s", (url) => {
+      expect(tenantEndpointUrl(url, "northwind", "inventory", dashboard)).toBe(url);
+    },
+  );
 });
 
 describe("snippets", () => {

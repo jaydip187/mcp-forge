@@ -1,4 +1,4 @@
-import { href, parseRoute, type Route } from "./router";
+import { hashParts, href, parseRoute, type Route } from "./router";
 
 /**
  * What the app shows where. Self-hosted: projects, Approvals, Users (admins).
@@ -13,23 +13,32 @@ export type ConsoleRoute =
   | { page: "tenant"; slug: string }
   | { page: "templates" }
   | { page: "template"; slug: string }
-  | { page: "audit" };
+  | { page: "audit" }
+  | { page: "notFound" }
+  | { page: "unavailable" };
 
 export function parseConsoleHash(hash: string): ConsoleRoute {
-  const [a, b] = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-  if (a === "tenants" && b) return { page: "tenant", slug: b };
-  if (a === "templates" && b) return { page: "template", slug: b };
-  if (a === "templates") return { page: "templates" };
-  if (a === "audit") return { page: "audit" };
-  return { page: "tenants" };
+  const parts = hashParts(hash);
+  if (!parts || parts.length > 2) return { page: "notFound" };
+  const [a, b] = parts;
+  if (a === "tenants") return b ? { page: "tenant", slug: b } : { page: "tenants" };
+  if (a === "templates") return b ? { page: "template", slug: b } : { page: "templates" };
+  if (a === "audit" && !b) return { page: "audit" };
+  return { page: "notFound" };
 }
 
 /** Operator mode: a console page, or the builder for one tenant. */
 export type OperatorRoute = { area: "console"; route: ConsoleRoute } | { area: "tenant"; tenant: string; route: Route };
 
-export function parseOperatorRoute(hash: string): OperatorRoute {
+export function parseOperatorRoute(hash: string, home?: string | null, scopes?: string[]): OperatorRoute {
   const r = parseRoute(hash);
   if (r.tenant) return { area: "tenant", tenant: r.tenant, route: r };
+  if (r.name === "home") {
+    const first = operatorNav(home, scopes)[0];
+    if (!first) return { area: "console", route: { page: "unavailable" } };
+    if (first.id === "my-projects" && home) return { area: "tenant", tenant: home, route: { ...r, tenant: home } };
+    return { area: "console", route: parseConsoleHash(first.href) };
+  }
   return { area: "console", route: parseConsoleHash(hash) };
 }
 
@@ -49,20 +58,26 @@ export interface NavItem {
   id: NavId;
   label: string;
   href: string;
+  group?: "Projects" | "Administration";
 }
 
-/**
- * The sidebar's top links. `home` is the operator's built-in tenant (from
- * `whoami.home_tenant`): its projects open first as My projects.
- */
-export function mainNav({ operator, isAdmin, home }: { operator: boolean; isAdmin: boolean; home?: string | null }): NavItem[] {
-  if (operator)
-    return [
-      ...(home ? [{ id: "my-projects" as const, label: "My projects", href: consoleHref.builder(home) }] : []),
-      { id: "tenants", label: "Tenants", href: consoleHref.tenants() },
-      { id: "templates", label: "Templates", href: consoleHref.templates() },
-      { id: "audit", label: "Audit log", href: consoleHref.audit() },
-    ];
+/** Use the sidebar order and read permissions for the initial landing page too. */
+function operatorNav(home?: string | null, scopes?: string[]): NavItem[] {
+  const can = (scope: string) => scopes === undefined || scopes.includes(scope);
+  const items: NavItem[] = [];
+  if (home && can("tenants:read"))
+    items.push({ group: "Projects", id: "my-projects", label: "All projects", href: consoleHref.builder(home) });
+  if (can("templates:read"))
+    items.push({ group: "Projects", id: "templates", label: "Templates", href: consoleHref.templates() });
+  if (can("tenants:read"))
+    items.push({ group: "Administration", id: "tenants", label: "Tenants", href: consoleHref.tenants() });
+  if (can("audit:read"))
+    items.push({ group: "Administration", id: "audit", label: "Audit log", href: consoleHref.audit() });
+  return items;
+}
+
+export function mainNav({ operator, isAdmin, home, scopes }: { operator: boolean; isAdmin: boolean; home?: string | null; scopes?: string[] }): NavItem[] {
+  if (operator) return operatorNav(home, scopes);
   const items: NavItem[] = [
     { id: "projects", label: "All projects", href: href.home() },
     { id: "approvals", label: "Approvals", href: href.approvals() },
