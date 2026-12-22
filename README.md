@@ -511,6 +511,8 @@ writes); imported tools start with it off.
   elicitation can approve; others get a clear refusal.
 - Waiting calls live in memory: restarting the server refuses them. The call log records every
   decision, who made it, and how long the call waited.
+- In hosted mode waiting calls are kept in Postgres and answered in the tenant's portal, see
+  [Approvals in hosted mode](deploy/README.md#approvals).
 
 ## Call log
 

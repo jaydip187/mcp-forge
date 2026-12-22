@@ -636,7 +636,7 @@ impl ForgeMcp {
                 found = async {
                     look.tick().await;
                     looks = looks.wrapping_add(1);
-                    shared.poll(store, call.id, looks % approvals::RENEW_EVERY_LOOKS == 0).await
+                    shared.poll(store, call.id, looks.is_multiple_of(approvals::RENEW_EVERY_LOOKS)).await
                 } => {
                     if let Some(d) = found {
                         break d;

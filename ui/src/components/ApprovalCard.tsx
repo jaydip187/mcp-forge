@@ -98,6 +98,10 @@ function ApprovalCard({ call: c, loadedAt, links }: { call: WaitingCall; loadedA
           </Button>
         </div>
       </div>
+      {/* The server cuts long arguments and sends them as text. */}
+      {typeof c.arguments === "string" && (
+        <p className="mt-3 text-xs text-warning">Too long to show in full: only the first part is below. Approving runs the call with everything the agent sent.</p>
+      )}
       {/* Focusable, so long arguments can be scrolled from the keyboard. */}
       <pre
         tabIndex={0}
