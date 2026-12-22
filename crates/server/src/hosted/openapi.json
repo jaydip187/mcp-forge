@@ -152,7 +152,11 @@
                       ]
                     }
                   },
-                  "expires_at": {"type":"string","format":"date-time"}
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it stops working; never when left out"
+                  }
                 }
               },
               "example": {
@@ -606,8 +610,14 @@
                 "type": "object",
                 "properties": {
                   "name": {"type":"string"},
-                  "external_ref": {"type":["string","null"]},
-                  "policy": {"$ref":"#/components/schemas/TenantPolicy"},
+                  "external_ref": {
+                    "type": ["string","null"],
+                    "description": "Your own id for this tenant, such as a customer number"
+                  },
+                  "policy": {
+                    "$ref": "#/components/schemas/TenantPolicy",
+                    "description": "What the tenant may do: `egress` (which hosts tools may call), `capabilities` (databases, own tools), `limits` (rates and sizes), `inbound` (ways to sign in to MCP servers, such as `api_key`) and `oauth`. See “Get a tenant” for every field"
+                  },
                   "subdomain_enabled": {"type":"boolean"}
                 }
               },
@@ -1976,7 +1986,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "product_name": {"type":["string","null"],"maxLength":60},
+                  "product_name": {"type":["string","null"],"maxLength":60,"description":"Shown instead of the tenant’s name"},
                   "primary_color": {"type":["string","null"],"pattern":"^#[0-9a-fA-F]{6}$"},
                   "accent_color": {"type":["string","null"],"pattern":"^#[0-9a-fA-F]{6}$"},
                   "hide_powered_by": {"type":"boolean"}
@@ -2347,7 +2357,7 @@
                 "type": "object",
                 "required": ["url","events"],
                 "properties": {
-                  "url": {"type":"string"},
+                  "url": {"type":"string","description":"Your address, reachable from the internet"},
                   "events": {"type":"array","items":{"type":"string"},"description":"Event types, or * for all"}
                 }
               },
@@ -2658,8 +2668,8 @@
                 "required": ["document"],
                 "properties": {
                   "document": {"type":"string","description":"The template file (YAML or JSON)"},
-                  "label": {"type":"string"},
-                  "changelog": {"type":"string"}
+                  "label": {"type":"string","description":"A version name for people, such as 1.2"},
+                  "changelog": {"type":"string","description":"What changed, for people"}
                 }
               },
               "example": {
@@ -3066,7 +3076,11 @@
                   "conflict": {"type":"string","enum":["fail","skip","replace"]},
                   "template": {"type":"string","description":"Template slug or id, instead of bundle"},
                   "version": {"type":"integer","description":"Template version (published); the latest when absent"},
-                  "variables": {"type":"object","additionalProperties":{"type":"string"}},
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {"type":"string"},
+                    "description": "Values for the template’s variables"
+                  },
                   "rollout": {
                     "type": "string",
                     "enum": ["manual","auto"],
@@ -4109,7 +4123,7 @@
                 "properties": {
                   "template": {"type":"string","description":"The template’s slug"},
                   "name": {"type":"string","description":"Name for a new template"},
-                  "changelog": {"type":"string"}
+                  "changelog": {"type":"string","description":"What changed, for people"}
                 }
               },
               "example": {"template":"weather","name":"Weather","changelog":"First version"}
@@ -6820,7 +6834,12 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"type":"object","properties":{"arguments":{"type":"object","additionalProperties":true}}},
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "arguments": {"type":"object","additionalProperties":true,"description":"Values for the arguments"}
+                }
+              },
               "example": {"arguments":{"order_id":"1042"}}
             }
           }
@@ -7012,9 +7031,9 @@
                 "required": ["content","operations"],
                 "properties": {
                   "content": {"type":"string","description":"The spec, as returned by the preview"},
-                  "source_url": {"type":"string"},
-                  "filename": {"type":"string"},
-                  "base_url": {"type":"string"},
+                  "source_url": {"type":"string","description":"Where the spec came from, kept for later updates"},
+                  "filename": {"type":"string","description":"The file’s name, for your own reference"},
+                  "base_url": {"type":"string","description":"Overrides the server address in the file"},
                   "auth_ref": {"type":"string","format":"uuid","description":"Auth config for the new tools"},
                   "operations": {
                     "type": "array",
@@ -7236,8 +7255,8 @@
                 "type": "object",
                 "properties": {
                   "content": {"type":"string"},
-                  "url": {"type":"string"},
-                  "base_url": {"type":"string"},
+                  "url": {"type":"string","description":"Your address, reachable from the internet"},
+                  "base_url": {"type":"string","description":"Overrides the server address in the file"},
                   "auth_ref": {"type":"string","description":"Auth config id; empty for none"}
                 }
               },
@@ -7417,9 +7436,9 @@
                 "type": "object",
                 "properties": {
                   "content": {"type":"string"},
-                  "source_url": {"type":"string"},
-                  "filename": {"type":"string"},
-                  "base_url": {"type":"string"},
+                  "source_url": {"type":"string","description":"Where the spec came from, kept for later updates"},
+                  "filename": {"type":"string","description":"The file’s name, for your own reference"},
+                  "base_url": {"type":"string","description":"Overrides the server address in the file"},
                   "auth_ref": {"type":"string","description":"Auth config id; empty for none"},
                   "add": {"type":"array","items":{"type":"string"},"description":"Keys of new operations to add"},
                   "remove": {
@@ -8054,7 +8073,11 @@
                 "properties": {
                   "name": {"type":"string"},
                   "tools": {"type":"array","items":{"type":"string"}},
-                  "expires_at": {"type":"string","format":"date-time"},
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it stops working; never when left out"
+                  },
                   "owner": {
                     "type": "object",
                     "description": "The person the key acts for: exactly one of `user` or `member`.",
@@ -8154,7 +8177,15 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {"grace_secs":{"type":"integer","minimum":0,"maximum":604800,"default":86400}}
+                "properties": {
+                  "grace_secs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 604800,
+                    "default": 86400,
+                    "description": "How long the old key keeps working, up to 604800 (a week)"
+                  }
+                }
               },
               "example": {"grace_secs":3600}
             }
@@ -8432,7 +8463,11 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"type":"object","required":["revision"],"properties":{"revision":{"type":"string"}}},
+              "schema": {
+                "type": "object",
+                "required": ["revision"],
+                "properties": {"revision":{"type":"string","description":"From the preview"}}
+              },
               "example": {"revision":"9a94eb9b74336feeee941e4ad94201fd2396e8f87a303313f7360a109baee597"}
             }
           }
@@ -8541,8 +8576,8 @@
                 "type": "object",
                 "required": ["source_id","version","name","slug"],
                 "properties": {
-                  "source_id": {"type":"string","format":"uuid"},
-                  "version": {"type":"integer"},
+                  "source_id": {"type":"string","format":"uuid","description":"The id of the project in your home tenant"},
+                  "version": {"type":"integer","description":"The published version"},
                   "name": {"type":"string"},
                   "slug": {"type":"string"}
                 }
@@ -8676,7 +8711,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {"to_version":{"type":"integer"},"dry_run":{"type":"boolean","default":false}}
+                "properties": {
+                  "to_version": {"type":"integer","description":"The version to move to; the latest when left out"},
+                  "dry_run": {"type":"boolean","default":false,"description":"Only report what would happen"}
+                }
               },
               "example": {"dry_run":false}
             }
@@ -9152,8 +9190,11 @@
             "description": "Not one of the reserved names admin, api, auth, console, mcp, oauth, operator, static, t, www"
           },
           "name": {"type":"string"},
-          "external_ref": {"type":"string"},
-          "policy": {"$ref":"#/components/schemas/TenantPolicy"},
+          "external_ref": {"type":"string","description":"Your own id for this tenant, such as a customer number"},
+          "policy": {
+            "$ref": "#/components/schemas/TenantPolicy",
+            "description": "What the tenant may do: `egress` (which hosts tools may call), `capabilities` (databases, own tools), `limits` (rates and sizes), `inbound` (ways to sign in to MCP servers, such as `api_key`) and `oauth`. See “Get a tenant” for every field"
+          },
           "admin_login": {
             "type": "string",
             "minLength": 1,
@@ -9453,11 +9494,16 @@
             "enum": ["postgres","mysql","mssql","clickhouse","mongodb","redis","dynamodb","elasticsearch"]
           },
           "dsn_ref": {"type":"string","description":"Which tenant secret holds the connection string, as `sealed:NAME`"},
-          "access_mode": {"type":"string","enum":["read_only","curated_write","full_access"],"default":"read_only"},
-          "row_limit": {"type":"integer"},
-          "timeout_ms": {"type":"integer"},
-          "max_affected_rows": {"type":"integer"},
-          "allow_ddl": {"type":"boolean"},
+          "access_mode": {
+            "type": "string",
+            "enum": ["read_only","curated_write","full_access"],
+            "default": "read_only",
+            "description": "What tools may do with the data"
+          },
+          "row_limit": {"type":"integer","description":"Most rows a query returns"},
+          "timeout_ms": {"type":"integer","description":"Most rows a query returns"},
+          "max_affected_rows": {"type":"integer","description":"Most rows a query returns"},
+          "allow_ddl": {"type":"boolean","description":"Allow statements that change tables"},
           "table_allowlist": {"type":"array","items":{"type":"string"},"description":"If not empty, only these tables"},
           "column_masks": {
             "type": "array",
@@ -9494,7 +9540,7 @@
         "properties": {
           "name": {"type":"string"},
           "description": {"type":"string"},
-          "mime_type": {"type":"string","default":"text/markdown"},
+          "mime_type": {"type":"string","default":"text/markdown","description":"The kind of text"},
           "content": {"type":"string","description":"The text agents read"}
         }
       },
@@ -9522,8 +9568,13 @@
             "items": {
               "type": "object",
               "required": ["name"],
-              "properties": {"name":{"type":"string"},"description":{"type":"string"},"required":{"type":"boolean"}}
-            }
+              "properties": {
+                "name": {"type":"string"},
+                "description": {"type":"string"},
+                "required": {"type":"boolean","description":"Allow statements that change tables"}
+              }
+            },
+            "description": "Values for the arguments"
           },
           "template": {"type":"string","description":"The prompt’s text, with `{{argument}}` placeholders"}
         }
