@@ -13,7 +13,7 @@ use forge_core::{
     AuthConfigInput, DbConnectionInput, PromptInput, ResourceInput, ToolInput, ToolKind,
     ValidationErrors,
 };
-use forge_store::{BundleTool, StoreError, TenantStore};
+use forge_store::{managed_projects::Definitions, BundleTool, StoreError, TenantStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -68,13 +68,48 @@ pub struct Bundle {
 /// Serializes a project to YAML.
 pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<String, StoreError> {
     let project = store.get_project(project_id).await?;
-    let auths = store.list_auth_configs(project_id).await?;
+    let definitions = Definitions {
+        auths: store.list_auth_configs(project_id).await?,
+        conns: store.list_connections(project_id).await?,
+        tools: store.list_tools(project_id).await?,
+        resources: store.list_resources(project_id).await?,
+        prompts: store.list_prompts(project_id).await?,
+    };
+    let file = bundle_file(
+        Some(BundleProject {
+            name: project.name,
+            slug: project.slug,
+        }),
+        definitions,
+    )?;
+    let yaml = serde_yaml_ng::to_string(&file).expect("bundle serializes");
+    Ok(format!(
+        "# mcp-forge tools export. Secrets are references (env:NAME / keyring:NAME), never values.\n{yaml}"
+    ))
+}
+
+/// A managed release has no project identity, and uses immutable tool IDs.
+pub(crate) fn managed_bundle(definitions: Definitions) -> Result<Value, StoreError> {
+    let mut file =
+        serde_json::to_value(bundle_file(None, definitions)?).expect("bundle serializes");
+    file.sort_all_objects();
+    Ok(file)
+}
+
+fn bundle_file(
+    project: Option<BundleProject>,
+    definitions: Definitions,
+) -> Result<BundleFile, StoreError> {
+    let Definitions {
+        auths,
+        conns,
+        tools,
+        resources,
+        prompts,
+    } = definitions;
     let names: HashMap<Uuid, String> = auths.iter().map(|a| (a.id, a.name.clone())).collect();
-    let conns = store.list_connections(project_id).await?;
     let conn_names: HashMap<Uuid, String> = conns.iter().map(|c| (c.id, c.name.clone())).collect();
-    let tools = store
-        .list_tools(project_id)
-        .await?
+    let tools = tools
         .into_iter()
         .map(|t| {
             let auth = t.kind.auth_ref().and_then(|id| names.get(&id).cloned());
@@ -85,6 +120,17 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             let mut v = serde_json::to_value(t.input()).expect("IR serializes");
             tidy(&mut v);
             let obj = v.as_object_mut().expect("tool is an object");
+            if project.is_none() {
+                if t.kind.auth_ref().is_some() && auth.is_none()
+                    || t.kind.connection_ref().is_some() && conn.is_none()
+                {
+                    return Err(ValidationErrors::single(
+                        "tools",
+                        "missing auth config or connection",
+                    ));
+                }
+                obj.insert("key".into(), Value::String(t.id.to_string()));
+            }
             if let Some(a) = auth {
                 obj.insert("auth".into(), Value::String(a));
             }
@@ -96,12 +142,10 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             if let Some(k) = kind {
                 obj.insert("kind".into(), k);
             }
-            v
+            Ok(v)
         })
-        .collect();
-    let resources: Vec<ResourceInput> = store
-        .list_resources(project_id)
-        .await?
+        .collect::<Result<_, _>>()?;
+    let resources: Vec<ResourceInput> = resources
         .into_iter()
         .map(|r| ResourceInput {
             name: r.name,
@@ -110,9 +154,7 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             content: r.content,
         })
         .collect();
-    let prompts: Vec<PromptInput> = store
-        .list_prompts(project_id)
-        .await?
+    let prompts: Vec<PromptInput> = prompts
         .into_iter()
         .map(|p| PromptInput {
             name: p.name,
@@ -121,17 +163,14 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
             template: p.template,
         })
         .collect();
-    let file = BundleFile {
+    Ok(BundleFile {
         // Version 1 readers can still take a file without the v2 sections.
         version: if resources.is_empty() && prompts.is_empty() {
             1
         } else {
             BUNDLE_VERSION
         },
-        project: Some(BundleProject {
-            name: project.name,
-            slug: project.slug,
-        }),
+        project,
         auth_configs: auths
             .into_iter()
             .map(|a| AuthConfigInput {
@@ -147,11 +186,7 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
         variables: None,
         secrets: None,
         overridable: None,
-    };
-    let yaml = serde_yaml_ng::to_string(&file).expect("bundle serializes");
-    Ok(format!(
-        "# mcp-forge tools export. Secrets are references (env:NAME / keyring:NAME), never values.\n{yaml}"
-    ))
+    })
 }
 
 /// Drops null/empty noise from an exported tool so the YAML stays readable.
@@ -393,12 +428,19 @@ pub async fn check_sql_tools(
     project_id: Uuid,
     bundle: &Bundle,
 ) -> Result<(), StoreError> {
-    let mut drivers: HashMap<String, DbConnectionInput> = store
+    let drivers: HashMap<String, DbConnectionInput> = store
         .list_connections(project_id)
         .await?
         .into_iter()
         .map(|c| (c.name.clone(), c.input()))
         .collect();
+    check_connections(drivers, bundle)
+}
+
+pub(crate) fn check_connections(
+    mut drivers: HashMap<String, DbConnectionInput>,
+    bundle: &Bundle,
+) -> Result<(), StoreError> {
     for c in &bundle.db_connections {
         drivers.insert(c.name.clone(), c.clone());
     }

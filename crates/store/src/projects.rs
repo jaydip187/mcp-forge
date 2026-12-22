@@ -196,7 +196,23 @@ impl TenantStore {
         )
         .bind(id.to_string())
         .execute(&mut *conn)
-        .await?
+        .await
+        .map_err(|err| match &err {
+            sqlx::Error::Database(db)
+                if PG
+                    && db.is_foreign_key_violation()
+                    && matches!(
+                        db.constraint(),
+                        Some(
+                            "template_instances_template_id_fkey"
+                                | "template_instances_template_id_managed_source_id_fkey"
+                        )
+                    ) =>
+                StoreError::Conflict(
+                    "remove the linked tenant projects before deleting this source".into()
+                ),
+            _ => StoreError::Db(err),
+        })?
         .rows_affected());
         if done == 0 {
             return Err(StoreError::NotFound("project"));

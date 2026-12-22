@@ -136,6 +136,8 @@ mod context;
 mod domains;
 #[cfg(feature = "pg")]
 mod local_accounts;
+#[cfg(feature = "pg")]
+pub mod managed_projects;
 mod mcp_oauth;
 mod oauth;
 #[cfg(feature = "pg")]

@@ -11,6 +11,7 @@ pub mod home;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
+pub mod managed_projects;
 pub mod mcp;
 pub mod metrics;
 pub mod my_projects;

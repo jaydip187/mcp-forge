@@ -155,7 +155,7 @@ async fn make_template(
     let doc = super::templates::doc::template_from_bundle(&yaml)?;
     let store = s.store.operator();
     let tpl = match store.get_template(&b.template).await {
-        Ok(t) => t,
+        Ok(_) => store.standalone_template(&b.template).await?,
         Err(StoreError::NotFound(_)) => {
             store
                 .create_template(&NewTemplate {

@@ -77,6 +77,7 @@ pub fn router() -> Router<HostedState> {
         .route("/tenants/{tenant}/calls", get(list_calls))
         .merge(super::templates::api::router())
         .merge(super::my_projects::router())
+        .merge(super::managed_projects::router())
         .merge(super::people_api::router())
         .merge(super::usage_api::router())
         .merge(super::webhooks::router())
@@ -471,7 +472,7 @@ pub(crate) async fn link_url(s: &HostedState, t: &Tenant, secret: &str) -> OpRes
 }
 
 /// Records an operator change in the admin audit log (never secrets).
-async fn audit(
+pub(super) async fn audit(
     s: &HostedState,
     op: &Operator,
     action: &str,

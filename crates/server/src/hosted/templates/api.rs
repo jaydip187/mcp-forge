@@ -97,7 +97,9 @@ async fn create(
 
 async fn list(op: Operator, State(s): State<HostedState>) -> OpResult<Json<Value>> {
     op.need("templates:read")?;
-    Ok(Json(json!(s.store.operator().list_templates().await?)))
+    Ok(Json(json!(
+        s.store.operator().standalone_templates().await?
+    )))
 }
 
 async fn get_one(
@@ -106,7 +108,9 @@ async fn get_one(
     Path(tpl): Path<String>,
 ) -> OpResult<Json<Value>> {
     op.need("templates:read")?;
-    Ok(Json(json!(s.store.operator().get_template(&tpl).await?)))
+    Ok(Json(json!(
+        s.store.operator().standalone_template(&tpl).await?
+    )))
 }
 
 #[derive(Deserialize)]
@@ -125,7 +129,7 @@ async fn add_version(
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("templates:write")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     parse_template(&b.document)?;
     let v = store
         .add_version(
@@ -146,7 +150,7 @@ async fn list_versions(
 ) -> OpResult<Json<Value>> {
     op.need("templates:read")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     Ok(Json(json!(store.list_versions(t.id).await?)))
 }
 
@@ -157,7 +161,7 @@ async fn get_version(
 ) -> OpResult<Json<Value>> {
     op.need("templates:read")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     Ok(Json(json!(store.get_version(t.id, n).await?)))
 }
 
@@ -168,7 +172,7 @@ async fn delete_version(
 ) -> OpResult<StatusCode> {
     op.need("templates:write")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     store.delete_draft(t.id, n).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -180,7 +184,7 @@ async fn publish(
 ) -> OpResult<Json<Value>> {
     op.need("templates:write")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     let v = store.publish_version(t.id, n).await?;
     tracing::info!(template = %t.slug, version = n, by = %op.name, "template version published");
     super::rollout::trigger(&s, t.id);
@@ -196,7 +200,7 @@ async fn rollout_status(
 ) -> OpResult<Json<Value>> {
     op.need("templates:read")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     let latest = store.latest_published(t.id).await?.map(|v| v.version);
     let counts: BTreeMap<String, i64> = store
         .instance_counts(t.id)
@@ -233,7 +237,7 @@ async fn promote(
 ) -> OpResult<Json<Value>> {
     op.need("templates:write")?;
     let store = s.store.operator();
-    let t = store.get_template(&tpl).await?;
+    let t = store.standalone_template(&tpl).await?;
     if t.rollout != Rollout::Staged {
         return Err(StoreError::Conflict("only a staged rollout can be promoted".into()).into());
     }
@@ -259,7 +263,7 @@ pub(crate) async fn instantiate(
     op.need("templates:read")?;
     let store = s.store.operator();
     let tpl = store
-        .get_template(b.template.as_deref().unwrap_or_default())
+        .standalone_template(b.template.as_deref().unwrap_or_default())
         .await?;
     let version = match b.version {
         Some(n) => store.get_version(tpl.id, n).await?,
@@ -365,6 +369,7 @@ async fn update(
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let t = tenant(&s, &t).await?;
     let p = s.store.tenant(t.id).get_project_by_slug(&project).await?;
+    reject_managed_instance(&s.store.tenant(t.id), p.id).await?;
     let (from, to, applied) = apply_update(
         &s,
         &t,
@@ -384,6 +389,15 @@ async fn update(
         "policy": applied.policy,
         "dry_run": b.dry_run,
     })))
+}
+
+async fn reject_managed_instance(ts: &TenantStore, project: Uuid) -> OpResult<()> {
+    if ts.managed_source(project).await?.is_some() {
+        return Err(
+            StoreError::Conflict("linked projects follow published releases".into()).into(),
+        );
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -416,6 +430,7 @@ async fn patch_instance(
     let t = tenant(&s, &t).await?;
     let ts = s.store.tenant(t.id);
     let p = ts.get_project_by_slug(&project).await?;
+    reject_managed_instance(&ts, p.id).await?;
     let inst = ts
         .instance_for_project(p.id)
         .await?

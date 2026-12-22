@@ -290,9 +290,17 @@ fn sample(decl: &VarDecl) -> String {
 /// `secret_ref` / `dsn_ref` of `sealed:NAME` becomes the required slot
 /// `{{secret.NAME}}`. The result passes [`parse_template`].
 pub fn template_from_bundle(bundle_yaml: &str) -> Result<String, ValidationErrors> {
-    let mut v: Value = serde_yaml_ng::from_str(bundle_yaml).map_err(|e| {
+    let v: Value = serde_yaml_ng::from_str(bundle_yaml).map_err(|e| {
         ValidationErrors::single("content", format!("not a valid bundle file: {e}"))
     })?;
+    let v = template_value(v)?;
+    let out = serde_yaml_ng::to_string(&v)
+        .map_err(|e| ValidationErrors::single("content", format!("writing the template: {e}")))?;
+    parse_template(&out)?;
+    Ok(out)
+}
+
+pub(crate) fn template_value(mut v: Value) -> Result<Value, ValidationErrors> {
     let Some(obj) = v.as_object_mut() else {
         return Err(ValidationErrors::single("content", "must be a mapping"));
     };
@@ -321,10 +329,7 @@ pub fn template_from_bundle(bundle_yaml: &str) -> Result<String, ValidationError
     if !slots.is_empty() {
         obj.insert("secrets".into(), Value::Object(slots));
     }
-    let out = serde_yaml_ng::to_string(&v)
-        .map_err(|e| ValidationErrors::single("content", format!("writing the template: {e}")))?;
-    parse_template(&out)?;
-    Ok(out)
+    Ok(v)
 }
 
 pub fn parse_template(text: &str) -> Result<TemplateDoc, ValidationErrors> {

@@ -74,7 +74,7 @@ const TEMPLATE_COLUMNS: &str =
     "id, slug, name, description, rollout, stage, promoted_version, created_at, updated_at";
 
 #[derive(sqlx::FromRow)]
-struct VersionRow {
+pub(crate) struct VersionRow {
     template_id: String,
     version: i32,
     status: String,
@@ -105,7 +105,7 @@ impl TryFrom<VersionRow> for TemplateVersion {
     }
 }
 
-const VERSION_COLUMNS: &str =
+pub(crate) const VERSION_COLUMNS: &str =
     "template_id, version, status, label, changelog, document, created_at, published_at";
 const VERSION_LIST_COLUMNS: &str =
     "template_id, version, status, label, changelog, NULL::text AS document, created_at, published_at";
@@ -226,15 +226,28 @@ impl OperatorStore {
 
     /// By id, or by slug.
     pub async fn get_template(&self, id_or_slug: &str) -> Result<Template, StoreError> {
+        self.find_template(id_or_slug, false).await
+    }
+
+    pub async fn standalone_template(&self, id_or_slug: &str) -> Result<Template, StoreError> {
+        self.find_template(id_or_slug, true).await
+    }
+
+    async fn find_template(
+        &self,
+        id_or_slug: &str,
+        standalone: bool,
+    ) -> Result<Template, StoreError> {
         let col = if Uuid::parse_str(id_or_slug).is_ok() {
             "id"
         } else {
             "slug"
         };
         sqlx::query_as::<_, TemplateRow>(&format!(
-            "SELECT {TEMPLATE_COLUMNS} FROM templates WHERE {col} = $1"
+            "SELECT {TEMPLATE_COLUMNS} FROM templates WHERE {col} = $1 AND (NOT $2 OR managed_source_id IS NULL)"
         ))
         .bind(id_or_slug)
+        .bind(standalone)
         .fetch_optional(self.pool())
         .await?
         .ok_or(StoreError::NotFound("template"))?
@@ -242,9 +255,18 @@ impl OperatorStore {
     }
 
     pub async fn list_templates(&self) -> Result<Vec<Template>, StoreError> {
+        self.templates(false).await
+    }
+
+    pub async fn standalone_templates(&self) -> Result<Vec<Template>, StoreError> {
+        self.templates(true).await
+    }
+
+    async fn templates(&self, standalone: bool) -> Result<Vec<Template>, StoreError> {
         sqlx::query_as::<_, TemplateRow>(&format!(
-            "SELECT {TEMPLATE_COLUMNS} FROM templates ORDER BY slug"
+            "SELECT {TEMPLATE_COLUMNS} FROM templates WHERE NOT $1 OR managed_source_id IS NULL ORDER BY slug"
         ))
+        .bind(standalone)
         .fetch_all(self.pool())
         .await?
         .into_iter()
@@ -497,7 +519,8 @@ impl TenantStore {
         let ts = now();
         let row = sqlx::query_as::<_, InstanceRow>(&format!(
             "INSERT INTO template_instances (id, project_id, template_id, version, variables, rollout, \
-             keep_removed, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             keep_removed, created_at, updated_at, managed_source_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT managed_source_id FROM templates WHERE id = $3)) \
              RETURNING {INSTANCE_COLUMNS}"
         ))
         .bind(Uuid::new_v4().to_string())
