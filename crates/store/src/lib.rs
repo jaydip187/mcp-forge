@@ -145,6 +145,8 @@ mod operator;
 #[cfg(feature = "pg")]
 mod operator_accounts;
 #[cfg(feature = "pg")]
+mod pending_approvals;
+#[cfg(feature = "pg")]
 mod people;
 #[cfg(feature = "pg")]
 mod pg;
@@ -195,6 +197,10 @@ pub use operator::{
 };
 #[cfg(feature = "pg")]
 pub use operator_accounts::OperatorAccount;
+#[cfg(feature = "pg")]
+pub use pending_approvals::{
+    ApprovalAnswer, NewPendingApproval, WaitingApproval, MAX_PENDING_APPROVALS,
+};
 #[cfg(feature = "pg")]
 pub use people::{MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};
 #[cfg(feature = "pg")]
