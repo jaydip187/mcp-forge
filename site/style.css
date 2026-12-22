@@ -888,9 +888,9 @@ pre.code .copy { top: .55rem; right: .55rem; font-size: .78rem; padding: .3rem .
 .shot-strip a:hover { transform: translateY(-3px); box-shadow: 0 16px 36px -18px color-mix(in srgb, var(--accent) 50%, transparent); }
 .shot-strip a { height: 220px; }
 .shot-strip img { display: block; max-width: none; height: auto; }
-.shot-strip .strip-main img { width: 860px; margin-left: -190px; }
+.shot-strip .strip-main img { width: 860px; margin-left: -158px; }
 .shot-strip .strip-calls img { margin-top: -178px; }
-.shot-strip .strip-page img { width: 470px; margin: -8px 0 0 -14px; }
+.shot-strip .strip-page img { width: 470px; margin: -48px 0 0 -52px; }
 .shot-strip span { display: block; margin-top: .55rem; color: var(--muted); font-size: .9rem; }
 @media (max-width: 760px) { .shot-strip { grid-template-columns: minmax(0, 1fr); } }
 

@@ -94,19 +94,19 @@
   <h3 id="building-a-server">Building a server</h3>
   <p><strong>MCP servers → New server</strong>, then <strong>Import bundle</strong>: paste a bundle (what <code>mcp-forge export</code> writes) and press <strong>Check</strong> to see what would change before importing. It goes through the same checks as your own imports: the egress allowlist, allowed drivers and capabilities.</p>
   <figure class="shot">
-    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / servers / github</span></p>
-    <a href="../img/hosted/import-check.png"><img src="../img/hosted/import-check.png" width="690" height="720" alt="The Import a bundle dialog with a YAML bundle defining a list_releases tool, and below it the dry-run result listing tools_created: list_releases, with Check and Import buttons." loading="lazy" decoding="async"></a>
+    <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / servers / shop</span></p>
+    <a href="../img/examples/portal-import.webp"><img src="../img/examples/portal-import.webp" width="672" height="626" alt="Import a bundle dialog with a list_returns tool, and below it the check result listing it under tools_created, with Check and Import buttons." loading="lazy" decoding="async"></a>
     <figcaption>Check is a dry run: the result lists what would be created or updated. A tool outside the tenant's capabilities is refused with the capability it needs.</figcaption>
   </figure>
 
   <h3 id="members-keys-and-apps">Members, keys and apps</h3>
-  <figure class="shot"><a href="../img/examples/portal-members.webp"><img src="../img/examples/portal-members.webp" width="1440" height="920" alt="Members screen showing local admin and embedded member identities for Acme Studio." loading="lazy" decoding="async"></a><figcaption>Members can sign in. Each row shows the role and which servers are available to that identity.</figcaption></figure>
+  <figure class="shot"><a href="../img/examples/portal-members.webp"><img src="../img/examples/portal-members.webp" width="1440" height="920" alt="Members screen listing two administrators of Acme Studio." loading="lazy" decoding="async"></a><figcaption>Members can sign in. Each row shows the role and which servers are available to that identity.</figcaption></figure>
 
   <figure class="shot"><a href="../img/examples/portal-keys.webp"><img src="../img/examples/portal-keys.webp" width="1440" height="920" alt="Tenant access-key list containing the weekly-report key." loading="lazy" decoding="async"></a><figcaption>The saved key has an owner and server. Copy the full value during creation.</figcaption></figure>
 
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / apps</span></p>
-    <a href="../img/hosted/connected-apps.png"><img src="../img/hosted/connected-apps.png" width="1120" height="300" alt="The Connected apps page listing Claude connected to the github server by admin@acme.test, with when it was last used and a Disconnect button." loading="lazy" decoding="async"></a>
+    <a href="../img/examples/portal-apps.webp"><img src="../img/examples/portal-apps.webp" width="1440" height="920" alt="Connected apps page listing Claude connected to the shop server by dana@example.com, with when it was last used and a Disconnect button." loading="lazy" decoding="async"></a>
     <figcaption>Every app someone approved, which server it uses and when it was last used. Disconnecting signs it out at once.</figcaption>
   </figure>
 
@@ -116,7 +116,7 @@
   <h3 id="calls">Calls</h3>
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / calls</span></p>
-    <a href="../img/hosted/calls.png"><img src="../img/hosted/calls.png" width="1120" height="700" alt="The Calls page for the GitHub server: a table of recent tool calls with time, tool name, the app that made it, an OK or Failed status and how long it took." loading="lazy" decoding="async"></a>
+    <a href="../img/examples/portal-calls.webp"><img src="../img/examples/portal-calls.webp" width="1440" height="920" alt="Calls page for Order desk in the Acme Studio portal: time, tool, app, status and duration for each call, with OK, Failed and Not approved results." loading="lazy" decoding="async"></a>
     <figcaption>The latest tool calls, filterable by server and status. Each logged call keeps its trace id, so it can be found in your tracing backend.</figcaption>
   </figure>
 
@@ -126,7 +126,7 @@
 <p>Sign in to Acme Studio and open Order desk under MCP servers. A member can copy connection details and see the servers shared with them. Admins can build a server from a bundle when the tenant policy grants the required capabilities. Check the import preview and provide missing secrets before enabling affected tools.</p>
 <p>Use Members for people who sign in, Users for key-only identities, and Access keys for their credentials. Access enables inbound methods. Connect supplies client configuration. Connected apps lists OAuth grants. Connections is where a person connects their own upstream account. Verify gives upstream developers the settings for identity assertions.</p>
 <p>Secrets holds write-only values and supports restoring a previous value during its history window. Approvals holds calls waiting for an answer. Calls shows tool activity. Domains and Branding control the tenant address, logo and colours. The sidebar only offers pages the current session may use.</p>
-<figure class="shot"><a href="../img/examples/portal-home.webp"><img src="../img/examples/portal-home.webp" width="1440" height="920" alt="Acme Studio tenant portal showing the Order desk and Repository review MCP servers." loading="lazy" decoding="async"></a><figcaption>The same tenant may expose different navigation to a member and an administrator.</figcaption></figure>
+<figure class="shot"><a href="../img/examples/portal-home.webp"><img src="../img/examples/portal-home.webp" width="1440" height="920" alt="Acme Studio tenant portal showing the Order desk and Order tools MCP servers." loading="lazy" decoding="async"></a><figcaption>The same tenant may expose different navigation to a member and an administrator.</figcaption></figure>
 
 </section>
 <!-- /body -->
