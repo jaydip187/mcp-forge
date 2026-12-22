@@ -14,6 +14,7 @@ use std::path::Path;
 
 use forge_store::Store;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::hosted::state_file::{self, HostedFile};
 use crate::hosted::{startup, HostedArgs};
@@ -244,8 +245,9 @@ pub struct StepState {
 /// What the admin needs once, after a successful run.
 #[derive(Clone, Default, Serialize)]
 pub struct UpgradeReport {
-    /// An operator token with every scope, for the console.
-    pub operator_token: String,
+    /// Local provisioning instructions when the caller had no login session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator_setup: Option<String>,
     /// `(project slug, mcpf_ key)` replacing the self-hosted admin token.
     pub replacement_keys: Vec<(String, String)>,
     /// `project/tool` turned off: a secret was missing, or the tool needs a
@@ -337,12 +339,13 @@ impl<F: Fn(StepState)> Tracker<'_, F> {
 }
 
 /// Runs Check through Switch. On success the next start is hosted; the
-/// caller restarts the server.
+/// caller restarts the server. Only a verified session supplies an initiator.
 pub async fn run(
     input: UpgradeInput,
     local: &Store,
     data_dir: &Path,
     admin_token_set: bool,
+    initiator: Option<Uuid>,
     progress: impl Fn(StepState),
 ) -> Result<UpgradeReport, UpgradeError> {
     for id in StepId::ALL {
@@ -358,7 +361,7 @@ pub async fn run(
         created: Created::default(),
         fail_at: input.fail_at,
     };
-    match go(&input, local, data_dir, admin_token_set, &mut t).await {
+    match go(&input, local, data_dir, admin_token_set, initiator, &mut t).await {
         Ok(r) => Ok(r),
         Err(msg) => {
             let message = scrub(&msg, &input.passwords());
@@ -389,6 +392,7 @@ async fn go<F: Fn(StepState)>(
     local: &Store,
     data_dir: &Path,
     admin_token_set: bool,
+    initiator: Option<Uuid>,
     t: &mut Tracker<'_, F>,
 ) -> Result<UpgradeReport, String> {
     t.start(StepId::Check)?;
@@ -429,17 +433,7 @@ async fn go<F: Fn(StepState)>(
     let state = startup::prepare(&args)
         .await
         .map_err(|e| format!("{e:#}"))?;
-    let out = hosted_steps(
-        input,
-        local,
-        data_dir,
-        admin_token_set,
-        t,
-        &plan,
-        &state,
-        &file,
-    )
-    .await;
+    let out = hosted_steps(input, local, data_dir, initiator, t, &plan, &state, &file).await;
     state.shutdown.cancel();
     out
 }
@@ -449,18 +443,12 @@ async fn hosted_steps<F: Fn(StepState)>(
     input: &UpgradeInput,
     local: &Store,
     data_dir: &Path,
-    admin_token_set: bool,
+    initiator: Option<Uuid>,
     t: &mut Tracker<'_, F>,
     plan: &steps::Plan,
     state: &crate::hosted::HostedState,
     file: &HostedFile,
 ) -> Result<UpgradeReport, String> {
-    let (_, operator_token) = state
-        .store
-        .operator()
-        .create_operator_token("upgrade", forge_store::OPERATOR_SCOPES, None)
-        .await
-        .map_err(|e| format!("creating the operator token: {e}"))?;
     t.done(None);
 
     t.start(StepId::Tenant)?;
@@ -490,7 +478,10 @@ async fn hosted_steps<F: Fn(StepState)>(
     t.done(None);
 
     t.start(StepId::Copy)?;
-    let copied = copy::copy(local, state, tenant.id, plan, admin_token_set).await?;
+    let copied = copy::copy(local, state, tenant.id, plan).await?;
+    if let Some(id) = initiator {
+        copy::operator(local, state, id).await?;
+    }
     t.done(Some(copied.summary()));
 
     t.start(StepId::Switch)?;
@@ -499,7 +490,9 @@ async fn hosted_steps<F: Fn(StepState)>(
 
     let origin = format!("{}://{}", file.public_scheme, file.base_domain);
     Ok(UpgradeReport {
-        operator_token,
+        operator_setup: initiator.is_none().then(|| {
+            "On the server, run `mcp-forge operator add USERNAME --admin` with the same data directory to create the first dashboard operator.".into()
+        }),
         replacement_keys: copied.replacement_keys,
         disabled_tools: copied.disabled_tools,
         reconnect_apps: plan.reconnect_apps.clone(),

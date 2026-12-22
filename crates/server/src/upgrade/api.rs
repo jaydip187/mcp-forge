@@ -1,15 +1,15 @@
 //! `/api/upgrade` (self-hosted admins): start the hosted upgrade, follow
 //! its steps, clean up after a failure. After success the first status read
-//! returns the report (with the operator token) and, two seconds later, the
+//! returns the report (including any replacement MCP keys) and, two seconds later, the
 //! server restarts into hosted mode.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use forge_store::StoreError;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Created, StepId, StepState, StepStatus, UpgradeInput, UpgradeReport};
 use crate::api::{ApiError, ApiJson};
+use crate::login::CurrentUser;
 use crate::AppState;
 
 /// How long after the report is read the server restarts, so the page
@@ -108,8 +109,17 @@ fn conflict(msg: &str) -> ApiError {
 
 async fn start(
     State(s): State<AppState>,
+    current: Option<Extension<CurrentUser>>,
+    headers: HeaderMap,
     ApiJson(mut input): ApiJson<UpgradeInput>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    // The guard bypasses session lookup for an accepted bearer. If both
+    // reach us, the credential failed and must not borrow the cookie.
+    let initiator = match (current, headers.contains_key(AUTHORIZATION)) {
+        (Some(Extension(current)), false) => Some(current.user.id),
+        (None, true) if s.security.admin_token.is_some() => None,
+        _ => return Err(ApiError::Forbidden),
+    };
     let errs = super::input_errors(&input);
     if !errs.is_empty() {
         return Err(StoreError::Validation(errs).into());
@@ -154,7 +164,10 @@ async fn start(
     tokio::spawn(async move {
         let up = st.upgrade.clone();
         let admin_token = st.security.admin_token.is_some();
-        let r = super::run(input, &st.store, &dir, admin_token, |step| up.record(step)).await;
+        let r = super::run(input, &st.store, &dir, admin_token, initiator, |step| {
+            up.record(step)
+        })
+        .await;
         let mut g = up.lock();
         match r {
             Ok(report) => {

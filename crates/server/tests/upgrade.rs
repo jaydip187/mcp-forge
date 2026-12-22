@@ -3,6 +3,8 @@
 //! own database; the shared `forge_app` / `forge_operator` roles keep their
 //! test password (`forge_test`), so the tests use them as they are.
 
+mod hosted_common;
+
 use std::path::Path;
 use std::str::FromStr;
 
@@ -172,7 +174,7 @@ async fn upgrade_carries_projects() {
     let inp = input(&admin, &db);
     let slug = inp.tenant_slug.clone();
     let seen = std::sync::Mutex::new(Vec::new());
-    let report = upgrade::run(inp, &local, dir.path(), false, |s| {
+    let report = upgrade::run(inp, &local, dir.path(), false, None, |s| {
         seen.lock().unwrap().push(s);
     })
     .await
@@ -190,7 +192,10 @@ async fn upgrade_carries_projects() {
     ] {
         assert!(steps.contains(&id), "{id:?} never reported");
     }
-    assert!(report.operator_token.starts_with("mcpop_"));
+    assert!(serde_json::to_value(&report)
+        .unwrap()
+        .get("operator_token")
+        .is_none());
     assert_eq!(report.disabled_tools, ["crm/broken"]);
     assert_eq!(report.portal_url, format!("http://localhost/t/{slug}/"));
     assert!(dir.path().join("kek.hex").exists());
@@ -272,13 +277,45 @@ async fn admin_token_gets_replacement_keys() {
     let local = Store::open(dir.path()).await.unwrap();
     project(&local, "crm", "version: 1\ntools: []\n").await;
     let db = uniq("mcp_forge_upgrade_");
-    let report = upgrade::run(input(&admin, &db), &local, dir.path(), true, |_| {})
+    let report = upgrade::run(input(&admin, &db), &local, dir.path(), true, None, |_| {})
         .await
         .unwrap();
     assert_eq!(report.replacement_keys.len(), 1);
     assert_eq!(report.replacement_keys[0].0, "crm");
     assert!(report.replacement_keys[0].1.starts_with("mcpf_"));
     drop_database(&admin, &db).await;
+}
+
+#[tokio::test]
+async fn demoted_initiator_prevents_switch() {
+    let Some(admin) = admin_url() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let local = Store::open(dir.path()).await.unwrap();
+    let hash = mcp_forge::login::hash_password("correct horse battery");
+    local.create_user("ada", &hash).await.unwrap();
+    let initiator = local.create_user("zoe", &hash).await.unwrap().id;
+    local
+        .set_user_role(initiator, forge_store::Role::Member)
+        .await
+        .unwrap();
+    let db = uniq("mcp_forge_upgrade_");
+    let inp = input(&admin, &db);
+    let err = upgrade::run(
+        inp.clone(),
+        &local,
+        dir.path(),
+        false,
+        Some(initiator),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.step, StepId::Copy);
+    assert!(!dir.path().join(state_file::FILE_NAME).exists());
+    upgrade::clean_up(&inp, dir.path(), &err.created)
+        .await
+        .unwrap();
+    assert!(!database_exists(&admin, &db).await);
 }
 
 #[tokio::test]
@@ -300,7 +337,7 @@ async fn check_refuses_non_empty_database() {
             .await
             .unwrap();
     }
-    let err = upgrade::run(input(&admin, &db), &local, dir.path(), false, |_| {})
+    let err = upgrade::run(input(&admin, &db), &local, dir.path(), false, None, |_| {})
         .await
         .unwrap_err();
     assert_eq!(err.step, StepId::Check);
@@ -323,7 +360,7 @@ async fn failure_after_database_cleans_up() {
     let db = uniq("mcp_forge_upgrade_");
     let mut inp = input(&admin, &db);
     inp.fail_at = Some(StepId::Tenant);
-    let err = upgrade::run(inp.clone(), &local, dir.path(), false, |_| {})
+    let err = upgrade::run(inp.clone(), &local, dir.path(), false, None, |_| {})
         .await
         .unwrap_err();
     assert_eq!(err.step, StepId::Tenant);
@@ -363,7 +400,7 @@ async fn empty_secret_counts_as_missing() {
     )
     .await;
     let db = uniq("mcp_forge_upgrade_");
-    let report = upgrade::run(input(&admin, &db), &local, dir.path(), false, |_| {})
+    let report = upgrade::run(input(&admin, &db), &local, dir.path(), false, None, |_| {})
         .await
         .unwrap();
     assert_eq!(report.disabled_tools, ["crm/ping"]);
@@ -385,6 +422,7 @@ async fn error_text_hides_superuser_password() {
         &local,
         dir.path(),
         false,
+        None,
         |_| {},
     )
     .await
@@ -426,6 +464,7 @@ mod api {
     use tokio::net::TcpListener;
 
     const PASSWORD: &str = "correct horse battery";
+    const BEARER: &str = "self-hosted-api-token";
 
     #[derive(Default)]
     struct Fake(AtomicUsize);
@@ -459,7 +498,10 @@ mod api {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
             let state = AppState::new(store, Arc::new(MapSecretResolver::default()))
-                .with_security(Security::default())
+                .with_security(Security {
+                    admin_token: Some(BEARER.into()),
+                    ..Security::default()
+                })
                 .with_data_dir(dir.path().to_path_buf())
                 .with_restarter(restarts.clone());
             tokio::spawn(mcp_forge::serve(
@@ -580,37 +622,180 @@ mod api {
     }
 
     #[tokio::test]
-    async fn run_succeeds_then_restarts() {
+    async fn invalid_bearer_cannot_start_an_upgrade_with_an_admin_cookie() {
+        let s = Server::start().await;
+        let session = s.session("ada").await;
+        let response = s
+            .http
+            .post(format!("{}/api/upgrade", s.base))
+            .bearer_auth("wrong-token")
+            .header(CSRF_HEADER, "1")
+            .header(COOKIE, format!("{SESSION_COOKIE}={session}"))
+            .json(&body("postgres://127.0.0.1:1/db", "x"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let (_, status) = s.call(reqwest::Method::GET, &session, None).await;
+        assert_eq!(status["state"], "idle");
+    }
+
+    #[tokio::test]
+    async fn upgrade_operator_identity() {
         let Some(admin) = super::admin_url() else {
             return;
         };
         let s = Server::start().await;
-        let ada = s.session("ada").await;
+        let original_hash = hash_password(PASSWORD);
+        s.state
+            .store
+            .create_user("Zoe", &original_hash)
+            .await
+            .unwrap();
+        let zoe = s.session("Zoe").await;
         let db = super::uniq("mcp_forge_upgrade_");
-        let (st, v) = s
-            .call(reqwest::Method::POST, &ada, Some(body(&admin, &db)))
-            .await;
+        let input = body(&admin, &db);
+        let portal = format!(
+            "http://localhost/t/{}/",
+            input["tenant_slug"].as_str().unwrap()
+        );
+        let (st, v) = s.call(reqwest::Method::POST, &zoe, Some(input)).await;
         assert_eq!(st, StatusCode::ACCEPTED, "{v}");
         assert_eq!(v["steps"].as_array().unwrap().len(), 8);
         // A second start is refused, running or done.
         let (st, _) = s
-            .call(reqwest::Method::POST, &ada, Some(body(&admin, &db)))
+            .call(reqwest::Method::POST, &zoe, Some(body(&admin, &db)))
             .await;
         assert_eq!(st, StatusCode::CONFLICT);
-        let done = s.settle(&ada).await;
-        assert_eq!(done["state"], "succeeded", "{done}");
-        assert!(done["report"]["operator_token"]
-            .as_str()
-            .unwrap()
-            .starts_with("mcpop_"));
+        let done = s.settle(&zoe).await;
+        assert_eq!(done["state"], "succeeded");
+        let report = &done["report"];
+        assert_eq!(report["portal_url"], portal);
+        assert_eq!(report["console_url"], "http://localhost/console");
+        assert!(report.get("operator_setup").is_none());
         // The report, with its secrets, is shown once.
-        let (_, again) = s.call(reqwest::Method::GET, &ada, None).await;
+        let (_, again) = s.call(reqwest::Method::GET, &zoe, None).await;
         assert_eq!(again["state"], "succeeded");
         assert_eq!(again["report"], Value::Null);
         assert_eq!(s.restarts.0.load(Ordering::SeqCst), 0);
         tokio::time::sleep(Duration::from_millis(2500)).await;
         assert_eq!(s.restarts.0.load(Ordering::SeqCst), 1);
+
+        let file = super::state_file::load(s._dir.path()).unwrap().unwrap();
+        let hosted = super::hosted_common::Hosted::start_args(
+            env!("CARGO_CRATE_NAME"),
+            false,
+            None,
+            |args| {
+                *args = super::HostedArgs::default();
+                super::state_file::apply(args, &file);
+            },
+        )
+        .await
+        .unwrap();
+        let login = |user: &str| {
+            s.http
+                .post(format!("http://{}/operator/auth/login", hosted.addr))
+                .header("host", "localhost")
+                .header("origin", "http://localhost")
+                .header(CSRF_HEADER, "1")
+                .json(&json!({"username": user, "password": PASSWORD}))
+                .send()
+        };
+        let initiator_login = login("Zoe").await.unwrap();
+        let other_admin_login = login("ada").await.unwrap();
+        let member_login = login("bob").await.unwrap();
+        let stored = hosted
+            .state
+            .store
+            .operator()
+            .operator_credentials("Zoe")
+            .await
+            .unwrap();
+        hosted.state.shutdown.cancel();
         super::drop_database(&admin, &db).await;
+        assert_eq!(initiator_login.status(), 200);
+        assert_eq!(other_admin_login.status(), 401);
+        assert_eq!(member_login.status(), 401);
+        assert!(stored.is_some_and(|(_, hash)| hash == original_hash));
+        let operator = initiator_login.json::<Value>().await.unwrap();
+        assert_eq!(operator["name"], "Zoe");
+        assert_eq!(operator["scopes"], json!(forge_store::OPERATOR_SCOPES));
+        assert!(report.get("operator_token").is_none());
+    }
+
+    #[tokio::test]
+    async fn bearer_upgrade_never_promotes_a_tenant_account() {
+        let Some(admin) = super::admin_url() else {
+            return;
+        };
+        let s = Server::start().await;
+        let db = super::uniq("mcp_forge_upgrade_");
+        let mut input = body(&admin, &db);
+        let (ada, _) = s
+            .state
+            .store
+            .find_user_credentials("ada")
+            .await
+            .unwrap()
+            .unwrap();
+        input["initiator"] = json!(ada.id);
+        let response = s
+            .http
+            .post(format!("{}/api/upgrade", s.base))
+            .bearer_auth(BEARER)
+            .json(&input)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let done = s.settle(&s.session("ada").await).await;
+        assert_eq!(done["state"], "succeeded");
+        let state = super::hosted_state(s._dir.path()).await;
+        let counts: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM operator_accounts), (SELECT count(*) FROM operator_tokens)"
+        ).fetch_one(forge_store::pg_test::operator_pool(&state.store)).await.unwrap();
+        state.shutdown.cancel();
+        super::drop_database(&admin, &db).await;
+        assert_eq!(counts, (0, 0));
+        let report = &done["report"];
+        assert!(report.get("operator_token").is_none());
+        assert!(report["operator_setup"]
+            .as_str()
+            .unwrap()
+            .contains("operator add"));
+    }
+
+    #[tokio::test]
+    async fn unusable_operator_password_prevents_switch() {
+        let Some(admin) = super::admin_url() else {
+            return;
+        };
+        let s = Server::start().await;
+        let session = s.session("ada").await;
+        let (ada, _) = s
+            .state
+            .store
+            .find_user_credentials("ada")
+            .await
+            .unwrap()
+            .unwrap();
+        let keep = mcp_forge::login::token_hash(&session);
+        s.state
+            .store
+            .set_password(ada.id, "bad-password-record", Some(&keep))
+            .await
+            .unwrap();
+        let db = super::uniq("mcp_forge_upgrade_");
+        let (st, _) = s
+            .call(reqwest::Method::POST, &session, Some(body(&admin, &db)))
+            .await;
+        assert_eq!(st, StatusCode::ACCEPTED);
+        let done = s.settle(&session).await;
+        super::drop_database(&admin, &db).await;
+        assert_eq!(done["state"], "failed");
+        assert!(!done.to_string().contains("bad-password-record"));
+        assert!(!s._dir.path().join(super::state_file::FILE_NAME).exists());
     }
 
     #[tokio::test]

@@ -16,7 +16,8 @@ export interface UpgradeStep {
 }
 
 export interface UpgradeReport {
-  operator_token: string;
+  /** Local setup command when the upgrade used only an API credential. */
+  operator_setup?: string;
   /** `[project slug, mcpf_ key]`, replacing the admin token. */
   replacement_keys: [string, string][];
   /** `project/tool` turned off. */

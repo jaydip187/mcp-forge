@@ -245,7 +245,6 @@ pub(super) async fn copy(
     state: &HostedState,
     tenant: TenantId,
     plan: &Plan,
-    admin_token_set: bool,
 ) -> Result<Copied, String> {
     let ts = state.store.tenant(tenant);
     for (r, v) in &plan.secrets.values {
@@ -313,7 +312,7 @@ pub(super) async fn copy(
                 .map_err(|e| format!("project {} key {}: {e}", p.slug, key.name))?;
             out.keys += 1;
         }
-        if admin_token_set {
+        if plan.admin_token_set {
             let (_, secret) = ts
                 .create_api_key(
                     tp.id,
@@ -373,4 +372,53 @@ pub(super) async fn copy(
         }
     }
     Ok(out)
+}
+
+/// Recheck the administrator after the potentially long tenant copy. A
+/// deleted or demoted initiator must stop the upgrade before hosted.json.
+pub(super) async fn operator(local: &Store, state: &HostedState, id: Uuid) -> Result<(), String> {
+    let user = local
+        .get_user(id)
+        .await
+        .map_err(|e| format!("checking the upgrading account: {e}"))?;
+    if user.role != forge_store::Role::Admin {
+        return Err("the upgrading account is no longer an administrator".into());
+    }
+    let phc = local
+        .password_hash(id)
+        .await
+        .map_err(|e| format!("reading the upgrading account: {e}"))?;
+    if crate::login::check_username(&user.username).is_err() || !usable_password_hash(&phc) {
+        return Err(
+            "the upgrading administrator needs a valid username and password for dashboard sign-in"
+                .into(),
+        );
+    }
+    let scopes = forge_store::OPERATOR_SCOPES
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect::<Vec<_>>();
+    state
+        .store
+        .operator()
+        .create_operator(&user.username, &phc, &scopes)
+        .await
+        .map_err(|_| "could not create the dashboard operator".to_owned())?;
+    Ok(())
+}
+
+fn usable_password_hash(phc: &str) -> bool {
+    use argon2::password_hash::{PasswordHash, Salt};
+    use argon2::{Algorithm, Params, Version, MIN_SALT_LEN};
+    let Ok(hash) = PasswordHash::new(phc) else {
+        return false;
+    };
+    hash.hash.is_some()
+        && Algorithm::try_from(hash.algorithm).is_ok()
+        && hash.version.map(Version::try_from).transpose().is_ok()
+        && Params::try_from(&hash).is_ok()
+        && hash.salt.is_some_and(|salt| {
+            salt.decode_b64(&mut [0; Salt::MAX_LENGTH])
+                .is_ok_and(|bytes| bytes.len() >= MIN_SALT_LEN)
+        })
 }

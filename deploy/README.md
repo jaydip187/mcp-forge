@@ -26,7 +26,7 @@ hosted mode builds its links without one, so serve it on 80/443 or behind a prox
 
 The upgrade checks everything first, then creates the `forge_app` and `forge_operator` roles
 (or resets or uses existing ones), the database and its schema, a local KEK at
-`{data_dir}/kek.hex`, an operator token, and a tenant. It copies every project (tools with their
+`{data_dir}/kek.hex` and a tenant. It copies every project (tools with their
 on/off state, auth configs, connections, resources, prompts, settings), seals each `env:` and
 `keyring:` secret under the tenant, carries access keys and admin passwords by their hashes, and
 turns members into users who hold keys. Tools whose secret can't be read, or that use a SQLite or
@@ -35,10 +35,23 @@ with the same command, now in hosted mode, with `MCP_FORGE_DEFAULT_TENANT` set s
 `/mcp/{project}` on the base domain keeps answering for existing clients.
 
 It is one-way. SQLite is only read, and stays as a backup. Until `hosted.json` is written the
-install is still self-hosted; after a failure, **Clean up** drops the database, the roles it
+install is still self-hosted. After a failure, **Clean up** drops the database, the roles it
 created and the key file. OAuth-connected clients must connect again, and clients that used
-`MCP_FORGE_ADMIN_TOKEN` get a new access key per project, shown once with the operator token.
-Specs are not carried: imported tools become manual tools.
+`MCP_FORGE_ADMIN_TOKEN` get a new access key per project. Save these keys before leaving the
+completion page. They appear only once.
+Imported tools become manual tools because the upgrade leaves the original specs behind.
+
+The administrator who starts the upgrade in a signed-in session becomes the first dashboard
+operator with all scopes. After restart, sign in at `https://{base}/console` with the same
+username and password. Other admins retain tenant access at `https://{base}/t/{tenant}/`.
+The dashboard and tenant accounts have independent passwords after the upgrade. If operator
+setup fails, the server stays self-hosted.
+
+An upgrade started at `POST /api/upgrade` with the self-hosted admin bearer token creates
+no dashboard accounts. Follow the `operator_setup` instructions in the upgrade report to
+[create the first operator locally](#dashboard-accounts). The report includes
+`console_url`, `portal_url` and any replacement MCP keys. Neither upgrade path issues an
+operator API token.
 
 ## Set up the database
 
@@ -57,6 +70,30 @@ MCP_FORGE_MIGRATE_DATABASE_URL=postgres://owner@db/mcp_forge mcp-forge migrate
 `migrate` runs as the database owner and grants the two roles their rights. mcp-forge refuses to
 start when the schema isn't migrated, when `forge_app` can bypass row-level security (or is a
 superuser), or when `forge_operator` can't.
+
+## Dashboard accounts
+
+For a new or existing hosted deployment, use the new binary to run `mcp-forge migrate` as
+the database owner first. Create a dashboard operator before rolling out the new browser
+login. Run the account commands on the server with `MCP_FORGE_DATABASE_URL` and
+`MCP_FORGE_OPERATOR_DATABASE_URL` set to the same roles as the service. After a
+self-hosted upgrade the commands can read both from `hosted.json` in the service's data
+directory. Use `--data-dir` if it differs from the default.
+
+```sh
+mcp-forge operator add alice --admin
+mcp-forge operator add reader --scope tenants:read --scope calls:read
+```
+
+`--admin` grants all current scopes. For limited access, repeat `--scope` for each permission.
+The command prompts for a password without echoing it. Use `--password-stdin` to read one
+line from a secret manager. Start the service with `MCP_FORGE_UI=console+portal` and check
+sign-in at `https://{base}/console`. Existing bootstrap and scoped bearer credentials continue
+to work for API clients.
+
+To recover a forgotten password, run `mcp-forge operator passwd alice`. To disable sign-in,
+run `mcp-forge operator disable alice`. Either action ends the account's dashboard sessions
+across all nodes. Tenant logins and automation credentials are independent.
 
 ## Generate a local KEK
 
@@ -432,17 +469,16 @@ session's CSRF token, and is recorded in the audit log as `portal <METHOD> <rout
 `person:<id>`.
 
 The **operator console** is at `https://{base}/console` when `MCP_FORGE_UI=console+portal`. Sign
-in by pasting an operator token; it is kept in the browser tab only (session storage) and
-forgotten when the tab closes or the API refuses it. The console lists tenants (create, suspend,
+in with your [dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
 resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
 publish, follow the rollout) and the audit log. It uses the same `/operator/v1` API, so the
-token's scopes still apply.
+account's scopes apply.
 
 The console is part of the mcp-forge app. Open a tenant and its projects open in the full
 builder (tools, test console, calls, audit), working on that tenant's projects. Reading needs
-`tenants:read` (call logs `calls:read`, a project's audit `audit:read`); every edit needs the
-new `projects:write` scope. `GET /operator/v1/whoami` returns the token's `name`, `token_id`,
-`scopes` and `home_tenant`, never the secret.
+`tenants:read` (call logs `calls:read`, a project's audit `audit:read`). Every edit needs the
+`projects:write` scope. `GET /operator/v1/whoami` returns `name`, `scopes`, `home_tenant`
+and either `account_id` for a session or `token_id` for an API client.
 
 ### My projects
 
@@ -473,7 +509,8 @@ A project in My projects goes to tenants two ways:
 ### Operator builder API
 
 The builder's API is mirrored for each tenant at `/operator/v1/tenants/{tenant}/api/...`, with
-the same sub-paths as the self-hosted `/api`. It takes an operator bearer token only. Rules:
+the same sub-paths as the self-hosted `/api`. It accepts a dashboard session or an operator
+bearer token. Both use the same scope checks.
 
 - Writes are checked against the tenant's policy: secrets must be sealed references, tool, auth
   and token URLs must pass the egress allowlist, and capability flags apply. A violation is a 422
@@ -481,7 +518,7 @@ the same sub-paths as the self-hosted `/api`. It takes an operator bearer token 
 - A suspended or deleting tenant is read-only: writes get 409.
 - Test runs count against the tenant's limits (429 with `Retry-After`), and private addresses
   are blocked.
-- Every write is recorded in the operator audit log with the token's id and name, without
+- Every write is recorded in the operator audit log with the account or token ID and name, without
   bodies or secrets.
 - OpenAPI and GraphQL spec import and re-import work for tenants; specs fetched by URL can't
   reach private addresses.

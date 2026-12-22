@@ -175,6 +175,9 @@ function FormCard({
             Projects, tools, auth configs, connections, resources, prompts, access keys and accounts are copied. Admins keep
             their passwords. Members become users who hold access keys.
           </li>
+          <li>
+            Your account becomes the first dashboard operator with all permissions. Other admins keep tenant access only.
+          </li>
           <li>Secrets (env: and keyring:) are read now and stored encrypted. Tools whose secret can't be read are turned off.</li>
           <li>Apps connected with OAuth must connect again. Clients using an access key keep working at the same address.</li>
         </ul>
@@ -359,23 +362,26 @@ function useRestarted(): boolean {
 }
 
 function Done({ report }: { report: UpgradeReport }) {
-  const up = useRestarted();
-  const portal = new URL(report.portal_url).pathname;
+  const restarted = useRestarted();
+  return <UpgradeComplete report={report} restarted={restarted} />;
+}
+
+export function UpgradeComplete({ report, restarted }: { report: UpgradeReport; restarted: boolean }) {
   return (
     <div className="space-y-4">
       <Alert>
         <AlertTitle>This install is now hosted</AlertTitle>
-        <AlertDescription>Copy the token and keys below now: they are shown only once.</AlertDescription>
+        <AlertDescription>
+          {report.operator_setup ??
+            "Sign in to the dashboard with the administrator username and password you used to start this upgrade."}
+        </AlertDescription>
       </Alert>
       <Card>
         <CardContent className="space-y-4 pt-6">
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium">Operator token (for the console at {report.console_url})</p>
-            <CopyBlock code={report.operator_token} label="Copy operator token" />
-          </div>
           {report.replacement_keys.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-sm font-medium">New access keys, replacing the admin token</p>
+              <p className="text-sm font-medium">Copy these MCP access keys before leaving this page.</p>
+              <p className="text-sm">They replace the admin token for each project and appear only once.</p>
               {report.replacement_keys.map(([slug, key]) => (
                 <div key={slug} className="space-y-1">
                   <p className="text-xs text-muted-foreground">{slug}</p>
@@ -391,14 +397,19 @@ function Done({ report }: { report: UpgradeReport }) {
           )}
           {report.reconnect_apps.length > 0 && <p className="text-sm">Connect these apps again: {report.reconnect_apps.join(", ")}</p>}
           <p className="text-sm text-muted-foreground">
-            Portal: {report.portal_url} · Console: {report.console_url}
+            Tenant portal {report.portal_url}
           </p>
         </CardContent>
       </Card>
-      <Button onClick={() => window.location.assign(portal)} disabled={!up}>
-        {!up && <Loader2Icon className="animate-spin" />}
-        {up ? "Go to the portal sign-in" : "Restarting…"}
-      </Button>
+      {restarted ? (
+        <Button asChild>
+          <a href={report.console_url}>Go to dashboard sign-in</a>
+        </Button>
+      ) : (
+        <Button disabled>
+          <Loader2Icon className="animate-spin" /> Restarting…
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,7 +1,37 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { UpgradeComplete } from "../pages/UpgradePage";
 import { defaultForm, STEP_IDS, stepLabel, toRequest, upgradeFieldErrors, type UpgradeForm } from "./upgrade";
 import { parseRoute } from "./router";
+
+describe("upgrade completion", () => {
+  const report = {
+    console_url: "https://new.example.org/console",
+    portal_url: "https://new.example.org/t/demo/",
+    disabled_tools: [],
+    reconnect_apps: [],
+    replacement_keys: [["shop", "mcpf_replacement"]] as [string, string][],
+    operator_token: "mcpop_legacy",
+  };
+
+  it("directs the administrator to the dashboard and keeps the portal and replacement MCP keys separate", () => {
+    const html = renderToStaticMarkup(createElement(UpgradeComplete, { report, restarted: true }));
+    expect(html).toContain(`href="${report.console_url}"`);
+    expect(html).toContain(report.portal_url);
+    expect(html).toContain("mcpf_replacement");
+    expect(html).not.toContain("mcpop_legacy");
+    expect(html).not.toMatch(/operator token/i);
+  });
+
+  it("shows local provisioning instructions for API upgrades", () => {
+    const api = { ...report, replacement_keys: [], operator_setup: "Run mcp-forge operator add alice --admin" };
+    const html = renderToStaticMarkup(createElement(UpgradeComplete, { report: api, restarted: true }));
+    expect(html).toContain(api.operator_setup);
+    expect(html).not.toMatch(/copy .*keys/i);
+  });
+});
 
 const ok: UpgradeForm = {
   superuserUrl: "postgres://postgres:pw@127.0.0.1/postgres",

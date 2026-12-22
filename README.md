@@ -642,7 +642,17 @@ Every build can also run as a multi-tenant service on Postgres. `mcp-forge serve
 hosted mode when hosted settings are given (`MCP_FORGE_DATABASE_URL`, or the `hosted.json` an
 upgrade writes) and self-hosted otherwise; `--mode` forces either. An existing install becomes
 hosted from its own UI: **Upgrade to hosted** (admins) sets up Postgres, the keys and a tenant
-holding every project, then restarts; access keys and admin passwords keep working. Tenants get their own projects, sealed secrets, access keys,
+holding every project, then restarts. Existing project keys and tenant admin passwords keep
+working. Only the admin who started the upgrade can sign in to the hosted dashboard at
+`/console` with the same credentials. The tenant portal is at `/t/{tenant}/`.
+
+For fresh and existing hosted deployments, run `mcp-forge migrate`, then create a dashboard
+account with `mcp-forge operator add alice --admin` before deploying the password login.
+An API-only upgrade also needs this local setup step. Use `mcp-forge operator passwd alice`
+for recovery. Existing scoped bearer tokens continue to work for automation.
+See [dashboard account setup](deploy/README.md#dashboard-accounts).
+
+Tenants get their own projects, sealed secrets, access keys,
 rate limits and egress rules, kept apart by Postgres row-level security; an operator manages
 them through the `/operator/v1` API. The operator can define a project once as a versioned
 template and give each tenant its own copy with its own values and secrets; new versions reach
@@ -651,8 +661,8 @@ operator's OIDC provider, a one-time link from the operator's app, or a password
 invited by one-time link), and connect MCP clients such as Claude to their tenant with OAuth;
 users who never sign in get access keys whose calls act as them, and each tenant chooses which
 sign-in methods it allows. Each tenant gets a web portal for its people and
-secrets, and the operator an optional console, where a token with `projects:write` can open a
-tenant's projects in the full builder; **My projects** holds the operator's own projects,
+secrets. Operators with `projects:write` can edit tenant projects in the optional dashboard's
+full builder. **My projects** holds the operator's own projects,
 served at `{base}/mcp/{project}`, which can be copied to a tenant or published as a template. Several nodes can share one Postgres and one
 Redis (shared limits, tool-change notices and MCP sessions), split into api and worker roles; a
 Helm chart and a load generator are included. Operators get hourly usage per tenant and tool
