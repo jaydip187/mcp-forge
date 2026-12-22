@@ -108,7 +108,7 @@ impl OpError {
     pub(crate) fn describe(&self) -> Value {
         match self {
             Self::Policy(errs) => json!({
-                "error": "the template isn't allowed for this workspace",
+                "error": "this version isn't allowed by the workspace's policy",
                 "fields": errs,
             }),
             Self::Store(StoreError::Validation(v)) => {

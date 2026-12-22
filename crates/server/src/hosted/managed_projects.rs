@@ -110,6 +110,11 @@ pub(crate) async fn metadata(
     project: Uuid,
     source: Uuid,
 ) -> OpResult<Value> {
+    // Its first sync hasn't finished: no release to read yet.
+    let started = ts.instance_for_project(project).await?;
+    if started.is_some_and(|i| i.version == 0) {
+        return Ok(json!({ "source_id": source, "version": 0, "tools": {} }));
+    }
     let r = release(s, ts, project).await?;
     let held = ts.setup_preferences(project).await?;
     let mut tools = serde_json::Map::new();
@@ -307,7 +312,7 @@ fn status(l: &Link) -> (&'static str, Value) {
     }
     if !l.held.is_empty() {
         let issue = json!({
-            "error": format!("set {} to turn on {} tool(s)", l.missing_secrets.join(", "), l.held.len()),
+            "error": format!("set {} to turn on {}", l.missing_secrets.join(", "), l.held.join(", ")),
             "secrets": l.missing_secrets,
             "tools": l.held,
         });

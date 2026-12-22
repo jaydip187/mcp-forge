@@ -337,6 +337,11 @@ async fn two_tenant_release() {
         .await
         .unwrap();
     assert_eq!(rows(&h, source).await[2]["status"], "pending");
+    // Until then it opens as an empty project, not a missing one.
+    let at = format!("/tenants/suspended/api/projects/{}", half.id);
+    let opened = h.ok(Method::GET, &at, json!(null)).await;
+    assert_eq!(opened["managed"]["version"], 0);
+    assert_eq!(opened["managed"]["tools"], json!({}));
     h.ok(Method::POST, "/tenants/suspended/resume", json!(null))
         .await;
     let now = settled(&h, source).await;
