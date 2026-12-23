@@ -47,6 +47,7 @@ const CATEGORIES = {
     "Connected apps",
     "Domains",
     "Branding",
+    "Install branding",
     "Usage and audit",
     "Webhooks",
     "Templates",

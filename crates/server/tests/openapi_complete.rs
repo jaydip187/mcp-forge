@@ -19,6 +19,7 @@ const CATEGORIES: &[(&str, &[&str])] = &[
             "Connected apps",
             "Domains",
             "Branding",
+            "Install branding",
             "Usage and audit",
             "Webhooks",
             "Templates",
@@ -108,12 +109,14 @@ fn served() -> BTreeSet<(String, String)> {
         "identity",
         "domains",
         "branding",
+        "brand_api",
     ] {
         for (m, p) in routes(&source(&format!("hosted/{f}.rs"))) {
             // The same files hold public pages, which aren't this API.
-            if ["/.well-known", "/internal", "/branding"]
-                .iter()
-                .any(|x| p.starts_with(x))
+            if f != "brand_api"
+                && ["/.well-known", "/internal", "/branding"]
+                    .iter()
+                    .any(|x| p.starts_with(x))
             {
                 continue;
             }

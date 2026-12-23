@@ -124,6 +124,7 @@ pub(crate) fn dashboard_404(
                 | "portal.html"
                 | "t"
                 | "auth"
+                | "brand"
                 | "branding"
                 | "internal"
                 | "healthz"

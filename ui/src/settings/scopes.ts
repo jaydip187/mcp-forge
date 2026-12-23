@@ -16,4 +16,5 @@ export const SCOPES: Record<string, string> = {
   "signing-keys:write": "Rotate the keys that sign identity tokens.",
   "credentials:write": "Create password reset links for members.",
   "projects:write": "Create, edit and delete projects and tools, and test them. In My projects, also see and answer calls waiting for approval.",
+  "branding:write": "Change this install's name, logo and look.",
 };

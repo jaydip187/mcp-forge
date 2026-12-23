@@ -148,7 +148,8 @@
                         "webhooks:write",
                         "signing-keys:write",
                         "credentials:write",
-                        "projects:write"
+                        "projects:write",
+                        "branding:write"
                       ]
                     }
                   },
@@ -2289,6 +2290,372 @@
           "404": {"$ref":"#/components/responses/Error"},
           "409": {"$ref":"#/components/responses/Error"},
           "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/branding": {
+      "get": {
+        "operationId": "get-install-branding",
+        "summary": "Get this install’s branding",
+        "description": "The name, colour, theme and images that every page shows unless a tenant has its own.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {
+                    "logo": {
+                      "url": "/brand/logo?v=7692c3ad3540bb80",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256,
+                      "size": 5312,
+                      "version": "7692c3ad3540bb80"
+                    },
+                    "icon": null,
+                    "picture": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "set-install-branding",
+        "summary": "Set this install’s branding",
+        "description": "Replaces the name, colour and theme. A field you leave out goes back to the default. Images stay as they are.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "product_name": {
+                    "type": ["string","null"],
+                    "maxLength": 60,
+                    "description": "Shown everywhere in place of the software’s own name"
+                  },
+                  "primary_color": {"type":["string","null"],"pattern":"^#[0-9a-fA-F]{6}$"},
+                  "theme": {
+                    "type": "string",
+                    "enum": ["choice","light","dark"],
+                    "default": "choice",
+                    "description": "Light, dark, or each person’s own choice"
+                  }
+                }
+              },
+              "example": {"product_name":"Harborline","primary_color":"#17635a","theme":"choice"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {
+                    "logo": {
+                      "url": "/brand/logo?v=7692c3ad3540bb80",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256,
+                      "size": 5312,
+                      "version": "7692c3ad3540bb80"
+                    },
+                    "icon": null,
+                    "picture": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "reset-install-branding",
+        "summary": "Reset this install’s branding",
+        "description": "Clears the name, colour and theme and removes all three images.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": null,
+                  "primary_color": null,
+                  "theme": "choice",
+                  "images": {"logo":null,"icon":null,"picture":null}
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/branding/logo": {
+      "put": {
+        "operationId": "set-install-logo",
+        "summary": "Upload this install’s logo",
+        "description": "Send the image file itself as the body, not JSON. PNG or WebP, at most 256 KiB, 32 to 2048 pixels a side.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {"schema":{"type":"string","format":"binary"}},
+            "image/webp": {"schema":{"type":"string","format":"binary"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {
+                    "logo": {
+                      "url": "/brand/logo?v=7692c3ad3540bb80",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256,
+                      "size": 5312,
+                      "version": "7692c3ad3540bb80"
+                    },
+                    "icon": null,
+                    "picture": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "delete-install-logo",
+        "summary": "Remove this install’s logo",
+        "description": "The name’s first letter is shown instead.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {"logo":null,"icon":null,"picture":null}
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/branding/icon": {
+      "put": {
+        "operationId": "set-install-icon",
+        "summary": "Upload this install’s browser icon",
+        "description": "Send the image file itself as the body, not JSON. Square, PNG or WebP, at most 64 KiB, 32 to 512 pixels a side.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {"schema":{"type":"string","format":"binary"}},
+            "image/webp": {"schema":{"type":"string","format":"binary"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {
+                    "logo": {
+                      "url": "/brand/logo?v=7692c3ad3540bb80",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256,
+                      "size": 5312,
+                      "version": "7692c3ad3540bb80"
+                    },
+                    "icon": null,
+                    "picture": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "delete-install-icon",
+        "summary": "Remove this install’s browser icon",
+        "description": "The logo is used if it is square, otherwise the name’s first letter.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {"logo":null,"icon":null,"picture":null}
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/branding/picture": {
+      "put": {
+        "operationId": "set-install-picture",
+        "summary": "Upload this install’s sign-in picture",
+        "description": "Send the image file itself as the body, not JSON. PNG or WebP, at most 1 MiB, 300 to 2400 pixels a side.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {"schema":{"type":"string","format":"binary"}},
+            "image/webp": {"schema":{"type":"string","format":"binary"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {
+                    "logo": {
+                      "url": "/brand/logo?v=7692c3ad3540bb80",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256,
+                      "size": 5312,
+                      "version": "7692c3ad3540bb80"
+                    },
+                    "icon": null,
+                    "picture": null
+                  }
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "delete-install-picture",
+        "summary": "Remove this install’s sign-in picture",
+        "description": "The built-in picture comes back.",
+        "tags": ["Install branding"],
+        "x-level": "install",
+        "x-scope": "branding:write",
+        "security": [{"bearer":[]}],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/InstallBranding"},
+                "example": {
+                  "product_name": "Harborline",
+                  "primary_color": "#17635a",
+                  "theme": "choice",
+                  "images": {"logo":null,"icon":null,"picture":null}
+                }
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "500": {"$ref":"#/components/responses/Error"}
         }
       }
     },
@@ -9291,6 +9658,52 @@
       }
     },
     "schemas": {
+      "InstallBranding": {
+        "type": "object",
+        "properties": {
+          "product_name": {"type":["string","null"]},
+          "primary_color": {"type":["string","null"]},
+          "theme": {"type":"string","enum":["choice","light","dark"]},
+          "images": {
+            "type": "object",
+            "properties": {
+              "logo": {
+                "type": ["object","null"],
+                "properties": {
+                  "url": {"type":"string"},
+                  "content_type": {"type":"string"},
+                  "width": {"type":"integer"},
+                  "height": {"type":"integer"},
+                  "size": {"type":"integer","description":"In bytes"},
+                  "version": {"type":"string","description":"Changes with the image"}
+                }
+              },
+              "icon": {
+                "type": ["object","null"],
+                "properties": {
+                  "url": {"type":"string"},
+                  "content_type": {"type":"string"},
+                  "width": {"type":"integer"},
+                  "height": {"type":"integer"},
+                  "size": {"type":"integer","description":"In bytes"},
+                  "version": {"type":"string","description":"Changes with the image"}
+                }
+              },
+              "picture": {
+                "type": ["object","null"],
+                "properties": {
+                  "url": {"type":"string"},
+                  "content_type": {"type":"string"},
+                  "width": {"type":"integer"},
+                  "height": {"type":"integer"},
+                  "size": {"type":"integer","description":"In bytes"},
+                  "version": {"type":"string","description":"Changes with the image"}
+                }
+              }
+            }
+          }
+        }
+      },
       "NewTenant": {
         "type": "object",
         "required": ["slug","name"],

@@ -263,5 +263,6 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
         rollouts: Arc::default(),
         external_as,
         domains: Arc::default(),
+        brand: Arc::default(),
     })
 }

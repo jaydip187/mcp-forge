@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod accounts;
+pub mod brand;
 pub mod browser;
 pub mod mock_idp;
 

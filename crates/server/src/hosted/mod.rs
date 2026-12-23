@@ -4,6 +4,8 @@
 
 pub mod approvals;
 mod auth_assets;
+pub mod brand;
+mod brand_api;
 pub mod branding;
 pub mod builder_api;
 pub mod change_password;
@@ -256,6 +258,8 @@ pub struct HostedState {
     pub signer: Arc<forge_hosted::identity::Signer>,
     /// Which tenant each verified custom domain serves.
     pub domains: Arc<domains::Domains>,
+    /// The operator's own name, logo and look.
+    pub brand: Arc<brand::Brands>,
     /// The operator's own authorization server, when configured.
     pub external_as: Option<Arc<external_as::ExternalAs>>,
 }
@@ -293,6 +297,7 @@ pub fn router(state: HostedState) -> Router {
         .merge(oauth::router())
         .merge(identity::public_router())
         .merge(domains::internal_router())
+        .merge(brand::public_router())
         .merge(branding::public_router())
         .merge(ui::router())
         .merge(
