@@ -29,7 +29,7 @@ fn describe(b: &Branding, has_logo: bool) -> Value {
     })
 }
 
-/// How `site`'s pages look; the plain tenant name if branding can't be read.
+/// How `site`'s pages look (see [`super::brand::Brand::tenant_look`]).
 pub(crate) async fn look(s: &HostedState, site: &Site) -> Look {
     look_at(s, &site.tenant, &site.prefix()).await
 }
@@ -37,16 +37,25 @@ pub(crate) async fn look(s: &HostedState, site: &Site) -> Look {
 /// [`look`] for `tenant`'s pages served under `prefix`.
 pub(crate) async fn look_at(s: &HostedState, tenant: &Tenant, prefix: &str) -> Look {
     match s.store.tenant(tenant.id).branding().await {
-        Ok((b, has_logo)) => Look {
-            own: has_logo || b != Branding::default(),
-            name: b.product_name.unwrap_or_else(|| tenant.name.clone()),
-            primary: b.primary_color,
-            logo: has_logo.then(|| format!("{prefix}/branding/logo")),
-            powered_by: !b.hide_powered_by,
-        },
+        Ok((b, has_logo)) => {
+            let brand = s.brand.get(s).await;
+            brand.tenant_look(tenant, b, has_logo, prefix)
+        }
+        // It may have a look of its own: name nobody else.
         Err(e) => {
             tracing::error!(error = %e, "reading tenant branding");
-            tenant.name.as_str().into()
+            Look::bare(&tenant.name)
+        }
+    }
+}
+
+/// Whether the tenant set anything here, if only to hide the last line.
+pub(super) async fn sets_anything(s: &HostedState, tenant: &Tenant) -> bool {
+    match s.store.tenant(tenant.id).branding().await {
+        Ok((b, has_logo)) => has_logo || b != Branding::default(),
+        Err(e) => {
+            tracing::error!(error = %e, "reading tenant branding");
+            false
         }
     }
 }
@@ -76,7 +85,8 @@ pub fn public_router() -> Router<HostedState> {
     for prefix in ["", "/t/{tenant}"] {
         r = r
             .route(&format!("{prefix}/api/branding"), get(public_branding))
-            .route(&format!("{prefix}/branding/logo"), get(public_logo));
+            .route(&format!("{prefix}/branding/logo"), get(public_logo))
+            .route(&format!("{prefix}/branding/icon"), get(public_icon));
     }
     r
 }
@@ -105,25 +115,48 @@ async fn public_branding(State(s): State<HostedState>, site: Site) -> Response {
 
 async fn public_logo(State(s): State<HostedState>, site: Site) -> Response {
     match s.store.tenant(site.tenant.id).logo().await {
-        Ok(Some(l)) => (
-            [
-                (CONTENT_TYPE, l.content_type),
-                (X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
-                (CACHE_CONTROL, "public, max-age=300".to_owned()),
-            ],
-            l.bytes,
-        )
-            .into_response(),
+        Ok(Some(l)) => served(l.content_type, l.bytes),
         Ok(None) => super::error(StatusCode::NOT_FOUND, "not_found", "no logo"),
-        Err(e) => {
-            tracing::error!(error = %e, "reading a tenant logo");
-            super::error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error",
-            )
-        }
+        Err(e) => failed(&e),
     }
+}
+
+/// The tenant's browser icon: its logo, else its letter.
+async fn public_icon(State(s): State<HostedState>, site: Site) -> Response {
+    let ts = s.store.tenant(site.tenant.id);
+    match ts.logo().await {
+        Ok(Some(l)) => return served(l.content_type, l.bytes),
+        Ok(None) => {}
+        Err(e) => return failed(&e),
+    }
+    match ts.branding().await {
+        Ok((b, _)) => {
+            let svg = s.brand.get(&s).await.tenant_letter(&site.tenant, &b);
+            super::brand::inert(served("image/svg+xml".into(), svg.into_bytes()))
+        }
+        Err(e) => failed(&e),
+    }
+}
+
+fn served(content_type: String, bytes: Vec<u8>) -> Response {
+    (
+        [
+            (CONTENT_TYPE, content_type),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (CACHE_CONTROL, "public, max-age=300".to_owned()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+fn failed(e: &forge_store::StoreError) -> Response {
+    tracing::error!(error = %e, "reading a tenant's logo or branding");
+    super::error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        "internal error",
+    )
 }
 
 // ---- operator --------------------------------------------------------------------

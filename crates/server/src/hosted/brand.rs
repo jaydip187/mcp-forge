@@ -12,16 +12,19 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
-use forge_core::{palette, BrandImage, InstallBranding};
+use forge_core::{palette, BrandImage, Branding, InstallBranding, Tenant};
 use forge_store::{key_hash, BrandImageInfo, StoreError};
 use serde::Deserialize;
 
+use super::pages::{Color, Look, Mark, Picture};
 use super::resolve::{resolve_host, Resolved};
 use super::HostedState;
 use crate::oauth_core::escape;
 
 /// How long a server may show an older brand than the database's.
 pub const BRAND_TTL: Duration = Duration::from_secs(30);
+/// What the install is called until the operator names it.
+pub(crate) const DEFAULT_NAME: &str = "mcp-forge";
 /// The square behind a letter when no main colour is set.
 const PLAIN: &str = "#994520";
 
@@ -71,6 +74,117 @@ impl Brand {
     }
 }
 
+impl Brand {
+    /// Whether the operator set anything.
+    fn is_set(&self) -> bool {
+        self.settings != InstallBranding::default() || !self.images.is_empty()
+    }
+
+    /// The product's name, and the software's own until there is one.
+    pub fn name(&self) -> &str {
+        self.settings
+            .product_name
+            .as_deref()
+            .unwrap_or(DEFAULT_NAME)
+    }
+
+    fn color(&self) -> Color {
+        self.settings
+            .primary_color
+            .clone()
+            .map_or(Color::Standard, Color::Operator)
+    }
+
+    /// The look of the pages that are the operator's own.
+    pub(crate) fn look(&self) -> Look {
+        if self.unknown {
+            return Look::bare("");
+        }
+        if !self.is_set() {
+            return Look::forge();
+        }
+        let named = self.settings.product_name.is_some();
+        Look {
+            name: self.name().to_owned(),
+            color: self.color(),
+            logo: self.image_url(BrandImage::Logo),
+            mark: if named { Mark::Letter } else { Mark::Forge },
+            icon: Some(self.icon_url()),
+            picture: self
+                .image(BrandImage::Picture)
+                .zip(self.image_url(BrandImage::Picture))
+                .map_or(Picture::BuiltIn, |(i, url)| Picture::Own {
+                    url,
+                    width: i.width,
+                    height: i.height,
+                }),
+            ..Look::forge()
+        }
+    }
+
+    /// The look of `tenant`'s pages, served under `prefix`: its own if it
+    /// has one, otherwise the operator's with the tenant's name beside it.
+    pub(crate) fn tenant_look(
+        &self,
+        tenant: &Tenant,
+        b: Branding,
+        has_logo: bool,
+        prefix: &str,
+    ) -> Look {
+        // Hiding the last line alone isn't a look once there is one to
+        // inherit.
+        let only_hides = Branding {
+            hide_powered_by: b.hide_powered_by && (self.is_set() || self.unknown),
+            ..Branding::default()
+        };
+        let own = has_logo || b != only_hides;
+        let powered_by = (!b.hide_powered_by && !self.unknown).then(|| self.name().to_owned());
+        if own {
+            return Look {
+                name: b.product_name.unwrap_or_else(|| tenant.name.clone()),
+                color: b.primary_color.map_or_else(|| self.color(), Color::Tenant),
+                logo: has_logo.then(|| format!("{prefix}/branding/logo")),
+                mark: Mark::Letter,
+                icon: self.is_set().then(|| format!("{prefix}/branding/icon")),
+                picture: Picture::Nothing,
+                powered_by,
+                own: true,
+                ..Look::forge()
+            };
+        }
+        let look = self.look();
+        if self.unknown {
+            look
+        } else if self.settings.product_name.is_some() {
+            Look {
+                tenant: Some(tenant.name.clone()),
+                ..look
+            }
+        } else {
+            Look {
+                name: tenant.name.clone(),
+                powered_by,
+                ..look
+            }
+        }
+    }
+
+    /// The icon of a tenant without a logo.
+    pub(super) fn tenant_letter(&self, tenant: &Tenant, b: &Branding) -> String {
+        drawn_icon(
+            Some(b.product_name.as_ref().unwrap_or(&tenant.name)),
+            b.primary_color
+                .as_deref()
+                .or(self.settings.primary_color.as_deref()),
+        )
+    }
+}
+
+/// The look of the pages that belong to no tenant.
+pub(crate) async fn base_look(s: &HostedState) -> Look {
+    s.brand.get(s).await.look()
+}
+
 fn version(svg: &str) -> String {
     key_hash(svg)[..16].to_owned()
 }
@@ -78,7 +192,7 @@ fn version(svg: &str) -> String {
 /// An icon for an install or tenant without an image: the name's first
 /// letter or number on a square, or the "M" without a name.
 fn drawn_icon(name: Option<&str>, color: Option<&str>) -> String {
-    let p = palette(color.unwrap_or(PLAIN), false);
+    let p = palette(color.filter(|_| name.is_some()).unwrap_or(PLAIN), false);
     let (fill, on) = (p.primary, p.on_primary);
     let mark = match name {
         None => format!(
@@ -238,12 +352,17 @@ async fn icon(State(s): State<HostedState>, h: HeaderMap, q: Query<Version>) -> 
         }
     }
     let svg = brand.drawn_icon();
-    let mut r = image(
+    let r = image(
         "image/svg+xml".into(),
         &version(&svg),
         &q.0,
         svg.into_bytes(),
     );
+    inert(r)
+}
+
+/// A drawn SVG may load and run nothing.
+pub(super) fn inert(mut r: Response) -> Response {
     r.headers_mut().insert(
         CONTENT_SECURITY_POLICY,
         axum::http::HeaderValue::from_static("default-src 'none'"),

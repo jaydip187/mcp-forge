@@ -12,42 +12,78 @@ use sha2::{Digest as _, Sha256};
 
 use crate::oauth_core::escape;
 
-/// How a site's pages look: its (product) name, colour, logo, and whether
-/// "Powered by mcp-forge" is shown.
+/// How a site's pages look: whose name, colour and images they carry.
 #[derive(Debug, Clone)]
 pub(crate) struct Look {
+    /// Empty when nobody's name may be shown.
     pub name: String,
-    /// `#rrggbb` (validated when stored).
-    pub primary: Option<String>,
-    /// Same-origin path of the logo.
+    /// The tenant's name beside the operator's.
+    pub tenant: Option<String>,
+    pub color: Color,
+    /// Same-origin address of the logo.
     pub logo: Option<String>,
-    pub powered_by: bool,
-    /// The tenant set some branding of its own, so its pages don't show
-    /// mcp-forge's mark or picture.
+    /// What stands in for a missing logo.
+    pub mark: Mark,
+    /// Same-origin address of the browser icon.
+    pub icon: Option<String>,
+    pub picture: Picture,
+    /// Whose product the last line names.
+    pub powered_by: Option<String>,
+    /// The tenant's own look, not one it shares.
     pub own: bool,
 }
 
+/// The main colour, `#rrggbb` (validated when stored).
+#[derive(Debug, Clone)]
+pub(crate) enum Color {
+    Standard,
+    /// The operator's, with the shades worked out for the whole install.
+    Operator(String),
+    Tenant(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Forge,
+    /// The name's first letter.
+    Letter,
+    Nothing,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Picture {
+    BuiltIn,
+    Own {
+        url: String,
+        width: u32,
+        height: u32,
+    },
+    Nothing,
+}
+
 impl Look {
-    /// mcp-forge's own pages on the base address.
+    /// The base address's pages when the operator has no brand.
     pub fn forge() -> Self {
         Self {
-            name: "mcp-forge".into(),
-            primary: None,
+            name: super::brand::DEFAULT_NAME.into(),
+            tenant: None,
+            color: Color::Standard,
             logo: None,
-            powered_by: false,
+            mark: Mark::Forge,
+            icon: None,
+            picture: Picture::BuiltIn,
+            powered_by: None,
             own: false,
         }
     }
-}
 
-impl From<&str> for Look {
-    fn from(name: &str) -> Self {
+    /// Nothing but `name`: whose install this is can't be told right now.
+    pub fn bare(name: &str) -> Self {
         Self {
-            name: name.to_owned(),
-            primary: None,
-            logo: None,
-            powered_by: true,
-            own: false,
+            name: name.into(),
+            mark: Mark::Nothing,
+            picture: Picture::Nothing,
+            ..Self::forge()
         }
     }
 }
@@ -137,6 +173,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sa
 main{padding:32px clamp(20px,5vw,72px) 28px;display:flex;flex-direction:column;min-width:0}
 .t{display:flex;align-items:center;gap:10px;margin:0;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
 .t img{height:30px;width:auto;max-width:160px;object-fit:contain}.t svg,.mark{width:30px;height:30px;flex:none}
+.t i{font-style:normal;font-weight:400;color:var(--sub)}.t i:before{content:\"/\";margin-right:10px;color:var(--field)}
 .mark{border-radius:7px;display:grid;place-items:center;font-weight:700}
 .f{margin:auto 0;padding:28px 0;width:100%;max-width:400px}
 h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650;overflow-wrap:anywhere;text-wrap:balance}
@@ -158,39 +195,81 @@ code{font:13px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .can{margin:0 0 20px;padding-left:18px;color:var(--sub);font-size:14px}.can li{margin:3px 0}
 .pw{margin:0;font-size:12.5px;color:var(--sub)}
 aside{--link:var(--panel-link);background:var(--panel);padding:28px clamp(20px,3vw,40px);display:flex;flex-direction:column;min-width:0}
-.pic{flex:1;display:grid;place-items:center;min-height:0}.pic img{width:100%;max-width:310px;height:auto;display:block}
+.pic{flex:1;display:grid;place-items:center;min-height:0}.pic img{width:100%;max-width:310px;height:auto;max-height:60vh;object-fit:contain;display:block}
 .help{margin:auto 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 22px;font-size:12.5px;line-height:1.45;color:var(--help)}
 .help b{display:block;color:var(--ink);font-weight:600}.help p{margin:0;overflow-wrap:anywhere}.nw{white-space:nowrap}
 @media(max-width:759px){.w{display:flex;flex-direction:column}main{flex:1;padding:26px 20px 22px}.f{margin:0;max-width:none;padding:30px 0 26px}h1{font-size:24px}.pw{margin-top:auto}.pic{display:none}aside{padding:18px 20px}.help{margin:0;grid-template-columns:1fr;gap:10px}}";
 
 const FORGE_MARK: &str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#994520\"/><path d=\"M9 22V10l7 7 7-7v12\" fill=\"none\" stroke=\"#fffaf6\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 
+/// The colours of one page.
+struct Shades {
+    primary: String,
+    on: String,
+    link: String,
+    panel: String,
+    panel_link: String,
+    help_ink: &'static str,
+}
+
+impl Shades {
+    fn of(color: &Color) -> Self {
+        let ok = |c: &str| {
+            c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+        };
+        let (primary, on, panel, help_ink) = match color {
+            Color::Operator(c) if ok(c) => {
+                let p = forge_core::palette(c, false);
+                return Self {
+                    primary: p.primary,
+                    on: p.on_primary,
+                    panel_link: p.link.clone(),
+                    link: p.link,
+                    panel: p.tint,
+                    help_ink: INK,
+                };
+            }
+            Color::Tenant(c) if ok(c) => (&**c, text_on(c), tint(c), INK),
+            _ => (RUST, "#fffaf6", PANEL.to_owned(), "#5b3421"),
+        };
+        // Links and focus rings in a pale brand colour couldn't be seen.
+        let on_ground = |ground: &str| {
+            let c = if contrast(primary, ground) >= 4.5 {
+                primary
+            } else {
+                INK
+            };
+            c.to_owned()
+        };
+        Self {
+            link: on_ground(PAPER),
+            panel_link: on_ground(&panel),
+            primary: primary.to_owned(),
+            on: on.to_owned(),
+            panel,
+            help_ink,
+        }
+    }
+}
+
 /// Draws a page. Never framed, never cached, nothing from other sites, and
 /// no script but [`SHOW_JS`] where the page asks for it.
 pub(crate) fn screen(status: StatusCode, look: impl Into<Look>, p: Screen) -> Response {
     let look = look.into();
-    let brand = look.primary.as_deref().filter(|c| {
-        c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
-    });
-    let primary = brand.unwrap_or(RUST);
-    let panel = brand.map_or_else(|| PANEL.to_owned(), tint);
-    // Links and focus rings in a pale brand colour couldn't be seen.
-    let on_ground = |ground: &str| {
-        if contrast(primary, ground) >= 4.5 {
-            primary
-        } else {
-            INK
-        }
-    };
-    let (link, panel_link) = (on_ground(PAPER), on_ground(&panel));
-    let on = if brand.is_some() {
-        text_on(primary)
-    } else {
-        "#fffaf6"
-    };
-    let mark = match &look.logo {
-        Some(src) => format!("<img src=\"{}\" alt=\"\">", escape(src)),
-        None if look.own => {
+    let shades = Shades::of(&look.color);
+    let Shades {
+        primary,
+        on,
+        link,
+        panel,
+        panel_link,
+        help_ink,
+    } = &shades;
+    let mark = match (&look.logo, look.mark) {
+        (Some(src), _) => format!("<img src=\"{}\" alt=\"\">", escape(src)),
+        (None, Mark::Forge) => FORGE_MARK.to_owned(),
+        (None, Mark::Nothing) => String::new(),
+        (None, Mark::Letter) => {
             let first = look.name.chars().find(|c| c.is_alphanumeric());
             first.map_or_else(String::new, |c| {
                 let c = c.to_uppercase().to_string();
@@ -200,8 +279,21 @@ pub(crate) fn screen(status: StatusCode, look: impl Into<Look>, p: Screen) -> Re
                 )
             })
         }
-        None => FORGE_MARK.to_owned(),
     };
+    let mut names = String::new();
+    if !look.name.is_empty() {
+        names = format!("<span>{}</span>", escape(&look.name));
+    }
+    if let Some(t) = &look.tenant {
+        names.push_str(&format!("<i>{}</i>", escape(t)));
+    }
+    let of = match &*look.name {
+        "" => String::new(),
+        n => format!(" · {}", escape(n)),
+    };
+    let icon = look.icon.as_ref().map_or_else(String::new, |i| {
+        format!("<link rel=\"icon\" href=\"{}\">", escape(i))
+    });
     let alert = p.alert.map_or_else(String::new, |a| {
         format!("<p class=\"al\" role=\"alert\">{}</p>", escape(a))
     });
@@ -210,15 +302,21 @@ pub(crate) fn screen(status: StatusCode, look: impl Into<Look>, p: Screen) -> Re
     } else {
         format!("<p class=\"d\">{}</p>", p.intro)
     };
-    let powered = if look.powered_by {
-        "<p class=\"pw\">Powered by mcp-forge</p>"
-    } else {
-        ""
+    let powered = look.powered_by.as_ref().map_or_else(String::new, |n| {
+        format!("<p class=\"pw\">Powered by {}</p>", escape(n))
+    });
+    let (src, width, height) = match &look.picture {
+        Picture::BuiltIn => ("/auth/static/stack.png", 858, 946),
+        Picture::Own { url, width, height } => (&**url, *width, *height),
+        Picture::Nothing => ("", 0, 0),
     };
-    let picture = if look.own {
-        ""
+    let picture = if src.is_empty() {
+        String::new()
     } else {
-        "<div class=\"pic\"><img src=\"/auth/static/stack.png\" alt=\"\" width=\"858\" height=\"946\"></div>"
+        format!(
+            "<div class=\"pic\"><img src=\"{}\" alt=\"\" width=\"{width}\" height=\"{height}\"></div>",
+            escape(src)
+        )
     };
     let help: String = p
         .help
@@ -238,16 +336,14 @@ pub(crate) fn screen(status: StatusCode, look: impl Into<Look>, p: Screen) -> Re
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-         <title>{title} · {name}</title>\
+         <title>{title}{of}</title>{icon}\
          <style>:root{{color-scheme:light;--paper:{PAPER};--ink:{INK};--sub:#595a51;--line:#ddd9d1;--field:#c9c4b9;--bad:#b3261e;\
          --panel:{panel};--help:{help_ink};--link:{link};--panel-link:{panel_link}}}\n{CSS}\n\
          .go{{background:{primary};color:{on};border:1px solid {link}}}</style></head>\
-         <body><div class=\"w\"><main><p class=\"t\">{mark}<span>{name}</span></p>\
+         <body><div class=\"w\"><main><p class=\"t\">{mark}{names}</p>\
          <div class=\"f\"><h1>{title}</h1>{intro}{alert}{body}</div>{powered}</main>\
          <aside>{picture}{help}</aside></div>{script}</body></html>",
         title = escape(p.title),
-        name = escape(&look.name),
-        help_ink = if brand.is_some() { INK } else { "#5b3421" },
         body = p.body,
     );
     let mut r = (status, Html(html)).into_response();
@@ -699,10 +795,11 @@ mod tests {
     fn branded(primary: &str) -> Look {
         Look {
             name: "Acme".into(),
-            primary: Some(primary.into()),
-            logo: None,
-            powered_by: true,
-            own: true,
+            color: Color::Tenant(primary.into()),
+            mark: Mark::Letter,
+            picture: Picture::Nothing,
+            powered_by: Some("mcp-forge".into()),
+            ..Look::forge()
         }
     }
 
@@ -746,7 +843,7 @@ mod tests {
 
     #[tokio::test]
     async fn unbranded_page_is_light_without_gradients() {
-        let html = html("Acme".into()).await;
+        let html = html(Look::forge()).await;
         assert!(html.contains("background:#994520;color:#fffaf6"), "{html}");
         assert!(html.contains("color-scheme:light;"), "{html}");
         assert!(!html.contains("prefers-color-scheme"), "{html}");

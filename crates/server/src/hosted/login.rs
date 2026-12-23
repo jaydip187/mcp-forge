@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::brand::base_look;
 use super::pages::{Field, Look, Screen, SignInPage};
 use super::resolve::{resolve_tenant, Resolved};
 use super::signin::{landing, passwords_match, posted, posted_from, see_other, Site};
@@ -90,7 +91,7 @@ pub(crate) fn address(s: &HostedState, site: &Site, next: Option<&str>) -> Strin
 /// its people know the tenant by its own address or look, and may never
 /// have heard of mcp-forge.
 pub(crate) async fn keeps_own_page(s: &HostedState, site: &Site) -> bool {
-    if site.domain.is_some() || super::branding::look(s, site).await.own {
+    if site.domain.is_some() || super::branding::sets_anything(s, &site.tenant).await {
         return true;
     }
     match s.store.operator().primary_domain(site.tenant.id).await {
@@ -203,7 +204,7 @@ async fn form(
     };
     pages::sign_in(
         status,
-        Look::forge(),
+        base_look(s).await,
         &SignInPage {
             action: "/login",
             keep: &back.map(ReturnTo::fields).unwrap_or_default(),
@@ -216,10 +217,10 @@ async fn form(
     )
 }
 
-fn wrong_site() -> Response {
+async fn wrong_site(s: &HostedState) -> Response {
     pages::message(
         StatusCode::FORBIDDEN,
-        Look::forge(),
+        base_look(s).await,
         "Try again",
         "This form can only be sent from this site. Open the sign-in page and try again.",
         Some(("Go to sign in", "/login")),
@@ -244,7 +245,7 @@ async fn submit(
         return not_found();
     }
     if !posted_from(&base_origin(&s), &headers) {
-        return wrong_site();
+        return wrong_site(&s).await;
     }
     let Some((f, _)) = posted(&headers, &body) else {
         return super::signin::bad_body();
@@ -283,7 +284,7 @@ async fn submit(
         }
         Err(e) => {
             tracing::error!(error = %e, "signing in");
-            pages::internal(Look::forge())
+            pages::internal(base_look(&s).await)
         }
     }
 }
@@ -428,7 +429,7 @@ async fn hand_over(s: &HostedState, back: Option<ReturnTo>, found: &Found) -> Re
         Ok(code) => pages::no_referrer(see_other(&format!("{origin}/auth/handoff?code={code}"))),
         Err(e) => {
             tracing::error!(error = %e, "handing a sign-in over");
-            pages::internal(Look::forge())
+            pages::internal(base_look(s).await)
         }
     }
 }
@@ -441,10 +442,15 @@ async fn organization(State(s): State<HostedState>, headers: HeaderMap) -> Respo
     if !on_base(&s, &headers) {
         return not_found();
     }
-    organization_form(StatusCode::OK, "", None)
+    organization_form(&s, StatusCode::OK, "", None).await
 }
 
-fn organization_form(status: StatusCode, name: &str, error: Option<&str>) -> Response {
+async fn organization_form(
+    s: &HostedState,
+    status: StatusCode,
+    name: &str,
+    error: Option<&str>,
+) -> Response {
     let body = format!(
         "<form method=\"post\" action=\"/login/organization\">{}\
          <button class=\"go\">Continue</button></form>\
@@ -461,7 +467,7 @@ fn organization_form(status: StatusCode, name: &str, error: Option<&str>) -> Res
     );
     pages::screen(
         status,
-        Look::forge(),
+        base_look(s).await,
         Screen {
             title: "Find your organization",
             intro: "We'll open its own sign-in page.",
@@ -485,7 +491,7 @@ async fn open_organization(
         return not_found();
     }
     if !posted_from(&base_origin(&s), &headers) {
-        return wrong_site();
+        return wrong_site(&s).await;
     }
     let Some((f, _)) = posted(&headers, &body) else {
         return super::signin::bad_body();
@@ -502,11 +508,15 @@ async fn open_organization(
             "{}/auth/login?here=1",
             canonical_origin(&s, &t).await
         )),
-        None => organization_form(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            typed,
-            Some("We couldn't find that organization."),
-        ),
+        None => {
+            organization_form(
+                &s,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                typed,
+                Some("We couldn't find that organization."),
+            )
+            .await
+        }
     }
 }
 
@@ -517,7 +527,7 @@ async fn forgot(State(s): State<HostedState>, headers: HeaderMap) -> Response {
     if !on_base(&s, &headers) {
         return not_found();
     }
-    forgot_page(Look::forge(), "/login")
+    forgot_page(base_look(&s).await, "/login")
 }
 
 async fn tenant_forgot(State(s): State<HostedState>, site: Site) -> Response {
@@ -526,18 +536,6 @@ async fn tenant_forgot(State(s): State<HostedState>, site: Site) -> Response {
 }
 
 fn forgot_page(look: Look, sign_in: &str) -> Response {
-    // A tenant's own people may not know who runs the server.
-    let (intro, only_admin) = if look.own {
-        (
-            "A person resets it for you.",
-            "Ask whoever set this up for you. They can make the link too.",
-        )
-    } else {
-        (
-            "mcp-forge doesn't send email, so a person resets it for you.",
-            "Ask whoever set up mcp-forge for you. They can make the link too.",
-        )
-    };
     let body = format!(
         "<ul class=\"st\"><li><b>Ask your organization's administrator</b>\
          They can make you a reset link in the portal.</li>\
@@ -550,10 +548,13 @@ fn forgot_page(look: Look, sign_in: &str) -> Response {
         look,
         Screen {
             title: "Forgot your password?",
-            intro,
+            intro: "A person resets it for you.",
             alert: None,
             body: &body,
-            help: &[("Are you the only administrator?", only_admin.into())],
+            help: &[(
+                "Are you the only administrator?",
+                "Ask whoever set this up for you. They can make the link too.".into(),
+            )],
             script: false,
         },
     )

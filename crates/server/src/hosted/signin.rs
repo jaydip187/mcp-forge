@@ -40,8 +40,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::brand::base_look;
 use super::branding::look;
-use super::pages::{Look, PasswordErrors, SignInPage};
+use super::pages::{PasswordErrors, SignInPage};
 use super::resolve::{resolve_host, resolve_tenant, Resolved};
 use super::{error, pages, path_origin, safe_path, tenant_origin, HostedState};
 use crate::security::constant_time_eq;
@@ -544,28 +545,28 @@ async fn callback(
         return error(StatusCode::NOT_FOUND, "not_found", "no such endpoint");
     }
     let Some(oidc) = s.oidc.as_ref() else {
-        return pages::expired(Look::forge(), "/login");
+        return pages::expired(base_look(&s).await, "/login");
     };
     let Some(state) = q.state.as_deref() else {
-        return pages::expired(Look::forge(), "/login");
+        return pages::expired(base_look(&s).await, "/login");
     };
     let started_here = cookie(&headers, LOGIN_COOKIE)
         .is_some_and(|c| constant_time_eq(c.as_bytes(), forge_store::key_hash(state).as_bytes()));
     if !started_here {
         tracing::info!("sign-in callback from a browser that didn't start it");
-        return pages::expired(Look::forge(), "/login");
+        return pages::expired(base_look(&s).await, "/login");
     }
     let (tenant_id, data) = match s.store.operator().take_pending_any("login", state).await {
         Ok(Some(v)) => v,
-        Ok(None) => return pages::expired(Look::forge(), "/login"),
+        Ok(None) => return pages::expired(base_look(&s).await, "/login"),
         Err(e) => {
             tracing::error!(error = %e, "sign-in callback");
-            return pages::internal(Look::forge());
+            return pages::internal(base_look(&s).await);
         }
     };
     let tenant = match s.store.operator().get_tenant(tenant_id).await {
         Ok(t) if t.status == TenantStatus::Active => t,
-        Ok(_) | Err(_) => return pages::expired(Look::forge(), "/login"),
+        Ok(_) | Err(_) => return pages::expired(base_look(&s).await, "/login"),
     };
     // This page is on the base address; the tenant's logo is under its path.
     let look = super::branding::look_at(&s, &tenant, &format!("/t/{}", tenant.slug)).await;
