@@ -4,13 +4,13 @@ import { toast } from "sonner";
 import { CopyBlock } from "@/components/CopyBlock";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { PayloadGuide } from "@/components/PayloadGuide";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { client, message, useLoad } from "../context";
 import { VERIFY_LANGS as LANGS, verifySnippet, type VerifyInfo } from "../snippets";
@@ -65,25 +65,7 @@ function ToolVerify({ project, v, onSample }: { project: string; v: VerifyInfo; 
           Each assertion lasts {v.ttl_secs} seconds.{" "}
           {v.header.toLowerCase() === "authorization" ? "It arrives as Authorization: Bearer …." : `It arrives as the raw token in ${v.header}.`}
         </p>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Claims</p>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Claim</TableHead>
-                <TableHead>Meaning</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {v.claims.map((c) => (
-                <TableRow key={c.name}>
-                  <TableCell className="font-mono align-top">{c.name}</TableCell>
-                  <TableCell className={c.name === "sample" ? "whitespace-normal font-medium" : "whitespace-normal"}>{c.description}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <PayloadGuide v={v} project={project} />
         <div className="space-y-2">
           <p className="text-sm font-medium">Examples</p>
           <Tabs defaultValue="node">

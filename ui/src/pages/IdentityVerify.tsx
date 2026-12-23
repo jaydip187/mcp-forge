@@ -1,7 +1,7 @@
 import { ExternalLinkIcon } from "lucide-react";
 
 import { CopyBlock } from "@/components/CopyBlock";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PayloadGuide } from "@/components/PayloadGuide";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { verifyInfoFor } from "@/lib/authKinds";
 import { VERIFY_LANGS, verifySnippet } from "@/lib/verify";
@@ -44,25 +44,7 @@ export function IdentityVerify({ v, verifyUrl }: { v: ReturnType<typeof verifyIn
             "No tools use this yet."
           )}
         </p>
-        <div className="space-y-2">
-          <p className="font-medium">Claims</p>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Claim</TableHead>
-                <TableHead>Meaning</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {v.claims.map((c) => (
-                <TableRow key={c.name}>
-                  <TableCell className="align-top font-mono">{c.name}</TableCell>
-                  <TableCell className={c.name === "sample" ? "whitespace-normal font-medium" : "whitespace-normal"}>{c.description}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <PayloadGuide v={v} />
         <div className="space-y-2">
           <p className="font-medium">Examples</p>
           <Tabs defaultValue="node">

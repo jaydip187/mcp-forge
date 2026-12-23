@@ -793,12 +793,19 @@ auth_configs:
 
 Each call carries a fresh ES256 JWT in `X-Forge-Identity` (and the secret as
 `Authorization: Bearer …`). With `header: Authorization` the JWT is the bearer token and the
-secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub` (the person's subject at
-the identity provider; for anyone else, such as people signed in through an embed link,
-`{issuer}|{subject}`, so they can't pass for someone at your IdP; for a user,
-`user|{user id}` with their `login`, whether the call comes through their key or an app they
-connected by signing in), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
-`exp`, `jti`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
+secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub`, `login` (users
+only), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`, `exp`, `jti`, and
+`sample: true` on test tokens only.
+
+| Person | `sub` | `login` |
+|---|---|---|
+| A user, with an access key or signed in | `user\|{user id}` | yes |
+| An admin with a password | `local\|{tenant id}:{member id}` | no |
+| Someone from your identity provider | their subject at the provider | no |
+| Someone sent by your app's one-time link | `embed\|{subject}` | no |
+
+Only people from your own provider get an unprefixed `sub`, so nobody else can pass for them.
+Recognise people by `sub` together with `tenant_id`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
 host, cached 5 minutes), checking `iss`, `aud` and `exp`:
 
 ```python

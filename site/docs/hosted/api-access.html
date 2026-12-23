@@ -246,12 +246,12 @@ def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -&gt; bo
 <pre class="code"><code>GET /orders
 X-Forge-Identity: eyJhbGciOiJFUzI1NiIs...
 Authorization: Bearer &lt;the value of SERVICE_KEY&gt;</code></pre>
-<p>To send the signed token as the bearer token instead, set the header to <code>Authorization</code>. The secret is then not sent. Decoded, the token holds:</p>
+<p>To send the signed token as the bearer token instead, set the header to <code>Authorization</code>. The secret is then not sent. Decoded, the token for a user called <code>ravi-acme</code> holds:</p>
 <pre class="code"><code>{
   "iss": "https://mcp.example.com",
   "aud": "https://api.example.com",
-  "sub": "idp|priya",
-  "email": "priya@acme.example",
+  "sub": "user|5f1c0d7e-3b52-4c1e-9a57-2f6f0c8f1b34",
+  "login": "ravi-acme",
   "tenant": "acme",
   "tenant_id": "0b9d3c52-6f0e-4a55-9a51-3f8f0f6f2a11",
   "project": "orders",
@@ -260,7 +260,37 @@ Authorization: Bearer &lt;the value of SERVICE_KEY&gt;</code></pre>
   "exp": 1798000060,
   "jti": "9f2c4e7a1b3d5f60718293a4b5c6d7e8"
 }</code></pre>
-<p><code>sub</code> identifies the person: their identity from sign-in, <code>local|&lt;tenant id&gt;:&lt;member id&gt;</code> for an admin who signs in with a password, or <code>user|&lt;id&gt;</code> for a user, with their <code>login</code>, both with an access key and through an app they connected by signing in. <code>email</code> is there only when it is known. The token lasts 60 seconds unless you set another lifetime, from 30 to 300.</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Field</th><th scope="col">What it holds</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>iss</code></th><td>Your mcp-forge address</td></tr>
+      <tr><th scope="row"><code>aud</code></th><td>The audience you set on the Auth tab</td></tr>
+      <tr><th scope="row"><code>sub</code></th><td>The person's permanent ID, in one of the forms below</td></tr>
+      <tr><th scope="row"><code>login</code></th><td>The username. Only for people on the tenant's Users page</td></tr>
+      <tr><th scope="row"><code>email</code></th><td>The person's email. Left out when it isn't known</td></tr>
+      <tr><th scope="row"><code>tenant</code>, <code>tenant_id</code></th><td>The tenant's slug and ID</td></tr>
+      <tr><th scope="row"><code>project</code>, <code>tool</code></th><td>The MCP server's slug and the tool that made the call</td></tr>
+      <tr><th scope="row"><code>iat</code>, <code>exp</code></th><td>When it was issued and when it expires, in seconds since 1970. It lasts 60 seconds unless you set 30 to 300</td></tr>
+      <tr><th scope="row"><code>jti</code></th><td>A unique ID, so you can refuse a repeated token</td></tr>
+      <tr><th scope="row"><code>sample</code></th><td><code>true</code>, only on test tokens made on the portal's Verify page. Refuse these in production</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>How the token names each person:</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Person</th><th scope="col"><code>sub</code></th><th scope="col"><code>login</code></th><th scope="col"><code>email</code></th></tr></thead>
+    <tbody>
+      <tr><th scope="row">A user, with an access key or signed in</th><td><code>user|&lt;user id&gt;</code></td><td>Yes</td><td>No</td></tr>
+      <tr><th scope="row">An admin with a password</th><td><code>local|&lt;tenant id&gt;:&lt;member id&gt;</code></td><td>No</td><td>If known</td></tr>
+      <tr><th scope="row">Someone from your identity provider</th><td>Their ID at the provider</td><td>No</td><td>If known</td></tr>
+      <tr><th scope="row">Someone sent by your app's one-time link</th><td><code>embed|&lt;the subject you sent&gt;</code></td><td>No</td><td>If you sent it</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Recognise people by <code>sub</code> together with <code>tenant_id</code>. A user's <code>sub</code> is the same with a key and through an app they connected by signing in. Don't rely on <code>login</code> or <code>email</code>, because they can be missing.</p>
+<p>The app shows the same information with your own settings filled in: under <strong>How to verify</strong> on the project's Auth tab, and on the tenant portal's <strong>Verify</strong> page, where an admin can also make a sample token.</p>
 <p>Check the signature, <code>iss</code>, <code>aud</code> and <code>exp</code> before trusting it. The public keys are at <code>/.well-known/jwks.json</code> on your base domain. In JavaScript:</p>
 <pre class="code"><code>// npm install jose
 import { createRemoteJWKSet, jwtVerify } from "jose";

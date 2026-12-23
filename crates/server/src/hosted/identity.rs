@@ -65,9 +65,9 @@ async fn rotate(op: Operator, State(s): State<HostedState>) -> OpResult<Json<Val
 
 /// The claims an assertion carries, for upstream developers.
 const CLAIMS: [(&str, &str); 13] = [
-    ("sub", "who the call is for: `user|{id}` for a user, with a key or signed in, `local|{tenant_id}:{member_id}` for a password admin, else the person's identity"),
-    ("iss", "the issuer below"),
-    ("aud", "the audience below"),
+    ("sub", "the person's permanent id: user|<user id> for a user, with a key or signed in, local|<tenant id>:<member id> for an admin with a password, the provider's own id for someone from your identity provider, embed|<subject> for someone sent by your app's one-time link"),
+    ("iss", "who issued it: mcp-forge's address"),
+    ("aud", "who it is for: the audience set for your API"),
     ("iat", "issued at (seconds since the epoch)"),
     ("exp", "expires at (seconds since the epoch)"),
     ("jti", "a unique id, to refuse replays"),
@@ -75,8 +75,8 @@ const CLAIMS: [(&str, &str); 13] = [
     ("tenant_id", "the workspace's id"),
     ("project", "the project's slug"),
     ("tool", "the tool's name"),
-    ("email", "the person's email, when they have one (people who sign in)"),
-    ("login", "the user's login (users only, with a key or signed in)"),
+    ("email", "the person's email, only when it is known"),
+    ("login", "the username (users only, with a key or signed in)"),
     ("sample", "present, and true, only on test assertions made from the portal; refuse any assertion that carries it in production"),
 ];
 
@@ -203,4 +203,24 @@ async fn sample(
         "http_header": header,
         "token": token,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sub_says_what_each_kind_of_person_gets() {
+        let (_, about) = CLAIMS.iter().find(|(n, _)| *n == "sub").unwrap();
+        for form in [
+            "user|<user id>",
+            "local|<tenant id>:<member id>",
+            "embed|<subject>",
+            "identity provider",
+        ] {
+            assert!(about.contains(form), "{form}");
+        }
+        // The pages show descriptions as plain text.
+        assert!(CLAIMS.iter().all(|(_, d)| !d.contains('`')));
+    }
 }
