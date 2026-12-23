@@ -48,7 +48,7 @@ export function ConsentPage({ requestId, user, onSignedOut }: { requestId: strin
     }
   }
   const switchButton = user && (
-    <button type="button" disabled={busy} onClick={() => void switchAccount()} className="rounded-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+    <button type="button" disabled={busy} onClick={() => void switchAccount()} className="rounded-sm font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-ring">
       Switch account
     </button>
   );

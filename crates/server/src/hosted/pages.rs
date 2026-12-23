@@ -173,7 +173,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sa
 main{padding:32px clamp(20px,5vw,72px) 28px;display:flex;flex-direction:column;min-width:0}
 .t{display:flex;align-items:center;gap:10px;margin:0;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
 .t img{height:30px;width:auto;max-width:160px;object-fit:contain}.t svg,.mark{width:30px;height:30px;flex:none}
-.t i{font-style:normal;font-weight:400;color:var(--sub)}.t i:before{content:\"/\";margin-right:10px;color:var(--field)}
+.t i{font-style:normal;font-weight:450;color:var(--sub);border-left:1px solid var(--field);padding-left:10px}
 .mark{border-radius:7px;display:grid;place-items:center;font-weight:700}
 .f{margin:auto 0;padding:28px 0;width:100%;max-width:400px}
 h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650;overflow-wrap:anywhere;text-wrap:balance}

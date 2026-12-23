@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
+import type { BrandLook } from "@/lib/brand";
 import { WaitingBadge } from "@/components/WaitingBadge";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Separator } from "@/components/ui/separator";
@@ -55,7 +56,7 @@ function Nav({ items, active }: { items: ShellNav[]; active: string }) {
  */
 export function Shell({
   title,
-  logo,
+  look,
   subtitle,
   nav,
   active,
@@ -63,8 +64,8 @@ export function Shell({
   children,
 }: {
   title: string;
-  /** A tenant logo URL shown instead of the mcp-forge mark. */
-  logo?: string;
+  /** Whose mark to show; the page's own by default. */
+  look?: BrandLook;
   subtitle?: string;
   nav: ShellNav[];
   active: string;
@@ -77,7 +78,7 @@ export function Shell({
         <Sidebar>
           <SidebarHeader className="px-3 pt-0 pb-2">
             <a href="#/" className="flex min-w-0 h-14 items-center gap-2.5 rounded-md px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {logo ? <img src={logo} alt="" className="size-7 shrink-0 object-contain" /> : <Logo className="size-7 shrink-0" />}
+              <Logo look={look} className="size-7" />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold tracking-tight">{title}</span>
                 {subtitle && <span className="block truncate font-mono text-[11px] text-faint">{subtitle}</span>}

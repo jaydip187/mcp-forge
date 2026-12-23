@@ -2,7 +2,9 @@ import { useLayoutEffect, type ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
 import heroStack from "@/components/auth/hero-stack.png";
+import { useBrand } from "@/lib/brand";
 import { holdLight } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 
 /** A short title and one or two sentences, in the coloured panel. */
 export type AuthHelp = { title: string; text: ReactNode };
@@ -11,12 +13,13 @@ export type AuthHelp = { title: string; text: ReactNode };
  * and help. Always light. The server's own pages (`pages.rs`) look the same. */
 export function AuthLayout({ title, description, help, children }: { title: string; description?: ReactNode; help: AuthHelp[]; children?: ReactNode }) {
   useLayoutEffect(holdLight, []);
+  const { name, picture, primary } = useBrand();
   return (
     <div className="flex min-h-svh flex-col bg-background text-[15px] text-foreground min-[760px]:grid min-[760px]:grid-cols-2">
       <main className="flex min-w-0 flex-1 flex-col px-5 pt-[26px] pb-[22px] min-[760px]:px-[clamp(20px,5vw,72px)] min-[760px]:pt-8 min-[760px]:pb-7">
         <p className="flex items-center gap-2.5 font-semibold tracking-tight">
           <Logo className="size-[30px]" />
-          mcp-forge
+          <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
         </p>
         <div className="w-full pt-[30px] pb-[26px] min-[760px]:my-auto min-[760px]:max-w-[400px] min-[760px]:py-[26px]">
           <h1 className="text-2xl leading-[1.15] font-semibold tracking-[-0.03em] text-balance [overflow-wrap:anywhere] min-[760px]:text-[28px]">{title}</h1>
@@ -26,11 +29,11 @@ export function AuthLayout({ title, description, help, children }: { title: stri
       </main>
       <aside className="flex min-w-0 flex-col bg-brand-tint px-5 py-[18px] min-[760px]:px-[clamp(20px,3vw,40px)] min-[760px]:py-7">
         <div className="hidden min-h-0 flex-1 place-items-center min-[760px]:grid">
-          <img src={heroStack} alt="" className="h-auto w-full max-w-[310px]" />
+          {name && <img src={picture ?? heroStack} alt="" className="h-auto max-h-[60vh] w-full max-w-[310px] object-contain" />}
         </div>
-        <div className="grid gap-x-[22px] gap-y-2.5 text-[12.5px] leading-[1.45] text-[#5b3421] min-[760px]:grid-cols-2 min-[760px]:pt-5">
+        <div className={cn("grid gap-x-[22px] gap-y-2.5 text-[12.5px] leading-[1.45] min-[760px]:grid-cols-2 min-[760px]:pt-5", !primary && "text-[#5b3421]")}>
           {help.map((h) => (
-            <div key={h.title} className="min-w-0 [overflow-wrap:anywhere] [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2">
+            <div key={h.title} className="min-w-0 [overflow-wrap:anywhere] [&_a]:text-brand [&_a]:underline [&_a]:underline-offset-2">
               <p className="font-semibold text-foreground">{h.title}</p>
               <p>{h.text}</p>
             </div>

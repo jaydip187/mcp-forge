@@ -65,6 +65,7 @@ import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, parseRoute, type ProjectTab, type Route } from "@/lib/router";
 import { clearOperatorTarget, isOperatorMode, setTarget } from "@/lib/target";
 import { loginAddress, OPERATOR_LOGIN, operatorPage, returnHash } from "@/lib/operatorLogin";
+import { useBrand } from "@/lib/brand";
 import { holdLight } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
@@ -666,6 +667,7 @@ function AppSidebar({
   tenant?: string;
 }) {
   const { isAdmin } = usePermissions();
+  const { name } = useBrand();
   const { setOpenMobile } = useSidebar();
   // On phones the sidebar is a sheet; close it once a link is followed.
   const close = () => setOpenMobile(false);
@@ -682,7 +684,7 @@ function AppSidebar({
         >
           <Logo className="size-7" />
           <span className="min-w-0 leading-tight">
-            <span className="block text-sm font-semibold tracking-tight">mcp-forge</span>
+            <span className="block truncate text-sm font-semibold tracking-tight">{name}</span>
             <span className="block truncate font-mono text-[11px] text-faint">
               {operator ? "Operator workspace" : `${window.location.host}${version ? ` · v${version}` : ""}`}
             </span>

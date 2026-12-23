@@ -507,3 +507,177 @@ async fn database_failure_never_shows_the_old_name() {
     assert!(!s.title.contains('·') && !s.title.is_empty(), "{}", s.title);
     assert!(!p.body.contains("mcp-forge"), "{}", p.body);
 }
+
+// ---- the dashboard and portal, built by Vite and dressed by the server ----------
+
+const OPERATOR: &str = "<meta name=\"forge-mode\" content=\"operator\">";
+
+/// A page of the built web UI, as Vite left it.
+fn built(file: &str) -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+    std::fs::read_to_string(p.join(file)).expect("npm --prefix ui run build")
+}
+
+/// The look in a page's `forge-brand` tag.
+fn tag(p: &Page) -> Value {
+    let escaped = between(&p.body, "<meta name=\"forge-brand\" content=\"", "\">").expect(&p.body);
+    assert!(!escaped.contains(['<', '>']), "{escaped}");
+    let json = escaped
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    serde_json::from_str(&json).unwrap()
+}
+
+/// A page nobody has, opened in a browser.
+async fn missing(b: &Browser) -> Page {
+    let accept = [("accept", "text/html"), ("sec-fetch-mode", "navigate")];
+    b.send_with(
+        Method::GET,
+        &format!("https://{BASE}/nowhere"),
+        None,
+        &accept,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn dashboard_page_carries_the_brand() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    let (logo, picture) = whole_brand(&h).await;
+    set(
+        &h,
+        json!({ "product_name": "Harborline", "primary_color": "#17635a", "theme": "dark" }),
+    )
+    .await;
+    let b = Browser::new(&h);
+    for (at, p) in [
+        ("/", b.get(&format!("https://{BASE}/")).await),
+        (
+            "/operator/login",
+            b.get(&format!("https://{BASE}/operator/login")).await,
+        ),
+        ("404", missing(&b).await),
+    ] {
+        assert_eq!(p.status, if at == "404" { 404 } else { 200 }, "{at}");
+        assert!(p.body.contains("<title>Harborline</title>"), "{at}");
+        assert_eq!(p.body.matches("rel=\"icon\"").count(), 1, "{at}");
+        let icon = between(&p.body, "<link rel=\"icon\" href=\"", "\"").unwrap();
+        assert!(icon.starts_with("/brand/icon?v="), "{at}: {icon}");
+        assert_eq!(
+            tag(&p),
+            json!({ "name": "Harborline", "tenant": null, "branded": true, "logo": logo, "icon": icon,
+                    "picture": picture, "primary": "#17635a", "theme": "dark", "powered_by": null }),
+            "{at}"
+        );
+        for dark in [false, true] {
+            let c = forge_core::palette("#17635a", dark);
+            let rule = format!(
+                "{}{{--primary:{};--primary-foreground:{};",
+                if dark { ".dark" } else { ":root" },
+                c.primary,
+                c.on_primary
+            );
+            assert!(p.body.contains(&rule), "{at}: {rule}");
+            assert!(p.body.contains(&format!("--brand:{};", c.link)), "{at}");
+        }
+        assert!(p.body.contains("html{background:#171815}"), "{at}");
+    }
+}
+
+#[tokio::test]
+async fn portal_page_carries_the_brand() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    let (logo, _) = whole_brand(&h).await;
+    set(
+        &h,
+        json!({ "product_name": "Harborline", "primary_color": "#17635a", "theme": "light" }),
+    )
+    .await;
+    for own in [Nothing, Name] {
+        let (t, d) = tenant(&h, own).await;
+        let b = Browser::with_hosts(&h, &[&d]);
+        for (origin, prefix) in [
+            (site(&t), format!("/t/{t}")),
+            (format!("https://{d}"), String::new()),
+        ] {
+            let p = b.get(&format!("{origin}/")).await;
+            assert_eq!(p.status, 200, "{}", p.body);
+            let v = tag(&p);
+            let icon = v["icon"].as_str().unwrap();
+            assert!(p
+                .body
+                .contains(&format!("<link rel=\"icon\" href=\"{icon}\"")));
+            if own == Nothing {
+                assert!(p
+                    .body
+                    .contains("<title>Acme Logistics · Harborline</title>"));
+                assert_eq!(
+                    (&v["name"], &v["tenant"]),
+                    (&json!("Harborline"), &json!("Acme Logistics"))
+                );
+                assert_eq!((&v["logo"], &v["theme"]), (&json!(logo), &json!("light")));
+                assert_eq!(v["powered_by"], Value::Null);
+            } else {
+                assert!(p.body.contains("<title>Northwind</title>"));
+                assert_eq!(
+                    (&v["name"], &v["tenant"]),
+                    (&json!("Northwind"), &Value::Null)
+                );
+                // Its people choose light or dark themselves.
+                assert_eq!((&v["logo"], &v["theme"]), (&Value::Null, &json!("choice")));
+                assert_eq!(v["powered_by"], "Harborline");
+                assert_eq!(icon, format!("{prefix}/branding/icon"));
+            }
+            // The same look, for the page to read again.
+            let r = b.get(&format!("{origin}/api/branding")).await;
+            let r: Value = serde_json::from_str(&r.body).unwrap();
+            assert_eq!(r["effective"], v);
+            assert_eq!(r["name"], "Acme Logistics");
+        }
+    }
+}
+
+#[tokio::test]
+async fn unbranded_shells_are_unchanged() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    let (t, _) = tenant(&h, Nothing).await;
+    let b = Browser::new(&h);
+    let head = |file: &str, extra: &str| built(file).replace("</head>", &format!("{extra}</head>"));
+    let root = b.get(&format!("https://{BASE}/")).await;
+    assert_eq!(root.body, head("index.html", OPERATOR));
+    let lost = missing(&b).await;
+    let mark = format!("{OPERATOR}<meta name=\"forge-not-found\" content=\"1\">");
+    assert_eq!(lost.body, head("index.html", &mark));
+    let portal = b.get(&format!("{}/", site(&t))).await;
+    let base = "<meta name=\"forge-base\" content=\"\">";
+    let ours = format!("<meta name=\"forge-base\" content=\"/t/{t}\">");
+    assert_eq!(portal.body, built("portal.html").replace(base, &ours));
+    let r = b.get(&format!("{}/api/branding", site(&t))).await;
+    let r: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(
+        r["effective"],
+        json!({ "name": "Acme Logistics", "tenant": null, "branded": false, "logo": null, "icon": null,
+                "picture": null, "primary": null, "theme": "choice", "powered_by": "mcp-forge" })
+    );
+}
+
+#[tokio::test]
+async fn odd_names_stay_inside_the_meta_tag() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    let odd = "\"></title><script>x</script> R&D's \u{1f6a2}";
+    set(&h, json!({ "product_name": odd })).await;
+    let (t, _) = tenant(&h, Nothing).await;
+    let b = Browser::new(&h);
+    for url in [format!("https://{BASE}/"), format!("{}/", site(&t))] {
+        let p = b.get(&url).await;
+        assert_eq!(tag(&p)["name"], odd);
+        assert!(!p.body.contains("<script>x"), "{}", p.body);
+    }
+}

@@ -62,7 +62,7 @@ pub async fn serve(method: Method, uri: Uri, headers: HeaderMap) -> Response {
             "no-cache",
             StatusCode::OK,
         ),
-        None => dashboard_404(&method, &uri, &headers, "").unwrap_or_else(|| {
+        None => dashboard_404(&method, &uri, &headers, "", |_| {}).unwrap_or_else(|| {
             with_headers(
                 b"not found".to_vec(),
                 "text/plain; charset=utf-8",
@@ -97,13 +97,14 @@ fn accepts_html(headers: &HeaderMap) -> bool {
         })
 }
 
-/// Only dashboard navigations get a shell. Protocol and asset misses retain
+/// Only dashboard navigations get a shell (`finish` has the last word on it). Protocol and asset misses retain
 /// the deployment's usual response even when opened directly in a browser.
 pub(crate) fn dashboard_404(
     method: &Method,
     uri: &Uri,
     headers: &HeaderMap,
     mode: &str,
+    finish: impl FnOnce(&mut String),
 ) -> Option<Response> {
     let path = uri.path().trim_start_matches('/');
     if !matches!(*method, Method::GET | Method::HEAD)
@@ -140,6 +141,7 @@ pub(crate) fn dashboard_404(
     let at = html.find("</head>")?;
     html.insert_str(at, "<meta name=\"forge-not-found\" content=\"1\">");
     html.insert_str(at, mode);
+    finish(&mut html);
     Some(with_headers(
         html.into_bytes(),
         "text/html; charset=utf-8",

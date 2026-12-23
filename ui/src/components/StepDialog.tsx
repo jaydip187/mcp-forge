@@ -184,7 +184,7 @@ export function StepDialog({
                             : here
                               ? "border-primary bg-primary text-primary-foreground"
                               : done
-                                ? "border-primary/40 bg-primary/10 text-primary"
+                                ? "border-primary/40 bg-primary/10 text-brand"
                                 : "text-muted-foreground group-hover:border-foreground/40",
                         )}
                       >

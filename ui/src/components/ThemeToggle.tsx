@@ -10,6 +10,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useBrand } from "@/lib/brand";
 import { getTheme, onThemeChange, setTheme, type ThemePref } from "@/lib/theme";
 
 const OPTIONS: { value: ThemePref; label: string; icon: typeof SunIcon }[] = [
@@ -20,8 +21,11 @@ const OPTIONS: { value: ThemePref; label: string; icon: typeof SunIcon }[] = [
 
 export function ThemeToggle() {
   const [pref, setPref] = useState(getTheme);
+  const { theme } = useBrand();
   useEffect(() => onThemeChange(() => setPref(getTheme())), []);
 
+  // The operator decided for everyone.
+  if (theme !== "choice") return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

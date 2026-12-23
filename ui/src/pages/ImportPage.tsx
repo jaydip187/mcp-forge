@@ -481,7 +481,7 @@ function OperationRow({ op, checked, onChange }: { op: ImportOperation; checked:
                 <MethodLabel method={op.method} className="w-[4.5em] shrink-0" />
                 <span className="break-all">
                   {splitTemplate(op.path).map((s, i) =>
-                    s.kind === "text" ? <span key={i}>{s.text}</span> : <span key={i} className="text-primary">{`{${s.name}}`}</span>,
+                    s.kind === "text" ? <span key={i}>{s.text}</span> : <span key={i} className="text-brand">{`{${s.name}}`}</span>,
                   )}
                 </span>
               </>

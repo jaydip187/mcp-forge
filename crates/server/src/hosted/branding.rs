@@ -93,15 +93,21 @@ pub fn public_router() -> Router<HostedState> {
 
 async fn public_branding(State(s): State<HostedState>, site: Site) -> Response {
     match s.store.tenant(site.tenant.id).branding().await {
-        Ok((b, has_logo)) => Json(json!({
-            "name": site.tenant.name,
-            "product_name": b.product_name,
-            "primary_color": b.primary_color,
-            "accent_color": b.accent_color,
-            "hide_powered_by": b.hide_powered_by,
-            "logo_url": has_logo.then(|| format!("{}/branding/logo", site.origin(&s))),
-        }))
-        .into_response(),
+        Ok((b, has_logo)) => {
+            let brand = s.brand.get(&s).await;
+            let look = brand.tenant_look(&site.tenant, b.clone(), has_logo, &site.prefix());
+            Json(json!({
+                "name": site.tenant.name,
+                "product_name": b.product_name,
+                "primary_color": b.primary_color,
+                "accent_color": b.accent_color,
+                "hide_powered_by": b.hide_powered_by,
+                "logo_url": has_logo.then(|| format!("{}/branding/logo", site.origin(&s))),
+                // What the portal shows: the tenant's own look or the operator's.
+                "effective": brand.look_json(&look),
+            }))
+            .into_response()
+        }
         Err(e) => {
             tracing::error!(error = %e, "reading tenant branding");
             super::error(

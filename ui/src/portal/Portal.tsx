@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Centered, Shell } from "@/shell/Shell";
 import { StatePage } from "@/components/StatePage";
 import { client, message, SessionProvider } from "./context";
+import { pageBrand } from "@/lib/brand";
 import { siteBase } from "./client";
 import { passwordChanged } from "./signIn";
 import { href, parseHash, visiblePages, type Route } from "./routes";
@@ -175,6 +176,8 @@ export function Portal() {
       })
       .catch(() => {});
   }, []);
+  // The page's own tag until the answer is here.
+  const look = brand?.effective ?? pageBrand();
   // The brand's links and rings depend on the theme, so apply it again when that changes.
   useEffect(() => {
     if (!brand) return;
@@ -193,8 +196,8 @@ export function Portal() {
   }, [brand]);
   // Set from both, so it doesn't matter which answer comes back first.
   useEffect(() => {
-    document.title = pageTitle(brand, session?.tenant.name ?? null);
-  }, [brand, session]);
+    document.title = pageTitle(look, session?.tenant.name ?? null);
+  }, [look, session]);
   // Back from the change-password page. Waits for the session, as the frame shows the message.
   useEffect(() => {
     if (!session) return;
@@ -205,6 +208,7 @@ export function Portal() {
   }, [session]);
   if (error) return <Centered>{error}</Centered>;
   if (!session) return <Centered>Loading…</Centered>;
+  const person = session.login ?? session.person.email ?? session.person.name ?? undefined;
   const nav = visiblePages(session.pages).map((n) => ({
     ...n,
     href: href({ page: n.id } as Route),
@@ -214,13 +218,18 @@ export function Portal() {
     <SessionProvider value={session}>
       <ApprovalsProvider source={portalApprovals}>
         <PortalShell
-          title={brand?.product_name ?? session.tenant.name}
-          logo={brand?.logo_url ?? undefined}
-          subtitle={session.login ?? session.person.email ?? session.person.name ?? undefined}
+          title={look?.name || session.tenant.name}
+          look={look ?? undefined}
+          subtitle={look?.tenant ?? person}
           nav={nav}
           active={session.pages.includes(active) ? active : "overview"}
           footer={
             <>
+              {look?.tenant && person && (
+                <p className="truncate px-2 text-xs text-muted-foreground">
+                  Signed in as <span className="font-medium text-foreground">{person}</span>
+                </p>
+              )}
               {session.can_change_password && (
                 <Button asChild variant="ghost" size="sm" className="w-full justify-start">
                   <a href={`${siteBase()}/auth/change-password`}>
@@ -230,7 +239,7 @@ export function Portal() {
               )}
               <SignOut />
               <SignOutEverywhere csrf={session.csrf} />
-              {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}
+              {look?.powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by {look.powered_by}</p>}
             </>
           }
         >

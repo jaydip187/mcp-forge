@@ -217,12 +217,13 @@ describe("self-service", () => {
 });
 
 describe("page title", () => {
-  it("prefers the product name, whichever loads first", () => {
+  it("prefers the look's name, whichever loads first", () => {
+    expect(pageTitle({ name: "Acme AI Hub", tenant: null }, "Acme")).toBe("Acme AI Hub");
+    expect(pageTitle({ name: "Acme AI Hub", tenant: null }, null)).toBe("Acme AI Hub");
+    expect(pageTitle({ name: "Harborline", tenant: "Acme" }, "Acme")).toBe("Acme · Harborline");
+    expect(pageTitle({ name: "", tenant: null }, "Acme")).toBe("Acme");
+    expect(pageTitle(null, "Acme")).toBe("Acme");
     expect(pageTitle(null, null)).toBe("Workspace");
-    expect(pageTitle(null, "Acme Corp")).toBe("Acme Corp");
-    expect(pageTitle({ product_name: "Acme AI Hub" }, null)).toBe("Acme AI Hub");
-    expect(pageTitle({ product_name: "Acme AI Hub" }, "Acme Corp")).toBe("Acme AI Hub");
-    expect(pageTitle({ product_name: null }, "Acme Corp")).toBe("Acme Corp");
   });
 });
 

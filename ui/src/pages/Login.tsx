@@ -94,7 +94,7 @@ export function Login(props: LoginProps) {
         </Button>
         {props.operator && (
           <p className="text-sm">
-            <a href={OPERATOR_FORGOT} className="font-medium text-primary hover:underline">
+            <a href={OPERATOR_FORGOT} className="font-medium text-brand hover:underline">
               Forgot your password?
             </a>
           </p>

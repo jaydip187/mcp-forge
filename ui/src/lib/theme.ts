@@ -1,3 +1,5 @@
+import { brand, onBrand } from "./brand";
+
 /** Light/dark preference, kept in this browser only. "system" follows the OS. */
 export type ThemePref = "system" | "light" | "dark";
 
@@ -39,7 +41,9 @@ export function holdLight(): () => void {
 }
 
 function applyTheme(pref = getTheme()) {
-  const dark = holding.size === 0 && (pref === "dark" || (pref === "system" && media.matches));
+  const fixed = brand().theme;
+  const wants = fixed === "choice" ? pref : fixed;
+  const dark = holding.size === 0 && (wants === "dark" || (wants === "system" && media.matches));
   document.documentElement.classList.toggle("dark", dark);
   listeners.forEach((fn) => fn());
 }
@@ -48,6 +52,7 @@ function applyTheme(pref = getTheme()) {
 export function initTheme() {
   applyTheme();
   media.addEventListener("change", () => applyTheme());
+  onBrand(() => applyTheme());
 }
 
 export function onThemeChange(fn: () => void): () => void {

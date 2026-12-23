@@ -1,3 +1,5 @@
+import type { BrandLook } from "@/lib/brand";
+
 /** What a tenant host says about its look (`GET {base}/api/branding`). */
 export interface PublicBranding {
   name: string;
@@ -6,6 +8,8 @@ export interface PublicBranding {
   accent_color: string | null;
   hide_powered_by: boolean;
   logo_url: string | null;
+  /** The look to show: the tenant's own, or the operator's. */
+  effective: BrandLook;
 }
 
 /** The admin's view of the settings (`/portal/api/branding`). */
@@ -72,7 +76,8 @@ export function brandStyle(b: Pick<PublicBranding, "primary_color" | "accent_col
   return out;
 }
 
-/** The tab title: the product name, else the workspace's own name. */
-export function pageTitle(brand: { product_name: string | null } | null, tenantName: string | null): string {
-  return brand?.product_name || tenantName || "Workspace";
+/** The tab title: the name shown, after the tenant's when it's the operator's. */
+export function pageTitle(look: Pick<BrandLook, "name" | "tenant"> | null, tenantName: string | null): string {
+  if (look?.tenant) return `${look.tenant} · ${look.name}`;
+  return look?.name || tenantName || "Workspace";
 }

@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { brand } from "@/lib/brand";
 import type { User } from "@/types";
 
 export function UserMenu({ user, version, onSignedOut }: { user: User; version: string; onSignedOut: () => void }) {
@@ -42,12 +43,12 @@ export function UserMenu({ user, version, onSignedOut }: { user: User; version: 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent">
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-primary uppercase">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-brand uppercase">
                 {user.username.slice(0, 1)}
               </span>
               <span className="grid min-w-0 flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-medium">{user.username}</span>
-                <span className="truncate text-xs text-muted-foreground">mcp-forge {version}</span>
+                <span className="truncate text-xs text-muted-foreground">{brand().name} {version}</span>
               </span>
               <ChevronsUpDownIcon className="ml-auto size-4 text-muted-foreground" />
             </SidebarMenuButton>

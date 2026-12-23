@@ -12,9 +12,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
-use forge_core::{palette, BrandImage, Branding, InstallBranding, Tenant};
+use forge_core::{palette, BrandImage, BrandTheme, Branding, InstallBranding, Tenant};
 use forge_store::{key_hash, BrandImageInfo, StoreError};
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 use super::pages::{Color, Look, Mark, Picture};
 use super::resolve::{resolve_host, Resolved};
@@ -177,6 +178,92 @@ impl Brand {
                 .as_deref()
                 .or(self.settings.primary_color.as_deref()),
         )
+    }
+}
+
+/// The built web pages (dashboard and portal).
+impl Brand {
+    /// `look` as `ui/src/lib/brand.ts` reads it.
+    pub(super) fn look_json(&self, look: &Look) -> Value {
+        json!({
+            "name": look.name,
+            "tenant": look.tenant,
+            // With a brand set, a missing logo is drawn as a letter.
+            "branded": self.unknown || (self.is_set() && look.mark == Mark::Letter),
+            "logo": look.logo,
+            "icon": look.icon,
+            "picture": match &look.picture {
+                Picture::Own { url, .. } => Some(url),
+                _ => None,
+            },
+            "primary": match &look.color {
+                Color::Operator(c) | Color::Tenant(c) => Some(c),
+                Color::Standard => None,
+            },
+            "theme": if look.own { BrandTheme::Choice } else { self.settings.theme },
+            "powered_by": look.powered_by,
+        })
+    }
+
+    /// Puts `look` in a built page. Without a brand the page stays as built.
+    pub(super) fn dress(&self, html: &mut String, look: &Look) {
+        if !self.is_set() && !self.unknown {
+            return;
+        }
+        let title = match &look.tenant {
+            Some(t) => format!("{t} · {}", look.name),
+            None => look.name.clone(),
+        };
+        replace_between(html, "<title>", "</title>", &escape(&title));
+        if let Some(icon) = &look.icon {
+            replace_between(html, "<link rel=\"icon\" href=\"", "\"", &escape(icon));
+        }
+        let head = format!(
+            "<meta name=\"forge-brand\" content=\"{}\">{}",
+            escape(&self.look_json(look).to_string()),
+            self.style(look.own)
+        );
+        if let Some(at) = html.find("</head>") {
+            html.insert_str(at, &head);
+        }
+    }
+
+    /// The operator's colours, and the page's ground under a fixed theme, so
+    /// the first paint is right. `brand.ts` writes the same rules after a
+    /// save.
+    fn style(&self, own: bool) -> String {
+        let colors: String = self
+            .settings
+            .primary_color
+            .iter()
+            .flat_map(|c| {
+                [(":root", false), (".dark", true)].map(|(at, dark)| (at, palette(c, dark)))
+            })
+            .map(|(at, p)| {
+                let (primary, on, link) = (p.primary, p.on_primary, p.link);
+                format!(
+                    "{at}{{--primary:{primary};--primary-foreground:{on};\
+                     --sidebar-primary:{primary};--sidebar-primary-foreground:{on};\
+                     --brand:{link};--ring:{link};--sidebar-ring:{link};--brand-tint:{}}}",
+                    p.tint
+                )
+            })
+            .collect();
+        let ground = match self.settings.theme {
+            BrandTheme::Light if !own => "<style>html{background:#fcfaf6}</style>",
+            BrandTheme::Dark if !own => "<style>html{background:#171815}</style>",
+            _ => "",
+        };
+        format!("<style id=\"forge-brand-style\">{colors}</style>{ground}")
+    }
+}
+
+fn replace_between(html: &mut String, a: &str, b: &str, with: &str) {
+    let Some(from) = html.find(a).map(|i| i + a.len()) else {
+        return;
+    };
+    if let Some(len) = html[from..].find(b) {
+        html.replace_range(from..from + len, with);
     }
 }
 

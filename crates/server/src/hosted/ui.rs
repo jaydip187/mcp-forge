@@ -11,6 +11,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 
+use super::brand::Brand;
+use super::pages::Look;
 use super::resolve::{resolve_tenant, Resolved};
 use super::{error, HostedState};
 use crate::assets;
@@ -49,7 +51,11 @@ pub(super) async fn fallback(
     if s.cfg.console
         && resolve_tenant(host(&headers), uri.path(), &s.cfg.base_domain) == Resolved::Base
     {
-        if let Some(page) = assets::dashboard_404(&method, &uri, &headers, OPERATOR_MARKER) {
+        let brand = s.brand.get(&s).await;
+        let page = assets::dashboard_404(&method, &uri, &headers, OPERATOR_MARKER, |html| {
+            brand.dress(html, &brand.look());
+        });
+        if let Some(page) = page {
             return page;
         }
     }
@@ -57,8 +63,8 @@ pub(super) async fn fallback(
 }
 
 /// A built page with the site's path prefix filled in, and `head` added
-/// at the end of its `<head>`.
-fn page(file: &str, base: &str, head: &str) -> Response {
+/// at the end of its `<head>`, in the brand's look.
+fn page(file: &str, base: &str, head: &str, brand: &Brand, look: &Look) -> Response {
     let Some((body, _)) = assets::file(file) else {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -75,6 +81,7 @@ fn page(file: &str, base: &str, head: &str) -> Response {
             html.insert_str(at, head);
         }
     }
+    brand.dress(&mut html, look);
     let mut r = assets::with_headers(
         html.into_bytes(),
         "text/html; charset=utf-8",
@@ -84,6 +91,18 @@ fn page(file: &str, base: &str, head: &str) -> Response {
     r.headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+/// The dashboard app, in the operator's look.
+async fn dashboard(s: &HostedState, head: &str) -> Response {
+    let brand = s.brand.get(s).await;
+    page("index.html", "", head, &brand, &brand.look())
+}
+
+/// A tenant's portal, served under `base`.
+async fn portal(s: &HostedState, tenant: &forge_core::Tenant, base: &str) -> Response {
+    let look = super::branding::look_at(s, tenant, base).await;
+    page("portal.html", base, "", &*s.brand.get(s).await, &look)
 }
 
 fn redirect(location: &str) -> Response {
@@ -96,7 +115,7 @@ fn redirect(location: &str) -> Response {
 
 async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
     match super::resolve::resolve_host(&s, host(&headers), "/").await {
-        Resolved::Base if s.cfg.console => page("index.html", "", OPERATOR_MARKER),
+        Resolved::Base if s.cfg.console => dashboard(&s, OPERATOR_MARKER).await,
         // Portal-only upgrades retain their old landing page. The built-in
         // home is for operators and has no portal to redirect to.
         Resolved::Base => match &s.cfg.default_tenant {
@@ -105,7 +124,7 @@ async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
         },
         _ if !s.cfg.portal => not_found(),
         Resolved::Custom { slug, .. } => match super::mcp::active_tenant(&s, &slug).await {
-            Ok(_) => page("portal.html", "", ""),
+            Ok(t) => portal(&s, &t, "").await,
             Err(r) => *r,
         },
         _ => not_found(),
@@ -120,7 +139,7 @@ async fn operator_sign_in(State(s): State<HostedState>, headers: HeaderMap) -> R
     if !s.cfg.console || resolve_tenant(host(&headers), "/", &s.cfg.base_domain) != Resolved::Base {
         return not_found();
     }
-    page("index.html", "", &format!("{OPERATOR_MARKER}{LIGHT}"))
+    dashboard(&s, &format!("{OPERATOR_MARKER}{LIGHT}")).await
 }
 
 async fn portal_path(
@@ -136,7 +155,7 @@ async fn portal_path(
         Resolved::Path(slug) if slug == tenant => {
             match super::mcp::active_tenant(&s, &slug).await {
                 // Slugs are [a-z0-9-], safe inside the attribute.
-                Ok(t) => page("portal.html", &format!("/t/{}", t.slug), ""),
+                Ok(t) => portal(&s, &t, &format!("/t/{}", t.slug)).await,
                 Err(r) => *r,
             }
         }

@@ -260,7 +260,7 @@ function FormCard({
 function StepIcon({ s }: { s: UpgradeStep }) {
   switch (s.status) {
     case "running":
-      return <Loader2Icon className="size-4 animate-spin text-primary" aria-label="Running" />;
+      return <Loader2Icon className="size-4 animate-spin text-brand" aria-label="Running" />;
     case "done":
       return <CheckCircle2Icon className="size-4 text-success" aria-label="Done" />;
     case "failed":
