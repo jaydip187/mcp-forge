@@ -371,18 +371,34 @@ impl ForgeMcp {
                 .await_approval(&tool, args, settings, &caller, peer, ct)
                 .await;
             // Someone else may have taken a while to answer: run only the
-            // tool they were shown.
-            if answer.is_ok()
-                && self.exec.approvals.shared_store().is_some()
-                && !self.unchanged(&tool, &snap.by_name).await
-            {
-                let wait_ms = answer.as_ref().map_or(0, |r| r.wait_ms);
-                let record = ApprovalRecord {
-                    decision: ApprovalDecision::Cancelled,
-                    decided_by: None,
-                    wait_ms,
-                };
-                answer = Err((record, approvals::TOOL_CHANGED.into()));
+            // tool they were shown, for a caller who may still use it.
+            if self.exec.approvals.shared_store().is_some() {
+                if let Ok(approved) = &answer {
+                    let why = if !self.unchanged(&tool, &snap.by_name).await {
+                        Some(approvals::TOOL_CHANGED.to_owned())
+                    } else if !caller.still_allowed().await {
+                        Some(approvals::ACCESS_LOST.to_owned())
+                    } else if ct.is_cancelled() || caller.is_gone() {
+                        let d = approvals::Decision {
+                            decision: ApprovalDecision::Cancelled,
+                            by: None,
+                        };
+                        Some(approvals::not_approved_text(
+                            &d,
+                            settings.approval_timeout_secs,
+                        ))
+                    } else {
+                        None
+                    };
+                    if let Some(why) = why {
+                        let record = ApprovalRecord {
+                            decision: ApprovalDecision::Cancelled,
+                            decided_by: None,
+                            wait_ms: approved.wait_ms,
+                        };
+                        answer = Err((record, why));
+                    }
+                }
             }
             match answer {
                 Ok(record) => caller.approval = Some(record),
@@ -597,12 +613,21 @@ impl ForgeMcp {
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut looks = 0u32;
         let closing = approvals::Approvals::closing(&self.exec.approvals);
+        let gone = caller
+            .connection
+            .as_ref()
+            .map(|c| c.gone.clone())
+            .unwrap_or_default();
         let decision = loop {
             tokio::select! {
                 biased;
                 // The caller is gone, or this server is stopping: the call
                 // can't run here, whatever anyone answered.
-                () = async { tokio::select! { () = ct.cancelled() => {}, () = closing.cancelled() => {} } } => {
+                () = async { tokio::select! {
+                    () = ct.cancelled() => {},
+                    () = gone.cancelled() => {},
+                    () = closing.cancelled() => {},
+                } } => {
                     let d = unanswered(ApprovalDecision::Cancelled);
                     shared.end(store, call.id, d.clone()).await;
                     break d;
@@ -672,7 +697,11 @@ impl ForgeMcp {
         let Some(current) = now.by_name.get(&tool.name) else {
             return false;
         };
+        // `exposed` doesn't look inside chains.
+        let writes = matches!(current.kind, ToolKind::Chain(_))
+            && chain::tool_writes(current, &now.by_name, &now.conns, 0);
         exposed(&now.settings, current, &now.conns)
+            && !(now.settings.read_only && writes)
             && chain::same(tool, current, before, &now.by_name, 0)
     }
 
@@ -865,7 +894,7 @@ fn exposed(settings: &ProjectSettings, t: &ToolDef, conns: &HashMap<Uuid, DbConn
 }
 
 /// Who made a call: recorded in the call log and the write audit.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Caller {
     /// `mcp` (an agent) or `console` (the UI test console).
     pub origin: &'static str,
@@ -879,6 +908,8 @@ pub struct Caller {
     pub parent: Option<Uuid>,
     /// How many chains deep this call runs.
     pub depth: usize,
+    /// The request the call came in with (hosted mode).
+    pub connection: Option<approvals::Connection>,
 }
 
 /// What an access key lets a connection see and call. The server attaches
@@ -989,7 +1020,23 @@ impl Caller {
             key: None,
             parent: None,
             depth: 0,
+            connection: None,
         }
+    }
+
+    /// Whether the caller's credential would still be accepted.
+    async fn still_allowed(&self) -> bool {
+        match &self.connection {
+            Some(c) => (c.still_allowed)().await,
+            None => true,
+        }
+    }
+
+    /// Whether the client can't get an answer any more.
+    fn is_gone(&self) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(|c| c.gone.is_cancelled())
     }
 
     /// Whether the caller's access key (if any) allows `tool`.
@@ -1009,6 +1056,7 @@ impl Caller {
             key: None,
             parent: None,
             depth: 0,
+            connection: None,
         }
     }
 }
@@ -2108,6 +2156,10 @@ impl ForgeMcp {
             .map(|c| format!("{} {}", c.name, c.version));
         let mut caller = Caller::mcp(client);
         caller.key = KeyScope::of(&context.extensions);
+        caller.connection = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|p| p.extensions.get().cloned());
         let (peer, ct) = (&context.peer, &context.ct);
         let args = request.arguments.unwrap_or_default();
         let settings = self.settings().await?;

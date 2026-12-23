@@ -3082,6 +3082,7 @@ dependencies = [
  "forge-mcp",
  "forge-store",
  "hex",
+ "http-body",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",

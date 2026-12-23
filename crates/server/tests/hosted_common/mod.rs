@@ -160,6 +160,13 @@ impl Hosted {
         v
     }
 
+    pub async fn tenant_store(&self, slug: &str) -> forge_store::TenantStore {
+        let op = self.state.store.operator();
+        self.state
+            .store
+            .tenant(op.tenant_by_slug(slug).await.unwrap().id)
+    }
+
     /// An access-key owner for tenant `slug`: a new user who may use every
     /// project, as the `owner` of a key request.
     pub async fn owner(&self, slug: &str) -> Value {
@@ -273,4 +280,20 @@ pub async fn call(c: &Client, tool: &str) -> (bool, String) {
         .filter_map(|c| c.as_text().map(|t| t.text.clone()))
         .collect::<String>();
     (r.is_error == Some(true), text)
+}
+
+/// The first call waiting for approval in the tenant.
+pub async fn waiting_approval(ts: &forge_store::TenantStore) -> uuid::Uuid {
+    for _ in 0..100 {
+        if let Some(a) = ts.list_approvals(None).await.unwrap().pop() {
+            return a.id;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("no call is waiting");
+}
+
+pub async fn approve(ts: &forge_store::TenantStore, id: uuid::Uuid) {
+    let yes = forge_core::ApprovalDecision::Approved;
+    assert!(ts.decide_approval(id, yes, "ann@acme.test").await.unwrap());
 }

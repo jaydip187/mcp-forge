@@ -90,6 +90,15 @@ pub trait SharedApprovals: Send + Sync {
     ) -> ApprovalFuture<'a, ()>;
 }
 
+/// The HTTP request a call came in with, as an extension of that request.
+#[derive(Clone)]
+pub struct Connection {
+    /// Cancelled once the client can't get the answer any more.
+    pub gone: CancellationToken,
+    /// Whether the credential behind the request would still be accepted.
+    pub still_allowed: Arc<dyn Fn() -> ApprovalFuture<'static, bool> + Send + Sync>,
+}
+
 /// Ends the wait when the call is dropped without an answer.
 pub(crate) struct EndOnDrop {
     pub shared: Arc<dyn SharedApprovals>,
@@ -269,6 +278,9 @@ pub fn nobody_answered_hosted(timeout_secs: u32) -> String {
 /// The tool isn't what the person approved any more.
 pub const TOOL_CHANGED: &str =
     "Not run: this tool changed while the call was waiting. Call it again.";
+
+/// The key, sign-in or membership behind the call is gone.
+pub const ACCESS_LOST: &str = "Not run: the caller lost access while the call was waiting.";
 
 /// Shown when nobody could ever answer: stdio mode and no elicitation.
 pub const NO_WAY_TO_APPROVE: &str = "Not run: this tool needs a person's approval, but this \

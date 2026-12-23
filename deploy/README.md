@@ -647,11 +647,14 @@ project's waiting time (5 minutes unless changed, 10 seconds to 1 hour). A clien
 
 - An approved call runs once, on the server that holds it, and the agent gets its result without
   calling again. Any node can take the answer; Redis isn't needed.
-- **The agent's app has its own time limit**, often shorter than the waiting time. When it gives up,
-  the call leaves the page and can't be approved. Raise the app's limit if approvals take longer.
-- A call isn't run if nobody answers, its tool changed meanwhile, its server stopped or the database
+- **The agent's app has its own time limit**, often shorter than the waiting time. When it gives up
+  or its connection drops, the call leaves the page within about 15 seconds and can't be approved. If
+  the app tries again, that is a new call. Raise the app's limit if approvals take longer.
+- A call isn't run if nobody answers, its tool changed meanwhile, the caller lost
+  access, its server stopped or the database
   can't be reached. At most 100 calls wait per tenant.
-- Secret-looking arguments are hidden on the page. The real ones stay in the memory of the server
+- Arguments in fields named like secrets are hidden on the page; the others are kept in the database
+  only until the call ends. The real ones stay in the memory of the server
   holding the call.
 - The answer, who gave it and the wait are in the call log; answers given on a page are also in the
   audit log. `approval.requested` (below) tells you when a call waits and its client can't ask.

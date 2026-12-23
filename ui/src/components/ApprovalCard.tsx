@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,9 +26,9 @@ export function ApprovalList({ empty, links = {} }: { empty: string; links?: App
       {pending?.length === 0 && !error && <EmptyState icon={ShieldCheckIcon} title="Nothing waiting" description={empty} />}
       {pending && pending.length > 0 && (
         <ul className="space-y-3">
-          {pending.map((c) => (
+          {pending.map((c, i) => (
             <li key={c.id}>
-              <ApprovalCard call={c} loadedAt={loadedAt} links={links} />
+              <ApprovalCard call={c} place={i} loadedAt={loadedAt} links={links} />
             </li>
           ))}
         </ul>
@@ -46,14 +46,33 @@ function useNow(): number {
   return now;
 }
 
-function ApprovalCard({ call: c, loadedAt, links }: { call: WaitingCall; loadedAt: number; links: ApprovalLinks }) {
+/** How long the buttons rest after a card moved. */
+const REST_MS = 700;
+
+/** True just after `place` changed: a click meant for the card that was here must not answer this one. */
+function useJustMoved(place: number): boolean {
+  const [moved, setMoved] = useState(false);
+  const last = useRef(place);
+  useLayoutEffect(() => {
+    if (last.current === place) return;
+    last.current = place;
+    setMoved(true);
+    const t = window.setTimeout(() => setMoved(false), REST_MS);
+    return () => window.clearTimeout(t);
+  }, [place]);
+  return moved;
+}
+
+function ApprovalCard({ call: c, place, loadedAt, links }: { call: WaitingCall; place: number; loadedAt: number; links: ApprovalLinks }) {
   const { answer, reload } = useApprovals();
   // The list may be newer than the last tick.
   const left = secondsLeft(c, loadedAt, Math.max(useNow(), loadedAt));
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const moved = useJustMoved(place);
+  const busy = sending || moved;
 
   async function send(approve: boolean) {
-    setBusy(true);
+    setSending(true);
     try {
       await answer(c.id, approve);
       toast.success(approve ? `Approved: ${c.tool_name} is running` : `Denied: ${c.tool_name} won't run`);
@@ -61,7 +80,7 @@ function ApprovalCard({ call: c, loadedAt, links }: { call: WaitingCall; loadedA
       toast.error(answerError(e));
     } finally {
       await reload();
-      setBusy(false);
+      setSending(false);
     }
   }
 

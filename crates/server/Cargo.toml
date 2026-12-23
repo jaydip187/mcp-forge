@@ -33,6 +33,7 @@ chrono.workspace = true
 axum.workspace = true
 clap.workspace = true
 hex.workspace = true
+http-body.workspace = true
 reqwest.workspace = true
 rmcp.workspace = true
 rpassword.workspace = true

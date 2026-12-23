@@ -266,3 +266,44 @@ async fn ended_calls_are_deleted_after_a_day() {
     assert!(ts.poll_approval(old.id, false).await.is_err());
     assert!(ts.poll_approval(lost.id, false).await.is_err());
 }
+
+#[tokio::test]
+async fn ended_calls_keep_no_arguments() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let t = pg_test::new_tenant(&s).await;
+    let ts = s.tenant(t);
+    let p = project(&s, t).await;
+    let (answered, ended, left) = (call(p, None), call(p, None), call(p, None));
+    for c in [&answered, &ended, &left] {
+        ts.open_approval(c).await.unwrap();
+    }
+    assert!(ts
+        .decide_approval(answered.id, ApprovalDecision::Approved, "ann")
+        .await
+        .unwrap());
+    ts.end_approval(ended.id, ApprovalDecision::TimedOut, None)
+        .await
+        .unwrap();
+    // Its server crashed: nobody ended it, and the clean-up finds it.
+    sql(
+        &s,
+        "UPDATE pending_approvals SET expires_at = now() - interval '1 minute' WHERE id = $1",
+        left.id,
+    )
+    .await;
+    s.operator()
+        .delete_ended_approvals(chrono::Utc::now() - chrono::Duration::hours(24))
+        .await
+        .unwrap();
+    for c in [answered, ended, left] {
+        let kept: String =
+            sqlx::query_scalar("SELECT arguments FROM pending_approvals WHERE id = $1")
+                .bind(c.id.to_string())
+                .fetch_one(pg_test::operator_pool(&s))
+                .await
+                .unwrap();
+        assert_eq!(kept, "{}");
+    }
+}

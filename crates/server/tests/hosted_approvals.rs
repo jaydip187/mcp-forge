@@ -1054,6 +1054,7 @@ async fn my_projects_event_opens_the_dashboard() {
         key: None,
         parent: None,
         depth: 0,
+        connection: None,
     };
     // Made at startup, before the My projects tenant is known.
     let shared = PgApprovals::new(f.h.state.store.clone(), f.h.state.cfg.clone());
@@ -1099,4 +1100,130 @@ async fn refreshing_the_list_is_not_activity() {
     let (s, _) = ann.b.api(Method::GET, &f.api("/session"), None, None).await;
     assert_eq!(s, 200);
     assert!(minutes_idle().await < 1.0);
+}
+
+// ---- while a call waits ------------------------------------------------------
+
+#[tokio::test]
+async fn lost_connection_removes_the_call() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let host = format!("{}.{BASE}", f.slug);
+    let (http, url) = (f.h.http(&host), f.h.url(&host, "/mcp/orders"));
+    let post = |session: Option<String>, body: Value| {
+        let mut r = http
+            .post(&url)
+            .bearer_auth(&f.key)
+            .header("accept", "application/json, text/event-stream")
+            .json(&body);
+        if let Some(s) = session {
+            r = r
+                .header("mcp-session-id", s)
+                .header("mcp-protocol-version", "2025-06-18");
+        }
+        r.send()
+    };
+    let hello = post(
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": { "name": "app", "version": "1" }
+        }}),
+    )
+    .await
+    .unwrap();
+    let session = hello.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    hello.text().await.unwrap();
+    let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    post(Some(session.clone()), ready).await.unwrap();
+    let call = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "refund", "arguments": { "order": 42 } } });
+    let stream = post(Some(session), call).await.unwrap();
+    assert_eq!(stream.status(), 200);
+    let w = f.waiting().await;
+    // The app crashes: no cancel message, only a closed connection.
+    drop(stream);
+    f.nothing_waiting().await;
+    assert!(!f.decide(w.id, ApprovalDecision::Approved).await);
+    assert_eq!(f.hits().await, 0);
+}
+
+#[tokio::test]
+async fn sessions_outlast_the_longest_wait() {
+    let keep = mcp_forge::mcp_http::session_manager()
+        .session_config
+        .keep_alive
+        .unwrap();
+    assert!(keep.as_secs() > u64::from(forge_core::MAX_APPROVAL_TIMEOUT_SECS));
+}
+
+#[tokio::test]
+async fn removed_access_is_not_run() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let revoked = f.key_for(f.h.owner(&f.slug).await).await;
+    let ann = f.person("member").await;
+    let members = f.key_for(json!({ "member": ann.member })).await;
+    for (key, what) in [(revoked, "key"), (members, "member")] {
+        let call = f.call_with(&key).await;
+        let w = f.waiting().await;
+        if what == "key" {
+            let (_, k) =
+                f.h.state
+                    .store
+                    .operator()
+                    .resolve_api_key(&key)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            f.ts.delete_api_key(f.project, k.id).await.unwrap();
+        } else {
+            let path = format!("/tenants/{}/members/{}", f.slug, ann.member);
+            f.h.ok(Method::DELETE, &path, json!(null)).await;
+        }
+        // Whoever has the page open may still answer in time.
+        f.decide(w.id, ApprovalDecision::Approved).await;
+        let (is_error, text) = answer(call).await;
+        assert!(is_error, "{what}");
+        assert_eq!(
+            text, "Not run: the caller lost access while the call was waiting.",
+            "{what}"
+        );
+        assert_eq!(f.hits().await, 0, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn chain_is_not_run_once_the_project_is_read_only() {
+    let Some(f) = Fixture::start().await else {
+        return;
+    };
+    let input: ToolInput = serde_json::from_value(json!({
+        "name": "refund_all", "description": "Refunds", "kind": { "type": "chain", "steps": [
+            { "tool": "refund" }
+        ] }
+    }))
+    .unwrap();
+    f.ts.create_tool(f.project, &input).await.unwrap();
+    f.h.state.changes.notify(f.project);
+    let c = f.connect(Plain).await;
+    let call = tokio::spawn(async move {
+        c.call_tool(CallToolRequestParams::new("refund_all"))
+            .await
+            .unwrap()
+    });
+    let w = f.waiting().await;
+    let mut st = f.ts.get_project(f.project).await.unwrap().settings;
+    st.read_only = true;
+    f.ts.update_project_settings(f.project, &st).await.unwrap();
+    assert!(f.decide(w.id, ApprovalDecision::Approved).await);
+    let (is_error, text) = answer(call).await;
+    assert!(is_error);
+    assert!(text.contains("this tool changed"), "{text}");
+    assert_eq!(f.hits().await, 0);
 }

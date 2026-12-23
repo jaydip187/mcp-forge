@@ -373,3 +373,35 @@ async fn failing_key_set_is_not_hammered() {
     }
     assert_eq!(jwks.received_requests().await.unwrap().len(), 1);
 }
+
+/// Approved calls run while the person is a member, and not once removed
+/// (their token alone would let them back in).
+#[tokio::test]
+async fn approved_calls_check_the_member_again() {
+    let Some(w) = world().await else { return };
+    w.h.ok(
+        Method::PATCH,
+        &format!("/tenants/{}/projects/shop/tools/list_orders", w.t),
+        json!({ "require_approval": true }),
+    )
+    .await;
+    let ts = w.h.tenant_store(&w.t).await;
+    let jwt = w.idp.mint(&w.claims("ext-ann"));
+    for removed in [false, true] {
+        let c = w.h.connect(&w.t, "shop", &jwt).await;
+        let running = tokio::spawn(async move { call(&c, "list_orders").await });
+        let id = hosted_common::waiting_approval(&ts).await;
+        if removed {
+            let path = format!("/tenants/{}/members", w.t);
+            let members = w.h.ok(Method::GET, &path, Value::Null).await;
+            let m = members[0]["id"].as_str().unwrap();
+            w.h.ok(Method::DELETE, &format!("{path}/{m}"), Value::Null)
+                .await;
+        }
+        hosted_common::approve(&ts, id).await;
+        let (is_error, text) = running.await.unwrap();
+        assert_eq!(is_error, removed, "{text}");
+        assert_eq!(text.contains("the caller lost access"), removed, "{text}");
+        assert_eq!(w.up.received_requests().await.unwrap().len(), 1);
+    }
+}

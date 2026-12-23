@@ -3,18 +3,21 @@
 //! of that tenant's project.
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 
 use axum::extract::{Path, Request, State};
 use axum::http::header::{AUTHORIZATION, HOST, WWW_AUTHENTICATE};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use forge_core::{Identity, Member, Tenant, TenantId, TenantStatus, TokenKind};
+use forge_mcp::approvals::Connection;
 use forge_mcp::{ForgeMcp, KeyScope, Person, PersonKind};
 use forge_store::{KeyOwner, StoreError};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
 use super::resolve::Resolved;
@@ -75,7 +78,7 @@ impl HostedMcp {
                             changes.clone(),
                         ))
                     },
-                    Arc::new(LocalSessionManager::default()),
+                    Arc::new(crate::mcp_http::session_manager()),
                     config,
                 )
             })
@@ -250,6 +253,7 @@ async fn serve_traced(
         .external_as
         .as_ref()
         .filter(|_| super::external_as::looks_like_jwt(&secret));
+    let mut grant = None;
     // An access key, recorded as used only once it is accepted.
     let mut used_key = None;
     // Each method must be allowed by the operator's ceiling and the
@@ -269,7 +273,10 @@ async fn serve_traced(
         }
     } else if secret.starts_with(forge_store::ACCESS_PREFIX) {
         let s = match oauth_scope(&state, &tenant, slug, &ts, &secret).await {
-            Ok(Some(s)) => s,
+            Ok(Some((id, s))) => {
+                grant = Some(id);
+                s
+            }
             Ok(None) => return deny(&metadata),
             Err(e) => return internal(&e, "looking up OAuth token"),
         };
@@ -325,12 +332,134 @@ async fn serve_traced(
         );
         return r;
     }
+    let access = Access {
+        tenant: tenant.id,
+        project: project.id,
+        slug: slug.to_owned(),
+        scope: scope.1.clone(),
+        credential: match (used_key, grant) {
+            (Some(_), _) => Credential::Key(secret),
+            (None, Some(id)) => Credential::Grant(id),
+            (None, None) => Credential::ExternalJwt,
+        },
+    };
+    let (gone, recheck) = (CancellationToken::new(), state.clone());
+    let guard = gone.clone().drop_guard();
+    let access = Arc::new(access);
+    req.extensions_mut().insert(Connection {
+        gone,
+        still_allowed: Arc::new(move || {
+            let (state, access) = (recheck.clone(), access.clone());
+            Box::pin(async move { access.still_allowed(&state).await })
+        }),
+    });
     req.extensions_mut().insert(scope.1);
     let service = state.mcp.get_or_create(&state, tenant.id, project.id);
-    service.handle(req).await.map(axum::body::Body::new)
+    service.handle(req).await.map(|body| {
+        axum::body::Body::new(Watched {
+            body: axum::body::Body::new(body),
+            _gone: guard,
+        })
+    })
 }
 
-/// The project and scope an OAuth access token grants in this tenant: the
+/// A response body that cancels its [`Connection`] when it is dropped: the
+/// answer was sent, or the client is gone. MCP sessions would otherwise
+/// keep running a call nobody is waiting for.
+struct Watched {
+    body: axum::body::Body,
+    _gone: DropGuard,
+}
+
+impl http_body::Body for Watched {
+    type Data = axum::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.body.size_hint()
+    }
+}
+
+/// What a request was let in with, to check again after a long wait.
+struct Access {
+    tenant: TenantId,
+    project: Uuid,
+    slug: String,
+    scope: KeyScope,
+    credential: Credential,
+}
+
+enum Credential {
+    /// The access key itself.
+    Key(String),
+    /// An OAuth grant's id. Its access token may be replaced meanwhile.
+    Grant(Uuid),
+    ExternalJwt,
+}
+
+impl Access {
+    /// Whether nobody took the access away. `false` if that can't be read.
+    async fn still_allowed(&self, state: &HostedState) -> bool {
+        self.check(state).await.unwrap_or_else(|e| {
+            tracing::error!(error = %e, "could not check a caller's access again; the call isn't run");
+            false
+        })
+    }
+
+    async fn check(&self, state: &HostedState) -> Result<bool, StoreError> {
+        let tenant = match state.store.operator().get_tenant(self.tenant).await {
+            Ok(t) if t.status == TenantStatus::Active => t,
+            Ok(_) | Err(StoreError::NotFound(_)) => return Ok(false),
+            Err(e) => return Err(e),
+        };
+        let ts = state.store.tenant(tenant.id);
+        let kind = match &self.credential {
+            Credential::Key(_) => TokenKind::ApiKey,
+            Credential::Grant(_) => TokenKind::OAuth,
+            Credential::ExternalJwt => TokenKind::ExternalJwt,
+        };
+        if !method_on(&ts, &tenant, kind).await? {
+            return Ok(false);
+        }
+        match &self.credential {
+            Credential::Key(secret) => {
+                let key = match state.store.operator().resolve_api_key(secret).await? {
+                    Some((t, k)) if t == tenant.id && !k.expired(chrono::Utc::now()) => k,
+                    _ => return Ok(false),
+                };
+                let now = key_scope(state, &tenant, &self.slug, &ts, key).await?;
+                return Ok(now.is_some_and(|(project, scope)| {
+                    project == self.project && scope.tools == self.scope.tools
+                }));
+            }
+            Credential::Grant(id) => {
+                if !ts.list_tenant_grants().await?.iter().any(|g| g.id == *id) {
+                    return Ok(false);
+                }
+            }
+            Credential::ExternalJwt => {}
+        }
+        // Signed in: still a member who may use the project.
+        let Some(identity) = self.scope.person.as_ref().and_then(Person::identity_id) else {
+            return Ok(false);
+        };
+        let member = ts.member_by_identity(identity).await?;
+        Ok(member.is_some_and(|m| m.can_use(self.project)))
+    }
+}
+
+/// The grant's id, and the project and scope an OAuth access token grants in this tenant: the
 /// grant must exist here and its person must still be a member who may
 /// use that project.
 async fn oauth_scope(
@@ -339,7 +468,7 @@ async fn oauth_scope(
     project_slug: &str,
     ts: &forge_store::TenantStore,
     token: &str,
-) -> Result<Option<(uuid::Uuid, KeyScope)>, StoreError> {
+) -> Result<Option<(Uuid, (Uuid, KeyScope))>, StoreError> {
     let Some(g) = ts.find_oauth_access(token).await? else {
         return Ok(None);
     };
@@ -348,12 +477,15 @@ async fn oauth_scope(
     };
     match ts.member_by_identity(subject).await? {
         Some(m) if m.can_use(g.project_id) => Ok(Some((
-            g.project_id,
-            KeyScope {
-                name: format!("oauth:{}", g.client_name),
-                tools: None,
-                person: Some(member_person(state, tenant, project_slug, &m, subject).await?),
-            },
+            g.id,
+            (
+                g.project_id,
+                KeyScope {
+                    name: format!("oauth:{}", g.client_name),
+                    tools: None,
+                    person: Some(member_person(state, tenant, project_slug, &m, subject).await?),
+                },
+            ),
         ))),
         _ => Ok(None),
     }

@@ -653,3 +653,45 @@ async fn register_limit_is_per_client_behind_a_trusted_proxy() {
     // Someone else behind the same proxy isn't held back.
     assert_eq!(reg("203.0.113.2").await.unwrap().status().as_u16(), 201);
 }
+
+/// A waiting call outlives its access token (apps replace those), but not
+/// the sign-in behind it.
+#[tokio::test]
+async fn approved_calls_check_the_sign_in_again() {
+    let Some((h, idp)) = setup().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let ts = h.tenant_store(&t).await;
+    let project = ts.get_project_by_slug("crm").await.unwrap().id;
+    // The upstream is never reached (private addresses are blocked): a call
+    // that runs fails on that, not on approval.
+    let input = serde_json::from_value(json!({
+        "name": "refund", "description": "Refunds", "require_approval": true,
+        "kind": { "type": "http", "method": "POST", "base_url": "http://127.0.0.1:9", "path_template": "/x" }
+    }))
+    .unwrap();
+    ts.create_tool(project, &input).await.unwrap();
+    h.state.changes.notify(project);
+    let email = format!("{}@acme.test", uniq("ann"));
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/members"),
+        json!({ "email": email, "role": "member" }),
+    )
+    .await;
+    let (_b, access) = connect(&h, &idp, &t, &email, "crm").await;
+    for ended in [false, true] {
+        let c = h.connect(&t, "crm", &access).await;
+        let running = tokio::spawn(async move { hosted_common::call(&c, "refund").await });
+        let id = hosted_common::waiting_approval(&ts).await;
+        if ended {
+            let g = ts.list_tenant_grants().await.unwrap().remove(0);
+            ts.delete_oauth_grant(project, g.id).await.unwrap();
+        }
+        hosted_common::approve(&ts, id).await;
+        let (_, text) = running.await.unwrap();
+        assert_eq!(text.contains("the caller lost access"), ended, "{text}");
+        assert_eq!(text.starts_with("Not run"), ended, "{text}");
+    }
+}

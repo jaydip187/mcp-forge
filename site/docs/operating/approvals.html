@@ -133,9 +133,10 @@
 </div>
 <ul>
   <li>An approved call runs once, and the agent gets the result without calling again.</li>
-  <li>The agent's app has its own time limit, often shorter than the waiting time. When it gives up, the call leaves the page and can't be approved. Raise the app's limit if approvals take longer.</li>
-  <li>A call isn't run if nobody answers in time, its tool changed meanwhile or its server stopped. At most 100 calls wait per tenant.</li>
-  <li>Values that look like secrets are hidden on the page. Very long arguments are cut short, and the card says so: approving runs the call with everything the agent sent.</li>
+  <li>The agent's app has its own time limit, often shorter than the waiting time. When it gives up or its connection drops, the call leaves the page within about 15 seconds and can't be approved. If the app then tries again, that is a new call. Raise the app's limit if approvals take longer.</li>
+  <li>An app that shows its own prompt answers for its user, so anyone holding an access key can approve their own calls that way. Approval guards against an agent's mistakes; to limit what a key can do, limit its tools.</li>
+  <li>A call isn't run if nobody answers in time, its tool changed meanwhile, the caller lost access or its server stopped. At most 100 calls wait per tenant.</li>
+  <li>Values in fields named like secrets (<code>password</code>, <code>token</code>) are hidden on the page. Others are kept only until the call ends. Very long arguments are cut short, and the card says so: approving runs the call with everything the agent sent.</li>
   <li>The answer, who gave it and how long it took are in the call log. An <code>approval.requested</code> <a href="../hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">webhook</a> can tell your own systems that a call is waiting when its app can't ask.</li>
 </ul>
 <figure class="shot"><a href="../img/examples/portal-approvals.webp"><img src="../img/examples/portal-approvals.webp" width="1440" height="920" alt="Approvals page in the Acme Studio portal with a refund_order call for order 1042 waiting, its arguments, the time left, and Deny and Approve buttons." loading="lazy" decoding="async"></a><figcaption>A tenant admin can answer this call, which a reporting job made with an access key.</figcaption></figure>

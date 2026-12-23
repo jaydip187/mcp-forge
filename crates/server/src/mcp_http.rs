@@ -52,12 +52,21 @@ impl McpServices {
                             changes.clone(),
                         ))
                     },
-                    Arc::new(LocalSessionManager::default()),
+                    Arc::new(session_manager()),
                     config,
                 )
             })
             .clone()
     }
+}
+
+/// Sessions for MCP clients that use them. A quiet session is closed, and
+/// its calls with it, so it must outlast the longest wait for approval.
+pub fn session_manager() -> LocalSessionManager {
+    let mut m = LocalSessionManager::default();
+    let secs = u64::from(forge_core::MAX_APPROVAL_TIMEOUT_SECS) + 300;
+    m.session_config.keep_alive = Some(std::time::Duration::from_secs(secs));
+    m
 }
 
 pub async fn handle(

@@ -13,7 +13,7 @@ pub mod hosted;
 mod import;
 mod lint_api;
 pub mod login;
-mod mcp_http;
+pub mod mcp_http;
 pub mod oauth;
 mod oauth_core;
 pub mod permissions;

@@ -30,7 +30,8 @@ pub struct NewPendingApproval {
     pub asked_by: String,
     /// The signed-in person whose call it is; they may answer it.
     pub identity: Option<Uuid>,
-    /// As the call log records them, never the real values.
+    /// As the call log records them, never the real values; forgotten once
+    /// the call ends.
     pub arguments: Value,
     pub asked_client: bool,
     pub timeout: Duration,
@@ -204,8 +205,8 @@ impl TenantStore {
     ) -> Result<bool, StoreError> {
         let mut tx = self.pg_tx().await?;
         let n = sqlx::query(&format!(
-            "UPDATE pending_approvals a SET decision = $2, decided_by = $3, ended_at = now() \
-             WHERE a.id = $1 AND {WAITING}"
+            "UPDATE pending_approvals a SET decision = $2, decided_by = $3, ended_at = now(), \
+             arguments = '{{}}' WHERE a.id = $1 AND {WAITING}"
         ))
         .bind(id.to_string())
         .bind(decision.as_str())
@@ -228,8 +229,8 @@ impl TenantStore {
     ) -> Result<ApprovalAnswer, StoreError> {
         let mut tx = self.pg_tx().await?;
         sqlx::query(
-            "UPDATE pending_approvals SET decision = $2, decided_by = $3, ended_at = now() \
-             WHERE id = $1 AND decision IS NULL",
+            "UPDATE pending_approvals SET decision = $2, decided_by = $3, ended_at = now(), \
+             arguments = '{}' WHERE id = $1 AND decision IS NULL",
         )
         .bind(id.to_string())
         .bind(decision.as_str())
@@ -272,8 +273,15 @@ impl TenantStore {
 }
 
 impl OperatorStore {
-    /// Deletes calls that ended (or expired unattended) before `before`.
+    /// Deletes calls that ended (or expired unattended) before `before`, and
+    /// forgets the arguments of any other its server left behind.
     pub async fn delete_ended_approvals(&self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+        sqlx::query(
+            "UPDATE pending_approvals SET arguments = '{}' \
+             WHERE expires_at < now() AND arguments <> '{}'",
+        )
+        .execute(self.pool())
+        .await?;
         Ok(
             sqlx::query("DELETE FROM pending_approvals WHERE COALESCE(ended_at, expires_at) < $1")
                 .bind(before)
