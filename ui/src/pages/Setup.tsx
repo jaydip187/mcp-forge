@@ -56,8 +56,17 @@ export function Setup({ onSignedIn }: { onSignedIn: (user: User) => void }) {
           This is the first run. Copy the setup code from the terminal where you started <code className="font-mono">mcp-forge serve</code>.
         </>
       }
+      help={[
+        { title: "Can't find the code?", text: "Restart mcp-forge serve. It prints a new one." },
+        { title: "Your account", text: "It's the first administrator. You can add more people later." },
+      ]}
     >
-      <form onSubmit={submit} className="grid gap-5" noValidate>
+      <form onSubmit={submit} className="grid gap-4" noValidate>
+        {error && (
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
         <Field id="code" label="Setup code" hint="Looks like ABCD-EFGH-JKLM. It works once.">
           <Input
             id="code"
@@ -103,11 +112,6 @@ export function Setup({ onSignedIn }: { onSignedIn: (user: User) => void }) {
             required
           />
         </Field>
-        {error && (
-          <Alert variant="destructive" role="alert">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
         <Button type="submit" size="lg" disabled={busy || !code.trim() || !username.trim() || !password || mismatch}>
           {busy && <Loader2Icon className="animate-spin" />}
           Create account

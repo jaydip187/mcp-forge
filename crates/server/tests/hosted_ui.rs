@@ -301,3 +301,37 @@ async fn sign_in_lands_on_portal() {
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("signed in"), "{}", page.body);
 }
+
+#[tokio::test]
+async fn operator_sign_in_has_its_own_address() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    for path in ["/operator/login", "/operator/forgot-password"] {
+        let (s, hd, body) = get(&h, BASE, path).await;
+        assert_eq!(s, 200, "{path}");
+        assert!(body.contains("content=\"operator\""), "{body}");
+        // Light from the first paint, whatever the computer's theme.
+        assert!(
+            body.contains("html{background:#fcfaf6!important}"),
+            "{body}"
+        );
+        assert_eq!(hd["cache-control"], "no-store");
+        assert!(hd.contains_key("content-security-policy"));
+        assert_eq!(get(&h, &format!("{t}.{BASE}"), path).await.0, 404, "{path}");
+        assert_eq!(get(&h, BASE, &format!("/t/{t}{path}")).await.0, 404);
+    }
+    let (_, _, dashboard) = get(&h, BASE, "/").await;
+    assert!(!dashboard.contains("#fcfaf6!important"));
+    let Some(off) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
+        a.ui = "portal".into()
+    })
+    .await
+    else {
+        return;
+    };
+    for path in ["/operator/login", "/operator/forgot-password"] {
+        assert_eq!(get(&off, BASE, path).await.0, 404, "dashboard off");
+    }
+}

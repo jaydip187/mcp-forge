@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   BuildingIcon,
   ChevronRightIcon,
@@ -64,6 +64,8 @@ import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissio
 import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, parseRoute, type ProjectTab, type Route } from "@/lib/router";
 import { clearOperatorTarget, isOperatorMode, setTarget } from "@/lib/target";
+import { loginAddress, OPERATOR_LOGIN, operatorPage, returnHash } from "@/lib/operatorLogin";
+import { holdLight } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { ConsentPage } from "@/pages/ConsentPage";
@@ -80,6 +82,7 @@ import { SqlToolEditor } from "@/pages/SqlToolEditor";
 import { ToolEditor } from "@/pages/ToolEditor";
 import { ToolPage } from "@/pages/LinkedTool";
 import { Login } from "@/pages/Login";
+import { OperatorForgot } from "@/pages/OperatorForgot";
 import { Setup } from "@/pages/Setup";
 import type { Access, ServerInfo, User } from "@/types";
 
@@ -124,18 +127,23 @@ function SelfHostedApp() {
     void check();
   }, []);
   useRetryWhileDown(gate.state === "down", check);
+  const route = parseRoute(hash);
+  const signedOut = () => setGate({ state: "login" });
 
   return (
     <TooltipProvider>
       {gate.state === "setup" && <Setup onSignedIn={() => void check()} />}
       {gate.state === "login" && <Login onSignedIn={() => void check()} />}
       {gate.state === "down" && <ServerDown message={gate.message} onRetry={() => void check()} />}
-      {gate.state === "ready" && (
+      {gate.state === "ready" && route.name === "consent" && (
+        <ConsentPage key={route.requestId} requestId={route.requestId} user={gate.user} onSignedOut={signedOut} />
+      )}
+      {gate.state === "ready" && route.name !== "consent" && (
         <PermissionsProvider user={gate.user} access={gate.access}>
           <ProjectsProvider>
             <ApprovalsProvider source={selfHostedApprovals}>
               <Dashboard hash={hash}>
-                <Shell route={parseRoute(hash)} info={gate.info} user={gate.user} onSignedOut={() => setGate({ state: "login" })} />
+                <Shell route={route} info={gate.info} user={gate.user} onSignedOut={signedOut} />
               </Dashboard>
             </ApprovalsProvider>
           </ProjectsProvider>
@@ -182,16 +190,31 @@ type OperatorGate =
   | { state: "ready"; who: Whoami }
   | { state: "down"; message: string };
 
-/** Restore the dashboard session without changing the current hash route. */
 function OperatorApp() {
+  const page = operatorPage(window.location.pathname);
+  return page === "forgot" ? <OperatorForgot /> : <OperatorSession signingIn={page === "login"} />;
+}
+
+/** The dashboard for a signed-in operator, and its sign-in page. Each has
+ * its own address; going from one to the other keeps the dashboard page. */
+function OperatorSession({ signingIn }: { signingIn: boolean }) {
   const [gate, setGate] = useState<OperatorGate>({ state: "checking" });
   const checkId = useRef(0);
 
   function signedOut() {
     checkId.current++;
     clearOperatorTarget();
-    setGate({ state: "login" });
+    if (signingIn) setGate({ state: "login" });
+    else window.location.replace(loginAddress(window.location.hash));
   }
+
+  function signedIn(who: Whoami) {
+    if (signingIn) window.location.replace(`/${returnHash(window.location.search)}`);
+    else setGate({ state: "ready", who });
+  }
+
+  // From the first moment, before it is known whether to show the form.
+  useLayoutEffect(() => (signingIn ? holdLight() : undefined), [signingIn]);
 
   const [client] = useState(() => makeConsoleClient({ onSignedOut: signedOut }));
 
@@ -200,7 +223,7 @@ function OperatorApp() {
     const id = ++checkId.current;
     try {
       const who = await operatorSession.status();
-      if (id === checkId.current) setGate({ state: "ready", who });
+      if (id === checkId.current) signedIn(who);
     } catch (e) {
       if (id !== checkId.current) return;
       if (e instanceof ApiError && e.status === 401) signedOut();
@@ -226,14 +249,15 @@ function OperatorApp() {
       await operatorSession.logout();
     } catch {
       toast.error("Could not confirm sign-out. Your session may still be active.");
+      return check();
     }
-    setGate({ state: "login" });
+    window.location.replace(OPERATOR_LOGIN);
   }
 
   return (
     <TooltipProvider>
       {gate.state === "checking" && <Loading />}
-      {gate.state === "login" && <Login operator onSignedIn={(who) => setGate({ state: "ready", who })} />}
+      {gate.state === "login" && <Login operator onSignedIn={signedIn} />}
       {gate.state === "down" && <ServerDown message={gate.message} onRetry={() => void check()} />}
       {gate.state === "ready" && <OperatorRoutes who={gate.who} client={client} onSignOut={signOut} />}
       <Toaster position="bottom-right" />
@@ -439,7 +463,7 @@ function Shell({
           : crumbs
       }
     >
-      <Page route={route} info={info} user={user} />
+      <Page route={route} info={info} />
     </Frame>
   );
 }
@@ -452,8 +476,6 @@ function useBuilderCrumbs(route: Route, projectsLabel: string): Crumb[] {
   const crumbs: Crumb[] =
     route.name === "approvals"
       ? [{ label: "Approvals" }]
-      : route.name === "consent"
-        ? [{ label: "Connect an app" }]
         : route.name === "users"
           ? [{ label: "Users" }]
           : route.name === "notFound"
@@ -526,7 +548,7 @@ function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
   );
 }
 
-function Page({ route, info, user }: { route: Route; info: ServerInfo; user: User | null }) {
+function Page({ route, info }: { route: Route; info: ServerInfo }) {
   const { operator } = usePermissions();
   const available = pageAvailable(route, operator);
   useRememberPage(available && route.name !== "notFound" && !("projectId" in route));
@@ -552,7 +574,8 @@ function Page({ route, info, user }: { route: Route; info: ServerInfo; user: Use
     case "approvals":
       return <ApprovalsPage />;
     case "consent":
-      return <ConsentPage requestId={route.requestId} user={user} />;
+      // Self-hosted shows it outside the dashboard; an operator can't answer.
+      return <NotFoundPage />;
     case "users":
       return <UsersPage />;
     case "upgrade":

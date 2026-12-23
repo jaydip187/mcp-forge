@@ -24,8 +24,22 @@ export function setTheme(pref: ThemePref) {
   applyTheme(pref);
 }
 
+/** Pages now shown light whatever the choice (the sign-in pages). */
+const holding = new Set<object>();
+
+/** Shows light until the returned function is called. The saved choice
+ * stays as it is. */
+export function holdLight(): () => void {
+  const hold = {};
+  holding.add(hold);
+  applyTheme();
+  return () => {
+    if (holding.delete(hold)) applyTheme();
+  };
+}
+
 function applyTheme(pref = getTheme()) {
-  const dark = pref === "dark" || (pref === "system" && media.matches);
+  const dark = holding.size === 0 && (pref === "dark" || (pref === "system" && media.matches));
   document.documentElement.classList.toggle("dark", dark);
   listeners.forEach((fn) => fn());
 }

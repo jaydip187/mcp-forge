@@ -1,42 +1,56 @@
-import type { ReactNode } from "react";
-import { ServerIcon } from "lucide-react";
+import { useLayoutEffect, type ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import heroStack from "@/components/auth/hero-stack.png";
+import { holdLight } from "@/lib/theme";
 
-export function AuthLayout({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
+/** A short title and one or two sentences, in the coloured panel. */
+export type AuthHelp = { title: string; text: ReactNode };
+
+/** The frame of every sign-in page: the form, and a panel with a picture
+ * and help. Always light. The server's own pages (`pages.rs`) look the same. */
+export function AuthLayout({ title, description, help, children }: { title: string; description?: ReactNode; help: AuthHelp[]; children?: ReactNode }) {
+  useLayoutEffect(holdLight, []);
   return (
-    <div className="flex min-h-svh flex-col bg-background">
-      <header className="border-b bg-sidebar">
-        <div className="mx-auto flex h-16 w-full max-w-[36rem] items-center gap-3 px-4 sm:px-8 min-[960px]:max-w-6xl">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <Logo className="size-8" />
-            <span className="font-semibold tracking-tight">mcp-forge</span>
-          </div>
-          <div className="ml-auto flex min-w-0 items-center gap-2 border-r pr-3 text-faint">
-            <ServerIcon className="hidden size-3.5 shrink-0 sm:block" aria-hidden="true" />
-            <span className="truncate font-mono text-[11px]" title={window.location.host}>{window.location.host}</span>
-          </div>
-          <ThemeToggle />
-        </div>
-      </header>
-      <main className="mx-auto flex w-full max-w-[36rem] flex-1 items-start px-4 py-8 sm:px-8 sm:py-12 md:items-center min-[960px]:max-w-6xl">
-        <div className="grid w-full overflow-hidden rounded-2xl border border-input bg-card min-[960px]:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-          <section aria-labelledby="auth-heading" className="min-[960px]:col-start-1 min-[960px]:row-start-1 flex min-w-0 flex-col justify-center p-6 sm:p-10 lg:p-12">
-            <h1 id="auth-heading" className="text-[clamp(2.1rem,4vw,3.25rem)] leading-[1.03] font-semibold tracking-[-0.055em]">{title}</h1>
-            <p className="mt-3 max-w-[42ch] text-sm leading-relaxed text-muted-foreground">{description}</p>
-            <div className="mt-7 [&_input]:h-11 [&_button[type=submit]]:h-11">{children}</div>
-          </section>
-          <div className="dot-texture row-start-1 grid place-items-center border-b bg-background p-3 min-[960px]:col-start-2 min-[960px]:border-b-0 min-[960px]:border-l min-[960px]:p-10">
-            <img
-              src={heroStack}
-              alt="mcp-forge connects an AI agent to the GitHub API."
-              className="h-24 w-auto max-w-full object-contain min-[960px]:h-auto min-[960px]:w-full min-[960px]:max-w-80"
-            />
-          </div>
+    <div className="flex min-h-svh flex-col bg-background text-[15px] text-foreground min-[760px]:grid min-[760px]:grid-cols-2">
+      <main className="flex min-w-0 flex-1 flex-col px-5 pt-[26px] pb-[22px] min-[760px]:px-12 min-[760px]:pt-8 min-[760px]:pb-7">
+        <p className="flex items-center gap-2.5 font-semibold tracking-tight">
+          <Logo className="size-[30px]" />
+          mcp-forge
+        </p>
+        <div className="w-full pt-[30px] pb-[26px] min-[760px]:my-auto min-[760px]:max-w-[400px] min-[760px]:py-[26px]">
+          <h1 className="text-2xl leading-[1.15] font-semibold tracking-[-0.03em] text-balance [overflow-wrap:anywhere] min-[760px]:text-[28px]">{title}</h1>
+          {description && <p className="mt-2 text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
+          <div className="mt-[22px] [&_button[data-slot=button]]:h-11 [&_input]:h-11 [&_input]:bg-white [&_input]:text-[15px]">{children}</div>
         </div>
       </main>
+      <aside className="flex min-w-0 flex-col bg-brand-tint px-5 py-[18px] min-[760px]:p-7">
+        <div className="hidden min-h-0 flex-1 place-items-center min-[760px]:grid">
+          <img src={heroStack} alt="" className="h-auto w-full max-w-[310px]" />
+        </div>
+        <div className="grid gap-x-[22px] gap-y-2.5 text-[12.5px] leading-[1.45] text-[#5b3421] min-[760px]:grid-cols-2 min-[760px]:pt-5">
+          {help.map((h) => (
+            <div key={h.title} className="min-w-0 [overflow-wrap:anywhere] [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2">
+              <p className="font-semibold text-foreground">{h.title}</p>
+              <p>{h.text}</p>
+            </div>
+          ))}
+        </div>
+      </aside>
     </div>
+  );
+}
+
+/** Things to do, one under the other. */
+export function AuthSteps({ steps }: { steps: { title: string; text?: ReactNode }[] }) {
+  return (
+    <ul className="mb-[22px]">
+      {steps.map((s) => (
+        <li key={s.title} className="border-t py-3 text-muted-foreground">
+          <span className="block font-semibold text-foreground">{s.title}</span>
+          {s.text}
+        </li>
+      ))}
+    </ul>
   );
 }

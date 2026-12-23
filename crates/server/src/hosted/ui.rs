@@ -21,6 +21,8 @@ pub fn router() -> Router<HostedState> {
         .route("/t/{tenant}", get(portal_path))
         .route("/t/{tenant}/", get(portal_path))
         .route("/console", get(legacy_console))
+        .route("/operator/login", get(operator_sign_in))
+        .route("/operator/forgot-password", get(operator_sign_in))
         .route("/assets/{*file}", get(asset))
 }
 
@@ -115,6 +117,17 @@ async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
         }
         _ => not_found(),
     }
+}
+
+/// Keeps a page light from its first paint, before the app starts.
+const LIGHT: &str = "<style>html{background:#fcfaf6!important}</style>";
+
+/// The operators' own sign-in pages, parts of the dashboard app.
+async fn operator_sign_in(State(s): State<HostedState>, headers: HeaderMap) -> Response {
+    if !s.cfg.console || resolve_tenant(host(&headers), "/", &s.cfg.base_domain) != Resolved::Base {
+        return not_found();
+    }
+    page("index.html", "", &format!("{OPERATOR_MARKER}{LIGHT}"))
 }
 
 async fn portal_path(
