@@ -257,8 +257,8 @@ pub fn not_approved_text(d: &Decision, timeout_secs: u32) -> String {
         ),
         ApprovalDecision::TimedOut => format!(
             "Not run: this tool needs a person's approval and nobody answered within \
-             {timeout_secs} seconds. Ask the user to approve it (in mcp-forge under \
-             Approvals, or in this client) and then try again."
+             {timeout_secs} seconds. Ask the user to approve it (under Approvals, \
+             or in this client) and then try again."
         ),
         ApprovalDecision::Cancelled => "Not run: the approval request was cancelled \
              (the server stopped or the connection closed)."

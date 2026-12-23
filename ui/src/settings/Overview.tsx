@@ -32,7 +32,7 @@ function download(doc: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = "mcp-forge-openapi.json";
+  a.download = "operator-api.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -18,6 +18,9 @@ pub struct TenantDomain {
     pub verified_at: Option<DateTime<Utc>>,
     pub checked_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    /// Checked by the record without the software's name. False for domains
+    /// added before it existed: their owners were told the older one.
+    pub neutral_record: bool,
 }
 
 type Row = (
@@ -27,9 +30,11 @@ type Row = (
     Option<DateTime<Utc>>,
     Option<DateTime<Utc>>,
     Option<String>,
+    bool,
 );
 
-const COLUMNS: &str = "domain, verify_token, created_at, verified_at, checked_at, last_error";
+const COLUMNS: &str =
+    "domain, verify_token, created_at, verified_at, checked_at, last_error, neutral_record";
 
 fn from_row(r: Row) -> TenantDomain {
     TenantDomain {
@@ -39,6 +44,7 @@ fn from_row(r: Row) -> TenantDomain {
         verified_at: r.3,
         checked_at: r.4,
         last_error: r.5,
+        neutral_record: r.6,
     }
 }
 
@@ -60,7 +66,8 @@ impl TenantStore {
             .take(32)
             .collect::<String>();
         let row: Row = sqlx::query_as(&format!(
-            "INSERT INTO tenant_domains (domain, verify_token, created_at) VALUES ($1, $2, $3) \
+            "INSERT INTO tenant_domains (domain, verify_token, created_at, neutral_record) \
+             VALUES ($1, $2, $3, true) \
              RETURNING {COLUMNS}"
         ))
         .bind(domain)

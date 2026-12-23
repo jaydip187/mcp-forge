@@ -55,7 +55,7 @@ function serverName(url: string): string {
   } catch {
     // Not a full URL; fall through.
   }
-  return "mcp-forge";
+  return "tools";
 }
 
 /**

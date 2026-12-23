@@ -13,7 +13,7 @@ export function ApprovalSwitch({ id, checked, onChange }: { id: string; checked:
         <Label htmlFor={id}>Require approval</Label>
         <p className="text-xs text-muted-foreground">
           {approvals
-            ? "Agent calls wait until a person approves them, in mcp-forge under Approvals or in the agent's app when it can ask."
+            ? "Agent calls wait until a person approves them, in the dashboard under Approvals, or in the agent's app when it can ask."
             : "Agent calls wait until a person approves them on the Approvals page (the tenant's portal, or this dashboard for My projects) or in the agent's app when it can ask."}{" "}
           Test console runs don't wait.
         </p>

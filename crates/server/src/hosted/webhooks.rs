@@ -182,12 +182,17 @@ async fn send(state: &HostedState, d: &DueDelivery) -> Result<u16, String> {
         .await
         .map_err(|_| "could not unwrap the webhook secret".to_owned())?;
     let sig = forge_hosted::webhooks::sign(&secret, Utc::now().timestamp(), &d.body);
+    // The install's own User-Agent, when it set one.
+    let user_agent = match state.cfg.user_agent.as_str() {
+        forge_exec_http::DEFAULT_USER_AGENT => "mcp-forge-webhooks",
+        own => own,
+    };
     let r = state
         .webhooks
         .client
         .post(url)
         .header("content-type", "application/json")
-        .header("user-agent", "mcp-forge-webhooks")
+        .header("user-agent", user_agent)
         .header("x-forge-signature", sig)
         .header("x-forge-event", &d.event)
         .header("idempotency-key", &d.idempotency_key)

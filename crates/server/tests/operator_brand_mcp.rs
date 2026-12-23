@@ -5,10 +5,11 @@ mod hosted_common;
 
 use std::sync::{Arc, Mutex};
 
-use forge_core::{ProjectInput, ToolInput};
+use forge_core::{BrandImage, ProjectInput, ToolInput};
 use hosted_common::accounts::uniq;
-use hosted_common::brand::{alone, harborline, set};
-use hosted_common::{Hosted, BASE};
+use hosted_common::brand::{alone, harborline, png, set, upload};
+use hosted_common::browser::Browser;
+use hosted_common::{Hosted, BASE, BOOT};
 use reqwest::Method;
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, ElicitRequestParams, ElicitResult,
@@ -162,4 +163,146 @@ async fn odd_names_arrive_as_typed() {
     set(&h, json!({ "product_name": odd })).await;
     let s = shop(&h, json!({}), None).await;
     assert_eq!(names(&h, &s).await, both(odd));
+}
+
+/// Everything a customer can open or connect to, on an install with a
+/// name. What must keep its name is taken out before looking.
+#[tokio::test]
+async fn branded_install_never_says_mcp_forge() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    harborline(&h).await;
+    let s = shop(&h, json!({}), None).await;
+    let t = &s.slug;
+    let d = h.domain(t).await;
+    let b = Browser::with_hosts(&h, &[&d]);
+    let html = [("accept", "text/html"), ("sec-fetch-mode", "navigate")];
+    let mut said: Vec<(String, String)> = vec![];
+    for path in [
+        "/",
+        "/login",
+        "/login/organization",
+        "/forgot-password",
+        "/operator/login",
+        "/operator/forgot-password",
+        "/nowhere",
+        "/healthz",
+        "/brand/icon",
+        "/brand/logo",
+        "/brand/picture",
+        "/operator/v1/tenants",
+        "/operator/v1/nothing",
+    ] {
+        let url = format!("https://{BASE}{path}");
+        let p = b.send_with(Method::GET, &url, None, &html).await;
+        said.push((url, format!("{:?}\n{}", p.headers, p.body)));
+    }
+    for origin in [format!("https://{BASE}/t/{t}"), format!("https://{d}")] {
+        for path in [
+            "/",
+            "/nowhere",
+            "/auth/login?here=1",
+            "/auth/forgot-password",
+            "/auth/link?token=wrong",
+            "/oauth/authorize?client_id=unknown&redirect_uri=https://app.example/cb",
+            "/oauth/token",
+            "/portal/api/session",
+            "/api/branding",
+            "/branding/icon",
+            "/branding/logo",
+            "/mcp/orders",
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-protected-resource/mcp/orders",
+        ] {
+            let url = format!("{origin}{path}");
+            let p = b.send_with(Method::GET, &url, None, &html).await;
+            said.push((url, format!("{:?}\n{}", p.headers, p.body)));
+        }
+    }
+    // The API: its description, an answer and each kind of error.
+    let doc = h.ok(Method::GET, "/openapi.json", Value::Null).await;
+    assert_eq!(doc["info"]["title"], "Harborline operator API");
+    for (method, path, body) in [
+        (Method::GET, "/openapi.json".to_owned(), Value::Null),
+        (Method::GET, "/tenants/none".to_owned(), Value::Null),
+        (
+            Method::POST,
+            "/tenants".to_owned(),
+            json!({ "slug": "A b", "name": "" }),
+        ),
+        (
+            Method::POST,
+            format!("/tenants/{t}/domains"),
+            json!({ "domain": "mcp.acme.example" }),
+        ),
+        (
+            Method::GET,
+            format!("/tenants/{t}/projects/orders/export"),
+            Value::Null,
+        ),
+        (Method::GET, format!("/tenants/{t}"), Value::Null),
+        (
+            Method::POST,
+            format!("/tenants/{t}/projects?dry_run=true"),
+            json!({ "slug": "next", "name": "Next", "bundle": "{\"version\":99}" }),
+        ),
+    ] {
+        let (status, v) = h.api(method, &path, BOOT, body).await;
+        if status >= 400 {
+            let code = v["error"]["code"].as_str().unwrap();
+            assert_eq!(v["error"]["type"], format!("/errors/{code}"), "{path}");
+        }
+        said.push((path, v.to_string()));
+    }
+    // An app: connecting, a refused question and one nobody answers.
+    let ts = h.tenant_store(t).await;
+    let p = ts.get_project_by_slug("orders").await.unwrap();
+    let mut settings = p.settings;
+    settings.approval_timeout_secs = 10;
+    ts.update_project_settings(p.id, &settings).await.unwrap();
+    h.state.changes.notify(p.id);
+    for silent in [false, true] {
+        let client = Asking(Arc::default(), silent);
+        let asked = client.0.clone();
+        let c = connect(&h, &s, client).await;
+        said.push(("connect".into(), format!("{:?}", c.peer_info())));
+        said.push(("tools".into(), format!("{:?}", c.list_all_tools().await)));
+        let r = c.call_tool(CallToolRequestParams::new("refund")).await;
+        let r = format!("{r:?}");
+        assert!(
+            !silent || r.contains("nobody answered within 10 seconds"),
+            "{r}"
+        );
+        said.push((format!("call, silent {silent}"), r));
+        said.push(("question".into(), asked.lock().unwrap().join("\n")));
+        c.cancel().await.unwrap();
+    }
+
+    let stays = [
+        // Commands, and settings named in them.
+        "mcp-forge operator passwd",
+        "mcp-forge user passwd",
+        // A request header the API's description names.
+        "x-mcp-forge",
+    ];
+    let mut wrong = vec![];
+    for (at, text) in said {
+        let mut low = text.to_lowercase();
+        for ok in stays {
+            low = low.replace(ok, "");
+        }
+        for old in [
+            "mcp-forge",
+            "stack.png",
+            "hero-stack",
+            "m9 22v10l7 7 7-7v12",
+        ] {
+            if let Some(i) = low.find(old) {
+                let from = low.floor_char_boundary(i.saturating_sub(80));
+                let to = low.floor_char_boundary((i + 80).min(low.len()));
+                wrong.push(format!("{at}: …{}…", &low[from..to]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }

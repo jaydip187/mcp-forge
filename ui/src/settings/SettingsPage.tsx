@@ -32,7 +32,7 @@ export function SettingsPage({ client, who, tab, op }: { client: ConsoleClient; 
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Connect your own systems to mcp-forge: API tokens, every endpoint with examples, and guides for running MCP servers." />
+      <PageHeader title="Settings" description="Connect your own systems: API tokens, every endpoint with examples, and guides for running MCP servers." />
       <nav aria-label="Settings sections" className="-mx-4 overflow-x-auto overflow-y-hidden border-b px-4 sm:mx-0 sm:px-0">
         <ul className="flex gap-1">
           {SETTINGS_TABS.map((s) => (

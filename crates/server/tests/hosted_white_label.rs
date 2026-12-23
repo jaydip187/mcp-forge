@@ -61,10 +61,10 @@ async fn white_label_end_to_end() {
         .await;
     Mock::given(method("GET"))
         .and(path("/dns-query"))
-        .and(query_param("name", format!("_mcp-forge.{d}")))
+        .and(query_param("name", format!("_domain-verify.{d}")))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "Status": 0,
-            "Answer": [{ "name": format!("_mcp-forge.{d}."), "type": 16, "TTL": 60,
+            "Answer": [{ "name": format!("_domain-verify.{d}."), "type": 16, "TTL": 60,
                          "data": format!("\"{}\"", claim["txt_value"].as_str().unwrap()) }]
         })))
         .mount(&doh)

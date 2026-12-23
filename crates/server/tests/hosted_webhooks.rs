@@ -39,6 +39,37 @@ async fn create(h: &Hosted, url: &str, events: &[&str]) -> (u16, Value) {
     .await
 }
 
+/// Webhooks carry the install's own User-Agent when it set one.
+#[tokio::test]
+async fn webhooks_send_the_installs_user_agent() {
+    let _serial = SERIAL.lock().await;
+    for (set, sent) in [
+        (None, "mcp-forge-webhooks"),
+        (Some("Acme-MCP/1.0"), "Acme-MCP/1.0"),
+    ] {
+        let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), true, None, |a| {
+            a.user_agent = set.map(Into::into)
+        })
+        .await
+        else {
+            return;
+        };
+        let rx = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&rx)
+            .await;
+        let event = format!("test.ping.{}", uuid::Uuid::new_v4().simple());
+        assert_eq!(create(&h, &rx.uri(), &[&event]).await.0, 201);
+        webhooks::enqueue(&h.state, &event, json!({}), "key")
+            .await
+            .unwrap();
+        assert_eq!(due(&h, &event, Utc::now()).await, [Ok(204)]);
+        let got = rx.received_requests().await.unwrap();
+        assert_eq!(got[0].headers["user-agent"], sent);
+    }
+}
+
 #[tokio::test]
 async fn delivery_retries_and_signs() {
     // The receiver is a local mock.

@@ -66,7 +66,7 @@ async fn rotate(op: Operator, State(s): State<HostedState>) -> OpResult<Json<Val
 /// The claims an assertion carries, for upstream developers.
 const CLAIMS: [(&str, &str); 13] = [
     ("sub", "the person's permanent id: user|<user id> for a user, with a key or signed in, local|<tenant id>:<member id> for an admin with a password, the provider's own id for someone from your identity provider, embed|<subject> for someone sent by your app's one-time link"),
-    ("iss", "who issued it: mcp-forge's address"),
+    ("iss", "who issued it: this server's address"),
     ("aud", "who it is for: the audience set for your API"),
     ("iat", "issued at (seconds since the epoch)"),
     ("exp", "expires at (seconds since the epoch)"),

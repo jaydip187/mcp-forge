@@ -199,7 +199,7 @@ impl IntoResponse for OpError {
                 Json(json!({ "error": {
                     "code": "policy",
                     "message": "the bundle isn't allowed for this workspace",
-                    "type": "https://mcp-forge.dev/errors/policy",
+                    "type": "/errors/policy",
                     "fields": errs,
                 } })),
             )
@@ -215,7 +215,7 @@ impl IntoResponse for OpError {
                 Json(json!({ "error": {
                     "code": "override_conflict",
                     "message": e.to_string(),
-                    "type": "https://mcp-forge.dev/errors/override_conflict",
+                    "type": "/errors/override_conflict",
                     "overrides": overrides_json(lost),
                 } })),
             )
@@ -230,7 +230,7 @@ impl IntoResponse for OpError {
                     json!({ "error": {
                         "code": "validation",
                         "message": errs.to_string(),
-                        "type": "https://mcp-forge.dev/errors/validation",
+                        "type": "/errors/validation",
                         "fields": errs.errors,
                     } })
                     .to_string(),
@@ -396,7 +396,7 @@ fn with_port(cfg: &super::HostedConfig, headers: &HeaderMap, origin: String) -> 
     format!("{host}:{port}{}", &origin[end..])
 }
 
-/// The API's description, with this install's address filled in.
+/// The API's description, with this install's address and name filled in.
 async fn openapi(
     _op: Operator,
     State(s): State<HostedState>,
@@ -407,6 +407,8 @@ async fn openapi(
     doc["servers"] = json!([{
         "url": with_port(&s.cfg, &headers, format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain))
     }]);
+    let brand = s.brand.get(&s).await;
+    doc["info"]["title"] = json!(format!("{} operator API", brand.name()));
     Ok(Json(doc))
 }
 

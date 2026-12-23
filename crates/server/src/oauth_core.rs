@@ -228,7 +228,7 @@ pub(crate) fn escape(s: &str) -> String {
 pub(crate) fn problem_page(message: &str) -> Response {
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-         <title>Can't connect · mcp-forge</title>{}<h1>This app can't connect</h1><p>{}</p>",
+         <title>Can't connect</title>{}<h1>This app can't connect</h1><p>{}</p>",
         crate::assets::PAGE_CSS,
         escape(message)
     );
@@ -298,7 +298,7 @@ pub(crate) async fn check_authorize(
         Ok(Some((c, _))) => c,
         Ok(None) => {
             return Err(Refused::Page(
-                "This app isn't registered with mcp-forge (unknown client_id).",
+                "This app isn't registered here (unknown client_id).",
             ))
         }
         Err(e) => {

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "mcp-forge operator API",
+    "title": "Operator API",
     "version": "1",
     "description": "Manage tenants, projects and their MCP servers from your own programs. Send an operator API token with every request: `Authorization: Bearer $MCP_FORGE_TOKEN`. Bodies are JSON unless an operation says otherwise. Errors are `{\"error\": {code, message, type, fields?}}`: 401 means the token is missing or no longer works, 403 that it lacks the permission, 422 that a value is wrong, with `fields` naming each one. Changes made by a token are recorded in the audit log."
   },
@@ -55,7 +55,7 @@
             "content": {
               "application/json": {
                 "schema": {"type":"object","additionalProperties":true},
-                "example": {"openapi":"3.1.0","info":{"title":"mcp-forge operator API","version":"1"},"paths":{}}
+                "example": {"openapi":"3.1.0","info":{"title":"Operator API","version":"1"},"paths":{}}
               }
             }
           },
@@ -1718,8 +1718,8 @@
                     "checked_at": null,
                     "last_error": null,
                     "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                    "txt_name": "_mcp-forge.mcp.acme.example",
-                    "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
+                    "txt_name": "_domain-verify.mcp.acme.example",
+                    "txt_value": "domain-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                     "cname_target": "mcp.example.com"
                   }
                 ]
@@ -1790,8 +1790,8 @@
                   "checked_at": null,
                   "last_error": null,
                   "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                  "txt_name": "_mcp-forge.mcp.acme.example",
-                  "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
+                  "txt_name": "_domain-verify.mcp.acme.example",
+                  "txt_value": "domain-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                   "cname_target": "mcp.example.com"
                 }
               }
@@ -1857,10 +1857,10 @@
                   "verified_at": null,
                   "created_at": "2026-12-22T13:13:24Z",
                   "checked_at": "2026-12-22T13:13:24Z",
-                  "last_error": "no TXT record _mcp-forge.mcp.acme.example with the value mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw yet",
+                  "last_error": "no TXT record _domain-verify.mcp.acme.example with the value domain-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw yet",
                   "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                  "txt_name": "_mcp-forge.mcp.acme.example",
-                  "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
+                  "txt_name": "_domain-verify.mcp.acme.example",
+                  "txt_value": "domain-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                   "cname_target": "mcp.example.com"
                 }
               }
@@ -2689,7 +2689,7 @@
                 "example": [
                   {
                     "id": "c3fa15cb-4388-4124-bd8d-cbd9bf9cb551",
-                    "url": "https://hooks.acme.example/mcp-forge",
+                    "url": "https://hooks.acme.example/events",
                     "events": ["tenant.suspended","tenant.resumed"],
                     "enabled": true,
                     "created_at": "2026-12-22T13:13:24Z"
@@ -2722,7 +2722,7 @@
                   "events": {"type":"array","items":{"type":"string"},"description":"Event types, or * for all"}
                 }
               },
-              "example": {"url":"https://hooks.acme.example/mcp-forge","events":["tenant.suspended","tenant.resumed"]}
+              "example": {"url":"https://hooks.acme.example/events","events":["tenant.suspended","tenant.resumed"]}
             }
           }
         },
@@ -2744,7 +2744,7 @@
                 },
                 "example": {
                   "id": "c3fa15cb-4388-4124-bd8d-cbd9bf9cb551",
-                  "url": "https://hooks.acme.example/mcp-forge",
+                  "url": "https://hooks.acme.example/events",
                   "events": ["tenant.suspended","tenant.resumed"],
                   "enabled": true,
                   "created_at": "2026-12-22T13:13:24Z",
@@ -4060,7 +4060,7 @@
             "content": {
               "application/yaml": {
                 "schema": {"type":"string"},
-                "example": "# mcp-forge tools export. Secrets are references (env:NAME / keyring:NAME), never values.\nversion: 2\nproject:\n  name: Orders API\n  slug: orders\nauth_configs:\n- name: acme_api\n  kind:\n    type: bearer\n  secret_ref: sealed:ACME_API_TOKEN\ndb_connections:\n- name: orders_db\n  driver: postgres\n  dsn_ref: sealed:ORDERS_DB\n  access_mode: read_only\n  row_limit: 200\n  timeout_ms: 10000\n  max_affected_rows: 100\n  allow_ddl: false\n  table_allowlist:\n  - orders\n  - customers\n  column_masks:\n  - customers.email\n  file_allowlist: []\ntools:\n- name: listInvoices\n  description: List invoices\n  enabled: true\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /invoices\n    timeout_ms: 30000\n- name: listRefunds\n  description: List refunds\n  enabled: true\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /refunds\n    timeout_ms: 30000\n- name: list_orders\n  description: List a customer’s orders, newest first. Use it to answer questions about order status.\n  auth: acme_api\n  enabled: true\n  tags:\n  - orders\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /orders\n    params:\n    - name: status\n      location: query\n      schema:\n        type: string\n        enum:\n        - open\n        - shipped\n      description: Only orders with this status\n    timeout_ms: 30000\n- name: orders_db_describe_table\n  tags:\n  - database\n  connection: orders_db\n  enabled: true\n  kind:\n    type: sql\n    mode:\n      type: describe_table\n- name: orders_db_list_tables\n  tags:\n  - database\n  connection: orders_db\n  enabled: true\n  kind:\n    type: sql\n    mode:\n      type: list_tables\nresources:\n- name: order_glossary\n  description: What each order status means\n  mime_type: text/markdown\n  content: |-\n    **open**: paid, not sent yet\n    **shipped**: handed to the carrier\nprompts:\n- name: order_status\n  description: Answer a customer about an order\n  arguments:\n  - name: order_id\n    description: The order number\n    required: true\n  template: Find order {{order_id}} and write a short, friendly status update.\n"
+                "example": "# Tools export. Secrets are references (env:NAME / keyring:NAME), never values.\nversion: 2\nproject:\n  name: Orders API\n  slug: orders\nauth_configs:\n- name: acme_api\n  kind:\n    type: bearer\n  secret_ref: sealed:ACME_API_TOKEN\ndb_connections:\n- name: orders_db\n  driver: postgres\n  dsn_ref: sealed:ORDERS_DB\n  access_mode: read_only\n  row_limit: 200\n  timeout_ms: 10000\n  max_affected_rows: 100\n  allow_ddl: false\n  table_allowlist:\n  - orders\n  - customers\n  column_masks:\n  - customers.email\n  file_allowlist: []\ntools:\n- name: listInvoices\n  description: List invoices\n  enabled: true\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /invoices\n    timeout_ms: 30000\n- name: listRefunds\n  description: List refunds\n  enabled: true\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /refunds\n    timeout_ms: 30000\n- name: list_orders\n  description: List a customer’s orders, newest first. Use it to answer questions about order status.\n  auth: acme_api\n  enabled: true\n  tags:\n  - orders\n  kind:\n    type: http\n    method: GET\n    base_url: https://api.acme.example\n    path_template: /orders\n    params:\n    - name: status\n      location: query\n      schema:\n        type: string\n        enum:\n        - open\n        - shipped\n      description: Only orders with this status\n    timeout_ms: 30000\n- name: orders_db_describe_table\n  tags:\n  - database\n  connection: orders_db\n  enabled: true\n  kind:\n    type: sql\n    mode:\n      type: describe_table\n- name: orders_db_list_tables\n  tags:\n  - database\n  connection: orders_db\n  enabled: true\n  kind:\n    type: sql\n    mode:\n      type: list_tables\nresources:\n- name: order_glossary\n  description: What each order status means\n  mime_type: text/markdown\n  content: |-\n    **open**: paid, not sent yet\n    **shipped**: handed to the carrier\nprompts:\n- name: order_status\n  description: Answer a customer about an order\n  arguments:\n  - name: order_id\n    description: The order number\n    required: true\n  template: Find order {{order_id}} and write a short, friendly status update.\n"
               }
             }
           },
@@ -4242,7 +4242,7 @@
                         "name": "sub",
                         "description": "the person's permanent id: user|<user id> for a user, with a key or signed in, local|<tenant id>:<member id> for an admin with a password, the provider's own id for someone from your identity provider, embed|<subject> for someone sent by your app's one-time link"
                       },
-                      {"name":"iss","description":"who issued it: mcp-forge's address"},
+                      {"name":"iss","description":"who issued it: this server's address"},
                       {"name":"aud","description":"who it is for: the audience set for your API"}
                     ],
                     "verify_url": "https://mcp.example.com/t/acme/#/verify"

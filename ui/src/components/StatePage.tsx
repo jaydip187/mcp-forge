@@ -27,7 +27,7 @@ const DEFAULTS: Record<StateKind, { code: string; icon: ComponentType<{ classNam
     code: "Offline",
     icon: WifiOffIcon,
     title: "Can't reach the server",
-    description: "mcp-forge isn't answering. Check that it's still running. This page retries every 5 seconds.",
+    description: "The server isn't answering. Check that it's still running. This page retries every 5 seconds.",
   },
   unauthorized: {
     code: "401",

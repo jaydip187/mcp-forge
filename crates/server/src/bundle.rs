@@ -84,7 +84,7 @@ pub async fn export_project(store: &TenantStore, project_id: Uuid) -> Result<Str
     )?;
     let yaml = serde_yaml_ng::to_string(&file).expect("bundle serializes");
     Ok(format!(
-        "# mcp-forge tools export. Secrets are references (env:NAME / keyring:NAME), never values.\n{yaml}"
+        "# Tools export. Secrets are references (env:NAME / keyring:NAME), never values.\n{yaml}"
     ))
 }
 
@@ -257,7 +257,7 @@ pub fn parse_bundle(text: &str) -> Result<Bundle, ValidationErrors> {
         return Err(ValidationErrors::single(
             "version",
             format!(
-                "unsupported version {}; this mcp-forge reads versions 1 to {BUNDLE_VERSION}",
+                "unsupported version {}; this server reads versions 1 to {BUNDLE_VERSION}",
                 file.version
             ),
         ));

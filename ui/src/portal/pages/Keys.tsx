@@ -194,7 +194,7 @@ export function Keys() {
             <div className="space-y-4">
               <DialogHeader>
                 <DialogTitle>Copy the key now</DialogTitle>
-                <DialogDescription>It won't be shown again; mcp-forge keeps only a hash. Send it as a Bearer token.</DialogDescription>
+                <DialogDescription>It won't be shown again: only a hash is kept. Send it as a Bearer token.</DialogDescription>
               </DialogHeader>
               <CopyBlock code={issued} label="access key" />
               {server && (

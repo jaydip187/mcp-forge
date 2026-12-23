@@ -110,7 +110,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     resp = await send(target, method, path, headers, body === undefined ? undefined : JSON.stringify(body));
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
+    throw new ApiError(0, "network", "Can't reach the server. Is it still running?");
   }
   stillOn(gen);
   if (resp.ok && method !== "GET") savedListeners.forEach((fn) => fn());
@@ -201,7 +201,7 @@ async function operatorRequest<T>(method: "GET" | "POST" | "PATCH", path: string
       credentials: a.credentials,
     });
   } catch {
-    throw new ApiError(0, "network", "Can't reach the mcp-forge server. Is it still running?");
+    throw new ApiError(0, "network", "Can't reach the server. Is it still running?");
   }
   stillOn(gen);
   // The logout endpoint returns 204 even when the session has already expired.

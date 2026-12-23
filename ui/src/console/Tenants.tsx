@@ -102,9 +102,9 @@ function problems(
 }
 
 const LINK_NOTE =
-  "This link is shown once. Send it to the admin yourself — mcp-forge does not email it.";
+  "This link is shown once. Send it yourself: it isn't emailed.";
 const KEY_NOTE =
-  "This key is shown once; mcp-forge keeps only a hash. Put it in the client's config as Authorization: Bearer …";
+  "This key is shown once: only a hash is kept. Put it in the client's config as Authorization: Bearer …";
 
 interface ProjectRow {
   id: string;

@@ -443,7 +443,7 @@ impl SqlExecutor {
         report.ok = report.error.is_none();
         if report.can_write == Some(true) {
             report.warnings.push(
-                "This connection can modify data. mcp-forge still blocks writes (read-only \
+                "This connection can modify data. This server still blocks writes (read-only \
                  session, statement check, function denylist), but a SELECT-only role is \
                  recommended."
                     .into(),

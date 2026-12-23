@@ -570,7 +570,7 @@ function Page({ route, info }: { route: Route; info: ServerInfo }) {
       <StatePage
         kind="unavailable"
         title="Not available here"
-        description="This page is for self-hosted mcp-forge. A tenant's people and keys are managed in the console."
+        description="This page is for self-hosted installs. A tenant's people and keys are managed in the console."
         actions={
           <Button asChild variant="outline">
             <a href={href.home()}>Back to projects</a>

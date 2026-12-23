@@ -118,7 +118,7 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
   );
 }
 
-export const LINK_NOTE = "This link is shown once. Send it yourself — mcp-forge does not email it.";
+export const LINK_NOTE = "This link is shown once. Send it yourself: it isn't emailed.";
 
 /** The one-time link dialog's content for an invite or reset answer. */
 export function linkOnce(kind: "invite" | "reset", who: string, l: OneTimeLink): Once {

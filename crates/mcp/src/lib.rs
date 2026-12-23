@@ -542,7 +542,7 @@ impl ForgeMcp {
         };
         if let Some(h) = handle.filter(|_| elicit_open) {
             // Answered elsewhere: close the client's prompt.
-            let _ = h.cancel(Some("answered in mcp-forge".into())).await;
+            let _ = h.cancel(Some("answered somewhere else".into())).await;
         }
         let record = approval_record(&tool.name, &decision, started);
         if record.decision == ApprovalDecision::Approved {
@@ -678,7 +678,7 @@ impl ForgeMcp {
         guard.armed = false;
         if let Some(h) = handle.filter(|_| open) {
             // Answered elsewhere: close the client's prompt.
-            let _ = h.cancel(Some("answered in mcp-forge".into())).await;
+            let _ = h.cancel(Some("answered somewhere else".into())).await;
         }
         let record = approval_record(&tool.name, &decision, started);
         match decision.decision {

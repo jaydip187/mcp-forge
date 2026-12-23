@@ -140,10 +140,9 @@ async fn preview(
             introspect(&ws, project_id, u.trim(), req.auth_ref).await?,
             Some(u.trim().to_owned()),
         ),
-        (_, Some(u)) if !u.trim().is_empty() => (
-            fetch_spec(u.trim(), ws.egress).await?,
-            Some(u.trim().to_owned()),
-        ),
+        (_, Some(u)) if !u.trim().is_empty() => {
+            (fetch_spec(&ws, u.trim()).await?, Some(u.trim().to_owned()))
+        }
         _ => {
             return Err(ApiError::BadRequest(
                 "Send the spec text or a URL to fetch it from.".into(),
@@ -324,7 +323,8 @@ fn assign_names(ops: &[BuiltOperation], existing: &[String]) -> HashMap<String, 
 }
 
 /// Fetches a spec from a URL the user typed. http(s) only, size- and time-capped.
-pub(crate) async fn fetch_spec(url: &str, policy: EgressPolicy) -> Result<String, ApiError> {
+pub(crate) async fn fetch_spec(ws: &Workspace, url: &str) -> Result<String, ApiError> {
+    let policy = ws.egress;
     let parsed = reqwest::Url::parse(url)
         .map_err(|e| ApiError::BadRequest(format!("That URL isn't valid: {e}")))?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -347,7 +347,7 @@ pub(crate) async fn fetch_spec(url: &str, policy: EgressPolicy) -> Result<String
     let client = egress::client_builder(policy)
         .timeout(FETCH_TIMEOUT)
         .redirect(redirects)
-        .user_agent(concat!("mcp-forge/", env!("CARGO_PKG_VERSION")))
+        .user_agent(ws.exec.http.user_agent())
         .build()
         .expect("static client config");
     let fail = |e: reqwest::Error| {

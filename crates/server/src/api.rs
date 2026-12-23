@@ -643,11 +643,8 @@ fn check_driver(req: &ConnectionRequest) -> ApiResult<()> {
         return Ok(());
     }
     Err(ApiError::Store(
-        forge_core::ValidationErrors::single(
-            "driver",
-            "this build of mcp-forge doesn't include DuckDB yet",
-        )
-        .into(),
+        forge_core::ValidationErrors::single("driver", "this build doesn't include DuckDB yet")
+            .into(),
     ))
 }
 

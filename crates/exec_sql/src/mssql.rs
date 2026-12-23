@@ -370,7 +370,7 @@ pub(crate) async fn probe(pool: &MssqlPool) -> Result<crate::pool::ConnectionRep
     r.can_write = Some(!r.write_privileges.is_empty());
     if r.can_write == Some(true) {
         r.warnings.push(
-            "SQL Server has no read-only transactions: mcp-forge checks every statement and rolls \
+            "SQL Server has no read-only transactions: this server checks every statement and rolls \
              back every read, but a login with only db_datareader is safer."
                 .into(),
         );

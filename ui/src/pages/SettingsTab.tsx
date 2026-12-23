@@ -3,6 +3,7 @@ import { DownloadIcon, UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/api";
+import { brand } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -363,7 +364,7 @@ function BrandingCard({ project, onSaved }: { project: Project; onSaved: (p: Pro
               id="b-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="mcp-forge"
+              placeholder={brand().name}
               maxLength={64}
               aria-invalid={!!fieldError(err, "server_name")}
             />
@@ -525,7 +526,7 @@ function PeopleCard({ project }: { project: Project }) {
       <CardHeader>
         <CardTitle>People</CardTitle>
         <CardDescription>
-          Who can open this project in mcp-forge. Admins see every project.{" "}
+          Who can open this project here. Admins see every project.{" "}
           {isAdmin ? (
             <a href={href.users()} className="underline underline-offset-2">
               Manage access on the Users page.

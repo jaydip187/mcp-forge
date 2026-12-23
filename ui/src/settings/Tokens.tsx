@@ -65,7 +65,7 @@ export function Tokens({ client, who }: { client: ConsoleClient; who: Whoami }) 
       label: "API token",
       value: t.token,
       expires_at: t.expires_at,
-      note: "This token is shown once; mcp-forge keeps only a hash. Send it as Authorization: Bearer … and store it like a password.",
+      note: "This token is shown once: only a hash is kept. Send it as Authorization: Bearer … and store it like a password.",
     });
     reload();
   }

@@ -372,7 +372,7 @@ function Report({ report }: { report: ConnectionReport }) {
             ))}
           </ul>
           <p className="mt-1">
-            Agents still can't write through mcp-forge, but a login that may only SELECT is the safest setup.
+            Agents still can't write through this server, but a login that may only SELECT is the safest setup.
           </p>
         </AlertDescription>
       </Alert>
@@ -461,7 +461,7 @@ function ConnectionForm({
   const steps: FormStep[] = [
     {
       title: "Connection",
-      description: "Which database, and where its connection string lives. The string itself stays outside mcp-forge, like other secrets.",
+      description: "Which database, and where its connection string lives. The string itself isn't kept here, like other secrets.",
       fields: ["name", "driver", "dsn_ref"],
       content: (
         <>

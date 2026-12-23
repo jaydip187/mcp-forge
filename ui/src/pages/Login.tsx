@@ -42,7 +42,7 @@ export function Login(props: LoginProps) {
   return (
     <AuthLayout
       title={props.operator ? "Operator sign-in" : "Sign in"}
-      description={props.operator ? "For the team that runs this mcp-forge install." : "Use your mcp-forge account."}
+      description={props.operator ? "For the team that runs this server." : "Use your account."}
       help={
         props.operator
           ? [

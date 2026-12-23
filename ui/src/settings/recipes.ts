@@ -97,12 +97,12 @@ export const RECIPES: Recipe[] = [
   {
     id: "get-notified",
     title: "Get notified",
-    intro: "Let mcp-forge call you when a tenant is suspended, a rollout finishes or a call needs approval, or every hour with usage totals.",
+    intro: "Get a call when a tenant is suspended, a rollout finishes or a call needs approval, or every hour with usage totals.",
     steps: [
       {
         opId: "create-webhook",
         note: "Register your address. The answer holds the signing secret once.",
-        body: { url: "https://hooks.example.com/mcp-forge", events: ["tenant.suspended", "tenant.resumed", "template.rollout_completed", "approval.requested"] },
+        body: { url: "https://hooks.example.com/events", events: ["tenant.suspended", "tenant.resumed", "template.rollout_completed", "approval.requested"] },
       },
     ],
   },

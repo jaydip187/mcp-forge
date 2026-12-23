@@ -266,7 +266,8 @@ pub(crate) async fn probe(
             r.can_write = Some(!r.write_privileges.is_empty());
         }
         Err(_) => r.warnings.push(
-            "Couldn't read the user's grants; mcp-forge still sends every query read-only.".into(),
+            "Couldn't read the user's grants; this server still sends every query read-only."
+                .into(),
         ),
     }
     Ok(r)

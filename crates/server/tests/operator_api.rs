@@ -204,11 +204,7 @@ impl Harness {
 
 fn assert_error(v: &Value, code: &str) {
     assert_eq!(v["error"]["code"], code, "{v}");
-    assert_eq!(
-        v["error"]["type"],
-        format!("https://mcp-forge.dev/errors/{code}"),
-        "{v}"
-    );
+    assert_eq!(v["error"]["type"], format!("/errors/{code}"), "{v}");
 }
 
 #[tokio::test]

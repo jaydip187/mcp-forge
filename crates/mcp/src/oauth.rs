@@ -129,7 +129,7 @@ async fn stored_or_refreshed(
         let how = if vault.per_person() {
             "connect it from Connections in your workspace portal"
         } else {
-            "open the project's Auth tab in mcp-forge and click Connect"
+            "open the project's Auth tab and click Connect"
         };
         ExecError::Config(format!("auth config `{}` {why}: {how}", cfg.name))
     };
@@ -153,7 +153,7 @@ async fn stored_or_refreshed(
                 "{m}. Connect it again from Connections in your workspace portal"
             )),
             ExecError::Config(m) => ExecError::Config(format!(
-                "{m}. Reconnect it in mcp-forge (project → Auth → Connect)"
+                "{m}. Open the project's Auth tab and click Connect"
             )),
             other => other,
         })?;

@@ -94,11 +94,7 @@ pub(crate) fn build_pool(
             &conn.file_allowlist,
         )?),
         #[cfg(not(feature = "duckdb"))]
-        Driver::Duckdb => {
-            return Err(SqlError::Config(
-                "this build of mcp-forge doesn't include DuckDB".into(),
-            ))
-        }
+        Driver::Duckdb => return Err(SqlError::Config("this build doesn't include DuckDB".into())),
         Driver::Mssql => DbPool::Mssql(crate::mssql::MssqlPool::new(dsn)?),
         Driver::Mongodb | Driver::Redis | Driver::Dynamodb | Driver::Elasticsearch => {
             return Err(SqlError::Config(format!(
@@ -222,7 +218,7 @@ pub(crate) async fn probe(pool: &DbPool, dsn: &str) -> Result<ConnectionReport, 
             match std::fs::metadata(path) {
                 Ok(m) if !m.permissions().readonly() => {
                     r.write_privileges
-                        .push("the database file is writable by mcp-forge's OS user".into());
+                        .push("the database file is writable by this server's OS user".into());
                     r.can_write = Some(true);
                 }
                 Ok(_) => r.can_write = Some(false),

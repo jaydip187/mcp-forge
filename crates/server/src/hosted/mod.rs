@@ -151,7 +151,8 @@ pub struct HostedArgs {
     /// DNS-over-HTTPS resolver (JSON API) used to verify custom domains.
     #[arg(long, env = "MCP_FORGE_DOH_URL")]
     pub doh_url: Option<String>,
-    /// User-Agent on every upstream request (default `mcp-forge/{version}`).
+    /// User-Agent on every upstream request and webhook (default
+    /// `mcp-forge/{version}`, and `mcp-forge-webhooks`).
     #[arg(long, env = "MCP_FORGE_USER_AGENT")]
     pub user_agent: Option<String>,
     /// An external authorization server whose JWTs MCP clients may present
@@ -395,7 +396,7 @@ pub(crate) fn error(status: StatusCode, code: &str, message: impl Into<String>) 
         Json(json!({ "error": {
             "code": code,
             "message": message.into(),
-            "type": format!("https://mcp-forge.dev/errors/{code}"),
+            "type": format!("/errors/{code}"),
         } })),
     )
         .into_response()

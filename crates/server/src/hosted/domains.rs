@@ -77,8 +77,7 @@ impl Domains {
 
     /// Looks the TXT record up; `Err` says why the domain isn't verified.
     async fn check(&self, doh_url: &str, d: &TenantDomain) -> Result<(), String> {
-        let name = format!("_mcp-forge.{}", d.domain);
-        let want = format!("mcp-forge-verify={}", d.verify_token);
+        let (name, want) = record(d);
         let mut url =
             url::Url::parse(doh_url).map_err(|_| "the DNS-over-HTTPS URL is invalid".to_owned())?;
         url.query_pairs_mut()
@@ -128,7 +127,23 @@ fn txt_value(data: &str) -> String {
         .collect()
 }
 
+/// The TXT record that proves `d` is the tenant's: name and value.
+fn record(d: &TenantDomain) -> (String, String) {
+    if d.neutral_record {
+        (
+            format!("_domain-verify.{}", d.domain),
+            format!("domain-verify={}", d.verify_token),
+        )
+    } else {
+        (
+            format!("_mcp-forge.{}", d.domain),
+            format!("mcp-forge-verify={}", d.verify_token),
+        )
+    }
+}
+
 fn describe(s: &HostedState, d: &TenantDomain) -> Value {
+    let (txt_name, txt_value) = record(d);
     json!({
         "domain": d.domain,
         "verified": d.verified_at.is_some(),
@@ -137,8 +152,8 @@ fn describe(s: &HostedState, d: &TenantDomain) -> Value {
         "checked_at": d.checked_at,
         "last_error": d.last_error,
         "verify_token": d.verify_token,
-        "txt_name": format!("_mcp-forge.{}", d.domain),
-        "txt_value": format!("mcp-forge-verify={}", d.verify_token),
+        "txt_name": txt_name,
+        "txt_value": txt_value,
         "cname_target": s.cfg.base_domain,
     })
 }

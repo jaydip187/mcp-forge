@@ -35,7 +35,7 @@ macro_rules! page_css {
 pub(crate) const PAGE_CSS: &str = page_css!();
 
 const NOT_BUILT: &str = concat!(
-    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>mcp-forge</title>",
+    "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>The web UI isn't built</title>",
     page_css!(),
     "<h1>The web UI isn't built</h1><p>Build it, then rebuild the binary:</p>",
     "<pre>npm --prefix ui ci\nnpm --prefix ui run build\ncargo build</pre>",

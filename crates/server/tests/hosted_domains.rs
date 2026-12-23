@@ -78,15 +78,20 @@ impl World {
 
     /// Publishes the TXT record the resolver answers for `domain`.
     async fn publish(&self, domain: &str, value: &str) {
+        self.publish_at(&format!("_domain-verify.{domain}"), value)
+            .await;
+    }
+
+    async fn publish_at(&self, name: &str, value: &str) {
         Mock::given(method("GET"))
             .and(path("/dns-query"))
-            .and(query_param("name", format!("_mcp-forge.{domain}")))
+            .and(query_param("name", name))
             .and(query_param("type", "TXT"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "Status": 0,
                 "Answer": [
-                    { "name": format!("_mcp-forge.{domain}."), "type": 16, "TTL": 60, "data": "\"v=spf1 -all\"" },
-                    { "name": format!("_mcp-forge.{domain}."), "type": 16, "TTL": 60, "data": format!("\"{value}\"") }
+                    { "name": format!("{name}."), "type": 16, "TTL": 60, "data": "\"v=spf1 -all\"" },
+                    { "name": format!("{name}."), "type": 16, "TTL": 60, "data": format!("\"{value}\"") }
                 ]
             })))
             .mount(&self.doh)
@@ -127,10 +132,10 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
     assert_eq!(s, 201, "{added}");
     assert_eq!(added["domain"], d.as_str());
     assert_eq!(added["verified"], false);
-    assert_eq!(added["txt_name"], format!("_mcp-forge.{d}"));
+    assert_eq!(added["txt_name"], format!("_domain-verify.{d}"));
     let token = added["verify_token"].as_str().unwrap().to_owned();
     assert!(token.len() >= 24);
-    assert_eq!(added["txt_value"], format!("mcp-forge-verify={token}"));
+    assert_eq!(added["txt_value"], format!("domain-verify={token}"));
     assert_eq!(added["cname_target"], BASE);
 
     // Not published yet.
@@ -140,10 +145,10 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
     assert_eq!(w.served(&d).await, 404);
 
     // A record with someone else's token doesn't count.
-    w.publish(&d, "mcp-forge-verify=not-yours").await;
+    w.publish(&d, "domain-verify=not-yours").await;
     assert_eq!(w.verify(&d).await["verified"], false);
     w.doh.reset().await;
-    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
+    w.publish(&d, &format!("domain-verify={token}")).await;
     let r = w.verify(&d).await;
     assert_eq!(r["verified"], true, "{r}");
 
@@ -198,6 +203,59 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
     assert_eq!(session["base"], "");
 }
 
+/// A domain added before the neutral record, waiting or verified.
+async fn older(w: &World, verified: bool) -> (String, String) {
+    let (d, token) = (format!("{}.acme.example", uniq("old")), uniq("token"));
+    sqlx::query(
+        "INSERT INTO tenant_domains (tenant_id, domain, verify_token, created_at, verified_at, neutral_record) \
+         VALUES ($1, $2, $3, now(), CASE WHEN $4 THEN now() END, false)",
+    )
+    .bind(w.h.tenant_id(&w.t).await.0.to_string())
+    .bind(&d)
+    .bind(&token)
+    .bind(verified)
+    .execute(forge_store::pg_test::operator_pool(&w.h.state.store))
+    .await
+    .unwrap();
+    (d, token)
+}
+
+#[tokio::test]
+async fn older_domains_keep_their_record() {
+    let Some(w) = world().await else { return };
+    let (mine, token) = older(&w, false).await;
+    // The new record isn't what its owner was told to publish.
+    w.publish(&mine, &format!("domain-verify={token}")).await;
+    let r = w.verify(&mine).await;
+    assert_eq!(r["verified"], false, "{r}");
+    assert_eq!(r["txt_name"], format!("_mcp-forge.{mine}"));
+    assert_eq!(r["txt_value"], format!("mcp-forge-verify={token}"));
+    let old = |d: &str| format!("_mcp-forge.{d}");
+    w.publish_at(&old(&mine), &format!("mcp-forge-verify={token}"))
+        .await;
+    assert_eq!(w.verify(&mine).await["verified"], true);
+
+    // The hourly pass asks each domain for its own record.
+    let (waiting, token) = older(&w, false).await;
+    w.publish_at(&old(&waiting), &format!("mcp-forge-verify={token}"))
+        .await;
+    let new = format!("{}.acme.example", uniq("new"));
+    let added = w.add(&new).await.1;
+    w.publish(&new, added["txt_value"].as_str().unwrap()).await;
+    let (done, _) = older(&w, true).await;
+    mcp_forge::hosted::domains::recheck(&w.h.state)
+        .await
+        .unwrap();
+    for d in [&mine, &waiting, &new, &done] {
+        assert_eq!(w.served(d).await, 200, "{d}");
+    }
+    // Added again, a domain gets the new record.
+    let path = format!("/tenants/{}/domains/{done}", w.t);
+    w.h.ok(Method::DELETE, &path, Value::Null).await;
+    let again = w.add(&done).await.1;
+    assert_eq!(again["txt_name"], format!("_domain-verify.{done}"));
+}
+
 #[tokio::test]
 async fn unverified_domain_is_not_served() {
     let Some(w) = world().await else { return };
@@ -249,7 +307,7 @@ async fn domain_belongs_to_one_tenant() {
     // Adding it again to the same tenant conflicts.
     assert_eq!(w.add(&d).await.0, 409);
 
-    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
+    w.publish(&d, &format!("domain-verify={token}")).await;
     assert_eq!(w.verify(&d).await["verified"], true);
     // The other claim can't verify with the owner's record.
     let r =
@@ -291,7 +349,7 @@ async fn ask_endpoint_says_yes_only_when_verified() {
         .unwrap()
         .to_owned();
     assert_eq!(w.ask(&d).await, 404, "added but not verified");
-    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
+    w.publish(&d, &format!("domain-verify={token}")).await;
     assert_eq!(w.verify(&d).await["verified"], true);
     assert_eq!(w.ask(&d).await, 200);
     assert_eq!(w.ask(&d.to_uppercase()).await, 200);
@@ -395,7 +453,7 @@ async fn portal_admin_manages_domains() {
     assert_eq!(list[0]["domain"], d.as_str());
     w.publish(
         &d,
-        &format!("mcp-forge-verify={}", v["verify_token"].as_str().unwrap()),
+        &format!("domain-verify={}", v["verify_token"].as_str().unwrap()),
     )
     .await;
     let (s, r) = a
@@ -474,7 +532,7 @@ async fn sign_in_returns_to_the_custom_domain() {
         .as_str()
         .unwrap()
         .to_owned();
-    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
+    w.publish(&d, &format!("domain-verify={token}")).await;
     assert_eq!(w.verify(&d).await["verified"], true);
 
     idp.sign_in_as(&uniq("sub"), Some(&email), true);

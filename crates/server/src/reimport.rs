@@ -173,7 +173,7 @@ async fn resolve_inputs(
             (doc, Some(u.trim().to_owned()), true)
         }
         (_, Some(u)) if !u.trim().is_empty() => (
-            fetch_spec(u.trim(), ws.egress).await?,
+            fetch_spec(ws, u.trim()).await?,
             Some(u.trim().to_owned()),
             true,
         ),

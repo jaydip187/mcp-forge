@@ -115,8 +115,8 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-prose text-sm text-muted-foreground">
-          An auth config says how to sign requests and where the secret lives. mcp-forge stores only the
-          reference and reads the secret each time a tool runs.
+          An auth config says how to sign requests and where the secret lives. Only the
+          reference is stored here, and the secret is read each time a tool runs.
         </p>
         {!linked && (
           <Button className="shrink-0" onClick={() => setEditing("new")}>
@@ -326,7 +326,7 @@ function AuthForm({
     },
     {
       title: "Secret",
-      description: "Where the secret lives. The secret itself never goes into mcp-forge.",
+      description: "Where the secret lives. The secret itself is never kept here.",
       fields: ["kind", "secret_ref"],
       content: (
         <>
@@ -376,7 +376,7 @@ function AuthForm({
             {k.type === "identity_assertion" && (
               <p className="text-xs text-muted-foreground">
                 {secretSent(k.header)
-                  ? "Also sent as Authorization: Bearer <secret>, so your API can check the call comes from mcp-forge."
+                  ? "Also sent as Authorization: Bearer <secret>, so your API can check the call comes from this server."
                   : "Not sent: the token goes in the Authorization header. A reference is still required."}
               </p>
             )}
@@ -386,7 +386,7 @@ function AuthForm({
               </p>
             ) : (
             <p className="text-xs text-muted-foreground">
-              <code>env:NAME</code> reads an environment variable of the mcp-forge process. <code>keyring:NAME</code> reads
+              <code>env:NAME</code> reads an environment variable of this server. <code>keyring:NAME</code> reads
               your OS keychain (service <code>mcp-forge</code>, account <code>NAME</code>).
             </p>
             )}
@@ -478,7 +478,7 @@ function OAuthFields({
           <Label>Redirect URL to register with the provider</Label>
           <CopyBlock code={oauthRedirectUri()} label="Copy redirect URL" inline />
           <p className="text-xs text-muted-foreground">
-            After saving, click Connect in the list and sign in. mcp-forge keeps the tokens (encrypted) and refreshes them.
+            After saving, click Connect in the list and sign in. The tokens are kept here, encrypted, and refreshed for you.
           </p>
         </div>
       )}
