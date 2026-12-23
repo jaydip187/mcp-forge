@@ -10,6 +10,7 @@ import type { ConsoleClient } from "@/console/client";
 import { useOp } from "@/console/useOp";
 import { consoleHref } from "@/lib/nav";
 import { buildSnippets } from "@/lib/snippets";
+import { tenantEndpointUrl } from "@/pages/ConnectTab";
 import { Prose } from "./ApiReference";
 import { LANGS, snippet, type ApiContext, type Lang } from "./examples";
 import { RECIPES, SETUP_CONTEXT, VERIFY_WEBHOOK } from "./recipes";
@@ -64,7 +65,7 @@ export function McpServers({
                   <p className="max-w-[70ch] text-sm text-muted-foreground">
                     <Prose text={s.note} />
                   </p>
-                  <CopyBlock code={snippet(lang, op, baseUrl, r.id === "set-up" ? SETUP_CONTEXT : ctx, { body: s.body, query: s.query })} label={op.name} />
+                  <CopyBlock code={snippet(lang, op, baseUrl, r.id === "set-up" ? SETUP_CONTEXT : s.fromEarlier ? {} : ctx, { body: s.body, query: s.query })} label={op.name} />
                 </li>
               );
             })}
@@ -88,7 +89,9 @@ function Connect({ client, tenant, project, home }: { client: ConsoleClient; ten
   const { data, error, reload } = useOp<{ project: string; url: string }[]>(client, `/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`);
   if (error) return <ErrorBanner error={error} onRetry={reload} />;
   if (!data) return <Skeleton className="h-24 w-full" aria-label="Loading" />;
-  const url = data.find((e) => e.project === project.slug)?.url;
+  const found = data.find((e) => e.project === project.slug)?.url;
+  const url = found && tenantEndpointUrl(found, tenant, project.slug, window.location);
+  if (found && !url) return <ErrorBanner error="This project's MCP address isn't valid. Check the install's base domain." />;
   if (!url) return <p className="text-sm text-muted-foreground">This project has no MCP address yet.</p>;
   // Hosted servers are reached over HTTP; a client can't start one itself.
   const configs = buildSnippets(project.slug, url, { version: "", auth_required: true }, true).filter((s) => s.id.endsWith("-http"));

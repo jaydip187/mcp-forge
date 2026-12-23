@@ -376,12 +376,35 @@ async fn whoami(op: Operator, State(s): State<HostedState>) -> Json<Value> {
     op.identity(&s)
 }
 
+/// `origin` (on the base domain or under it) with the port the caller
+/// reached this install on. The port isn't a setting: only the caller's
+/// Host header has it.
+fn with_port(cfg: &super::HostedConfig, headers: &HeaderMap, origin: String) -> String {
+    let port = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok()?.rsplit_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case(&cfg.base_domain))
+        .and_then(|(_, port)| port.parse::<u16>().ok());
+    let Some(port) = port else { return origin };
+    let end = origin.find("://").map_or(0, |i| i + 3);
+    let end = origin[end..].find('/').map_or(origin.len(), |i| end + i);
+    let host = &origin[..end];
+    if !host.ends_with(&cfg.base_domain) {
+        return origin;
+    }
+    format!("{host}:{port}{}", &origin[end..])
+}
+
 /// The API's description, with this install's address filled in.
-async fn openapi(_op: Operator, State(s): State<HostedState>) -> OpResult<Json<Value>> {
+async fn openapi(
+    _op: Operator,
+    State(s): State<HostedState>,
+    headers: HeaderMap,
+) -> OpResult<Json<Value>> {
     let mut doc: Value =
         serde_json::from_str(OPENAPI).map_err(|e| OpError::Internal(e.to_string()))?;
     doc["servers"] = json!([{
-        "url": format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain)
+        "url": with_port(&s.cfg, &headers, format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain))
     }]);
     Ok(Json(doc))
 }
@@ -739,6 +762,15 @@ async fn delete_tenant(
     Path(t): Path<String>,
 ) -> OpResult<(StatusCode, Json<Tenant>)> {
     op.need("tenants:write")?;
+    let found = tenant(&s, &t).await?;
+    if found.external_ref.as_deref() == Some(forge_store::HOME_REF)
+        || s.cfg.default_tenant.as_deref() == Some(found.slug.as_str())
+    {
+        return Err(StoreError::Conflict(
+            "My projects belongs to this install and can't be deleted".into(),
+        )
+        .into());
+    }
     let t = set_status(&s, &t, TenantStatus::Deleting).await?;
     tracing::info!(tenant = %t.slug, by = %op.name, "tenant marked for deletion");
     Ok((StatusCode::ACCEPTED, Json(t)))
@@ -1203,6 +1235,7 @@ async fn mcp_endpoints(
     op: Operator,
     State(s): State<HostedState>,
     Path(t): Path<String>,
+    headers: HeaderMap,
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
@@ -1212,6 +1245,7 @@ async fn mcp_endpoints(
     } else {
         super::canonical_origin(&s, &t).await
     };
+    let origin = with_port(&s.cfg, &headers, origin);
     let list: Vec<Value> = s
         .store
         .tenant(t.id)

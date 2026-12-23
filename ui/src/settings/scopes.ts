@@ -15,5 +15,5 @@ export const SCOPES: Record<string, string> = {
   "webhooks:write": "List, add and remove webhooks.",
   "signing-keys:write": "Rotate the keys that sign identity tokens.",
   "credentials:write": "Create password reset links for members.",
-  "projects:write": "Create, edit and delete projects and tools, and test them.",
+  "projects:write": "Create, edit and delete projects and tools, and test them. In My projects, also see and answer calls waiting for approval.",
 };

@@ -32,6 +32,11 @@ describe("MCP server guides", () => {
     expect(steps("get-notified").map((s) => s.opId)).toEqual(["create-webhook"]);
   });
 
+  it("takes the tenant to retry from the assignments, not from the page", () => {
+    // The page usually has My projects chosen here, which has no assignments.
+    expect(steps("roll-out").filter((s) => s.fromEarlier).map((s) => s.opId)).toEqual(["retry-assignment"]);
+  });
+
   it("uses only endpoints that exist, with bodies they know", () => {
     for (const s of RECIPES.flatMap((r) => r.steps)) {
       const op = operations.find((o) => o.id === s.opId);

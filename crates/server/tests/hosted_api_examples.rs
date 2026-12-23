@@ -171,6 +171,11 @@ fn resolve<'a>(doc: &'a Value, v: &'a Value) -> &'a Value {
 }
 
 /// Compares a real answer's fields with the documented ones.
+fn v_null() -> &'static Value {
+    static NULL: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| json!("null"));
+    &NULL
+}
+
 fn compare(doc: &Value, schema: &Value, real: &Value, at: &str, bad: &mut Vec<String>) {
     let schema = resolve(doc, schema);
     if let Some(items) = real.as_array() {
@@ -186,6 +191,15 @@ fn compare(doc: &Value, schema: &Value, real: &Value, at: &str, bad: &mut Vec<St
     let documented: BTreeSet<_> = props.keys().collect();
     if got != documented {
         bad.push(format!("{at}: answered {got:?}, documented {documented:?}"));
+    }
+    for (k, v) in real
+        .iter()
+        .filter(|(k, v)| v.is_null() && props.contains_key(*k))
+    {
+        let kind = &resolve(doc, &props[k])["type"];
+        if !kind.is_null() && !kind.as_array().is_some_and(|t| t.contains(v_null())) {
+            bad.push(format!("{at}: {k} is {v}, documented {kind}"));
+        }
     }
     if let Some(items) = real.get("items") {
         compare(doc, &props["items"], items, at, bad);
@@ -212,6 +226,15 @@ async fn answers_have_the_documented_fields() {
         let schema = &entry["content"]["application/json"]["schema"];
         compare(&doc, schema, v, id, &mut bad);
     };
+    let made = h
+        .api(
+            Method::POST,
+            "/tokens",
+            BOOT,
+            json!({ "name": "never-expires", "scopes": ["tenants:read"] }),
+        )
+        .await;
+    check("create-token", made.0, &made.1);
     // Setting a tenant up, the way the overview describes it.
     let t = format!("/tenants/{tenant}");
     let p = format!("{t}/api/projects/{project}");
@@ -304,4 +327,25 @@ async fn answers_have_the_documented_fields() {
     }
     assert!(read > 25, "only {read} reads");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[tokio::test]
+async fn addresses_carry_the_port_the_caller_used() {
+    let Some(h) = Hosted::start(DB, false).await else {
+        return;
+    };
+    let (tenant, _) = setup(&h).await;
+    let port = h.url("x", "/").split(':').nth(2).unwrap().replace('/', "");
+    let doc = h.ok(Method::GET, "/openapi.json", Value::Null).await;
+    let url = doc["servers"][0]["url"].as_str().unwrap().to_owned();
+    assert!(url.ends_with(&format!(":{port}")), "{url}");
+    let list = h
+        .ok(
+            Method::GET,
+            &format!("/tenants/{tenant}/mcp-endpoints"),
+            Value::Null,
+        )
+        .await;
+    let url = list[0]["url"].as_str().unwrap();
+    assert!(url.contains(&format!(":{port}/")), "{url}");
 }

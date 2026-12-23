@@ -186,7 +186,7 @@ async fn home_tenant_lifecycle() {
         .await;
     assert_eq!(
         eps,
-        json!([{ "project": "p", "url": format!("https://{BASE}/mcp/p") }])
+        json!([{ "project": "p", "url": format!("https://{BASE}:{}/mcp/p", h.addr.port()) }])
     );
     // Keys need an owner: home has the user `operator` for that.
     let users = h

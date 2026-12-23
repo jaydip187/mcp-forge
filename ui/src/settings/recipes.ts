@@ -4,6 +4,8 @@ export interface RecipeStep {
   opId: string;
   note: string;
   body?: unknown;
+  /** Its tenant and project come from an earlier step's answer, not from the ones chosen above. */
+  fromEarlier?: boolean;
   query?: Record<string, string>;
 }
 
@@ -85,7 +87,11 @@ export const RECIPES: Recipe[] = [
         body: { revision: "REVISION_FROM_THE_PREVIEW" },
       },
       { opId: "list-assignments", note: "Check each tenant: `applied` is up to date, and `issue` says why an update failed." },
-      { opId: "retry-assignment", note: "After fixing the cause, try that tenant again. The project id is the one in its row." },
+      {
+        opId: "retry-assignment",
+        note: "After fixing the cause, try that tenant again. Take both `tenant` and `project_id` from its row above.",
+        fromEarlier: true,
+      },
     ],
   },
   {

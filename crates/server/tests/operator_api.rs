@@ -685,7 +685,7 @@ async fn mcp_endpoints_use_canonical_origin() {
     let v: Value = r.json().await.unwrap();
     assert_eq!(
         v,
-        json!([{ "project": "crm", "url": format!("https://{slug}.mcp.test/mcp/crm") }])
+        json!([{ "project": "crm", "url": format!("https://{slug}.mcp.test:{}/mcp/crm", h.addr.port()) }])
     );
 }
 
@@ -723,7 +723,7 @@ async fn openapi_document_names_this_install_and_needs_sign_in() {
     let doc = h.ok(Method::GET, "/openapi.json", Value::Null).await;
     assert_eq!(
         doc["servers"],
-        json!([{ "url": format!("https://{BASE}") }])
+        json!([{ "url": format!("https://{BASE}:{}", h.addr.port()) }])
     );
     assert!(doc["paths"]["/operator/v1/whoami"]["get"].is_object());
     let r = h

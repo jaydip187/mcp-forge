@@ -22,10 +22,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "token_id": {"type":"string","format":"uuid"},
+                    "token_id": {"type":["string","null"],"format":"uuid"},
                     "name": {"type":"string"},
                     "scopes": {"type":"array","items":{"type":"string"}},
-                    "home_tenant": {"type":"string"}
+                    "home_tenant": {"type":["string","null"]}
                   }
                 },
                 "example": {
@@ -87,7 +87,7 @@
                       "name": {"type":"string"},
                       "prefix": {"type":"string"},
                       "scopes": {"type":"array","items":{"type":"string"}},
-                      "expires_at": {"type":"string","format":"date-time"},
+                      "expires_at": {"type":["string","null"],"format":"date-time"},
                       "created_at": {"type":"string","format":"date-time"},
                       "last_used_at": {"description":"Can be null"}
                     }
@@ -179,7 +179,7 @@
                     "name": {"type":"string"},
                     "prefix": {"type":"string"},
                     "scopes": {"type":"array","items":{"type":"string"}},
-                    "expires_at": {"type":"string","format":"date-time"},
+                    "expires_at": {"type":["string","null"],"format":"date-time"},
                     "created_at": {"type":"string","format":"date-time"},
                     "last_used_at": {"description":"Can be null"},
                     "token": {"type":"string"}
@@ -254,7 +254,7 @@
                     "name": {"type":"string"},
                     "prefix": {"type":"string"},
                     "scopes": {"type":"array","items":{"type":"string"}},
-                    "expires_at": {"type":"string","format":"date-time"},
+                    "expires_at": {"type":["string","null"],"format":"date-time"},
                     "created_at": {"type":"string","format":"date-time"},
                     "last_used_at": {"description":"Can be null"},
                     "token": {"type":"string"}
@@ -442,7 +442,7 @@
                     "slug": {"type":"string"},
                     "name": {"type":"string"},
                     "status": {"type":"string"},
-                    "external_ref": {"type":"string"},
+                    "external_ref": {"type":["string","null"]},
                     "policy": {
                       "type": "object",
                       "properties": {
@@ -1271,7 +1271,7 @@
                     "subject": {"description":"Can be null"},
                     "login": {"description":"Can be null"},
                     "role": {"type":"string"},
-                    "projects": {"type":"array","items":{"type":"string"}},
+                    "projects": {"type":["array","null"],"items":{"type":"string"}},
                     "signed_in": {"type":"boolean"},
                     "created_at": {"type":"string","format":"date-time"}
                   }
@@ -1487,7 +1487,7 @@
                       "id": {"type":"string","format":"uuid"},
                       "login": {"type":"string"},
                       "display_name": {"type":"string"},
-                      "projects": {"type":"array","items":{"type":"string"}},
+                      "projects": {"type":["array","null"],"items":{"type":"string"}},
                       "created_at": {"type":"string","format":"date-time"},
                       "created_by": {"type":"string"}
                     }
@@ -1938,9 +1938,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "product_name": {"type":"string"},
-                    "primary_color": {"type":"string"},
-                    "accent_color": {"type":"string"},
+                    "product_name": {"type":["string","null"]},
+                    "primary_color": {"type":["string","null"]},
+                    "accent_color": {"type":["string","null"]},
                     "hide_powered_by": {"type":"boolean"},
                     "has_logo": {"type":"boolean"}
                   }
@@ -2004,9 +2004,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "product_name": {"type":"string"},
-                    "primary_color": {"type":"string"},
-                    "accent_color": {"type":"string"},
+                    "product_name": {"type":["string","null"]},
+                    "primary_color": {"type":["string","null"]},
+                    "accent_color": {"type":["string","null"]},
                     "hide_powered_by": {"type":"boolean"},
                     "has_logo": {"type":"boolean"}
                   }
@@ -2252,7 +2252,7 @@
                       "at": {"type":"string","format":"date-time"},
                       "actor": {"type":"string"},
                       "action": {"type":"string"},
-                      "tenant_id": {"type":"string","format":"uuid"},
+                      "tenant_id": {"type":["string","null"],"format":"uuid"},
                       "target": {"type":"string"},
                       "details": {"type":"object","properties":{"token_id":{"type":"string","format":"uuid"}}}
                     }
@@ -3242,7 +3242,8 @@
           "401": {"$ref":"#/components/responses/Error"},
           "403": {"$ref":"#/components/responses/Error"},
           "404": {"$ref":"#/components/responses/Error"},
-          "409": {"$ref":"#/components/responses/Error"}
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
         }
       }
     },
@@ -4929,7 +4930,7 @@
       "post": {
         "operationId": "reset-tool-overrides",
         "summary": "Reset a tool’s own changes",
-        "description": "Stops keeping changed fields: an imported tool follows its spec again, and a linked tool goes back to the shared value.",
+        "description": "Stops keeping changed fields: an imported tool follows its spec again, and a linked tool goes back to the shared value. For a linked project this also needs `tenants:read`.",
         "tags": ["Tools"],
         "x-level": "project",
         "x-scope": "projects:write",
@@ -7982,8 +7983,8 @@
                     "bucket": {"type":"string"},
                     "total": {"type":"integer"},
                     "errors": {"type":"integer"},
-                    "p50_ms": {"type":"integer"},
-                    "p95_ms": {"type":"integer"},
+                    "p50_ms": {"type":["integer","null"]},
+                    "p95_ms": {"type":["integer","null"]},
                     "tools": {
                       "type": "array",
                       "items": {
@@ -7992,8 +7993,8 @@
                           "tool_name": {"type":"string"},
                           "calls": {"type":"integer"},
                           "errors": {"type":"integer"},
-                          "p50_ms": {"type":"integer"},
-                          "p95_ms": {"type":"integer"},
+                          "p50_ms": {"type":["integer","null"]},
+                          "p95_ms": {"type":["integer","null"]},
                           "last_call": {"type":"string","format":"date-time"}
                         }
                       }
@@ -8124,12 +8125,12 @@
                       "project_id": {"type":"string","format":"uuid"},
                       "name": {"type":"string"},
                       "prefix": {"type":"string"},
-                      "tools": {"type":"array","items":{"type":"string"}},
-                      "expires_at": {"type":"string","format":"date-time"},
+                      "tools": {"type":["array","null"],"items":{"type":"string"}},
+                      "expires_at": {"type":["string","null"],"format":"date-time"},
                       "created_at": {"type":"string","format":"date-time"},
-                      "created_by": {"type":"string"},
+                      "created_by": {"type":["string","null"]},
                       "last_used_at": {"description":"Can be null"},
-                      "owner": {"type":"object","properties":{"member":{"type":"string","format":"uuid"}}}
+                      "owner": {"type":["object","null"],"properties":{"member":{"type":"string","format":"uuid"},"user":{"type":"string","format":"uuid"}}}
                     }
                   }
                 },
@@ -8222,12 +8223,12 @@
                     "project_id": {"type":"string","format":"uuid"},
                     "name": {"type":"string"},
                     "prefix": {"type":"string"},
-                    "tools": {"type":"array","items":{"type":"string"}},
-                    "expires_at": {"type":"string","format":"date-time"},
+                    "tools": {"type":["array","null"],"items":{"type":"string"}},
+                    "expires_at": {"type":["string","null"],"format":"date-time"},
                     "created_at": {"type":"string","format":"date-time"},
-                    "created_by": {"type":"string"},
+                    "created_by": {"type":["string","null"]},
                     "last_used_at": {"description":"Can be null"},
-                    "owner": {"type":"object","properties":{"member":{"type":"string","format":"uuid"}}},
+                    "owner": {"type":["object","null"],"properties":{"member":{"type":"string","format":"uuid"},"user":{"type":"string","format":"uuid"}}},
                     "key": {"type":"string"}
                   }
                 },
@@ -9617,8 +9618,8 @@
             "description": "What tools may do with the data"
           },
           "row_limit": {"type":"integer","description":"Most rows a query returns"},
-          "timeout_ms": {"type":"integer","description":"Most rows a query returns"},
-          "max_affected_rows": {"type":"integer","description":"Most rows a query returns"},
+          "timeout_ms": {"type":"integer","description":"Longest a query may run, in milliseconds"},
+          "max_affected_rows": {"type":"integer","description":"Most rows a change may affect"},
           "allow_ddl": {"type":"boolean","description":"Allow statements that change tables"},
           "table_allowlist": {"type":"array","items":{"type":"string"},"description":"If not empty, only these tables"},
           "column_masks": {
@@ -9687,7 +9688,7 @@
               "properties": {
                 "name": {"type":"string"},
                 "description": {"type":"string"},
-                "required": {"type":"boolean","description":"Allow statements that change tables"}
+                "required": {"type":"boolean","description":"Whether the argument must be given"}
               }
             },
             "description": "Values for the arguments"
@@ -9720,15 +9721,15 @@
           "id": {"type":"string","format":"uuid"},
           "project_id": {"type":"string","format":"uuid"},
           "ts": {"type":"string","format":"date-time"},
-          "tool_id": {"type":"string","format":"uuid"},
+          "tool_id": {"type":["string","null"],"format":"uuid"},
           "tool_name": {"type":"string"},
           "origin": {"type":"string"},
-          "client": {"type":"string"},
+          "client": {"type":["string","null"]},
           "arguments": {"type":"object","properties":{"status":{"type":"string"}}},
           "status": {"type":"string"},
           "duration_ms": {"type":"integer"},
           "response_chars": {"type":"integer"},
-          "upstream_status": {"type":"integer"},
+          "upstream_status": {"type":["integer","null"]},
           "error": {"description":"Can be null"},
           "approval": {"description":"Can be null"},
           "api_key": {"description":"Can be null"},

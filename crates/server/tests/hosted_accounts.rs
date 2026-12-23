@@ -1821,7 +1821,9 @@ async fn links_use_path_form_when_off() {
             Value::Null,
         )
         .await;
-    assert_eq!(endpoint(&eps), format!("{sub_origin}/mcp/shop"));
+    // MCP addresses carry the port the caller used.
+    let port = h.addr.port();
+    assert_eq!(endpoint(&eps), format!("{sub_origin}:{port}/mcp/shop"));
 
     h.ok(
         Method::PATCH,
@@ -1836,7 +1838,10 @@ async fn links_use_path_form_when_off() {
             Value::Null,
         )
         .await;
-    assert_eq!(endpoint(&eps), format!("{path_origin}/mcp/shop"));
+    assert_eq!(
+        endpoint(&eps),
+        format!("https://{BASE}:{port}/t/{t}/mcp/shop")
+    );
     let v = h
         .ok(
             Method::POST,

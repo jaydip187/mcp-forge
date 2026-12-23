@@ -181,6 +181,8 @@ async fn path_uuid(s: &HostedState, parts: &mut Parts, name: &str) -> Option<Uui
     found
 }
 
+// The error is the finished answer, sent as it is.
+#[allow(clippy::result_large_err)]
 async fn reset_linked(
     s: &HostedState,
     ts: &forge_store::TenantStore,
