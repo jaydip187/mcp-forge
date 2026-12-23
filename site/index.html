@@ -426,7 +426,7 @@ WHERE id = :id</code></pre></dd></div>
         <li><button type="button" aria-pressed="false" aria-controls="tour-rollout" data-show="rollout"><strong>Staged rollouts</strong><span>One template, canary tenants first</span></button></li>
         <li><button type="button" aria-pressed="false" aria-controls="tour-oauth" data-show="oauth"><strong>Connect with OAuth</strong><span>Claude signs in; nobody pastes a key</span></button></li>
         <li><button type="button" aria-pressed="false" aria-controls="tour-identity" data-show="identity"><strong>Identity upstream</strong><span>Your API sees who is asking</span></button></li>
-        <li><button type="button" aria-pressed="false" aria-controls="tour-brand" data-show="brand"><strong>Domains and branding</strong><span>Their host name, their logo</span></button></li>
+        <li><button type="button" aria-pressed="false" aria-controls="tour-brand" data-show="brand"><strong>Domains and branding</strong><span>Your brand first, then theirs</span></button></li>
         <li><button type="button" aria-pressed="false" aria-controls="tour-usage" data-show="usage"><strong>Usage and webhooks</strong><span>Hourly totals, signed events, an audit log</span></button></li>
       </ul>
 
@@ -585,12 +585,12 @@ WHERE id = :id</code></pre></dd></div>
 
         <div class="tour-scene" id="tour-brand" data-example="brand" role="group" aria-label="Domains and branding" hidden>
           <div class="scene">
-            <p class="pane-title">Portal → Domains</p>
-            <pre><code><span class="ln" style="--d:100ms">add <span class="p">mcp.acme.com</span></span><span class="ln" style="--d:250ms">_mcp-forge.mcp.acme.com  TXT  "mcp-forge-verify=…"</span><span class="ln" style="--d:400ms"><span class="k">Check now</span> → <span class="k">✓</span> verified</span></code></pre>
-            <p class="pane-title rule" style="--d:850ms">Portal → Branding</p>
-            <pre><code><span class="ln" style="--d:1050ms">name "Acme AI Hub" · primary #0a7c59 · logo.png</span><span class="ln" style="--d:1250ms"><span class="c">→ portal, sign-in and consent pages restyled</span></span><span class="ln" style="--d:1450ms"><span class="c">→ button text stays readable on any colour</span></span></code></pre>
+            <p class="pane-title">Operator → Branding</p>
+            <pre><code><span class="ln" style="--d:100ms">name "Harborline" · primary #17635a · logo.png</span><span class="ln" style="--d:250ms"><span class="c">→ sign-in, dashboard, portals and authorization pages</span></span><span class="ln" style="--d:400ms"><span class="c">→ the name Claude and ChatGPT show</span></span></code></pre>
+            <p class="pane-title rule" style="--d:850ms">Tenant portal → Branding and Domains</p>
+            <pre><code><span class="ln" style="--d:1050ms">name "Acme AI Hub" · primary #0a7c59 · logo.png</span><span class="ln" style="--d:1250ms"><span class="c">→ Acme's look on Acme's pages</span></span><span class="ln" style="--d:1450ms">add <span class="p">mcp.acme.com</span> → <span class="k">✓</span> verified</span></code></pre>
           </div>
-          <p class="tour-caption">Tenants serve MCP, the portal and sign-in on their own host name, checked by DNS and rechecked hourly; put an on-demand-TLS proxy such as Caddy in front. A logo is PNG or WebP up to 256 KiB.</p>
+          <p class="tour-caption">Set your brand once and every tenant gets it. A tenant can use its own name, logo and colours instead, on its own host name: DNS proves the name is theirs, and an on-demand-TLS proxy such as Caddy goes in front.</p>
         </div>
 
         <div class="tour-scene" id="tour-usage" data-example="usage" role="group" aria-label="Usage and webhooks" hidden>
@@ -778,7 +778,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <canvas data-bg="rings" aria-hidden="true"></canvas>
   <p class="kicker">Hosted mode · preview</p>
   <h2 id="hosted-title">Run it as a service. <span>For many teams.</span></h2>
-  <p class="measure">The same binary runs multi-tenant on Postgres: give <code>mcp-forge serve</code> a database and it starts hosted, or upgrade a running install from its own UI with <strong>Upgrade to hosted</strong>, keeping its projects. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Build your own servers in <strong>My projects</strong>, served at <code>/mcp/&lt;project&gt;</code>, then copy them to a team or publish them as a template. Self-hosted mode is unchanged. Hosted mode is a preview.</p>
+  <p class="measure">The same binary runs multi-tenant on Postgres: give <code>mcp-forge serve</code> a database and it starts hosted, or upgrade a running install from its own UI with <strong>Upgrade to hosted</strong>, keeping its projects. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Build your own servers in <strong>My projects</strong>, served at <code>/mcp/&lt;project&gt;</code>, then copy them to a team or publish them as a template. Put your own name and logo on all of it. Self-hosted mode is unchanged. Hosted mode is a preview.</p>
   <div class="hosted-stage">
   <figure class="hosted-flow" data-play>
     <svg viewBox="0 0 720 300" role="img" aria-labelledby="hf-title hf-desc">
@@ -891,11 +891,11 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
       </div>
     </article>
     <article class="story-branding" style="--width:7">
-      <div class="story-art"><div class="story-swatches"><b>Acme Studio</b><div><i></i><i></i></div><small>Tenant appearance</small></div></div>
+      <div class="story-art"><div class="story-swatches"><b>Harborline</b><div><i></i><i></i></div><small>Your brand</small></div></div>
       <div class="story-body">
-        <h3>Make the portal feel like your product</h3>
-        <p>Set a tenant name, logo, and two colours. Those settings carry through to sign-in and consent.</p>
-        <a href="docs/hosted/domains-and-branding.html">Set tenant branding →</a>
+        <h3>Put your brand on every page</h3>
+        <p>Set your product name, logo, sign-in picture and colour once. Every tenant gets them, and a tenant with its own branding keeps it.</p>
+        <a href="docs/hosted/your-own-brand.html">Set your own brand →</a>
       </div>
     </article>
     <article class="story-usage" style="--width:4">
@@ -925,7 +925,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   </div>
   <ul class="shot-strip" aria-label="Screenshots of hosted mode">
     <li class="strip-main strip-calls"><a href="docs/img/examples/portal-calls.webp"><img src="docs/img/examples/portal-calls.webp" width="1440" height="920" alt="Calls page for Order desk in the Acme Studio portal: time, tool, app, status and duration for each call, with OK, Failed and Not approved results." loading="lazy" decoding="async"></a><span>Calls in a tenant's portal</span></li>
-    <li class="strip-page"><a href="docs/img/examples/portal-consent.webp"><img src="docs/img/examples/portal-consent.webp" width="1100" height="720" alt="Consent page in Acme Studio’s colours: Allow Claude to use your tools? It shows the account dana@example.com, the Order desk server and the address it goes back to, with Allow and Deny buttons." loading="lazy" decoding="async"></a><span>A consent page in the tenant's brand</span></li>
+    <li class="strip-page"><a href="docs/img/examples/branded-authorization.webp"><img src="docs/img/examples/branded-authorization.webp" width="1100" height="720" alt="Authorization page with an operator's own brand, Harborline, next to the tenant name Acme Logistics: Allow Claude to use your tools? with the account, server and return address." loading="lazy" decoding="async"></a><span>An authorization page with the operator's own brand</span></li>
     <li class="strip-main"><a href="docs/img/examples/template-rollout.webp"><img src="docs/img/examples/template-rollout.webp" width="1440" height="920" alt="Template page for Order tools in the operator dashboard: staged rollout, one tenant on version 1 and one on version 2, with a Promote button." loading="lazy" decoding="async"></a><span>A staged rollout in the operator dashboard</span></li>
   </ul>
   <div class="actions">
@@ -1005,6 +1005,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <h2 id="whatsnew">What's new</h2>
   <p class="note">Full notes for every version are on the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
   <ol class="changelog">
+    <li><time datetime="2026-12-24">Dec 24</time><p><strong>Your own brand</strong> in hosted mode: set a product name, logo, browser icon, sign-in picture and colour once, for every page and for the name Claude and ChatGPT show. <a href="docs/hosted/your-own-brand.html">How it works</a></p></li>
     <li><time datetime="2026-12-18">Dec 18</time><p><strong>Release 0.5.0</strong> brings the redesigned builder and illustrated guide. Upgrade a local workspace to hosted mode, manage your own servers in My projects, and choose how each tenant signs in. <a href="docs/">Read the guide</a> or see the <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.5.0">release notes</a>.</p></li>
     <li><time datetime="2026-12-07">Dec 7</time><p><strong>Release 0.4.2</strong>: the prebuilt binaries include hosted mode, so <code>mcp-forge migrate</code> works after the installer. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.4.2">Release notes</a></p></li>
     <li><time datetime="2026-12-06">Dec 6</time><p><strong>Release 0.4.1</strong>, with hosted mode as a preview. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.4.1">Release notes</a></p></li>
