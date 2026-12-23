@@ -119,7 +119,8 @@ tools:
 - name: get_repo
   description: 'Look up a GitHub repository: stars, language, open issues.'
   auth: github
-  response_shape: '{name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count}'
+  response_shape: '{name: .full_name, stars: .stargazers_count, language,
+    open_issues: .open_issues_count}'
   kind:
     type: http
     method: GET
@@ -135,7 +136,9 @@ tools:
     type: sql
     mode:
       type: query
-      sql: SELECT id, status, total FROM orders WHERE customer_id = :customer_id ORDER BY id DESC
+      sql: >-
+        SELECT id, status, total FROM orders
+        WHERE customer_id = :customer_id ORDER BY id DESC
       params:
       - {name: customer_id, required: true, schema: {type: integer}}</code></pre>
   <p>Tools refer to auth configs and connections by name. <code>--on-conflict</code> decides what happens to existing items with the same name: <code>fail</code> (the default), <code>skip</code> or <code>replace</code>. Importing a connection with full access needs <code>--confirm-full-access</code>. The same import and download are under <em>Settings</em> in the UI.</p>

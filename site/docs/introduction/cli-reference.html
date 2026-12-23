@@ -91,10 +91,12 @@
     <p class="crumb">Introduction</p>
     <h1>CLI reference</h1>
 <!-- body -->
-<section id="cli"><pre class="code"><code>mcp-forge serve [--mode self-hosted|hosted] [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
+<section id="cli"><pre class="code"><code>mcp-forge serve [--mode self-hosted|hosted] [--bind 127.0.0.1:7410] [--admin-token T]
+                 [--data-dir DIR] [--block-private-egress]
 mcp-forge stdio  --project SLUG [--data-dir DIR]
 mcp-forge export --project SLUG [-o tools.yaml]
-mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
+mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace]
+                 [--confirm-full-access]
 mcp-forge migrate
 mcp-forge user add NAME [--role admin|member] [--password-stdin]
 mcp-forge user passwd NAME [--password-stdin]

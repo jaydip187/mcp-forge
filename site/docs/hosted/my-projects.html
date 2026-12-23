@@ -99,7 +99,8 @@
     <li><strong>Copy to tenant</strong>: a one-time copy of its tools, auth, connections, resources, prompts and settings into a tenant you pick, under that tenant's policy. Secrets go by name: the copy lists the ones the tenant must set. Later edits don't reach the copy.</li>
     <li><strong>Make template</strong>: publishes the project as the next version of a <a href="../hosted/templates.html">template</a>. Each sealed secret becomes a slot every tenant fills in, and tenants on the template get the new version by its rollout.</li>
   </ul>
-<pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants/my-projects/projects/github/copy \
+<pre class="code"><code>curl -X POST \
+  https://mcp.example.com/operator/v1/tenants/my-projects/projects/github/copy \
   -H "Authorization: Bearer $OP" -H 'content-type: application/json' \
   -d '{"tenant":"acme"}'
 # {"project":{"slug":"github",...},"secrets":["GH_TOKEN"]}</code></pre>

@@ -95,7 +95,8 @@
 <pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
   -H 'content-type: application/json' \
   -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
-# ... "invite": {"url": "https://acme.mcp.example.com/auth/link?token=...", "expires_at": ...}</code></pre>
+# ... "invite": {"url": "https://acme.mcp.example.com/auth/link?token=...",
+#                "expires_at": ...}</code></pre>
   <p><code>$OP</code> is an operator API token, which you make under <a href="../hosted/api-access.html#first-request">Settings</a>. The dashboard’s Tenants page does the same without code.</p>
   <ul>
     <li><strong>First admin</strong>: create the tenant with <code>admin_login</code> and pass on the invite link (24 hours). The admin chooses their own password: at least 12 characters, not a common one and not the login. Five wrong tries lock the login for 15 minutes.</li>

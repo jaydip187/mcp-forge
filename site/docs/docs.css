@@ -1,4 +1,4 @@
-/* The docs: a top bar, a sidebar of every page, a 640px article and an
+/* The docs: a top bar, a sidebar of every page, an article of up to 1080px and an
    "On this page" list from 1200px. Built on the site's tokens (style.css). */
 
 body.docs { font-size: 15px; }
@@ -25,7 +25,9 @@ body.docs { font-size: 15px; }
 .dside a:hover { color: var(--ink); }
 .dside a[aria-current="page"] { background: var(--brand-tint); color: var(--brand); font-weight: 500; border-left: 2px solid var(--brand); padding-left: 11px; }
 
-.darticle { max-width: 640px; min-width: 0; padding: 40px 48px 64px; box-sizing: content-box; }
+.darticle { width: 100%; max-width: 1160px; min-width: 0; margin: 0 auto; padding: 40px 40px 64px; box-sizing: border-box; }
+.darticle p, .darticle ul:not(.dcards), .darticle ol { max-width: 820px; }
+.darticle li p, .darticle figure p { max-width: none; }
 .darticle .crumb { margin: 0 0 10px; font-size: 13px; color: var(--faint); }
 .darticle h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; margin: 0 0 14px; max-width: none; }
 .darticle p, .darticle li { color: color-mix(in srgb, var(--ink) 82%, transparent); line-height: 1.7; }
@@ -36,6 +38,10 @@ body.docs { font-size: 15px; }
 .darticle a { color: var(--brand); }
 .darticle code { font-size: .85em; background: var(--muted-bg); color: var(--ink); }
 .darticle pre code { font-size: inherit; background: none; color: inherit; padding: 0; }
+/* Lines never wrap: a long one scrolls inside its block, and Copy stays put. */
+.darticle pre.code { white-space: pre; overflow-wrap: normal; }
+.darticle pre.code.has-copy { padding-right: 4.1rem; }
+.darticle pre.code code { display: block; overflow-x: auto; scrollbar-width: thin; }
 .darticle .code { border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font-size: 13px; margin: 0 0 18px; }
 .darticle pre.code .copy { background: rgba(255,255,255,.1); color: #e4e4e7; border-radius: 4px; }
 .darticle pre.code .copy:hover { background: rgba(255,255,255,.18); }

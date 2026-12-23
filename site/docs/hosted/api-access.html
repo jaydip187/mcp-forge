@@ -114,7 +114,8 @@
 </ol>
 <pre class="code"><code>curl "https://mcp.example.com/operator/v1/whoami" \
   -H "Authorization: Bearer $MCP_FORGE_TOKEN"
-<span class="c"># {"token_id": "…", "name": "billing-sync", "scopes": ["tenants:read", "usage:read"], "home_tenant": "my-projects"}</span></code></pre>
+<span class="c"># {"token_id": "…", "name": "billing-sync",</span>
+<span class="c">#  "scopes": ["tenants:read", "usage:read"], "home_tenant": "my-projects"}</span></code></pre>
 <p>The same request in JavaScript (Node.js 18 or later):</p>
 <pre class="code"><code>const res = await fetch("https://mcp.example.com/operator/v1/whoami", {
   headers: { Authorization: `Bearer ${process.env.MCP_FORGE_TOKEN}` },
@@ -209,7 +210,8 @@ print(res.json())</code></pre>
 <pre class="code"><code>curl -X POST "https://mcp.example.com/operator/v1/webhooks" \
   -H "Authorization: Bearer $MCP_FORGE_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"url": "https://hooks.example.com/mcp-forge", "events": ["tenant.suspended", "approval.requested"]}'</code></pre>
+  -d '{"url": "https://hooks.example.com/mcp-forge",
+       "events": ["tenant.suspended", "approval.requested"]}'</code></pre>
 <div class="table-wrap">
   <table>
     <thead><tr><th scope="col">Event</th><th scope="col">When it is sent</th></tr></thead>
@@ -258,25 +260,33 @@ def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -&gt; bo
 tools:
 - name: list_orders
   description: List a customer's orders, newest first
-  kind: { type: http, method: GET, base_url: "https://api.example.com", path_template: /orders }</code></pre>
+  kind:
+    type: http
+    method: GET
+    base_url: https://api.example.com
+    path_template: /orders</code></pre>
 <p>Then run these in macOS, Linux or Git Bash. They need <a href="https://jqlang.org/">jq</a>.</p>
 <pre class="code"><code>API="https://mcp.example.com/operator/v1"
 AUTH="Authorization: Bearer $MCP_FORGE_TOKEN"
 JSON="Content-Type: application/json"
 
-<span class="c"># 1. The tenant and its first administrator. Send them the link in invite.url; it is shown only now.</span>
+<span class="c"># 1. The tenant and its first administrator.</span>
+<span class="c">#    Send them the link in invite.url; it is shown only now.</span>
 curl -s -X POST "$API/tenants" -H "$AUTH" -H "$JSON" \
-  -d '{"slug": "acme", "name": "Acme", "admin_login": "alex@acme.example", "policy": {"inbound": {"api_key": true}}}'
+  -d '{"slug": "acme", "name": "Acme", "admin_login": "alex@acme.example",
+       "policy": {"inbound": {"api_key": true}}}'
 
 <span class="c"># 2. The project. Without dry_run=false this only reports what would happen.</span>
 jq -Rs '{slug: "orders", name: "Orders", bundle: .}' orders.yaml |
   curl -s -X POST "$API/tenants/acme/projects?dry_run=false" -H "$AUTH" -H "$JSON" -d @-
 
 <span class="c"># 3. Turn the tool on.</span>
-curl -s -X PATCH "$API/tenants/acme/projects/orders/tools/list_orders" -H "$AUTH" -H "$JSON" \
+curl -s -X PATCH "$API/tenants/acme/projects/orders/tools/list_orders" \
+  -H "$AUTH" -H "$JSON" \
   -d '{"enabled": true}'
 
-<span class="c"># 4. An access key. Every key acts for a person: here, the administrator. It is shown once.</span>
+<span class="c"># 4. An access key. Every key acts for a person: here, the administrator.</span>
+<span class="c">#    It is shown once.</span>
 MEMBER=$(curl -s "$API/tenants/acme/members" -H "$AUTH" | jq -r '.[0].id')
 curl -s -X POST "$API/tenants/acme/projects/orders/keys" -H "$AUTH" -H "$JSON" \
   -d "{\"name\": \"claude-desktop\", \"owner\": {\"member\": \"$MEMBER\"}}"
@@ -285,7 +295,8 @@ curl -s -X POST "$API/tenants/acme/projects/orders/keys" -H "$AUTH" -H "$JSON" \
 curl -s "$API/tenants/acme/mcp-endpoints" -H "$AUTH"</code></pre>
 <p>The key starts working once the administrator accepts the invite and turns on <strong>Access keys</strong> on the portal's Access page. If a tool uses a secret, set it with <code>PUT /tenants/acme/secrets/NAME</code> and the <code>secrets:write</code> permission.</p>
 <p>To look into failures later, a token with <code>calls:read</code> can list them:</p>
-<pre class="code"><code>curl "https://mcp.example.com/operator/v1/tenants/acme/calls?project=orders&amp;status=error&amp;limit=20" \
+<pre class="code"><code>curl -G "https://mcp.example.com/operator/v1/tenants/acme/calls" \
+  -d project=orders -d status=error -d limit=20 \
   -H "Authorization: Bearer $MCP_FORGE_TOKEN"</code></pre>
 </section>
 <!-- /body -->
