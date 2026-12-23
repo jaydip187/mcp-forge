@@ -83,7 +83,7 @@ async fn ensure_owner(state: &HostedState, slug: &str) -> anyhow::Result<()> {
         display_name: "Operator".into(),
         projects: None,
     };
-    match ts.add_user(&new, "mcp-forge").await {
+    match ts.add_user(&new, "setup").await {
         // Another replica added it at the same moment.
         Ok(_) | Err(StoreError::Conflict(_)) => Ok(()),
         Err(e) => Err(e.into()),

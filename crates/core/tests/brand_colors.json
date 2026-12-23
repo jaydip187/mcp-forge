@@ -1,0 +1,14 @@
+[
+  {"color":"#ffffff","dark":false,"primary":"#ffffff","on_primary":"#1b1500","link":"#71716d","tint":"#ffffff"},
+  {"color":"#ffffff","dark":true,"primary":"#ffffff","on_primary":"#1b1500","link":"#ffffff","tint":"#3c3d3a"},
+  {"color":"#000000","dark":false,"primary":"#000000","on_primary":"#ffffff","link":"#000000","tint":"#e0e0e0"},
+  {"color":"#000000","dark":true,"primary":"#666666","on_primary":"#ffffff","link":"#868580","tint":"#131412"},
+  {"color":"#fff3b0","dark":false,"primary":"#fff3b0","on_primary":"#1b1500","link":"#716c51","tint":"#fffef6"},
+  {"color":"#fff3b0","dark":true,"primary":"#fff3b0","on_primary":"#1b1500","link":"#fff3b0","tint":"#3c3b2e"},
+  {"color":"#808080","dark":false,"primary":"#808080","on_primary":"#1b1500","link":"#696968","tint":"#f0f0f0"},
+  {"color":"#808080","dark":true,"primary":"#808080","on_primary":"#1b1500","link":"#919190","tint":"#282926"},
+  {"color":"#0b1f4b","dark":false,"primary":"#0b1f4b","on_primary":"#ffffff","link":"#0b1f4b","tint":"#e2e4e9"},
+  {"color":"#0b1f4b","dark":true,"primary":"#606d8a","on_primary":"#ffffff","link":"#80889a","tint":"#15191e"},
+  {"color":"#17635a","dark":false,"primary":"#17635a","on_primary":"#ffffff","link":"#17635a","tint":"#e3eceb"},
+  {"color":"#17635a","dark":true,"primary":"#2e736b","on_primary":"#ffffff","link":"#64958c","tint":"#172420"}
+]

@@ -548,6 +548,26 @@ pub fn normalize_custom_domain(raw: &str, base_domain: &str) -> Result<String, V
     Ok(d)
 }
 
+/// A product name, trimmed: 1 to 60 characters.
+pub(crate) fn product_name(name: &str, errs: &mut ValidationErrors) -> String {
+    let n = name.trim();
+    if n.is_empty() || n.chars().count() > 60 {
+        errs.push("product_name", "must be 1 to 60 characters");
+    }
+    n.to_owned()
+}
+
+/// A `#rrggbb` colour, lower-cased.
+pub(crate) fn hex_color(field: &str, color: &str, errs: &mut ValidationErrors) -> String {
+    let ok = color.len() == 7
+        && color.starts_with('#')
+        && color[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+    if !ok {
+        errs.push(field, "must be a colour like #3b4cca");
+    }
+    color.to_ascii_lowercase()
+}
+
 /// Largest logo a tenant may upload.
 pub const MAX_LOGO_BYTES: usize = 256 * 1024;
 
@@ -569,25 +589,15 @@ impl Branding {
     /// Checks the settings and lower-cases the colours.
     pub fn normalized(mut self) -> Result<Self, ValidationErrors> {
         let mut errs = ValidationErrors::default();
-        if let Some(n) = &self.product_name {
-            let n = n.trim();
-            if n.is_empty() || n.chars().count() > 60 {
-                errs.push("product_name", "must be 1 to 60 characters");
-            }
-            self.product_name = Some(n.to_owned());
+        if let Some(n) = &mut self.product_name {
+            *n = product_name(n, &mut errs);
         }
         for (field, c) in [
             ("primary_color", &mut self.primary_color),
             ("accent_color", &mut self.accent_color),
         ] {
             if let Some(v) = c {
-                let ok = v.len() == 7
-                    && v.starts_with('#')
-                    && v[1..].chars().all(|ch| ch.is_ascii_hexdigit());
-                if !ok {
-                    errs.push(field, "must be a colour like #3b4cca");
-                }
-                *v = v.to_ascii_lowercase();
+                *v = hex_color(field, v, &mut errs);
             }
         }
         errs.into_result().map(|()| self)

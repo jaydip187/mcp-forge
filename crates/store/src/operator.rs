@@ -35,6 +35,7 @@ pub const OPERATOR_SCOPES: &[&str] = &[
     "signing-keys:write",
     "credentials:write",
     "projects:write",
+    "branding:write",
 ];
 const SHOWN_CHARS: usize = 14;
 

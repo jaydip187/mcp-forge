@@ -6,6 +6,7 @@
 mod args;
 mod audit;
 mod auth;
+mod brand;
 mod calls;
 mod chain;
 mod context;
@@ -29,6 +30,9 @@ mod validate;
 pub use args::check_args;
 pub use audit::{AuditEntry, AuditOutcome};
 pub use auth::{ApiKeyLocation, AuthConfig, AuthConfigInput, AuthKind, OAuthClientAuth};
+pub use brand::{
+    check_brand_image, palette, BrandImage, BrandTheme, ImageInfo, InstallBranding, Palette,
+};
 pub use calls::{
     current_trace_id, is_secret_name, logged_arguments, logged_error, set_trace_id_source,
     ApprovalDecision, ApprovalRecord, CallEntry, CallStatus, MAX_CALLS_PER_PROJECT,
