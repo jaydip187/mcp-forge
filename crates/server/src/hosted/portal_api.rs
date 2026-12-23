@@ -251,6 +251,11 @@ pub fn router() -> Router<HostedState> {
                 &format!("{p}/users/{{id}}"),
                 patch(update_user).delete(remove_user),
             )
+            .route(
+                &format!("{p}/users/{{id}}/sign-in-link"),
+                post(sign_in_link),
+            )
+            .route(&format!("{p}/users/{{id}}/sign-in"), delete(remove_sign_in))
             .route(&format!("{p}/inbound"), get(inbound).patch(set_inbound))
             .route(&format!("{p}/connect"), get(connect))
             .route(&format!("{p}/grants"), get(list_grants))
@@ -268,8 +273,9 @@ fn param(params: &RawPathParams, name: &str) -> String {
         .unwrap_or_default()
 }
 
-async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
+async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
     let admin = p.admin().is_ok();
+    let account = p.store(&s).account_for_member(p.who.member.id).await?;
     // Shown once: who reset this admin's password, and when. Not to the
     // session the reset link itself started: the notice is for whoever
     // signs in next.
@@ -284,13 +290,16 @@ async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
             }
         }
     };
-    Json(json!({
+    Ok(Json(json!({
         "notice": notice,
         "tenant": { "slug": p.site.tenant.slug, "name": p.site.tenant.name },
         "person": {
             "email": p.who.identity.email,
             "name": p.who.identity.name,
         },
+        // For people who sign in with a password: their username.
+        "login": account.as_ref().map(|a| &a.login),
+        "can_change_password": account.as_ref().is_some_and(|a| a.has_password),
         // The signed-in member: an admin gives keys to themselves by this id.
         "member_id": p.who.member.id,
         "role": p.who.member.role,
@@ -302,7 +311,7 @@ async fn session(State(s): State<HostedState>, p: Portal) -> Json<Value> {
         } else {
             json!(["overview", "servers", "connections", "apps", "approvals", "calls"])
         },
-    }))
+    })))
 }
 
 /// What a project needs and offers, worked out once for list and detail.
@@ -671,6 +680,7 @@ async fn remove_member(
     let id = path_id(&params, "member")?;
     keeps_an_admin(&p.store(&s), id).await?;
     not_self(&p, id, "remove")?;
+    super::people_api::not_a_users(&p.store(&s), id).await?;
     p.store(&s).remove_member(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -709,6 +719,25 @@ async fn record(s: &HostedState, p: &Portal, action: &str, target: &str, details
     }
 }
 
+/// The identity of a password account's member.
+async fn local_identity(
+    s: &HostedState,
+    p: &Portal,
+    member_id: uuid::Uuid,
+) -> PortalResult<uuid::Uuid> {
+    let identity = s
+        .store
+        .operator()
+        .upsert_identity(
+            super::signin::LOCAL_ISSUER,
+            &format!("{}:{member_id}", p.site.tenant.id.0),
+            None,
+            None,
+        )
+        .await?;
+    Ok(identity.id)
+}
+
 #[derive(Deserialize)]
 struct InviteAdmin {
     login: String,
@@ -735,17 +764,8 @@ async fn invite_admin(
         );
     }
     let member_id = uuid::Uuid::new_v4();
-    let identity = s
-        .store
-        .operator()
-        .upsert_identity(
-            super::signin::LOCAL_ISSUER,
-            &format!("{}:{member_id}", p.site.tenant.id.0),
-            None,
-            None,
-        )
-        .await?;
-    ts.add_local_member(member_id, identity.id, login, MemberRole::Admin, &p.actor())
+    let identity = local_identity(&s, &p, member_id).await?;
+    ts.add_local_member(member_id, identity, login, MemberRole::Admin, &p.actor())
         .await?;
     let (secret, expires_at) = ts
         .issue_link(member_id, LinkKind::Invite, &p.actor())
@@ -777,6 +797,7 @@ async fn reset_link(
     let id = path_id(&params, "member")?;
     let ts = p.store(&s);
     let target = ts.get_member(id).await?;
+    super::people_api::not_a_users(&ts, id).await?;
     if id == p.who.member.id {
         return Err(ValidationErrors::single(
             "member",
@@ -828,6 +849,7 @@ pub(crate) fn user_json(all: &[Project], u: &TenantUser) -> Value {
         "projects": projects,
         "created_at": u.created_at,
         "created_by": u.created_by,
+        "sign_in": u.sign_in,
     })
 }
 
@@ -930,6 +952,81 @@ async fn remove_user(
     p.admin()?;
     let id = path_id(&params, "user")?;
     p.store(&s).remove_user(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A one-time link for a user to set a password with (24 h), or to reset
+/// the one they have (1 h). The first one gives the user a sign-in.
+async fn sign_in_link(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<(StatusCode, Json<Value>)> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "user")?;
+    let ts = p.store(&s);
+    let user = ts.get_user(id).await?;
+    let member_id = match user.member_id {
+        Some(m) => m,
+        None => {
+            let new = uuid::Uuid::new_v4();
+            let identity = local_identity(&s, &p, new).await?;
+            // Someone else may have just done this: then it is their member.
+            ts.attach_sign_in(id, new, identity, &p.actor()).await?
+        }
+    };
+    let Some(account) = ts.account_for_member(member_id).await? else {
+        return Err(StoreError::NotFound("user").into());
+    };
+    let kind = if account.has_password {
+        LinkKind::Reset
+    } else {
+        LinkKind::Invite
+    };
+    let (secret, expires_at) = ts.issue_link(member_id, kind, &p.actor()).await?;
+    record(
+        &s,
+        &p,
+        "user.sign_in_link_issued",
+        &id.to_string(),
+        json!({ "login": account.login, "kind": kind.as_str(), "expires_at": expires_at }),
+    )
+    .await;
+    let url = super::operator_api::link_url(&s, &p.site.tenant, &secret).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "login": account.login,
+            "kind": kind.as_str(),
+            "url": url,
+            "expires_at": expires_at,
+        })),
+    ))
+}
+
+/// Takes a user's sign-in away. The user and their keys stay.
+async fn remove_sign_in(
+    State(s): State<HostedState>,
+    p: Portal,
+    params: RawPathParams,
+) -> PortalResult<StatusCode> {
+    p.write()?;
+    p.admin()?;
+    let id = path_id(&params, "user")?;
+    let ts = p.store(&s);
+    let user = ts.get_user(id).await?;
+    ts.detach_sign_in(id).await?;
+    if user.member_id.is_some() {
+        record(
+            &s,
+            &p,
+            "user.sign_in_removed",
+            &id.to_string(),
+            json!({ "login": user.login }),
+        )
+        .await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

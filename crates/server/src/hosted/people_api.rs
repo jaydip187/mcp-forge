@@ -12,7 +12,7 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Duration;
 use forge_core::{Member, MemberRole, Tenant, TenantId, ValidationErrors};
-use forge_store::{MemberPatch, NewMember, TenantStore};
+use forge_store::{MemberPatch, NewMember, StoreError, TenantStore};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -105,7 +105,15 @@ pub(crate) async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<V
     Ok(out)
 }
 
-/// A member as the API shows it: projects by slug.
+/// Refuses a member who is a user's sign-in: they are managed as the user
+/// and look like nobody here.
+pub(crate) async fn not_a_users(ts: &TenantStore, id: Uuid) -> Result<(), StoreError> {
+    match ts.user_for_member(id).await? {
+        Some(_) => Err(StoreError::NotFound("member")),
+        None => Ok(()),
+    }
+}
+
 /// A member as the API shows it. Someone added by an embed link has no
 /// email or subject of their own: those come from who signed in.
 async fn member_json(s: &HostedState, ts: &TenantStore, m: &Member) -> OpResult<Value> {
@@ -245,6 +253,7 @@ pub(crate) async fn update_member_core(
     id: Uuid,
     b: UpdateMember,
 ) -> OpResult<Value> {
+    not_a_users(ts, id).await?;
     let projects = match b.projects {
         None => None,
         Some(None) => Some(None),
@@ -268,10 +277,9 @@ async fn remove_member(
     Path((t, id)): Path<(String, Uuid)>,
 ) -> OpResult<StatusCode> {
     op.need("members:write")?;
-    s.store
-        .tenant(tenant(&s, &t).await?.id)
-        .remove_member(id)
-        .await?;
+    let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    not_a_users(&ts, id).await?;
+    ts.remove_member(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

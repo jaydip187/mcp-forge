@@ -550,6 +550,7 @@ async fn reset_link(
     let t = tenant(&s, &key).await?;
     let ts = s.store.tenant(t.id);
     ts.get_member(id).await?;
+    super::people_api::not_a_users(&ts, id).await?;
     let Some(account) = ts.account_for_member(id).await? else {
         return Err(no_account());
     };
@@ -1061,6 +1062,8 @@ async fn check_owner(ts: &TenantStore, p: &forge_core::Project, owner: KeyOwner)
             Err(StoreError::NotFound(_)) => (false, false),
             Err(e) => return Err(e.into()),
         },
+        // Someone who is a user gets keys as that user.
+        KeyOwner::Member(id) if ts.user_for_member(id).await?.is_some() => (false, false),
         KeyOwner::Member(id) => match ts.get_member(id).await {
             Ok(m) => (true, m.can_use(p.id)),
             Err(StoreError::NotFound(_)) => (false, false),
