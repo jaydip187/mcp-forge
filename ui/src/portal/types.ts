@@ -132,6 +132,8 @@ export interface Grant {
   client_name: string;
   project: string | null;
   subject_email: string | null;
+  /** The username, for people who sign in with a password. */
+  subject_login: string | null;
   created_at: string;
   last_used_at: string | null;
 }

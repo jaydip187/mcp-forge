@@ -303,6 +303,7 @@ pub(crate) async fn grants_json(
     only: Option<Uuid>,
 ) -> OpResult<Vec<Value>> {
     let projects = ts.list_projects().await?;
+    let logins = ts.logins_by_identity().await?;
     let mut out = Vec::new();
     for g in ts.list_tenant_grants().await? {
         if only.is_some() && g.subject != only {
@@ -323,6 +324,8 @@ pub(crate) async fn grants_json(
             "client_name": g.client_name,
             "project": projects.iter().find(|p| p.id == g.project_id).map(|p| p.slug.clone()),
             "subject_email": email,
+            // People who sign in with a password often have no email.
+            "subject_login": g.subject.and_then(|id| logins.get(&id)),
             "created_at": g.created_at,
             "last_used_at": g.last_used_at,
         }));

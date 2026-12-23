@@ -795,6 +795,12 @@ async fn connect_from_start_to_finish() {
             .await;
         c.list_all_tools().await.unwrap();
     }
+    // Administrators can tell whose apps they are, though there is no email.
+    let grants = h
+        .ok(Method::GET, &format!("/tenants/{t}/grants"), Value::Null)
+        .await;
+    assert_eq!(grants[0]["subject_email"], Value::Null);
+    assert_eq!(grants[0]["subject_login"], json!(login));
 }
 
 #[tokio::test]

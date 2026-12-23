@@ -293,7 +293,7 @@ async fn submit(
         return r;
     }
     match find(&s, back.as_ref(), login, pw).await {
-        Ok(Some((tenant, identity))) => hand_over(&s, back, &tenant, identity).await,
+        Ok(Some(found)) => hand_over(&s, back, &found).await,
         Ok(None) => {
             form(
                 &s,
@@ -311,14 +311,24 @@ async fn submit(
     }
 }
 
-/// The one account `login` and `pw` are for: its tenant and identity. An
-/// account of the tenant someone came from is tried first and settles it.
+/// The account someone signed in to.
+struct Found {
+    tenant: Tenant,
+    member_id: Uuid,
+    identity: Uuid,
+    /// Which password they used: the handoff is only good while it is set.
+    proof: String,
+}
+
+/// The one account `login` and `pw` are for. An account of the tenant
+/// someone came from is tried first and settles it. A lock never makes the
+/// password "not fit": that could open another tenant with the same one.
 async fn find(
     s: &HostedState,
     back: Option<&ReturnTo>,
     login: &str,
     pw: &str,
-) -> Result<Option<(Tenant, Uuid)>, StoreError> {
+) -> Result<Option<Found>, StoreError> {
     let mut here = None;
     if let Some(b) = back.filter(|_| !login.is_empty()) {
         let ts = s.store.tenant(b.site.tenant.id);
@@ -360,8 +370,12 @@ async fn find(
     let open = |c: &Candidate| c.locked_until.is_none_or(|until| until <= now);
     let mut missed = Vec::new();
     if let Some(h) = here {
-        if passwords_match(pw, vec![h.hash.clone()]).await[0] && open(&h) {
+        let fits = passwords_match(pw, vec![h.hash.clone()]).await[0];
+        if fits && open(&h) {
             return succeed(s, h, now).await;
+        }
+        if fits {
+            others.clear();
         }
         missed.push(h);
     }
@@ -369,13 +383,12 @@ async fn find(
         // With no account at all, one check against a dummy hash.
         let hashes = others.iter().map(|c| c.hash.clone()).collect();
         let fits = passwords_match(pw, hashes).await;
-        let (mut right, wrong): (Vec<_>, Vec<_>) = others
-            .into_iter()
-            .zip(fits)
-            .partition(|(c, fits)| *fits && open(c));
+        let (mut right, wrong): (Vec<_>, Vec<_>) =
+            others.into_iter().zip(fits).partition(|(_, fits)| *fits);
         match right.len() {
             0 => missed.extend(wrong.into_iter().map(|(c, _)| c)),
-            1 => return succeed(s, right.remove(0).0, now).await,
+            1 if open(&right[0].0) => return succeed(s, right.remove(0).0, now).await,
+            1 => missed.extend(right.into_iter().chain(wrong).map(|(c, _)| c)),
             // The password is right, but not for one tenant: nobody failed.
             _ => {
                 tracing::info!("a username and password fit accounts of several tenants");
@@ -394,24 +407,26 @@ async fn succeed(
     s: &HostedState,
     c: Candidate,
     now: DateTime<Utc>,
-) -> Result<Option<(Tenant, Uuid)>, StoreError> {
+) -> Result<Option<Found>, StoreError> {
     let ts = s.store.tenant(c.tenant.id);
     ts.note_login(c.member_id, true, now).await?;
     let identity = ts.get_member(c.member_id).await?.identity_id;
     if identity.is_none() {
         tracing::error!(member = %c.member_id, "a password account's member has no identity");
     }
-    Ok(identity.map(|i| (c.tenant, i)))
+    let proof = forge_store::password_proof(c.hash.as_deref().unwrap_or_default());
+    Ok(identity.map(|identity| Found {
+        tenant: c.tenant,
+        member_id: c.member_id,
+        identity,
+        proof,
+    }))
 }
 
-/// Sends the browser to `tenant`'s site to start a session there: the site
-/// they came from when it is this tenant's, else its usual address.
-async fn hand_over(
-    s: &HostedState,
-    back: Option<ReturnTo>,
-    tenant: &Tenant,
-    identity: Uuid,
-) -> Response {
+/// Sends the browser to the tenant's site to start a session there: the
+/// site they came from when it is this tenant's, else its usual address.
+async fn hand_over(s: &HostedState, back: Option<ReturnTo>, found: &Found) -> Response {
+    let tenant = &found.tenant;
     let back = back.filter(|b| b.site.tenant.id == tenant.id);
     let (origin, next) = match back {
         Some(b) => (b.site.origin(s), b.next),
@@ -422,7 +437,12 @@ async fn hand_over(
         .tenant(tenant.id)
         .put_pending(
             "handoff",
-            &json!({ "identity": identity, "next": next }),
+            &json!({
+                "identity": found.identity,
+                "member": found.member_id,
+                "password": found.proof,
+                "next": next,
+            }),
             Duration::seconds(60),
         )
         .await;

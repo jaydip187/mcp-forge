@@ -2,6 +2,8 @@
 //! hash, lockout, reset notice) and the one-time links that set or reset
 //! the password. Links are stored only as hashes.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
@@ -231,6 +233,21 @@ impl TenantStore {
         .await?;
         tx.commit().await?;
         row.map(AccountRow::into_parts).transpose()
+    }
+
+    /// The login of everyone here with a password account, by identity.
+    pub async fn logins_by_identity(&self) -> Result<HashMap<Uuid, String>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT m.identity_id, a.login FROM local_accounts a \
+             JOIN tenant_members m ON m.id = a.member_id WHERE m.identity_id IS NOT NULL",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        rows.into_iter()
+            .map(|(id, login)| Ok((parse_id(&id)?, login)))
+            .collect()
     }
 
     /// The password account of `member_id`, if it has one.

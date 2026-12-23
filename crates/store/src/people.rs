@@ -184,6 +184,33 @@ pub(crate) async fn delete_member(
     Ok(m)
 }
 
+/// Says which stored password hash was checked, without holding it.
+pub fn password_proof(stored_hash: &str) -> String {
+    key_hash(stored_hash)
+}
+
+async fn insert_session(
+    tx: &mut Transaction<'static, Postgres>,
+    identity: Uuid,
+    from_link: bool,
+) -> Result<(String, String), StoreError> {
+    let token = random_secret(SESSION_PREFIX);
+    let csrf = random_secret("");
+    sqlx::query(
+        "INSERT INTO portal_sessions \
+         (token_hash, identity_id, csrf, created_at, last_seen_at, from_link) \
+         VALUES ($1, $2, $3, $4, $4, $5)",
+    )
+    .bind(key_hash(&token))
+    .bind(identity.to_string())
+    .bind(&csrf)
+    .bind(now())
+    .bind(from_link)
+    .execute(&mut **tx)
+    .await?;
+    Ok((token, csrf))
+}
+
 /// Sets a member's projects, dropping grants on projects they lose.
 pub(crate) async fn set_member_projects(
     tx: &mut Transaction<'static, Postgres>,
@@ -454,29 +481,40 @@ impl TenantStore {
         self.insert_session(identity, true).await
     }
 
+    /// [`Self::create_session`] for someone whose password was checked a
+    /// moment ago: `None` when it isn't the one behind `proof`
+    /// ([`password_proof`]) any more. A password change waits for this or
+    /// is seen by it, so it always ends or prevents the session.
+    pub async fn create_session_for_password(
+        &self,
+        identity: Uuid,
+        member_id: Uuid,
+        proof: &str,
+    ) -> Result<Option<(String, String)>, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let hash: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT password_hash FROM local_accounts WHERE member_id = $1 FOR SHARE",
+        )
+        .bind(member_id.to_string())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if hash.flatten().map(|h| password_proof(&h)).as_deref() != Some(proof) {
+            return Ok(None);
+        }
+        let made = insert_session(&mut tx, identity, false).await?;
+        tx.commit().await?;
+        Ok(Some(made))
+    }
+
     async fn insert_session(
         &self,
         identity: Uuid,
         from_link: bool,
     ) -> Result<(String, String), StoreError> {
-        let token = random_secret(SESSION_PREFIX);
-        let csrf = random_secret("");
-        let ts = now();
         let mut tx = self.pg_tx().await?;
-        sqlx::query(
-            "INSERT INTO portal_sessions \
-             (token_hash, identity_id, csrf, created_at, last_seen_at, from_link) \
-             VALUES ($1, $2, $3, $4, $4, $5)",
-        )
-        .bind(key_hash(&token))
-        .bind(identity.to_string())
-        .bind(&csrf)
-        .bind(ts)
-        .bind(from_link)
-        .execute(&mut *tx)
-        .await?;
+        let made = insert_session(&mut tx, identity, from_link).await?;
         tx.commit().await?;
-        Ok((token, csrf))
+        Ok(made)
     }
 
     /// The live session for `token` with its person, membership, CSRF

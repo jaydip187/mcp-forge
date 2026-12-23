@@ -741,6 +741,16 @@ async fn start_session(
         Ok(c) => c,
         Err(r) => return *r,
     };
+    with_session(s, site, cookie, next).await
+}
+
+/// Sets the session `cookie` and sends the browser on.
+async fn with_session(
+    s: &HostedState,
+    site: &Site,
+    cookie: HeaderValue,
+    next: Option<&str>,
+) -> Response {
     let mut r = match landing(site, next) {
         Some(n) => see_other(&n),
         None => home(s, site).await,
@@ -778,13 +788,29 @@ async fn handoff(State(s): State<HostedState>, site: Site, Query(q): Query<CodeQ
     else {
         return expired(&s, &site).await;
     };
-    start_session(
-        &s,
-        &site,
-        identity,
-        data.get("next").and_then(Value::as_str),
-    )
-    .await
+    let next = data.get("next").and_then(Value::as_str);
+    // From `/login`: only while the password used there is still theirs.
+    if let Some(proof) = data.get("password").and_then(Value::as_str) {
+        let member = data.get("member").and_then(Value::as_str);
+        let Some(member) = member.and_then(|m| m.parse().ok()) else {
+            return expired(&s, &site).await;
+        };
+        let ts = s.store.tenant(site.tenant.id);
+        return match ts
+            .create_session_for_password(identity, member, proof)
+            .await
+        {
+            Ok(Some((token, _))) => {
+                with_session(&s, &site, site.session_cookie(Some(&token)), next).await
+            }
+            Ok(None) => expired(&s, &site).await,
+            Err(e) => {
+                tracing::error!(error = %e, "starting a session");
+                internal(&s, &site).await
+            }
+        };
+    }
+    start_session(&s, &site, identity, next).await
 }
 
 #[derive(Deserialize)]

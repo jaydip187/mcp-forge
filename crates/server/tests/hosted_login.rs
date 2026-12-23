@@ -177,6 +177,38 @@ async fn shared_name_two_fit() {
     hand_over(&b, &r, &site(&z)).await;
 }
 
+/// Five wrong passwords on their own tenant's page.
+async fn lock(b: &Browser, t: &str, login: &str) {
+    let own = format!("{}/auth/password", site(t));
+    for _ in 0..5 {
+        let f = [("login", login), ("password", "wrong password here")];
+        assert_eq!(post(b, &own, &f).await.status, 401);
+    }
+}
+
+#[tokio::test]
+async fn a_locked_account_never_opens_another_tenant() {
+    let Some(h) = start().await else { return };
+    let ((a, _), (z, _)) = (h.admin().await, h.admin().await);
+    let name = uniq("shared");
+    let pa = h.person(&a, &name, Some(PW)).await;
+    let pz = h.person(&z, &name, Some(PW)).await;
+    let b = Browser::new(&h, &[&a, &z]);
+    lock(&b, &a, &name).await;
+    assert!(h.failures(pa.member).await.1);
+    // The password still fits both, so it doesn't say which tenant is meant.
+    refused(&sign_in(&b, &name, PW).await);
+    // Coming from the locked one, it is that one, and it is locked.
+    let from = [
+        ("login", name.as_str()),
+        ("password", PW),
+        ("site", &a),
+        ("via", "subdomain"),
+    ];
+    refused(&post(&b, LOGIN, &from).await);
+    assert_eq!(h.failures(pz.member).await, (0, false));
+}
+
 #[tokio::test]
 async fn shared_name_six_matches() {
     let Some(h) = start().await else { return };
@@ -505,6 +537,34 @@ async fn used_handoff_offers_sign_in() {
     assert!(again.body.contains("This sign-in took too long"));
     assert!(again.body.contains("/auth/login\""), "{}", again.body);
     assert_eq!(again.headers["referrer-policy"], "no-referrer");
+}
+
+#[tokio::test]
+async fn a_new_password_ends_waiting_handoffs() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let login = uniq("ravi");
+    let p = h.person(&t, &login, Some(PW)).await;
+    let b = Browser::new(&h, &[&t]);
+    let waiting = sign_in(&b, &login, PW).await;
+    let id = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&t)
+        .await
+        .unwrap()
+        .id;
+    let ts = h.state.store.tenant(id);
+    let (link, _) = ts
+        .issue_link(p.member, forge_store::LinkKind::Reset, "admin")
+        .await
+        .unwrap();
+    ts.consume_link(&link, "another hash").await.unwrap();
+    let r = b.get(waiting.location.as_deref().unwrap()).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    assert!(r.body.contains("This sign-in took too long"));
+    assert_eq!(me(&b, &site(&t)).await.0, 401);
 }
 
 #[tokio::test]

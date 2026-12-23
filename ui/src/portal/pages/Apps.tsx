@@ -48,7 +48,7 @@ export function Apps() {
                   <TableRow key={g.id}>
                     <TableCell>{g.client_name}</TableCell>
                     <TableCell>{g.project ?? "—"}</TableCell>
-                    {admin && <TableCell>{g.subject_email ?? "—"}</TableCell>}
+                    {admin && <TableCell>{g.subject_login ?? g.subject_email ?? "—"}</TableCell>}
                     <TableCell>{when(g.last_used_at)}</TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="ghost" onClick={() => disconnect(g)}>

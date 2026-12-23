@@ -156,7 +156,8 @@ async fn change(
         Ok(found) => found.filter(|(f, _)| f.member_id == a.member_id),
         Err(e) => return failed(&s, &site, &e).await,
     };
-    let right = passwords_match(sent("current"), vec![hash.and_then(|(_, h)| h)]).await[0];
+    let old = hash.and_then(|(_, h)| h);
+    let right = passwords_match(sent("current"), vec![old.clone()]).await[0];
     if !right {
         if let Err(e) = ts.note_login(a.member_id, false, now).await {
             return failed(&s, &site, &e).await;
@@ -179,8 +180,19 @@ async fn change(
         return pages::internal(look(&s, &site).await);
     };
     let keep = session_token(&site, &headers).unwrap_or_default();
-    if let Err(e) = ts.change_password(a.member_id, &hash, keep).await {
-        return failed(&s, &site, &e).await;
+    let old = old.unwrap_or_default();
+    match ts.change_password(a.member_id, &old, &hash, keep).await {
+        Ok(()) => {}
+        // Someone set another one while this was checked.
+        Err(StoreError::NotFound(_)) => {
+            let errors = PasswordErrors {
+                current: Some("Your password was just changed. Use the new one.".to_owned()),
+                ..PasswordErrors::default()
+            };
+            let status = StatusCode::CONFLICT;
+            return form(&s, &site, &who, &a, status, None, &errors).await;
+        }
+        Err(e) => return failed(&s, &site, &e).await,
     }
     if let Err(e) = s
         .store

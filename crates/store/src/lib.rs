@@ -204,7 +204,7 @@ pub use pending_approvals::{
     ApprovalAnswer, NewPendingApproval, WaitingApproval, MAX_PENDING_APPROVALS,
 };
 #[cfg(feature = "pg")]
-pub use people::{MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};
+pub use people::{password_proof, MemberPatch, NewMember, MAX_ADMIN_AUDIT_PAGE};
 #[cfg(feature = "pg")]
 pub use pg::PgRoles;
 #[cfg(feature = "pg")]

@@ -275,6 +275,8 @@ async fn change_password_keeps_one_session() {
     let ts = s.tenant(t);
     let u = user(&s, t, None).await;
     let (m, identity) = attach(&s, t, u.id).await;
+    let (first, _) = ts.issue_link(m, LinkKind::Invite, "admin").await.unwrap();
+    ts.consume_link(&first, "old-hash").await.unwrap();
     let (keep, _) = ts.create_session(identity).await.unwrap();
     let (other, _) = ts.create_session(identity).await.unwrap();
     let (link, _) = ts.issue_link(m, LinkKind::Reset, "admin").await.unwrap();
@@ -282,16 +284,42 @@ async fn change_password_keeps_one_session() {
         .await
         .unwrap();
 
-    ts.change_password(m, "new-hash", &keep).await.unwrap();
+    let (_, old) = ts.account_for_login(&u.login).await.unwrap().unwrap();
+    let old = old.unwrap();
+    ts.change_password(m, &old, "new-hash", &keep)
+        .await
+        .unwrap();
     assert!(ts.session(&keep).await.unwrap().is_some());
     assert!(ts.session(&other).await.unwrap().is_none());
     assert!(ts.link_account(&link).await.unwrap().is_none());
     let (_, hash) = ts.account_for_login(&u.login).await.unwrap().unwrap();
     assert_eq!(hash.as_deref(), Some("new-hash"));
     assert!(matches!(
-        ts.change_password(Uuid::new_v4(), "x", &keep).await,
+        ts.change_password(Uuid::new_v4(), "new-hash", "x", &keep)
+            .await,
         Err(StoreError::NotFound("account"))
     ));
+    // Someone reset it since the old password was checked: theirs stays.
+    assert!(matches!(
+        ts.change_password(m, &old, "late", &keep).await,
+        Err(StoreError::NotFound("account"))
+    ));
+    let (_, hash) = ts.account_for_login(&u.login).await.unwrap().unwrap();
+    assert_eq!(hash.as_deref(), Some("new-hash"));
+}
+
+/// Upgrades accept Postgres 14; a column list after SET NULL needs 15.
+#[test]
+fn migrations_avoid_postgres_15_syntax() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations-pg");
+    for f in std::fs::read_dir(dir).unwrap() {
+        let path = f.unwrap().path();
+        let sql = std::fs::read_to_string(&path).unwrap().to_uppercase();
+        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        for new in ["SET NULL (", "SET DEFAULT (", "NULLS NOT DISTINCT"] {
+            assert!(!sql.contains(new), "{}: {new}", path.display());
+        }
+    }
 }
 
 #[tokio::test]

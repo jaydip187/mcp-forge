@@ -96,20 +96,23 @@ impl TenantStore {
 
     /// Sets a new password hash for someone who is signed in with the
     /// session `keep_session`: their other sessions end and open links
-    /// stop working.
+    /// stop working. `NotFound("account")` when `old_hash`, the one just
+    /// checked, isn't theirs any more.
     pub async fn change_password(
         &self,
         member_id: Uuid,
+        old_hash: &str,
         new_hash: &str,
         keep_session: &str,
     ) -> Result<(), StoreError> {
         let mut tx = self.pg_tx().await?;
         let changed = sqlx::query(
             "UPDATE local_accounts SET password_hash = $2, failed_count = 0, locked_until = NULL \
-             WHERE member_id = $1",
+             WHERE member_id = $1 AND password_hash = $3",
         )
         .bind(member_id.to_string())
         .bind(new_hash)
+        .bind(old_hash)
         .execute(&mut *tx)
         .await?
         .rows_affected();

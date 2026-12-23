@@ -1661,6 +1661,7 @@ export function TenantPage({
       client_name: string;
       project: string | null;
       subject_email: string | null;
+      subject_login: string | null;
       last_used_at: string | null;
     }[]
   >(client, `${base}/grants`);
@@ -1812,7 +1813,7 @@ export function TenantPage({
                         <TableRow key={g.id}>
                           <TableCell>{g.client_name}</TableCell>
                           <TableCell>{g.project ?? "—"}</TableCell>
-                          <TableCell>{g.subject_email ?? "—"}</TableCell>
+                          <TableCell>{g.subject_login ?? g.subject_email ?? "—"}</TableCell>
                           <TableCell className="text-right">
                             <Button
                               size="sm"
