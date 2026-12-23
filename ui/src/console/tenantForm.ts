@@ -5,7 +5,6 @@ export interface TenantForm {
   /** The first admin's login (required here; the API also allows none). */
   adminLogin: string;
   externalRef: string;
-  subdomainEnabled: boolean;
 }
 
 /** Names a new tenant may not take (they would shadow platform paths). */
@@ -57,12 +56,10 @@ export function tenantBody(f: TenantForm) {
     name: string;
     admin_login: string;
     external_ref?: string;
-    subdomain_enabled: boolean;
   } = {
     slug: f.slug,
     name: f.name.trim(),
     admin_login: f.adminLogin.trim(),
-    subdomain_enabled: f.subdomainEnabled,
   };
   if (f.externalRef.trim()) body.external_ref = f.externalRef.trim();
   return body;

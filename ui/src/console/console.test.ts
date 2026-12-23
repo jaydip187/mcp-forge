@@ -134,7 +134,7 @@ describe("shared projects", () => {
 import { accessBody, accessErrors, fieldErrors, tenantBody, tenantErrors, type AccessForm, type TenantForm } from "./tenantForm";
 
 describe("new tenant form", () => {
-  const ok: TenantForm = { name: "Acme", slug: "acme", adminLogin: "ana@acme.example", externalRef: "", subdomainEnabled: true };
+  const ok: TenantForm = { name: "Acme", slug: "acme", adminLogin: "ana@acme.example", externalRef: "" };
   it("reserved_slug_flagged", () => {
     expect(tenantErrors(ok)).toEqual({});
     for (const s of ["admin", "api", "auth", "console", "mcp", "oauth", "operator", "static", "t", "www"])
@@ -155,9 +155,9 @@ describe("new tenant form", () => {
     expect(tenantErrors({ ...ok, adminLogin: "   " }).admin_login).toMatch(/Required/);
   });
   it("blank_optional_fields_omitted", () => {
-    expect(tenantBody({ ...ok, externalRef: "  " })).toEqual({ slug: "acme", name: "Acme", admin_login: "ana@acme.example", subdomain_enabled: true });
-    expect(tenantBody({ ...ok, name: " Acme ", adminLogin: " ana ", externalRef: " crm-7 ", subdomainEnabled: false })).toEqual({
-      slug: "acme", name: "Acme", admin_login: "ana", external_ref: "crm-7", subdomain_enabled: false,
+    expect(tenantBody({ ...ok, externalRef: "  " })).toEqual({ slug: "acme", name: "Acme", admin_login: "ana@acme.example" });
+    expect(tenantBody({ ...ok, name: " Acme ", adminLogin: " ana ", externalRef: " crm-7 " })).toEqual({
+      slug: "acme", name: "Acme", admin_login: "ana", external_ref: "crm-7",
     });
   });
 });

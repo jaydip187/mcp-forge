@@ -78,7 +78,6 @@ interface Tenant {
   status: "active" | "suspended" | "deleting";
   external_ref: string | null;
   policy: unknown;
-  subdomain_enabled: boolean;
   created_at: string;
 }
 
@@ -106,9 +105,6 @@ const LINK_NOTE =
   "This link is shown once. Send it to the admin yourself — mcp-forge does not email it.";
 const KEY_NOTE =
   "This key is shown once; mcp-forge keeps only a hash. Put it in the client's config as Authorization: Bearer …";
-
-const SUBDOMAIN_HINT = (slug: string) =>
-  `Off: the tenant is reached only at /t/${slug || "{slug}"}/ (or its custom domain).`;
 
 interface ProjectRow {
   id: string;
@@ -597,7 +593,6 @@ export function Tenants({ client }: { client: ConsoleClient }) {
     slug: "",
     adminLogin: "",
     externalRef: "",
-    subdomainEnabled: true,
   };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<TenantForm>(blank);
@@ -802,20 +797,6 @@ export function Tenants({ client }: { client: ConsoleClient }) {
                 </p>
               )}
             </div>
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <Label htmlFor="t-subdomain">Subdomain</Label>
-                <p className="text-xs text-muted-foreground">
-                  {SUBDOMAIN_HINT(f.slug)}
-                </p>
-              </div>
-              <Switch
-                id="t-subdomain"
-                checked={f.subdomainEnabled}
-                onCheckedChange={(v) => set({ subdomainEnabled: v })}
-              />
-            </div>
-            {msg("subdomain_enabled")}
             <DialogFooter>
               <Button type="submit" disabled={busy}>
                 Create
@@ -936,55 +917,6 @@ function AccessCard({
         <Button onClick={save} disabled={busy}>
           Save access
         </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SubdomainCard({
-  client,
-  tenant,
-  onSaved,
-}: {
-  client: ConsoleClient;
-  tenant: Tenant;
-  onSaved: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  async function toggle(v: boolean) {
-    setBusy(true);
-    try {
-      await client.send(
-        "PATCH",
-        `/tenants/${encodeURIComponent(tenant.slug)}`,
-        { subdomain_enabled: v },
-      );
-      toast.success(v ? "Subdomain on" : "Subdomain off");
-      onSaved();
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Address</CardTitle>
-      </CardHeader>
-      <CardContent className="flex items-start justify-between gap-4">
-        <div className="space-y-0.5">
-          <Label htmlFor="t-sub-setting">Subdomain</Label>
-          <p className="text-xs text-muted-foreground">
-            {SUBDOMAIN_HINT(tenant.slug)}
-          </p>
-        </div>
-        <Switch
-          id="t-sub-setting"
-          checked={tenant.subdomain_enabled}
-          disabled={busy}
-          onCheckedChange={toggle}
-        />
       </CardContent>
     </Card>
   );
@@ -1728,7 +1660,6 @@ export function TenantPage({
             tenant={tenant}
             onSaved={t.reload}
           />
-          <SubdomainCard client={client} tenant={tenant} onSaved={t.reload} />
           <TenantIdCard
             key={`ref-${tenant.external_ref ?? ""}`}
             client={client}

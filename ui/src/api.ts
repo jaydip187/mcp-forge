@@ -261,7 +261,7 @@ export interface SharePreview {
 
 export const operator = {
   whoami: () => operatorGet<Whoami>("/whoami"),
-  /** Every project's MCP URL for a tenant (custom domain, else subdomain, else `/t/{slug}`). */
+  /** Every project's MCP URL for a tenant (custom domain, else `/t/{slug}`). */
   /** The first page of tenants (My projects' own tenant is left out). */
   tenants: () => operatorGet<{ items: { slug: string; name: string }[] }>("/tenants?limit=100"),
   mcpEndpoints: (tenant: string) => operatorGet<McpEndpoint[]>(`/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`),

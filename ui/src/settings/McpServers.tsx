@@ -10,7 +10,6 @@ import type { ConsoleClient } from "@/console/client";
 import { useOp } from "@/console/useOp";
 import { consoleHref } from "@/lib/nav";
 import { buildSnippets } from "@/lib/snippets";
-import { tenantEndpointUrl } from "@/pages/ConnectTab";
 import { Prose } from "./ApiReference";
 import { LANGS, snippet, type ApiContext, type Lang } from "./examples";
 import { RECIPES, SETUP_CONTEXT, VERIFY_WEBHOOK } from "./recipes";
@@ -89,9 +88,7 @@ function Connect({ client, tenant, project, home }: { client: ConsoleClient; ten
   const { data, error, reload } = useOp<{ project: string; url: string }[]>(client, `/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`);
   if (error) return <ErrorBanner error={error} onRetry={reload} />;
   if (!data) return <Skeleton className="h-24 w-full" aria-label="Loading" />;
-  const found = data.find((e) => e.project === project.slug)?.url;
-  const url = found && tenantEndpointUrl(found, tenant, project.slug, window.location);
-  if (found && !url) return <ErrorBanner error="This project's MCP address isn't valid. Check the install's base domain." />;
+  const url = data.find((e) => e.project === project.slug)?.url;
   if (!url) return <p className="text-sm text-muted-foreground">This project has no MCP address yet.</p>;
   // Hosted servers are reached over HTTP; a client can't start one itself.
   const configs = buildSnippets(project.slug, url, { version: "", auth_required: true }, true).filter((s) => s.id.endsWith("-http"));

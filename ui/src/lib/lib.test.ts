@@ -8,7 +8,6 @@ import { parseTyped, placeholders, slugify, splitTemplate, syncPathParams } from
 import { buildToolInput, newForm, paramIndex, type RowText } from "./toolForm";
 import type { ParamDef } from "../types";
 import { owns } from "../components/StepDialog";
-import { tenantEndpointUrl } from "../pages/ConnectTab";
 import { problemField } from "./fields";
 
 const param = (p: Partial<ParamDef>): ParamDef => ({
@@ -116,25 +115,6 @@ describe("router", () => {
     expect(parseRoute("#/t/acme")).toEqual({ name: "home", tenant: "acme" });
     expect(parseRoute("#/t/acme/nope")).toEqual({ name: "notFound", tenant: "acme" });
   });
-});
-
-describe("tenant MCP address", () => {
-  const dashboard = new URL("http://127.0.0.1:7410/");
-  it("uses the path endpoint with the current port for an invalid IPv4 subdomain", () => {
-    expect(tenantEndpointUrl("http://northwind.127.0.0.1/mcp/inventory", "northwind", "inventory", dashboard))
-      .toBe("http://127.0.0.1:7410/t/northwind/mcp/inventory");
-  });
-
-  it("never rewrites another tenant or another dashboard's invalid address", () => {
-    expect(tenantEndpointUrl("http://other.127.0.0.1/mcp/inventory", "northwind", "inventory", dashboard)).toBeNull();
-    expect(tenantEndpointUrl("http://northwind.127.0.0.2/mcp/inventory", "northwind", "inventory", dashboard)).toBeNull();
-  });
-
-  it.each(["https://custom.example/mcp/inventory", "https://northwind.example.com/mcp/inventory", "http://127.0.0.1/mcp/inventory"])(
-    "preserves the canonical endpoint %s", (url) => {
-      expect(tenantEndpointUrl(url, "northwind", "inventory", dashboard)).toBe(url);
-    },
-  );
 });
 
 describe("snippets", () => {
