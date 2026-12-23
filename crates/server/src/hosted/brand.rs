@@ -1,6 +1,7 @@
 //! The operator's own brand: what each server remembers of it, and the
 //! public image addresses. Its API is in [`super::brand_api`].
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
-use forge_core::{palette, BrandImage, BrandTheme, Branding, InstallBranding, Tenant};
+use forge_core::{palette, BrandImage, BrandTheme, Branding, InstallBranding, Tenant, TenantId};
 use forge_store::{key_hash, BrandImageInfo, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -322,6 +323,8 @@ struct Memory {
 pub struct Brands {
     ttl: Duration,
     memory: Mutex<Memory>,
+    /// Tenants' own names, for AI apps; `None` for one that inherits.
+    names: Mutex<HashMap<TenantId, (Option<Arc<str>>, Instant)>>,
 }
 
 impl Default for Brands {
@@ -335,6 +338,7 @@ impl Brands {
         Self {
             ttl,
             memory: Mutex::default(),
+            names: Mutex::default(),
         }
     }
 
@@ -374,6 +378,23 @@ impl Brands {
                 )
             }
         }
+    }
+
+    /// What is remembered of a tenant's own name, if anything.
+    pub(super) fn own_name(&self, tenant: TenantId) -> Option<Option<Arc<str>>> {
+        let names = self.names.lock().expect("tenant names");
+        let (name, at) = names.get(&tenant)?;
+        (at.elapsed() < self.ttl).then(|| name.clone())
+    }
+
+    pub(super) fn remember_name(&self, tenant: TenantId, own: Option<Arc<str>>) {
+        let mut names = self.names.lock().expect("tenant names");
+        names.insert(tenant, (own, Instant::now()));
+    }
+
+    /// The tenant's branding was just changed here.
+    pub(super) fn forget_name(&self, tenant: TenantId) {
+        self.names.lock().expect("tenant names").remove(&tenant);
     }
 
     /// Reads the brand again next time: it was just changed here.

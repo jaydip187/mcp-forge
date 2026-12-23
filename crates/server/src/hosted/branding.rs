@@ -2,6 +2,8 @@
 //! the portal and the sign-in and consent pages. The operator alone may
 //! hide "Powered by mcp-forge".
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
@@ -14,7 +16,7 @@ use forge_store::TenantStore;
 use serde_json::{json, Value};
 
 use super::operator_api::{tenant, OpResult, Operator};
-use super::pages::Look;
+use super::pages::{Look, Mark};
 use super::portal_api::{Portal, PortalError, PortalResult};
 use super::signin::Site;
 use super::HostedState;
@@ -47,6 +49,27 @@ pub(crate) async fn look_at(s: &HostedState, tenant: &Tenant, prefix: &str) -> L
             Look::bare(&tenant.name)
         }
     }
+}
+
+/// What AI apps call `tenant`'s servers: its own name when it has its own
+/// look, else the operator's. `None` until the operator has one.
+pub(super) async fn server_name(s: &HostedState, tenant: &Tenant) -> Option<Arc<str>> {
+    let brand = s.brand.get(s).await;
+    if brand.unknown {
+        return Some(tenant.name.as_str().into());
+    }
+    let product = brand.settings.product_name.as_deref()?;
+    if let Some(own) = s.brand.own_name(tenant.id) {
+        return Some(own.unwrap_or_else(|| product.into()));
+    }
+    let look = look_at(s, tenant, "").await;
+    // A bare look means its branding couldn't be read: ask again next time.
+    if look.mark == Mark::Nothing {
+        return Some(look.name.into());
+    }
+    let own: Option<Arc<str>> = look.own.then(|| look.name.into());
+    s.brand.remember_name(tenant.id, own.clone());
+    Some(own.unwrap_or_else(|| product.into()))
 }
 
 /// Whether the tenant set anything here, if only to hide the last line.
@@ -195,7 +218,9 @@ async fn op_put(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
-    Ok(Json(put_core(&s.store.tenant(t.id), b).await?))
+    let v = put_core(&s.store.tenant(t.id), b).await?;
+    s.brand.forget_name(t.id);
+    Ok(Json(v))
 }
 
 async fn op_put_logo(
@@ -207,6 +232,7 @@ async fn op_put_logo(
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
     put_logo_core(&s.store.tenant(t.id), &bytes).await?;
+    s.brand.forget_name(t.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -218,6 +244,7 @@ async fn op_delete_logo(
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
     s.store.tenant(t.id).delete_logo().await?;
+    s.brand.forget_name(t.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -259,7 +286,9 @@ async fn p_put(
     })?;
     let ts = p.store(&s);
     b.hide_powered_by = ts.branding().await?.0.hide_powered_by;
-    Ok(Json(put_core(&ts, b).await?))
+    let v = put_core(&ts, b).await?;
+    s.brand.forget_name(p.site.tenant.id);
+    Ok(Json(v))
 }
 
 async fn p_put_logo(
@@ -270,6 +299,7 @@ async fn p_put_logo(
     p.admin()?;
     p.write()?;
     put_logo_core(&p.store(&s), &bytes).await?;
+    s.brand.forget_name(p.site.tenant.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -277,5 +307,6 @@ async fn p_delete_logo(State(s): State<HostedState>, p: Portal) -> PortalResult<
     p.admin()?;
     p.write()?;
     p.store(&s).delete_logo().await?;
+    s.brand.forget_name(p.site.tenant.id);
     Ok(StatusCode::NO_CONTENT)
 }

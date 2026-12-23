@@ -498,7 +498,7 @@ impl ForgeMcp {
         // Older protocols only: 2026-07-28 forbids server-to-client requests,
         // so those clients get an error here and rely on the web UI.
         let mut handle = if can_elicit {
-            ask_client(peer, &tool.name, &arguments).await
+            ask_client(peer, caller.server_name(settings), &tool.name, &arguments).await
         } else {
             None
         };
@@ -598,7 +598,13 @@ impl ForgeMcp {
             return Err((approval_record(&tool.name, &decision, started), text));
         }
         let mut handle = if can_elicit {
-            let h = ask_client(peer, &tool.name, &call.arguments).await;
+            let h = ask_client(
+                peer,
+                caller.server_name(settings),
+                &tool.name,
+                &call.arguments,
+            )
+            .await;
             if h.is_none() {
                 shared.prompt_failed(store, &call, caller).await;
             }
@@ -910,6 +916,28 @@ pub struct Caller {
     pub depth: usize,
     /// The request the call came in with (hosted mode).
     pub connection: Option<approvals::Connection>,
+    /// What the server is called there, when it isn't mcp-forge.
+    pub server_name: Option<ServerName>,
+}
+
+/// The name MCP clients show for servers without one of their own. The
+/// server attaches it to an `/mcp` request, like [`KeyScope`]; without it
+/// that is "mcp-forge".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerName(pub Arc<str>);
+
+/// The software's own name.
+const DEFAULT_NAME: &str = "mcp-forge";
+
+/// The project's name for its server, else the install's, else ours.
+fn server_name<'a>(settings: &'a ProjectSettings, install: Option<&'a ServerName>) -> &'a str {
+    let install = install.map_or(DEFAULT_NAME, |n| &n.0);
+    settings.branding().0.unwrap_or(install)
+}
+
+/// What the server attached to the HTTP request behind an MCP request.
+fn attached<T: Clone + Send + Sync + 'static>(ext: &rmcp::model::Extensions) -> Option<T> {
+    ext.get::<http::request::Parts>()?.extensions.get().cloned()
 }
 
 /// What an access key lets a connection see and call. The server attaches
@@ -1008,10 +1036,7 @@ impl KeyScope {
 
     /// The scope of the HTTP request behind an MCP request, if any.
     fn of(ext: &rmcp::model::Extensions) -> Option<Self> {
-        ext.get::<http::request::Parts>()?
-            .extensions
-            .get::<KeyScope>()
-            .cloned()
+        attached(ext)
     }
 }
 
@@ -1025,7 +1050,12 @@ impl Caller {
             parent: None,
             depth: 0,
             connection: None,
+            server_name: None,
         }
+    }
+
+    fn server_name<'a>(&'a self, settings: &'a ProjectSettings) -> &'a str {
+        server_name(settings, self.server_name.as_ref())
     }
 
     /// Whether the caller's credential would still be accepted.
@@ -1061,6 +1091,7 @@ impl Caller {
             parent: None,
             depth: 0,
             connection: None,
+            server_name: None,
         }
     }
 }
@@ -1068,13 +1099,14 @@ impl Caller {
 /// Asks the client to approve a call; `None` if it couldn't be asked.
 async fn ask_client(
     peer: &Peer<RoleServer>,
+    server: &str,
     tool: &str,
     arguments: &Value,
 ) -> Option<rmcp::service::RequestHandle<RoleServer>> {
     let params = ElicitRequestParams::FormElicitationParams {
         meta: None,
         message: format!(
-            "mcp-forge: allow the tool `{tool}` to run with these arguments?\n{}\n\n\
+            "{server}: allow the tool `{tool}` to run with these arguments?\n{}\n\n\
              Accept to run it, decline to refuse.",
             serde_json::to_string_pretty(arguments).expect("JSON serializes")
         ),
@@ -2108,13 +2140,12 @@ fn method_str(m: HttpMethod) -> &'static str {
 
 /// What `initialize` and `discover` report for a project: the defaults, with
 /// the project's server name and agent instructions when set.
-fn info_for(settings: &ProjectSettings) -> ServerConfig {
-    let (name, instructions) = settings.branding();
-    let mut info = default_info();
-    if let Some(n) = name {
-        info = info.with_server_info(Implementation::new(n, env!("CARGO_PKG_VERSION")));
-    }
-    if let Some(i) = instructions {
+fn info_for(settings: &ProjectSettings, install: Option<&ServerName>) -> ServerConfig {
+    let mut info = default_info().with_server_info(Implementation::new(
+        server_name(settings, install),
+        env!("CARGO_PKG_VERSION"),
+    ));
+    if let Some(i) = settings.branding().1 {
         info = info.with_instructions(i);
     }
     info
@@ -2131,17 +2162,15 @@ fn default_info() -> ServerConfig {
             .enable_prompts_list_changed()
             .build(),
     )
-    .with_server_info(Implementation::new("mcp-forge", env!("CARGO_PKG_VERSION")))
+    .with_server_info(Implementation::new(DEFAULT_NAME, env!("CARGO_PKG_VERSION")))
 }
 
 impl ForgeMcp {
     /// The project's branding; the defaults if its settings can't be read,
     /// so a settings problem never blocks connecting.
-    async fn branded_info(&self) -> ServerConfig {
-        match self.settings().await {
-            Ok(s) => info_for(&s),
-            Err(_) => default_info(),
-        }
+    async fn branded_info(&self, context: &RequestContext<RoleServer>) -> ServerConfig {
+        let settings = self.settings().await.unwrap_or_default();
+        info_for(&settings, attached(&context.extensions).as_ref())
     }
 }
 
@@ -2160,10 +2189,8 @@ impl ForgeMcp {
             .map(|c| format!("{} {}", c.name, c.version));
         let mut caller = Caller::mcp(client);
         caller.key = KeyScope::of(&context.extensions);
-        caller.connection = context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|p| p.extensions.get().cloned());
+        caller.connection = attached(&context.extensions);
+        caller.server_name = attached(&context.extensions);
         let (peer, ct) = (&context.peer, &context.ct);
         let args = request.arguments.unwrap_or_default();
         let settings = self.settings().await?;
@@ -2216,7 +2243,7 @@ impl ServerHandler for ForgeMcp {
     ) -> Result<InitializeResult, ErrorData> {
         context.peer.set_peer_info(request.clone());
         let mut result = self.negotiate_initialize(&request)?;
-        let branded = self.branded_info().await;
+        let branded = self.branded_info(&context).await;
         result.server_info = branded.server_info;
         result.instructions = branded.instructions;
         Ok(result)
@@ -2224,11 +2251,11 @@ impl ServerHandler for ForgeMcp {
 
     async fn discover(
         &self,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<DiscoverResult, ErrorData> {
         Ok(DiscoverResult::from_server_info(
             self.supported_protocol_versions().into_owned(),
-            self.branded_info().await,
+            self.branded_info(&context).await,
         ))
     }
 

@@ -1054,6 +1054,7 @@ async fn my_projects_event_opens_the_dashboard() {
         parent: None,
         depth: 0,
         connection: None,
+        server_name: None,
     };
     // Made at startup, before the My projects tenant is known.
     let shared = PgApprovals::new(f.h.state.store.clone(), f.h.state.cfg.clone());

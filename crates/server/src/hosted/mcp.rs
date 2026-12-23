@@ -13,7 +13,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use forge_core::{Identity, Member, Tenant, TenantId, TenantStatus, TokenKind};
 use forge_mcp::approvals::Connection;
-use forge_mcp::{ForgeMcp, KeyScope, Person, PersonKind};
+use forge_mcp::{ForgeMcp, KeyScope, Person, PersonKind, ServerName};
 use forge_store::{KeyOwner, StoreError};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
@@ -342,6 +342,9 @@ async fn serve_traced(
         }),
     });
     req.extensions_mut().insert(scope.1);
+    if let Some(name) = super::branding::server_name(&state, &tenant).await {
+        req.extensions_mut().insert(ServerName(name));
+    }
     let service = state.mcp.get_or_create(&state, tenant.id, project.id);
     service.handle(req).await.map(|body| {
         axum::body::Body::new(Watched {

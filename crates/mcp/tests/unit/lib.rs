@@ -121,3 +121,14 @@ async fn assertions_carry_login_for_key_users_only() {
     assert_eq!(got[1].login, None);
     assert_eq!(got[1].email.as_deref(), Some("ann@acme.test"));
 }
+
+#[test]
+fn a_projects_own_name_wins_over_the_servers() {
+    let mut s = ProjectSettings::default();
+    let brand = ServerName("Harborline".into());
+    let name = |s: &ProjectSettings, n| info_for(s, n).server_info.name;
+    assert_eq!(name(&s, None), "mcp-forge");
+    assert_eq!(name(&s, Some(&brand)), "Harborline");
+    s.server_name = Some("Orders API".into());
+    assert_eq!(name(&s, Some(&brand)), "Orders API");
+}
