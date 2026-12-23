@@ -1,16 +1,18 @@
-//! Key-holding users of a tenant (accounts without admin rights), the
+//! Users of a tenant (accounts without admin rights, who hold keys), the
 //! shared login namespace, and the tenant admin's choice of sign-in methods.
 
 use chrono::{DateTime, Utc};
-use forge_core::{InboundChoice, ValidationErrors};
+use forge_core::{InboundChoice, TenantId, ValidationErrors};
 use uuid::Uuid;
 
-use crate::{from_json, now, on_unique, parse_id, to_json, StoreError, TenantStore};
+use crate::people::{delete_member, set_member_projects};
+use crate::{from_json, now, on_unique, parse_id, to_json, SignIn, StoreError, TenantStore};
 
 const MAX_LOGIN: usize = 254;
 const MAX_DISPLAY_NAME: usize = 200;
 
-/// A user who holds access keys but does not manage the tenant.
+/// A user who holds access keys but does not manage the tenant. They may
+/// also have a sign-in of their own (see `user_sign_in`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantUser {
     pub id: Uuid,
@@ -20,6 +22,9 @@ pub struct TenantUser {
     pub projects: Option<Vec<Uuid>>,
     pub created_at: DateTime<Utc>,
     pub created_by: Option<String>,
+    pub sign_in: SignIn,
+    /// The member they sign in as, when they have a sign-in.
+    pub member_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +49,8 @@ struct UserRow {
     projects: Option<String>,
     created_at: DateTime<Utc>,
     created_by: Option<String>,
+    member_id: Option<String>,
+    has_password: Option<bool>,
 }
 
 impl TryFrom<UserRow> for TenantUser {
@@ -60,11 +67,55 @@ impl TryFrom<UserRow> for TenantUser {
                 .transpose()?,
             created_at: r.created_at,
             created_by: r.created_by,
+            sign_in: match (&r.member_id, r.has_password) {
+                (None, _) => SignIn::None,
+                (Some(_), Some(true)) => SignIn::Active,
+                (Some(_), _) => SignIn::Invited,
+            },
+            member_id: r.member_id.as_deref().map(parse_id).transpose()?,
         })
     }
 }
 
-const USER_COLUMNS: &str = "id, login, display_name, projects, created_at, created_by";
+const USER_COLUMNS: &str = "id, login, display_name, projects, created_at, created_by, member_id, \
+     (SELECT a.password_hash IS NOT NULL FROM local_accounts a \
+      WHERE a.member_id = tenant_users.member_id) AS has_password";
+
+/// The user matching `cond` on `arg`, with their row locked.
+pub(crate) async fn user_where(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    cond: &str,
+    arg: Uuid,
+) -> Result<Option<TenantUser>, StoreError> {
+    sqlx::query_as::<_, UserRow>(&format!(
+        "SELECT {USER_COLUMNS} FROM tenant_users WHERE {cond} FOR UPDATE"
+    ))
+    .bind(arg.to_string())
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(TenantUser::try_from)
+    .transpose()
+}
+
+/// Serialises writers of `login` in `tenant` for the rest of `tx`, then
+/// refuses it if someone other than the excepted member or user has it.
+pub(crate) async fn claim_login_in(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    tenant: TenantId,
+    login: &str,
+    except_member: Option<Uuid>,
+    except_user: Option<Uuid>,
+) -> Result<(), StoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1 || ':' || lower($2)))")
+        .bind(tenant.0.to_string())
+        .bind(login)
+        .execute(&mut **tx)
+        .await?;
+    if login_taken_in(tx, login, except_member, except_user).await? {
+        return Err(StoreError::Conflict(login_conflict()));
+    }
+    Ok(())
+}
 
 pub(crate) fn login_conflict() -> String {
     "that login is already in use in this tenant".into()
@@ -98,7 +149,7 @@ impl TenantStore {
     /// user's or local account's login in this tenant, ignoring case.
     pub async fn login_taken(&self, login: &str) -> Result<bool, StoreError> {
         let mut tx = self.pg_tx().await?;
-        let taken = login_taken_in(&mut tx, login.trim(), None).await?;
+        let taken = login_taken_in(&mut tx, login.trim(), None, None).await?;
         tx.commit().await?;
         Ok(taken)
     }
@@ -121,15 +172,7 @@ impl TenantStore {
         login: &str,
         except: Option<Uuid>,
     ) -> Result<(), StoreError> {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1 || ':' || lower($2)))")
-            .bind(self.tenant.0.to_string())
-            .bind(login)
-            .execute(&mut **tx)
-            .await?;
-        if login_taken_in(tx, login, except).await? {
-            return Err(StoreError::Conflict(login_conflict()));
-        }
-        Ok(())
+        claim_login_in(tx, self.tenant, login, except, None).await
     }
 
     pub async fn add_user(&self, u: &NewTenantUser, by: &str) -> Result<TenantUser, StoreError> {
@@ -195,14 +238,9 @@ impl TenantStore {
             .map(validate_display_name)
             .transpose()?;
         let mut tx = self.pg_tx().await?;
-        let row = sqlx::query_as::<_, UserRow>(&format!(
-            "SELECT {USER_COLUMNS} FROM tenant_users WHERE id = $1 FOR UPDATE"
-        ))
-        .bind(id.to_string())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(StoreError::NotFound("user"))?;
-        let mut u = TenantUser::try_from(row)?;
+        let mut u = user_where(&mut tx, "id = $1", id)
+            .await?
+            .ok_or(StoreError::NotFound("user"))?;
         if let Some(n) = display_name {
             u.display_name = if n.is_empty() { u.login.clone() } else { n };
         }
@@ -215,22 +253,29 @@ impl TenantStore {
             .bind(id.to_string())
             .execute(&mut *tx)
             .await?;
+        // Their sign-in reaches the same projects.
+        if let Some(m) = u.member_id {
+            set_member_projects(&mut tx, m, &u.projects).await?;
+        }
         tx.commit().await?;
         Ok(u)
     }
 
-    /// Removes a user; their access keys go with them.
+    /// Removes a user; their access keys and sign-in go with them.
     pub async fn remove_user(&self, id: Uuid) -> Result<TenantUser, StoreError> {
         let mut tx = self.pg_tx().await?;
-        let row = sqlx::query_as::<_, UserRow>(&format!(
-            "DELETE FROM tenant_users WHERE id = $1 RETURNING {USER_COLUMNS}"
-        ))
-        .bind(id.to_string())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(StoreError::NotFound("user"))?;
+        let u = user_where(&mut tx, "id = $1", id)
+            .await?
+            .ok_or(StoreError::NotFound("user"))?;
+        if let Some(m) = u.member_id {
+            delete_member(&mut tx, m).await?;
+        }
+        sqlx::query("DELETE FROM tenant_users WHERE id = $1")
+            .bind(id.to_string())
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        row.try_into()
+        Ok(u)
     }
 
     /// The tenant's `external_ref`; see `TenantStore::external_ref`.
@@ -277,13 +322,16 @@ async fn login_taken_in(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     login: &str,
     except_member: Option<Uuid>,
+    except_user: Option<Uuid>,
 ) -> Result<bool, StoreError> {
     Ok(sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM tenant_members WHERE lower(coalesce(email, subject)) = lower($1) AND id <> $2) \
-         OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1))          OR EXISTS (SELECT 1 FROM local_accounts WHERE lower(login) = lower($1))",
+         OR EXISTS (SELECT 1 FROM tenant_users WHERE lower(login) = lower($1) AND id <> $3) \
+         OR EXISTS (SELECT 1 FROM local_accounts WHERE lower(login) = lower($1))",
     )
     .bind(login)
     .bind(except_member.map_or_else(String::new, |m| m.to_string()))
+    .bind(except_user.map_or_else(String::new, |u| u.to_string()))
     .fetch_one(&mut **tx)
     .await?)
 }

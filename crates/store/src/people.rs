@@ -154,6 +154,53 @@ pub(crate) async fn insert_local_member(
     row.try_into()
 }
 
+/// Deletes a member in the transaction's tenant, with their sessions,
+/// grants and upstream connections.
+pub(crate) async fn delete_member(
+    tx: &mut Transaction<'static, Postgres>,
+    id: Uuid,
+) -> Result<Member, StoreError> {
+    let m: Member = sqlx::query_as::<_, MemberRow>(&format!(
+        "DELETE FROM tenant_members WHERE id = $1 RETURNING {MEMBER_COLUMNS}"
+    ))
+    .bind(id.to_string())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(StoreError::NotFound("member"))?
+    .try_into()?;
+    if let Some(identity) = m.identity_id {
+        for q in [
+            "DELETE FROM portal_sessions WHERE identity_id = $1",
+            "DELETE FROM oauth_grants WHERE subject = $1",
+            // Their upstream connections go with them.
+            "DELETE FROM oauth_tokens WHERE subject = $1",
+        ] {
+            sqlx::query(q)
+                .bind(identity.to_string())
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(m)
+}
+
+/// Sets a member's projects, dropping grants on projects they lose.
+pub(crate) async fn set_member_projects(
+    tx: &mut Transaction<'static, Postgres>,
+    id: Uuid,
+    projects: &Option<Vec<Uuid>>,
+) -> Result<(), StoreError> {
+    let m: Member = sqlx::query_as::<_, MemberRow>(&format!(
+        "UPDATE tenant_members SET projects = $1 WHERE id = $2 RETURNING {MEMBER_COLUMNS}"
+    ))
+    .bind(projects.as_ref().map(to_json))
+    .bind(id.to_string())
+    .fetch_one(&mut **tx)
+    .await?
+    .try_into()?;
+    revoke_out_of_reach(tx, &m).await
+}
+
 /// Deletes `identity`'s grants in this tenant that `member` may no longer use.
 async fn revoke_out_of_reach(
     tx: &mut Transaction<'static, Postgres>,
@@ -234,7 +281,9 @@ impl TenantStore {
     pub async fn list_members(&self) -> Result<Vec<Member>, StoreError> {
         let mut tx = self.pg_tx().await?;
         let rows = sqlx::query_as::<_, MemberRow>(&format!(
-            "SELECT {MEMBER_COLUMNS} FROM tenant_members ORDER BY created_at, id"
+            "SELECT {MEMBER_COLUMNS} FROM tenant_members m \
+             WHERE NOT EXISTS (SELECT 1 FROM tenant_users u WHERE u.member_id = m.id) \
+             ORDER BY created_at, id"
         ))
         .fetch_all(&mut *tx)
         .await?;
@@ -286,27 +335,7 @@ impl TenantStore {
     /// Removes a member, ending their sessions and grants in this tenant.
     pub async fn remove_member(&self, id: Uuid) -> Result<Member, StoreError> {
         let mut tx = self.pg_tx().await?;
-        let m: Member = sqlx::query_as::<_, MemberRow>(&format!(
-            "DELETE FROM tenant_members WHERE id = $1 RETURNING {MEMBER_COLUMNS}"
-        ))
-        .bind(id.to_string())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(StoreError::NotFound("member"))?
-        .try_into()?;
-        if let Some(identity) = m.identity_id {
-            for q in [
-                "DELETE FROM portal_sessions WHERE identity_id = $1",
-                "DELETE FROM oauth_grants WHERE subject = $1",
-                // Their upstream connections go with them.
-                "DELETE FROM oauth_tokens WHERE subject = $1",
-            ] {
-                sqlx::query(q)
-                    .bind(identity.to_string())
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
+        let m = delete_member(&mut tx, id).await?;
         tx.commit().await?;
         Ok(m)
     }
