@@ -322,6 +322,18 @@ pub fn catch_up(state: &HostedState) {
     });
 }
 
+/// Finishes updates that were cut short, on any node. Ones that failed wait
+/// for a retry or the next version.
+pub async fn resume(state: &HostedState) -> Result<(), StoreError> {
+    for t in state.store.operator().list_templates().await? {
+        // This node is on it already.
+        if !state.rollouts.is_running(t.id) {
+            pass(state, t.id, true).await?;
+        }
+    }
+    Ok(())
+}
+
 /// A linked project left on its old version goes in the admin audit log.
 async fn audit_failure(
     state: &HostedState,
@@ -352,6 +364,12 @@ async fn audit_failure(
 /// published version is updated, in batches. A failing instance is
 /// recorded (by `apply_update`) and skipped.
 pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreError> {
+    pass(state, template_id, false).await
+}
+
+/// See [`run`]; with `skip_failed`, instances that already failed to reach
+/// the latest version are left for a retry.
+async fn pass(state: &HostedState, template_id: Uuid, skip_failed: bool) -> Result<(), StoreError> {
     let op = state.store.operator();
     let Some(latest) = op.latest_published(template_id).await? else {
         return Ok(());
@@ -369,6 +387,10 @@ pub async fn run(state: &HostedState, template_id: Uuid) -> Result<(), StoreErro
             (promoted || forge_hosted::rollout::in_stage(template_id, tenant.0, &slug, &stage))
                 .then_some((tenant, inst))
         }));
+    }
+    if skip_failed && !behind.is_empty() {
+        let failed = op.instances_failed_at(template_id, latest.version).await?;
+        behind.retain(|(_, inst)| !failed.contains(&inst.id));
     }
     if behind.is_empty() {
         return Ok(());

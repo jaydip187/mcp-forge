@@ -458,6 +458,25 @@ impl OperatorStore {
         .collect()
     }
 
+    /// Instances whose last update was a failed move to `version`.
+    pub async fn instances_failed_at(
+        &self,
+        template_id: Uuid,
+        version: i32,
+    ) -> Result<std::collections::HashSet<Uuid>, StoreError> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT i.id FROM template_instances i \
+             JOIN LATERAL (SELECT ok, to_version FROM instance_updates \
+               WHERE instance_id = i.id ORDER BY at DESC, id LIMIT 1) u ON true \
+             WHERE i.template_id = $1 AND NOT u.ok AND u.to_version = $2",
+        )
+        .bind(template_id.to_string())
+        .bind(version)
+        .fetch_all(self.pool())
+        .await?;
+        ids.iter().map(|id| parse_id(id)).collect()
+    }
+
     /// Marks `version` of a staged template as promoted to everyone.
     pub async fn promote_template(
         &self,

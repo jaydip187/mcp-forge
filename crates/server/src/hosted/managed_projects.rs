@@ -558,9 +558,15 @@ async fn retry(
 ) -> OpResult<Json<Value>> {
     need_override(&op)?;
     let t = active_tenant(&s, &t).await?;
-    link(&s, t.id, project).await?;
-    let tried =
-        rollout::apply_update(&s, &t, project, None, None, &op.creator(), false, true).await;
+    let before = link(&s, t.id, project).await?;
+    let tried = if before.version == before.latest && !before.held.is_empty() {
+        // Up to date, but a recheck after a secret was set may be missing.
+        resync(&s, &t, &s.store.tenant(t.id), project).await
+    } else {
+        rollout::apply_update(&s, &t, project, None, None, &op.creator(), false, true)
+            .await
+            .map(|_| ())
+    };
     match tried {
         Ok(_)
         | Err(

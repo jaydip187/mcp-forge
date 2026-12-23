@@ -378,13 +378,27 @@ impl OperatorStore {
     pub async fn purge_deleted(&self, grace: Duration) -> Result<u64, StoreError> {
         let cutoff =
             now() - chrono::Duration::from_std(grace).unwrap_or(chrono::Duration::days(36_500));
-        Ok(
-            sqlx::query("DELETE FROM tenants WHERE status = 'deleting' AND updated_at <= $1")
-                .bind(cutoff)
-                .execute(self.pool())
-                .await?
-                .rows_affected(),
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM tenants WHERE status = 'deleting' AND updated_at <= $1",
         )
+        .bind(cutoff)
+        .fetch_all(self.pool())
+        .await?;
+        // One at a time: a tenant others still depend on doesn't hold up the rest.
+        let mut gone = 0;
+        for id in ids {
+            let done = sqlx::query("DELETE FROM tenants WHERE id = $1 AND status = 'deleting'")
+                .bind(&id)
+                .execute(self.pool())
+                .await;
+            match done {
+                Ok(r) => gone += r.rows_affected(),
+                Err(e) => {
+                    tracing::error!(tenant = %id, error = %e, "could not purge a deleted tenant")
+                }
+            }
+        }
+        Ok(gone)
     }
 
     /// The tenant's wrapped data key and the id of the key that wrapped it.

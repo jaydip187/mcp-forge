@@ -352,6 +352,8 @@ async fn summarize(s: &HostedState, ts: &TenantStore, p: &Project) -> PortalResu
         .collect();
     let template = match ts.instance_for_project(p.id).await? {
         None => None,
+        // Its first sync hasn't finished: no release to read yet.
+        Some(inst) if inst.version == 0 => None,
         Some(inst) => {
             let op = s.store.operator();
             let t = op.get_template(&inst.template_id.to_string()).await?;

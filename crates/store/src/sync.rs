@@ -374,6 +374,17 @@ impl TenantStore {
             }
         }
 
+        // Names can move between tools (a swap), and they are unique at every
+        // step: free the ones about to change.
+        for (st, input) in &resolved {
+            if let Some(cur) = by_key.get(&st.key).filter(|c| c.name != input.name) {
+                sqlx::query("UPDATE tools SET name = $1 WHERE id = $1")
+                    .bind(cur.id.to_string())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+
         let source = |key: &str| Source::Template {
             template_id: s.template_id,
             key: key.to_owned(),

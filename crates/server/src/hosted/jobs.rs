@@ -45,6 +45,8 @@ pub async fn rewrap_keys(state: &HostedState) -> Result<(usize, usize), String> 
 
 /// How long an ended approval request is kept (the call log keeps the record).
 const KEEP_APPROVALS_HOURS: i64 = 24;
+/// How often rollouts another node left unfinished are looked for.
+const RESUME_EVERY: Duration = Duration::from_secs(120);
 /// How often due webhook deliveries are sent.
 const WEBHOOKS_EVERY: Duration = Duration::from_secs(2);
 
@@ -127,7 +129,8 @@ pub fn spawn(state: &HostedState) {
             }
         }
     });
-    // After a restart: finish rollouts that were cut short.
+    // After a restart: finish rollouts that were cut short. Then keep looking
+    // for ones another node (an API node has no jobs) left unfinished.
     let s = state.clone();
     tokio::spawn(async move {
         let st = s.clone();
@@ -137,6 +140,22 @@ pub fn spawn(state: &HostedState) {
         .await
         {
             tracing::error!(error = %e, "could not take the rollout catch-up lock");
+        }
+        loop {
+            tokio::select! {
+                () = s.shutdown.cancelled() => break,
+                () = tokio::time::sleep(RESUME_EVERY) => {}
+            }
+            let st = s.clone();
+            let ran = run_locked(&s.store, "rollout-resume", || async move {
+                if let Err(e) = super::templates::rollout::resume(&st).await {
+                    tracing::error!(error = %e, "could not resume unfinished rollouts");
+                }
+            })
+            .await;
+            if let Err(e) = ran {
+                tracing::error!(error = %e, "could not take the rollout resume lock");
+            }
         }
     });
     let (store, grace, stop) = (
