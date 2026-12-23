@@ -85,7 +85,7 @@
 .story-timeline small { color: #c0bda9; }
 .story-consent { display: flex; flex-direction: row-reverse; align-items: center; }
 .story-consent .story-art { width: 42%; padding: 12px; background: #303129; }
-.story-consent img { border-radius: 5px; }
+.story-consent img { border-radius: 5px; aspect-ratio: 11 / 14; object-fit: cover; object-position: left; }
 .story-issuer .story-art { justify-content: center; }
 .story-stamp { border: 3px double #e0b58f; border-radius: 50%; padding: 14px 22px; text-align: center; transform: rotate(-7deg); color: #e5c3a2; }
 .story-stamp strong { font: italic 25px Georgia,serif; }

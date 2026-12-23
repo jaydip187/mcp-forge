@@ -645,9 +645,11 @@ hosted mode when hosted settings are given (`MCP_FORGE_DATABASE_URL`, or the `ho
 upgrade writes) and self-hosted otherwise; `--mode` forces either. An existing install becomes
 hosted from its own UI: **Upgrade to hosted** (admins) sets up Postgres, the keys and a tenant
 holding every project, then restarts. Existing project keys and tenant admin passwords keep
-working. Only the admin who started the upgrade can sign in to the hosted dashboard at
-`/` with the same credentials. Existing `/console` bookmarks redirect there. Tenant users
-can open `/t/{tenant}/` or their tenant site's root. MCP clients keep using `/mcp/{project}`.
+working. Only the admin who started the upgrade can sign in to the hosted dashboard, at
+`/operator/login`, with the same credentials. Existing `/console` bookmarks redirect there.
+Everyone in a tenant signs in at `/login`: the username says which tenant they belong to, and
+they land in its portal. A tenant with its own domain or branding keeps its own sign-in page,
+and older tenant addresses still work. MCP clients keep using `/mcp/{project}`.
 
 For fresh and existing hosted deployments, run `mcp-forge migrate`, then create a dashboard
 account with `mcp-forge operator add alice --admin` before deploying the password login.
@@ -659,11 +661,11 @@ Tenants get their own projects, sealed secrets, access keys,
 rate limits and egress rules, kept apart by Postgres row-level security; an operator manages
 them through the `/operator/v1` API. The operator can define a project once as a versioned
 template and give each tenant its own copy with its own values and secrets; new versions reach
-every copy without losing the edits it is allowed to keep. People sign in through the
-operator's OIDC provider, a one-time link from the operator's app, or a password (tenant admins,
-invited by one-time link), and connect MCP clients such as Claude to their tenant with OAuth;
-users who never sign in get access keys whose calls act as them, and each tenant chooses which
-sign-in methods it allows. Each tenant gets a web portal for its people and
+every copy without losing the edits it is allowed to keep. People sign in with a username and
+password they set from a one-time link, through the operator's OIDC provider, or with a one-time
+link from the operator's app, and connect MCP clients such as Claude or ChatGPT to their tenant
+with OAuth. Tenant admins decide which users can sign in; any user can also have access keys
+whose calls act as them, and each tenant chooses which connection methods it allows. Each tenant gets a web portal for its people and
 secrets. Operators with `projects:write` can edit tenant projects in the optional dashboard's
 full builder. **My projects** holds the operator's own projects,
 served at `{base}/mcp/{project}`, which can be shared with tenants, copied to one, or published as a template. Several nodes can share one Postgres and one

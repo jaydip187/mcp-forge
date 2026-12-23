@@ -93,6 +93,7 @@
 <!-- body -->
 <section id="hosted-signin">  <p>Everyone in every tenant signs in at one address, <code>https://mcp.example.com/login</code>, with the username and password their administrator helped them set up. mcp-forge finds the tenant from the username and opens its portal. Your own team uses a separate page, <code>/operator/login</code>, and neither page accepts the other's accounts.</p>
   <p>A tenant with a verified custom domain or its own branding keeps its own sign-in page on its site, with its name and colours. Every other tenant's <code>/auth/login</code> goes to <code>/login</code>, so old links and bookmarks keep working.</p>
+  <figure class="shot"><a href="../img/examples/hosted-login.webp"><img src="../img/examples/hosted-login.webp" width="1440" height="920" alt="Shared sign-in page with ravi-acme entered as the username, and help about usernames and signing in beside the form." loading="lazy" decoding="async"></a><figcaption>The page every tenant shares. The end of the username, here <code>acme</code>, says which organization it belongs to.</figcaption></figure>
   <h3 id="organization-accounts">Organization accounts</h3>
   <p>People can also sign in through your OIDC provider (one client, one redirect URI on the base domain) or through a one-time link your own app asks for with <code>POST /tenants/{t}/embed-sessions</code>, so people already signed in to your product don't sign in twice. On <code>/login</code> they choose <strong>Sign in with it instead</strong> and type the organization's short name. Only members can sign in this way; add them by email or by the provider's subject, as <code>admin</code> or <code>member</code>, and optionally limit them to some MCP servers.</p>
   <p>Your own team signs in to the dashboard with separate <a href="../hosted/running-hosted-mode.html#dashboard-accounts">dashboard accounts</a>.</p>
@@ -101,8 +102,8 @@
 
   <figure class="shot">
     <p class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>acme.mcp.example.com / oauth / consent</span></p>
-    <a href="../img/examples/portal-consent.webp"><img src="../img/examples/portal-consent.webp" width="560" height="500" alt="Consent page branded Acme Studio: Claude wants to use the Order desk tools as dana@example.com, with Allow and Deny buttons." loading="lazy" decoding="async"></a>
-    <figcaption>The consent page says which app is asking, where it sends you back, which server and who you are. Access tokens last an hour and refresh for 30 days.</figcaption>
+    <a href="../img/examples/portal-consent.webp"><img src="../img/examples/portal-consent.webp" width="1100" height="720" alt="Consent page in Acme Studio’s colours: Allow Claude to use your tools? It shows the account dana@example.com, the Order desk server and the address it goes back to, with Allow and Deny buttons." loading="lazy" decoding="async"></a>
+    <figcaption>The consent page says which app is asking, which account and server it would use, and where it sends you back. Choose <strong>Switch account</strong> if it isn't the right one. Access tokens last an hour and refresh for 30 days.</figcaption>
   </figure>
 
   <p>The client registers itself (rate limited per address and per tenant), uses PKCE, and asks for a token bound to that one MCP server. A tenant can limit which redirect hosts may register, and removing a member revokes every app they connected.</p>
