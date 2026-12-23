@@ -259,12 +259,25 @@
   "text": "The portal is the web page at the root of each tenant's site. Members see the servers they may use, the apps they've connected and their own calls waiting for approval. Administrators also manage members, secrets (write-only, with 7 days of history to restore from), tools, access keys and the call l"
  },
  {
+  "path": "hosted/your-own-brand.html",
+  "title": "Your own brand",
+  "headings": [
+   "What you can set",
+   "Where people see it",
+   "Tenants with their own branding",
+   "Who can change it",
+   "What keeps the mcp-forge name",
+   "Updating from an earlier version"
+  ],
+  "text": "Put your own name, logo and colours on hosted mode. Set them once on the Branding page of the operator dashboard, and every tenant gets them. A tenant that set its own branding keeps it. Self-hosted mode doesn't have this page. The preview follows as you type. Nothing changes for anyone until you sa"
+ },
+ {
   "path": "hosted/domains-and-branding.html",
   "title": "Domains and branding",
   "headings": [
    "Preview a tenant brand"
   ],
-  "text": "Every tenant is at https://mcp.example.com/t/acme/, under your base domain. It can also be served on its own host name, such as mcp.acme.com. An admin adds it on the portal's Domains page and publishes the two DNS records shown (a CNAME to your base domain and a TXT); Check now looks the TXT record "
+  "text": "Every tenant is at https://mcp.example.com/t/acme/, under your base domain. It can also be served on its own host name, such as mcp.acme.com. An admin adds it on the portal's Domains page and publishes the two DNS records shown (a CNAME to your base domain and a TXT such as _domain-verify.mcp.acme.c"
  },
  {
   "path": "hosted/running-hosted-mode.html",

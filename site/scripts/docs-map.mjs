@@ -41,6 +41,7 @@ const RAW = [
     ["Sign-in", ["hosted-signin"]],
     ["Passing the person upstream", ["hosted-upstream"]],
     ["Portal", ["hosted-portal"]],
+    ["Your own brand", []],
     ["Domains and branding", ["hosted-whitelabel"]],
     ["Running hosted mode", ["hosted-ops"]],
     ["API access", []],

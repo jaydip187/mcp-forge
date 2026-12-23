@@ -858,7 +858,9 @@ Add one through the portal (**Domains**, administrators) or `POST /tenants/{tena
 records to publish:
 
 - `CNAME mcp.acme.com → {base domain}` (or whatever reaches your ingress);
-- `TXT _mcp-forge.mcp.acme.com = "mcp-forge-verify={token}"`.
+- `TXT _domain-verify.mcp.acme.com = "domain-verify={token}"`. A domain added before this record
+  existed keeps its `_mcp-forge.` record with `mcp-forge-verify={token}`; the answer always shows the
+  right one.
 
 `POST …/domains/{domain}/verify` (or **Check now**) looks the TXT record up through
 DNS-over-HTTPS (`MCP_FORGE_DOH_URL`, default Cloudflare's JSON API). Unverified domains are checked
@@ -922,10 +924,37 @@ You can then remove the wildcard DNS record and certificate.
 
 ## Branding
 
+### Your own brand
+
+Set a product name, logo, browser icon, sign-in picture, main colour and light or dark theme on the
+dashboard's **Branding** page. With a product name set, sign-in, the dashboard, tenant portals,
+authorization pages and the server name in MCP clients show your brand instead of mcp-forge. A tenant
+with a product name, logo or colour of its own keeps it.
+
+- `GET/PUT/DELETE /operator/v1/branding` `{ product_name, primary_color, theme }`, where `theme` is
+  `choice`, `light` or `dark`. `PUT` replaces all three; `DELETE` resets everything, images included.
+- `PUT/DELETE /operator/v1/branding/{logo|icon|picture}` with the image as the body: PNG or WebP, at
+  most 256 KiB, 64 KiB and 1 MiB. The images are public at `/brand/{logo|icon|picture}`.
+- All need the `branding:write` permission. `operator add --admin` includes it.
+- Commands, `MCP_FORGE_*` settings, `X-Forge-*` headers, logs, metrics and the program name in
+  database connections keep the mcp-forge name.
+
+When you update to the version that adds this:
+
+1. Update every server together. One still on the old version keeps showing mcp-forge.
+2. Accounts that held every permission get `branding:write`. Other accounts and all existing tokens
+   don't: make a new account or token for them.
+3. The error `type` in API answers is `/errors/{code}`, not `https://mcp-forge.dev/errors/{code}`.
+   `code` and `message` are the same. Change anything that compares the whole address.
+4. New custom domains use the `_domain-verify.` record. Existing ones keep theirs.
+5. Apps that are already connected may show the old name until they reconnect.
+
+### A tenant's own branding
+
 Each tenant has a product name (at most 60 characters), a primary and an accent colour (`#rrggbb`)
 and a logo (PNG or WebP, at most 256 KiB, recognised by its bytes; SVG is refused). The portal
 recolours itself and shows the logo and name. The sign-in and consent pages show them too, along
-with "Powered by mcp-forge". Only the operator can hide that line.
+with "Powered by" and your product name (mcp-forge until you set one). Only the operator can hide that line.
 
 - Operator: `GET/PUT /tenants/{tenant}/branding`
   `{ product_name, primary_color, accent_color, hide_powered_by }`;
@@ -935,8 +964,9 @@ with "Powered by mcp-forge". Only the operator can hide that line.
 - Public, on any tenant host: `GET /api/branding` and `GET /branding/logo`. The logo is served with
   `X-Content-Type-Options: nosniff` and cached for 5 minutes.
 
-`MCP_FORGE_USER_AGENT` sets the User-Agent on every upstream request. The default is
-`mcp-forge/{version}`.
+`MCP_FORGE_USER_AGENT` sets the User-Agent on every upstream request and webhook. The default is
+`mcp-forge/{version}`, and `mcp-forge-webhooks` for webhooks. Set it when you use your own brand: the
+owner of an API can see it in their logs.
 
 ## Tenant self-service
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API access · mcp-forge docs</title>
-<meta name="description" content="Call the mcp-forge operator API from your own programs: which credential to use, API tokens and permissions, errors, paging, webhooks, and checking the signed tokens mcp-forge sends to your API.">
+<meta name="description" content="The operator API lets your own programs do what your team does in the hosted dashboard: create tenants, add projects, issue access keys, and read calls…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/api-access.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -81,6 +81,7 @@
       <li><a href="../hosted/sign-in.html">Sign-in</a></li>
       <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
       <li><a href="../hosted/portal.html">Portal</a></li>
+      <li><a href="../hosted/your-own-brand.html">Your own brand</a></li>
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html" aria-current="page">API access</a></li>
@@ -141,6 +142,7 @@ print(res.json())</code></pre>
     <tbody>
       <tr><th scope="row"><code>tenants:read</code></th><td>List and read tenants, projects, tools, members and domains.</td></tr>
       <tr><th scope="row"><code>tenants:write</code></th><td>Create, change, suspend and delete tenants; import projects; domains and branding.</td></tr>
+      <tr><th scope="row"><code>branding:write</code></th><td>Read and change <a href="../hosted/your-own-brand.html">your own brand</a>: product name, images, colour and theme.</td></tr>
       <tr><th scope="row"><code>secrets:write</code></th><td>Set, restore and delete tenants' secrets. Values can never be read back.</td></tr>
       <tr><th scope="row"><code>keys:write</code></th><td>Create, renew and revoke access keys for MCP servers.</td></tr>
       <tr><th scope="row"><code>calls:read</code></th><td>Read tool calls, including their arguments and errors.</td></tr>
