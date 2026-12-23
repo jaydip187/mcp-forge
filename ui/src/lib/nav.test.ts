@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { answersApprovals, consoleHref, features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute, SETTINGS_TABS } from "./nav";
+import { answersApprovals, canBrand, consoleHref, features, mainNav, noProjectsHint, pageAvailable, parseConsoleHash, parseOperatorRoute, SETTINGS_TABS } from "./nav";
 import { parseRoute } from "./router";
 
 describe("compact workspace", () => {
   it("groups home projects and templates before administration", () => {
     const nav = mainNav({ operator: true, isAdmin: true, home: "home" });
-    expect(nav.map((n) => n.label)).toEqual(["All projects", "Templates", "Approvals", "Tenants", "Audit log", "Settings"]);
-    expect(nav.map((n) => n.group)).toEqual(["Projects", "Projects", "Projects", "Administration", "Administration", "Administration"]);
+    expect(nav.map((n) => n.label)).toEqual(["All projects", "Templates", "Approvals", "Tenants", "Branding", "Audit log", "Settings"]);
+    expect(nav.map((n) => n.group)).toEqual(["Projects", "Projects", "Projects", "Administration", "Administration", "Administration", "Administration"]);
     expect(nav[0]?.href).toBe("#/t/home/");
     expect(parseOperatorRoute("", "home")).toEqual({ area: "tenant", tenant: "home", route: { name: "home", tenant: "home" } });
     expect(parseOperatorRoute("#/?new", "home")).toMatchObject({ area: "tenant", tenant: "home" });
@@ -55,11 +55,28 @@ describe("the dashboard's Approvals page", () => {
   });
 });
 
+describe("the Branding page", () => {
+  it("is in the sidebar only with its permission", () => {
+    const ids = (scopes: string[]) => mainNav({ operator: true, isAdmin: true, scopes }).map((n) => n.id);
+    expect(ids(["tenants:read", "branding:write", "audit:read"])).toEqual(["tenants", "branding", "audit", "settings"]);
+    expect(ids(["tenants:read", "tenants:write", "audit:read"])).not.toContain("branding");
+  });
+
+  it("opens at #/branding, and not without the permission", () => {
+    expect(consoleHref.branding()).toBe("#/branding");
+    expect(parseOperatorRoute("#/branding", "home", ["branding:write"])).toEqual({ area: "console", route: { page: "branding" } });
+    expect(parseOperatorRoute("", null, ["branding:write"])).toEqual({ area: "console", route: { page: "branding" } });
+    expect(parseConsoleHash("#/branding/x")).toEqual({ page: "notFound" });
+    expect(canBrand(["branding:write"])).toBe(true);
+    expect(canBrand(["tenants:write"])).toBe(false);
+  });
+});
+
 describe("nav model", () => {
   it("operator_mode_hides_self_hosted_pages", () => {
     // Operator mode without My projects: the console pages, never Users or Approvals.
-    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["templates", "tenants", "audit", "settings"]);
-    expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["templates", "tenants", "audit", "settings"]);
+    expect(mainNav({ operator: true, isAdmin: true }).map((n) => n.id)).toEqual(["templates", "tenants", "branding", "audit", "settings"]);
+    expect(mainNav({ operator: true, isAdmin: false }).map((n) => n.id)).toEqual(["templates", "tenants", "branding", "audit", "settings"]);
     // Self-hosted is as before.
     expect(mainNav({ operator: false, isAdmin: true }).map((n) => n.id)).toEqual(["projects", "approvals", "users", "upgrade"]);
     expect(mainNav({ operator: false, isAdmin: false }).map((n) => n.id)).toEqual(["projects", "approvals"]);

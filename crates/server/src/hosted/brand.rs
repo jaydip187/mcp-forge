@@ -111,14 +111,19 @@ impl Brand {
             logo: self.image_url(BrandImage::Logo),
             mark: if named { Mark::Letter } else { Mark::Forge },
             icon: Some(self.icon_url()),
-            picture: self
-                .image(BrandImage::Picture)
-                .zip(self.image_url(BrandImage::Picture))
-                .map_or(Picture::BuiltIn, |(i, url)| Picture::Own {
+            picture: match (
+                self.image(BrandImage::Picture),
+                self.image_url(BrandImage::Picture),
+            ) {
+                (Some(i), Some(url)) => Picture::Own {
                     url,
                     width: i.width,
                     height: i.height,
-                }),
+                },
+                // The built-in one has "mcp-forge" drawn on it.
+                _ if named => Picture::Nothing,
+                _ => Picture::BuiltIn,
+            },
             ..Look::forge()
         }
     }

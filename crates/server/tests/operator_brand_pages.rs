@@ -681,3 +681,27 @@ async fn odd_names_stay_inside_the_meta_tag() {
         assert!(!p.body.contains("<script>x"), "{}", p.body);
     }
 }
+
+/// Today's picture has "mcp-forge" drawn on it.
+#[tokio::test]
+async fn a_named_install_never_shows_the_old_picture() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    let (t, d) = tenant(&h, Nothing).await;
+    let b = Browser::with_hosts(&h, &[&d]);
+    let pages = [
+        format!("https://{BASE}/login"),
+        format!("{}/auth/login?here=1", site(&t)),
+        format!("https://{d}/auth/login?here=1"),
+    ];
+    // Without a name the rest stays as it was.
+    upload(&h, BrandImage::Logo, png(64, 64, "ours")).await;
+    let p = b.get(&pages[0]).await;
+    assert!(p.body.contains("/auth/static/stack.png"), "{}", p.body);
+    set(&h, json!({ "product_name": "Harborline" })).await;
+    for url in pages {
+        let p = b.get(&url).await;
+        assert!(p.body.contains("Harborline"), "{url}: {}", p.body);
+        assert!(!p.body.contains("stack.png"), "{url}: {}", p.body);
+    }
+}

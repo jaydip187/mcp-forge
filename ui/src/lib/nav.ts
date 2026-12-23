@@ -2,7 +2,7 @@ import { hashParts, href, parseRoute, type Route } from "./router";
 
 /**
  * What the app shows where. Self-hosted: projects, Approvals, Users (admins).
- * Operator mode (the hosted console): Tenants, Templates, Approvals, Audit, and inside a
+ * Operator mode (the hosted console): Tenants, Templates, Approvals, Branding, Audit, and inside a
  * tenant (`#/t/{slug}/...`) its projects in the normal builder. Pages and
  * controls the hosted builder API refuses are not shown in operator mode.
  */
@@ -24,6 +24,7 @@ export type ConsoleRoute =
   | { page: "tenant"; slug: string }
   | { page: "templates" }
   | { page: "template"; slug: string }
+  | { page: "branding" }
   | { page: "audit" }
   | { page: "approvals" }
   /** `op` opens one endpoint on the API tabs. */
@@ -38,6 +39,7 @@ export function parseConsoleHash(hash: string): ConsoleRoute {
   const [a, b] = parts;
   if (a === "tenants") return b ? { page: "tenant", slug: b } : { page: "tenants" };
   if (a === "templates") return b ? { page: "template", slug: b } : { page: "templates" };
+  if (a === "branding" && !b) return { page: "branding" };
   if (a === "audit" && !b) return { page: "audit" };
   if (a === "approvals" && !b) return { page: "approvals" };
   return { page: "notFound" };
@@ -70,6 +72,7 @@ export const consoleHref = {
   tenants: () => "#/tenants",
   tenant: (slug: string) => `#/tenants/${encodeURIComponent(slug)}`,
   templates: () => "#/templates",
+  branding: () => "#/branding",
   audit: () => "#/audit",
   approvals: () => "#/approvals",
   settings: (tab: SettingsTab = "overview", op?: string) =>
@@ -78,7 +81,7 @@ export const consoleHref = {
   builder: (slug: string) => `#/t/${encodeURIComponent(slug)}/`,
 };
 
-export type NavId = "projects" | "approvals" | "users" | "upgrade" | "my-projects" | "tenants" | "templates" | "audit" | "settings";
+export type NavId = "projects" | "approvals" | "users" | "upgrade" | "my-projects" | "tenants" | "templates" | "branding" | "audit" | "settings";
 
 export interface NavItem {
   id: NavId;
@@ -90,6 +93,11 @@ export interface NavItem {
 /** Whether this account answers calls waiting in My projects. */
 export function answersApprovals(home?: string | null, scopes?: string[]): home is string {
   return !!home && (scopes === undefined || scopes.includes("projects:write"));
+}
+
+/** Whether this account may change the install's own name and look. */
+export function canBrand(scopes?: string[]): boolean {
+  return scopes === undefined || scopes.includes("branding:write");
 }
 
 /** Use the sidebar order and read permissions for the initial landing page too. */
@@ -104,6 +112,8 @@ function operatorNav(home?: string | null, scopes?: string[]): NavItem[] {
     items.push({ group: "Projects", id: "approvals", label: "Approvals", href: consoleHref.approvals() });
   if (can("tenants:read"))
     items.push({ group: "Administration", id: "tenants", label: "Tenants", href: consoleHref.tenants() });
+  if (canBrand(scopes))
+    items.push({ group: "Administration", id: "branding", label: "Branding", href: consoleHref.branding() });
   if (can("audit:read"))
     items.push({ group: "Administration", id: "audit", label: "Audit log", href: consoleHref.audit() });
   // Last, so it is the landing page only for an account with nothing else to open.

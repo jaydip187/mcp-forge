@@ -72,6 +72,17 @@ describe("brand", () => {
   });
 });
 
+describe("the sign-in picture", () => {
+  it("is never the one with mcp-forge on it once there is a name", async () => {
+    const { signInPicture, DEFAULT_LOOK } = await page(null);
+    expect(signInPicture(DEFAULT_LOOK, "stack.png")).toBe("stack.png");
+    expect(signInPicture({ ...DEFAULT_LOOK, logo: "/brand/logo" }, "stack.png")).toBe("stack.png");
+    expect(signInPicture(look, "stack.png")).toBeNull();
+    expect(signInPicture({ ...look, name: "" }, "stack.png")).toBeNull();
+    expect(signInPicture({ ...look, picture: "/brand/picture" }, "stack.png")).toBe("/brand/picture");
+  });
+});
+
 describe("a fixed theme", () => {
   it("wins over the person's choice and the system's", async () => {
     const p = await page(JSON.stringify(look), "light");

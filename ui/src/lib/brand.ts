@@ -33,6 +33,11 @@ export const DEFAULT_LOOK: BrandLook = {
   powered_by: null,
 };
 
+/** The built-in picture has "mcp-forge" drawn on it: never beside a name. */
+export function signInPicture(b: BrandLook, builtIn: string): string | null {
+  return b.picture ?? (b.branded ? null : builtIn);
+}
+
 function read(): BrandLook | null {
   const tag = typeof document === "undefined" ? null : document.querySelector?.<HTMLMetaElement>('meta[name="forge-brand"]');
   try {

@@ -7,6 +7,7 @@ import {
   Loader2Icon,
   LogOutIcon,
   PlusIcon,
+  PaletteIcon,
   ScrollTextIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -57,14 +58,16 @@ import { Tenants, TenantPage } from "@/console/Tenants";
 import { Approvals, operatorApprovals } from "@/console/Approvals";
 import { WaitingBadge } from "@/components/WaitingBadge";
 import { ApprovalsProvider, useApprovals, type ApprovalsSource } from "@/lib/approvals";
+import { moveHeld } from "@/lib/leaveGuard";
 import { DashboardHistory, useMissingPage, useRememberPage } from "@/lib/missingPage";
-import { answersApprovals, consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
+import { answersApprovals, canBrand, consoleHref, mainNav, noProjectsHint, pageAvailable, parseOperatorRoute, type ConsoleRoute, type NavId } from "@/lib/nav";
 import { SettingsPage } from "@/settings/SettingsPage";
 import { PermissionsProvider, usePermissions, WriteGuard } from "@/lib/permissions";
 import { ProjectsProvider, useProjects } from "@/lib/projects";
 import { href, parseRoute, type ProjectTab, type Route } from "@/lib/router";
 import { clearOperatorTarget, isOperatorMode, setTarget } from "@/lib/target";
 import { loginAddress, OPERATOR_LOGIN, operatorPage, returnHash } from "@/lib/operatorLogin";
+import { BrandingPage } from "@/branding/BrandingPage";
 import { useBrand } from "@/lib/brand";
 import { holdLight } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -277,7 +280,9 @@ function Loading() {
 function useHash(): string {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
-    const on = () => setHash(window.location.hash);
+    const on = () => {
+      if (!moveHeld()) setHash(window.location.hash);
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -302,9 +307,9 @@ function OperatorRoutes({ who, client, onSignOut }: { who: Whoami; client: Conso
 }
 
 function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; who: Whoami; client: ConsoleClient; onSignOut: () => void }) {
-  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "audit" || route.page === "approvals" || route.page === "settings");
+  useRememberPage(route.page === "tenants" || route.page === "templates" || route.page === "branding" || route.page === "audit" || route.page === "approvals" || route.page === "settings");
   const active = route.page === "tenant" ? "tenants" : route.page === "template" ? "templates" : route.page;
-  const labels = { tenants: "Tenants", templates: "Templates", audit: "Audit log", approvals: "Approvals", settings: "Settings", notFound: "Not found", unavailable: "No access" };
+  const labels = { tenants: "Tenants", templates: "Templates", branding: "Branding", audit: "Audit log", approvals: "Approvals", settings: "Settings", notFound: "Not found", unavailable: "No access" };
   const crumbs: Crumb[] =
     route.page === "tenant"
       ? [{ label: "Tenants", href: consoleHref.tenants() }, { label: route.slug }]
@@ -323,6 +328,12 @@ function ConsolePages({ route, who, client, onSignOut }: { route: ConsoleRoute; 
           {route.page === "tenant" && <TenantPage key={route.slug} client={client} slug={route.slug} />}
           {route.page === "templates" && <Templates client={client} />}
           {route.page === "template" && <TemplatePage key={route.slug} client={client} slug={route.slug} />}
+          {route.page === "branding" &&
+            (canBrand(who.scopes) ? (
+              <BrandingPage client={client} />
+            ) : (
+              <StatePage kind="forbidden" title="This page isn't open to you" description="Changing the product's name and look needs the branding:write permission." />
+            ))}
           {route.page === "audit" && <Audit client={client} />}
           {route.page === "approvals" &&
             (answersApprovals(who.home_tenant, who.scopes) ? (
@@ -637,6 +648,7 @@ const NAV_ICON: Record<NavId, ComponentType> = {
   "my-projects": FolderIcon,
   tenants: BuildingIcon,
   templates: LayersIcon,
+  branding: PaletteIcon,
   audit: ScrollTextIcon,
   settings: SettingsIcon,
 };

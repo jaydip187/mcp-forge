@@ -2,7 +2,7 @@ import { useLayoutEffect, type ReactNode } from "react";
 
 import { Logo } from "@/components/Logo";
 import heroStack from "@/components/auth/hero-stack.png";
-import { useBrand } from "@/lib/brand";
+import { signInPicture, useBrand } from "@/lib/brand";
 import { holdLight } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,9 @@ export type AuthHelp = { title: string; text: ReactNode };
  * and help. Always light. The server's own pages (`pages.rs`) look the same. */
 export function AuthLayout({ title, description, help, children }: { title: string; description?: ReactNode; help: AuthHelp[]; children?: ReactNode }) {
   useLayoutEffect(holdLight, []);
-  const { name, picture, primary } = useBrand();
+  const look = useBrand();
+  const { name, primary } = look;
+  const picture = signInPicture(look, heroStack);
   return (
     <div className="flex min-h-svh flex-col bg-background text-[15px] text-foreground min-[760px]:grid min-[760px]:grid-cols-2">
       <main className="flex min-w-0 flex-1 flex-col px-5 pt-[26px] pb-[22px] min-[760px]:px-[clamp(20px,5vw,72px)] min-[760px]:pt-8 min-[760px]:pb-7">
@@ -29,7 +31,7 @@ export function AuthLayout({ title, description, help, children }: { title: stri
       </main>
       <aside className="flex min-w-0 flex-col bg-brand-tint px-5 py-[18px] min-[760px]:px-[clamp(20px,3vw,40px)] min-[760px]:py-7">
         <div className="hidden min-h-0 flex-1 place-items-center min-[760px]:grid">
-          {name && <img src={picture ?? heroStack} alt="" className="h-auto max-h-[60vh] w-full max-w-[310px] object-contain" />}
+          {picture && <img src={picture} alt="" className="h-auto max-h-[60vh] w-full max-w-[310px] object-contain" />}
         </div>
         <div className={cn("grid gap-x-[22px] gap-y-2.5 text-[12.5px] leading-[1.45] min-[760px]:grid-cols-2 min-[760px]:pt-5", !primary && "text-[#5b3421]")}>
           {help.map((h) => (
