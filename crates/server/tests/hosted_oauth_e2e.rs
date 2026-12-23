@@ -32,7 +32,7 @@ tools:
 "#;
 
 fn origin(t: &str) -> String {
-    format!("https://{t}.{BASE}")
+    format!("https://{BASE}/t/{t}")
 }
 
 /// What an MCP client does before it opens a browser: finds the
@@ -44,7 +44,7 @@ struct Client {
 }
 
 async fn discover_and_register(h: &Hosted, t: &str) -> Client {
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let http = h.http(&host);
     let r = http
         .post(h.url(&host, "/mcp/crm"))
@@ -62,11 +62,11 @@ async fn discover_and_register(h: &Hosted, t: &str) -> Client {
         .to_owned();
     let path_of = |u: &str| {
         let u = url::Url::parse(u).unwrap();
-        assert_eq!(u.host_str(), Some(host.as_str()), "{u}");
+        assert_eq!(u.host_str(), Some(BASE), "{u}");
         u[url::Position::BeforePath..].to_owned()
     };
     let res: Value = http
-        .get(h.url(&host, &path_of(&meta_url)))
+        .get(h.url(BASE, &path_of(&meta_url)))
         .send()
         .await
         .unwrap()
@@ -77,10 +77,11 @@ async fn discover_and_register(h: &Hosted, t: &str) -> Client {
     let issuer = res["authorization_servers"][0].as_str().unwrap().to_owned();
     let asm: Value = http
         .get(h.url(
-            &host,
+            BASE,
+            // Where clients look (RFC 8414): the issuer's path comes last.
             &format!(
-                "{}/.well-known/oauth-authorization-server",
-                path_of(&issuer).trim_end_matches('/')
+                "/.well-known/oauth-authorization-server{}",
+                path_of(&issuer)
             ),
         ))
         .send()
@@ -92,7 +93,7 @@ async fn discover_and_register(h: &Hosted, t: &str) -> Client {
     assert_eq!(asm["issuer"], json!(issuer));
     let reg: Value = http
         .post(h.url(
-            &host,
+            BASE,
             &path_of(asm["registration_endpoint"].as_str().unwrap()),
         ))
         .json(
@@ -174,7 +175,7 @@ async fn finish(
         .unwrap()
         .1
         .into_owned();
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let body = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs([
             ("grant_type", "authorization_code"),
@@ -186,7 +187,7 @@ async fn finish(
         .finish();
     let tok: Value = h
         .http(&host)
-        .post(h.url(&host, &c.token))
+        .post(h.url(BASE, &c.token))
         .header("content-type", "application/x-www-form-urlencoded")
         .body(body)
         .send()
@@ -202,7 +203,7 @@ async fn finish(
 }
 
 async fn mcp_status(h: &Hosted, t: &str, bearer: &str) -> u16 {
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     h.http(&host)
         .post(h.url(&host, "/mcp/crm"))
         .bearer_auth(bearer)
@@ -296,7 +297,7 @@ async fn sign_in_and_connect_end_to_end() {
     // Alice connects Claude to acme's CRM.
     let c = discover_and_register(&h, "acme").await;
     idp.sign_in_as("alice-sub", Some("alice@acme.test"), true);
-    let b = Browser::new(&h, &["acme", "globex"]);
+    let b = Browser::new(&h);
     let a = attempt(&c, "acme");
     let consent = b.follow_idp(&a.url).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
@@ -310,7 +311,7 @@ async fn sign_in_and_connect_end_to_end() {
     assert_eq!(mcp_status(&h, "globex", &access).await, 401);
 
     // Bob isn't a member: he gets no consent form.
-    let bob = Browser::new(&h, &["acme"]);
+    let bob = Browser::new(&h);
     idp.sign_in_as("bob-sub", Some("bob@elsewhere.test"), true);
     let refused = bob.follow_idp(&attempt(&c, "acme").url).await;
     assert_eq!(refused.status, 403, "{}", refused.body);
@@ -324,7 +325,7 @@ async fn sign_in_and_connect_end_to_end() {
             json!({ "subject": "carol-in-app", "email": "carol@acme.test", "role": "member" }),
         )
         .await;
-    let carol = Browser::new(&h, &["acme"]);
+    let carol = Browser::new(&h);
     let landed = carol.follow(link["url"].as_str().unwrap()).await;
     assert_eq!(landed.status, 200, "{}", landed.body);
     let a = attempt(&c, "acme");

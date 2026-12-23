@@ -3,15 +3,13 @@
 /// What a request's host and path name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolved {
-    /// `{slug}.{base}`.
-    Subdomain(String),
     /// `{base}` with a path starting `/t/{slug}/`.
     Path(String),
     /// `{base}` itself, no tenant in the path.
     Base,
     /// A tenant's verified custom domain (only from [`resolve_host`]).
     Custom { slug: String, domain: String },
-    /// Anything else (other domains, nested subdomains, bad labels).
+    /// Anything else (other domains, names under the base, bad slugs).
     Unknown,
 }
 
@@ -29,30 +27,23 @@ fn normalize(host: &str) -> String {
     host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
 }
 
-fn valid_label(s: &str) -> bool {
-    forge_core::validate_tenant_slug(s).is_ok() && s.len() <= 63
-}
-
 /// Resolves `host` (a Host header) and `path` against `base` (lower-case,
 /// no trailing dot).
 pub fn resolve_tenant(host: &str, path: &str, base: &str) -> Resolved {
     let host = normalize(host);
-    if host == base {
-        let tenant = path
-            .strip_prefix("/t/")
-            .and_then(|rest| rest.split_once('/'))
-            .map(|(slug, _)| slug);
-        return match tenant {
-            Some(slug) if valid_label(slug) => Resolved::Path(slug.to_owned()),
-            Some(_) => Resolved::Unknown,
-            None => Resolved::Base,
-        };
+    if host != base {
+        return Resolved::Unknown;
     }
-    match host.strip_suffix(base).and_then(|h| h.strip_suffix('.')) {
-        Some(label) if !label.contains('.') && valid_label(label) => {
-            Resolved::Subdomain(label.to_owned())
+    let tenant = path
+        .strip_prefix("/t/")
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(slug, _)| slug);
+    match tenant {
+        Some(slug) if forge_core::validate_tenant_slug(slug).is_ok() => {
+            Resolved::Path(slug.to_owned())
         }
-        _ => Resolved::Unknown,
+        Some(_) => Resolved::Unknown,
+        None => Resolved::Base,
     }
 }
 

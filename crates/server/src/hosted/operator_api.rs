@@ -421,8 +421,6 @@ struct CreateTenant {
     /// a one-time invite link.
     #[serde(default)]
     admin_login: Option<String>,
-    #[serde(default)]
-    subdomain_enabled: Option<bool>,
 }
 
 async fn create_tenant(
@@ -452,7 +450,6 @@ async fn create_tenant(
         name: b.name,
         external_ref: b.external_ref,
         policy: b.policy.unwrap_or_default(),
-        subdomain_enabled: b.subdomain_enabled.unwrap_or(true),
         inbound_choice: forge_core::InboundChoice::default(),
     };
     let op_store = s.store.operator();
@@ -681,18 +678,10 @@ async fn patch_tenant(
             .map_err(|e| OpError::from(ValidationErrors::single("policy", e.to_string())))?;
         patch.policy = Some(policy);
     }
-    if let Some(v) = obj.get("subdomain_enabled") {
-        patch.subdomain_enabled = Some(v.as_bool().ok_or_else(|| {
-            OpError::from(ValidationErrors::single(
-                "subdomain_enabled",
-                "must be true or false",
-            ))
-        })?);
-    }
-    let before = (t.policy.clone(), t.subdomain_enabled);
-    let changes_access = patch.policy.is_some() || patch.subdomain_enabled.is_some();
+    let before = t.policy.clone();
+    let changes_access = patch.policy.is_some();
     let t = s.store.operator().update_tenant(t.id, &patch).await?;
-    if changes_access && before != (t.policy.clone(), t.subdomain_enabled) {
+    if changes_access && before != t.policy {
         audit(
             &s,
             &op,
@@ -700,8 +689,8 @@ async fn patch_tenant(
             t.id,
             &t.slug,
             json!({
-                "before": { "policy": before.0, "subdomain_enabled": before.1 },
-                "after": { "policy": t.policy, "subdomain_enabled": t.subdomain_enabled },
+                "before": { "policy": before },
+                "after": { "policy": t.policy },
             }),
         )
         .await;

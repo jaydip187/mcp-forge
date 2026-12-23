@@ -19,18 +19,25 @@ const BASE: &str = "mcp.test";
 #[test]
 fn host_variants_resolve_or_404() {
     use Resolved::*;
+    let long = "a".repeat(64);
+    let (fits, too_long) = (format!("/t/{long}/mcp/crm"), format!("/t/{long}a/mcp/crm"));
     let cases: &[(&str, &str, Resolved)] = &[
-        ("acme.mcp.test", "/mcp/crm", Subdomain("acme".into())),
-        ("ACME.MCP.TEST.", "/mcp/crm", Subdomain("acme".into())),
-        ("acme.mcp.test:8443", "/mcp/crm", Subdomain("acme".into())),
-        ("a.b.mcp.test", "/mcp/crm", Unknown),
         ("mcp.test", "/t/acme/mcp/crm", Path("acme".into())),
         ("MCP.test:443", "/t/acme/mcp/crm", Path("acme".into())),
+        ("mcp.test.", "/t/acme/", Path("acme".into())),
+        ("mcp.test", &fits, Path(long.clone())),
+        ("mcp.test", &too_long, Unknown),
+        ("mcp.test", "/t/Bad_Slug/mcp/crm", Unknown),
         ("mcp.test", "/mcp/crm", Base),
+        // Nothing under the base is anyone's address.
+        ("acme.mcp.test", "/mcp/crm", Unknown),
+        ("ACME.MCP.TEST.", "/mcp/crm", Unknown),
+        ("acme.mcp.test:8443", "/mcp/crm", Unknown),
+        ("acme.mcp.test", "/t/acme/mcp/crm", Unknown),
+        ("a.b.mcp.test", "/mcp/crm", Unknown),
         ("evil.com", "/mcp/crm", Unknown),
         ("acme.mcp.test.evil.com", "/mcp/crm", Unknown),
         ("xmcp.test", "/mcp/crm", Unknown),
-        ("Bad_Slug.mcp.test", "/mcp/crm", Unknown),
         ("", "/mcp/crm", Unknown),
     ];
     for (host, path, want) in cases {
@@ -117,7 +124,6 @@ impl Harness {
                         },
                         ..Default::default()
                     },
-                    subdomain_enabled: true,
                     inbound_choice: forge_core::InboundChoice::all_on(),
                 },
                 &wrapped,
@@ -167,15 +173,18 @@ impl Harness {
         }
     }
 
-    fn http(&self, host: &str) -> reqwest::Client {
+    fn http(&self, site: &str) -> reqwest::Client {
+        let host = site.split('/').next().unwrap();
         reqwest::Client::builder()
             .resolve(host, self.addr)
             .build()
             .unwrap()
     }
 
-    fn url(&self, host: &str, path: &str) -> String {
-        format!("http://{host}:{}{path}", self.addr.port())
+    /// `path` on `site`: a host, or a host and path (`mcp.test/t/acme`).
+    fn url(&self, site: &str, path: &str) -> String {
+        let (host, prefix) = site.find('/').map_or((site, ""), |i| site.split_at(i));
+        format!("http://{host}:{}{prefix}{path}", self.addr.port())
     }
 
     /// Status of an MCP `initialize` POST.
@@ -221,8 +230,8 @@ async fn key_works_on_own_tenant_only() {
     };
     let a = h.tenant("ping_a").await;
     let b = h.tenant("ping_b").await;
-    let a_host = format!("{}.{BASE}", a.slug);
-    let b_host = format!("{}.{BASE}", b.slug);
+    let a_host = format!("{BASE}/t/{}", a.slug);
+    let b_host = format!("{BASE}/t/{}", b.slug);
     assert_eq!(h.tools(&a_host, "/mcp/crm", &a.key).await, ["ping_a"]);
     assert_eq!(h.tools(&b_host, "/mcp/crm", &b.key).await, ["ping_b"]);
     // A's key on B's host, and A's `other` key on A's `crm`.
@@ -233,7 +242,10 @@ async fn key_works_on_own_tenant_only() {
     );
     assert_eq!(h.status(&a_host, "/mcp/other", Some(&a.key)).await.0, 401);
     // Unknown tenant, unknown project, base host without /t/.
-    let ghost = format!("ghost{}.{BASE}", &Uuid::new_v4().simple().to_string()[..6]);
+    let ghost = format!(
+        "{BASE}/t/ghost{}",
+        &Uuid::new_v4().simple().to_string()[..6]
+    );
     assert_eq!(h.status(&ghost, "/mcp/crm", Some(&a.key)).await.0, 404);
     assert_eq!(h.status(BASE, "/mcp/crm", Some(&a.key)).await.0, 404);
     assert_eq!(h.status(&a_host, "/mcp/nope", Some(&a.key)).await.0, 401);
@@ -247,9 +259,9 @@ async fn path_mode_works() {
     let a = h.tenant("ping_a").await;
     let path = format!("/t/{}/mcp/crm", a.slug);
     assert_eq!(h.tools(BASE, &path, &a.key).await, ["ping_a"]);
-    // Path mode only on the base host.
-    let a_host = format!("{}.{BASE}", a.slug);
-    assert_eq!(h.status(&a_host, &path, Some(&a.key)).await.0, 404);
+    // Only on the base host.
+    let elsewhere = format!("{}.{BASE}", a.slug);
+    assert_eq!(h.status(&elsewhere, &path, Some(&a.key)).await.0, 404);
 }
 
 #[tokio::test]
@@ -259,7 +271,7 @@ async fn missing_and_garbage_keys_get_same_401() {
     };
     let a = h.tenant("ping_a").await;
     let b = h.tenant("ping_b").await;
-    let host = format!("{}.{BASE}", a.slug);
+    let host = format!("{BASE}/t/{}", a.slug);
     let mut bodies = Vec::new();
     for key in [
         None,
@@ -285,7 +297,7 @@ async fn suspended_tenant_is_refused() {
         return;
     };
     let a = h.tenant("ping_a").await;
-    let host = format!("{}.{BASE}", a.slug);
+    let host = format!("{BASE}/t/{}", a.slug);
     h.state
         .store
         .operator()
@@ -304,7 +316,7 @@ async fn call_log_records_tenant_and_key() {
     };
     let a = h.tenant("ping_a").await;
     let b = h.tenant("ping_b").await;
-    let host = format!("{}.{BASE}", a.slug);
+    let host = format!("{BASE}/t/{}", a.slug);
     let config = StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/crm"))
         .auth_header(a.key.as_str());
     let c = ()
@@ -379,7 +391,7 @@ impl Harness {
     }
 
     async fn calls(&self, slug: &str, key: &str, tool: &str, n: usize) -> Vec<(bool, String)> {
-        let host = format!("{slug}.{BASE}");
+        let host = format!("{BASE}/t/{slug}");
         let config = StreamableHttpClientTransportConfig::with_uri(self.url(&host, "/mcp/crm"))
             .auth_header(key);
         let c = ()
@@ -418,7 +430,7 @@ async fn request_rate_gets_429_with_retry_after() {
         l.burst = 1;
     })
     .await;
-    let host = format!("{}.{BASE}", a.slug);
+    let host = format!("{BASE}/t/{}", a.slug);
     assert_eq!(h.status_and_retry(&host, &a.key).await.0, 200);
     let (status, retry) = h.status_and_retry(&host, &a.key).await;
     assert_eq!(status, 429);
@@ -438,7 +450,10 @@ async fn other_tenant_unaffected() {
         l.burst = 1;
     })
     .await;
-    let (ah, bh) = (format!("{}.{BASE}", a.slug), format!("{}.{BASE}", b.slug));
+    let (ah, bh) = (
+        format!("{BASE}/t/{}", a.slug),
+        format!("{BASE}/t/{}", b.slug),
+    );
     h.status_and_retry(&ah, &a.key).await;
     assert_eq!(h.status_and_retry(&ah, &a.key).await.0, 429);
     for _ in 0..3 {
@@ -534,7 +549,7 @@ async fn bad_keys_dont_use_the_tenants_rate() {
         l.burst = 1;
     })
     .await;
-    let host = format!("{}.{BASE}", a.slug);
+    let host = format!("{BASE}/t/{}", a.slug);
     // Anyone who knows the slug can send these; they must not lock the tenant out.
     for _ in 0..5 {
         assert_eq!(

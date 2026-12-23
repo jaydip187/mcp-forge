@@ -89,7 +89,7 @@ async fn white_label_end_to_end() {
         .await;
     let url = link["url"].as_str().unwrap();
     assert!(url.starts_with(&format!("https://{d}/")), "{url}");
-    let b = Browser::with_hosts(&h, &[&t], &[&d]);
+    let b = Browser::with_hosts(&h, &[&d]);
     assert!(b.follow(url).await.status < 400);
     let api = |p: &str| format!("https://{d}/portal/api{p}");
     let (s, session) = b.api(Method::GET, &api("/session"), None, None).await;

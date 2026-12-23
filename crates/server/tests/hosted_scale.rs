@@ -90,7 +90,7 @@ async fn watch(
     mpsc::UnboundedReceiver<()>,
 ) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let host = format!("{tenant}.{BASE}");
+    let host = format!("{BASE}/t/{tenant}");
     let config =
         StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/shop")).auth_header(key);
     let c = Watcher { changed: tx }
@@ -135,7 +135,7 @@ async fn rpc(
     session: Option<&str>,
     body: serde_json::Value,
 ) -> (u16, Option<serde_json::Value>, Option<String>) {
-    let host = format!("{tenant}.{BASE}");
+    let host = format!("{BASE}/t/{tenant}");
     let mut req = h
         .http(&host)
         .post(h.url(&host, "/mcp/shop"))

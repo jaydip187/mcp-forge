@@ -131,7 +131,7 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
     let token = added["verify_token"].as_str().unwrap().to_owned();
     assert!(token.len() >= 24);
     assert_eq!(added["txt_value"], format!("mcp-forge-verify={token}"));
-    assert_eq!(added["cname_target"], format!("{}.{BASE}", w.t));
+    assert_eq!(added["cname_target"], BASE);
 
     // Not published yet.
     let r = w.verify(&d).await;
@@ -161,8 +161,8 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
     let c = w.h.connect_host(&d, "shop", &w.key).await;
     c.list_all_tools().await.unwrap();
     c.cancel().await.unwrap();
-    // The subdomain keeps working.
-    assert_eq!(w.served(&format!("{}.{BASE}", w.t)).await, 200);
+    // The path address keeps working.
+    assert_eq!(w.served(&format!("{BASE}/t/{}", w.t)).await, 200);
 
     // Listed for the tenant; embed links now use the domain.
     let list =
@@ -183,7 +183,7 @@ async fn domain_verifies_via_doh_and_serves_tenant() {
         .await;
     let url = url::Url::parse(link["url"].as_str().unwrap()).unwrap();
     assert_eq!(url.host_str(), Some(d.as_str()));
-    let b = Browser::with_hosts(&w.h, &[&w.t], &[&d]);
+    let b = Browser::with_hosts(&w.h, &[&d]);
     let landed = b.follow(url.as_str()).await;
     assert!(landed.status < 400, "{}", landed.body);
     let (s, session) = b
@@ -295,11 +295,8 @@ async fn ask_endpoint_says_yes_only_when_verified() {
     assert_eq!(w.verify(&d).await["verified"], true);
     assert_eq!(w.ask(&d).await, 200);
     assert_eq!(w.ask(&d.to_uppercase()).await, 200);
-    assert_eq!(
-        w.ask(&format!("{}.{BASE}", w.t)).await,
-        200,
-        "tenant subdomains too"
-    );
+    assert_eq!(w.ask(BASE).await, 200);
+    assert_eq!(w.ask(&format!("{}.{BASE}", w.t)).await, 404);
     assert_eq!(w.ask("nope.mcp.test.evil.example").await, 404);
     let r =
         w.h.http(BASE)
@@ -365,9 +362,9 @@ async fn portal_admin_manages_domains() {
                     json!({ "subject": uniq("s"), "email": format!("{}@x.example", uniq("e")), "role": role }),
                 )
                 .await;
-            let b = Browser::new(&w.h, &[&w.t]);
+            let b = Browser::new(&w.h);
             assert!(b.follow(link["url"].as_str().unwrap()).await.status < 400);
-            let api = format!("https://{}.{BASE}/portal/api", w.t);
+            let api = format!("https://{BASE}/t/{}/portal/api", w.t);
             let (_, s) = b
                 .api(Method::GET, &format!("{api}/session"), None, None)
                 .await;
@@ -442,8 +439,8 @@ async fn portal_admin_manages_domains() {
 }
 
 /// Signing in through the operator's IdP from a custom domain begins on
-/// the subdomain (which may set the base domain's login cookie) and ends
-/// with a session on the custom domain.
+/// the base address (which holds the login cookie) and ends with a session
+/// on the custom domain, at the `next` path.
 #[tokio::test]
 async fn sign_in_returns_to_the_custom_domain() {
     let idp = hosted_common::mock_idp::MockIdp::start().await;
@@ -481,12 +478,21 @@ async fn sign_in_returns_to_the_custom_domain() {
     assert_eq!(w.verify(&d).await["verified"], true);
 
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let b = Browser::with_hosts(&w.h, &[&t], &[&d]);
-    let page = b
-        .follow(&format!("https://{d}/auth/login?via=oidc&next=/auth/me"))
+    let b = Browser::with_hosts(&w.h, &[&d]);
+    let hop = b
+        .get(&format!("https://{d}/auth/login?via=oidc&next=/auth/me"))
         .await;
+    let to = hop.location.unwrap();
+    assert!(
+        to.starts_with(&format!("https://{BASE}/t/{t}/auth/login?")),
+        "{to}"
+    );
+    let page = b.follow(&to).await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert_eq!(page.url.host_str(), Some(d.as_str()));
+    assert_eq!(page.url.path(), "/auth/me");
+    let set = b.set_cookies.lock().unwrap().clone();
+    assert!(!set.iter().any(|c| c.contains("Domain=")), "{set:?}");
     let me: Value = serde_json::from_str(&page.body).unwrap();
     assert_eq!(me["email"], json!(email));
     let (s, _) = b
@@ -500,13 +506,13 @@ async fn sign_in_returns_to_the_custom_domain() {
     assert_eq!(s, 200);
 
     // A sign-in can't be sent back to a domain the tenant doesn't hold.
-    let b = Browser::new(&w.h, &[&t]);
+    let b = Browser::new(&w.h);
     let page = b
         .follow(&format!(
-            "https://{t}.{BASE}/auth/login?next=/auth/me&domain=evil.example"
+            "https://{BASE}/t/{t}/auth/login?next=/auth/me&domain=evil.example"
         ))
         .await;
-    assert_eq!(page.url.host_str(), Some(format!("{t}.{BASE}").as_str()));
+    assert_eq!(page.url.host_str(), Some(BASE));
 }
 
 #[tokio::test]
@@ -531,67 +537,4 @@ async fn failed_recheck_keeps_a_verified_domain() {
     w.publish(&d, "something-else").await;
     assert_eq!(w.verify(&d).await["verified"], true);
     assert_eq!(w.served(&d).await, 200);
-}
-
-/// With the subdomain off, a sign-in begun on a custom domain still ends
-/// with a session on that domain, at the `next` path.
-#[tokio::test]
-async fn custom_domain_oidc_sign_in_with_subdomain_off() {
-    let idp = hosted_common::mock_idp::MockIdp::start().await;
-    let doh = MockServer::start().await;
-    let url = format!("{}/dns-query", doh.uri());
-    let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, Some(&idp), |a| {
-        a.doh_url = Some(url)
-    })
-    .await
-    else {
-        return;
-    };
-    let t = uniq("t");
-    h.ok(
-        Method::POST,
-        "/tenants",
-        json!({ "slug": t, "name": t, "subdomain_enabled": false }),
-    )
-    .await;
-    let email = format!("{}@acme.test", uniq("alice"));
-    h.ok(
-        Method::POST,
-        &format!("/tenants/{t}/members"),
-        json!({ "email": email, "role": "admin" }),
-    )
-    .await;
-    let w = World {
-        h,
-        doh,
-        t: t.clone(),
-        key: String::new(),
-    };
-    let d = format!("{}.acme.example", uniq("mcp"));
-    let token = w.add(&d).await.1["verify_token"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.publish(&d, &format!("mcp-forge-verify={token}")).await;
-    assert_eq!(w.verify(&d).await["verified"], true);
-
-    idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let b = Browser::with_hosts(&w.h, &[], &[&d]);
-    let page = b
-        .follow(&format!("https://{d}/auth/login?via=oidc&next=/auth/me"))
-        .await;
-    assert_eq!(page.status, 200, "{}", page.body);
-    assert_eq!(page.url.host_str(), Some(d.as_str()));
-    assert_eq!(page.url.path(), "/auth/me");
-    let me: Value = serde_json::from_str(&page.body).unwrap();
-    assert_eq!(me["email"], json!(email));
-    let (s, _) = b
-        .api(
-            Method::GET,
-            &format!("https://{d}/portal/api/session"),
-            None,
-            None,
-        )
-        .await;
-    assert_eq!(s, 200);
 }

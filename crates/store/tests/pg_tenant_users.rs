@@ -322,7 +322,6 @@ async fn migration_turns_every_method_on_for_existing_tenants() {
     let inbound = t_after.policy.inbound;
     assert!(inbound.oauth && inbound.external_jwt && inbound.api_key);
     assert_eq!(inbound.key_max_days, None);
-    assert!(t_after.subdomain_enabled);
     assert_eq!(
         old.tenant(t).inbound_choice().await.unwrap(),
         InboundChoice::all_on()

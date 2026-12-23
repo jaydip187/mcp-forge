@@ -19,7 +19,6 @@ fn new_tenant(slug: &str) -> NewTenant {
         name: format!("{slug} Inc"),
         external_ref: None,
         policy: TenantPolicy::default(),
-        subdomain_enabled: true,
         inbound_choice: forge_core::InboundChoice::default(),
     }
 }
@@ -74,7 +73,6 @@ async fn create_get_list_tenants() {
                 name: Some("Renamed".into()),
                 external_ref: Some(Some("cus_1".into())),
                 policy: Some(policy.clone()),
-                subdomain_enabled: None,
             },
         )
         .await

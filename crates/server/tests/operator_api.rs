@@ -49,15 +49,18 @@ impl Harness {
         })
     }
 
-    fn http(&self, host: &str) -> reqwest::Client {
+    fn http(&self, site: &str) -> reqwest::Client {
+        let host = site.split('/').next().unwrap();
         reqwest::Client::builder()
             .resolve(host, self.addr)
             .build()
             .unwrap()
     }
 
-    fn url(&self, host: &str, path: &str) -> String {
-        format!("http://{host}:{}{path}", self.addr.port())
+    /// `path` on `site`: a host, or a host and path (`mcp.test/t/acme`).
+    fn url(&self, site: &str, path: &str) -> String {
+        let (host, prefix) = site.find('/').map_or((site, ""), |i| site.split_at(i));
+        format!("http://{host}:{}{prefix}{path}", self.addr.port())
     }
 
     /// Calls the operator API on the base host.
@@ -164,7 +167,7 @@ impl Harness {
     }
 
     async fn mcp_status(&self, slug: &str, key: &str) -> (u16, String) {
-        let host = format!("{slug}.{BASE}");
+        let host = format!("{BASE}/t/{slug}");
         let r = self
             .http(&host)
             .post(self.url(&host, "/mcp/crm"))
@@ -187,7 +190,7 @@ impl Harness {
         slug: &str,
         key: &str,
     ) -> rmcp::service::RunningService<rmcp::RoleClient, ()> {
-        let host = format!("{slug}.{BASE}");
+        let host = format!("{BASE}/t/{slug}");
         let config = StreamableHttpClientTransportConfig::with_uri(self.url(&host, "/mcp/crm"))
             .auth_header(key);
         ().serve(StreamableHttpClientTransport::with_client(
@@ -685,7 +688,7 @@ async fn mcp_endpoints_use_canonical_origin() {
     let v: Value = r.json().await.unwrap();
     assert_eq!(
         v,
-        json!([{ "project": "crm", "url": format!("https://{slug}.mcp.test:{}/mcp/crm", h.addr.port()) }])
+        json!([{ "project": "crm", "url": format!("https://{BASE}:{}/t/{slug}/mcp/crm", h.addr.port()) }])
     );
 }
 
@@ -852,7 +855,7 @@ async fn bundle_policy_and_dry_run() {
         .as_str()
         .unwrap()
         .to_owned();
-    let host = format!("{slug}.{BASE}");
+    let host = format!("{BASE}/t/{slug}");
     let config = StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/shop"))
         .auth_header(key.as_str());
     let c = ()

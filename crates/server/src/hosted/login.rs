@@ -50,26 +50,17 @@ pub(crate) struct ReturnTo {
 }
 
 impl ReturnTo {
-    /// Reads `site` (a tenant's slug), `via` (`path` or `subdomain`) and
-    /// `next` from an address or a form: anyone may have written them.
+    /// Reads `site` (a tenant's slug) and `next` from an address or a form:
+    /// anyone may have written them.
     pub async fn from_query(
         s: &HostedState,
         site: Option<&str>,
-        via: Option<&str>,
         next: Option<&str>,
     ) -> Option<Self> {
         let slug = site.filter(|s| forge_core::validate_tenant_slug(s).is_ok())?;
-        let path_routed = match via? {
-            "path" => true,
-            "subdomain" => false,
-            _ => return None,
-        };
-        let tenant = super::mcp::active_tenant_on(s, slug, !path_routed)
-            .await
-            .ok()?;
+        let tenant = super::mcp::active_tenant(s, slug).await.ok()?;
         let site = Site {
             tenant,
-            path_routed,
             domain: None,
         };
         let next = landing(&site, next);
@@ -78,20 +69,9 @@ impl ReturnTo {
 
     /// What a form keeps to say the same again.
     fn fields(&self) -> Vec<(&'static str, &str)> {
-        let mut f = vec![
-            ("site", self.site.tenant.slug.as_str()),
-            ("via", via(&self.site)),
-        ];
+        let mut f = vec![("site", self.site.tenant.slug.as_str())];
         f.extend(self.next.as_deref().map(|n| ("next", n)));
         f
-    }
-}
-
-fn via(site: &Site) -> &'static str {
-    if site.path_routed {
-        "path"
-    } else {
-        "subdomain"
     }
 }
 
@@ -99,8 +79,7 @@ fn via(site: &Site) -> &'static str {
 /// comes back to `next` there.
 pub(crate) fn address(s: &HostedState, site: &Site, next: Option<&str>) -> String {
     let mut q = url::form_urlencoded::Serializer::new(String::new());
-    q.append_pair("site", &site.tenant.slug)
-        .append_pair("via", via(site));
+    q.append_pair("site", &site.tenant.slug);
     if let Some(n) = next {
         q.append_pair("next", n);
     }
@@ -141,7 +120,6 @@ fn not_found() -> Response {
 #[derive(Deserialize)]
 struct PageQuery {
     site: Option<String>,
-    via: Option<String>,
     next: Option<String>,
 }
 
@@ -157,8 +135,7 @@ async fn page(
             Err(r) => r,
         };
     }
-    let back =
-        ReturnTo::from_query(&s, q.site.as_deref(), q.via.as_deref(), q.next.as_deref()).await;
+    let back = ReturnTo::from_query(&s, q.site.as_deref(), q.next.as_deref()).await;
     form(&s, StatusCode::OK, back.as_ref(), "", None).await
 }
 
@@ -275,7 +252,7 @@ async fn submit(
     let get = |k: &str| f.get(k).map(String::as_str);
     let login = get("login").unwrap_or_default().trim();
     let pw = get("password").unwrap_or_default();
-    let back = ReturnTo::from_query(&s, get("site"), get("via"), get("next")).await;
+    let back = ReturnTo::from_query(&s, get("site"), get("next")).await;
     let ip = super::oauth::client_ip(peer.ip(), &headers, &s.cfg.trusted_proxies);
     // One entry per username whatever tenant it is in.
     if let Err(wait) = s.sign_in_limits.take(ip, TenantId(Uuid::nil()), login) {

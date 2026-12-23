@@ -256,10 +256,10 @@ async fn unfinished_first_setup_keeps_the_portal_list() {
             json!({ "subject": "ann", "email": "ann@acme.test", "role": "admin" }),
         )
         .await;
-    let b = hosted_common::browser::Browser::new(&h, &[&tenant]);
+    let b = hosted_common::browser::Browser::new(&h);
     b.follow(link["url"].as_str().unwrap()).await;
     let url = format!(
-        "https://{tenant}.{}/portal/api/projects",
+        "https://{}/t/{tenant}/portal/api/projects",
         hosted_common::BASE
     );
     let (code, v) = b.api(Method::GET, &url, None, None).await;

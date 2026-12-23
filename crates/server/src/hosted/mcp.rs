@@ -1,6 +1,6 @@
-//! Hosted MCP endpoints: `{tenant}.{base}/mcp/{project}` and
-//! `{base}/t/{tenant}/mcp/{project}`. Each request must carry an access key
-//! of that tenant's project.
+//! Hosted MCP endpoints: `{base}/t/{tenant}/mcp/{project}`, and
+//! `/mcp/{project}` on a tenant's own domain. Each request must carry an
+//! access key of that tenant's project.
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -127,15 +127,14 @@ fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "not_found", "no such endpoint")
 }
 
-/// `{tenant}.{base}/mcp/{project}`
-pub async fn handle_subdomain(
+/// `{custom domain}/mcp/{project}`
+pub async fn handle_root(
     State(state): State<HostedState>,
     Path(slug): Path<String>,
     req: Request,
 ) -> Response {
     let hp = host_path(&req);
     match resolve(&state, hp).await {
-        Resolved::Subdomain(t) => serve(state, &t, &slug, super::Via::Subdomain, req).await,
         Resolved::Custom { slug: t, domain } => {
             serve(state, &t, &slug, super::Via::Custom(domain), req).await
         }
@@ -184,18 +183,7 @@ pub(crate) async fn active_tenant(
     state: &HostedState,
     slug: &str,
 ) -> Result<Tenant, Box<Response>> {
-    active_tenant_on(state, slug, false).await
-}
-
-/// Like [`active_tenant`]; with `on_subdomain`, a tenant whose subdomain is
-/// switched off is refused exactly like one that doesn't exist.
-pub(crate) async fn active_tenant_on(
-    state: &HostedState,
-    slug: &str,
-    on_subdomain: bool,
-) -> Result<Tenant, Box<Response>> {
     match state.store.operator().tenant_by_slug(slug).await {
-        Ok(t) if on_subdomain && !t.subdomain_enabled => Err(Box::new(not_found())),
         Ok(t) if t.status == TenantStatus::Active => Ok(t),
         Ok(t) if t.status == TenantStatus::Suspended => Err(Box::new(error(
             StatusCode::FORBIDDEN,
@@ -234,7 +222,7 @@ async fn serve_traced(
     mut req: Request,
 ) -> Response {
     forge_core::metrics::MCP_REQUESTS.inc(&[req.method().as_str()]);
-    let tenant = match active_tenant_on(&state, tenant_slug, via == super::Via::Subdomain).await {
+    let tenant = match active_tenant(&state, tenant_slug).await {
         Ok(t) => t,
         Err(r) => return *r,
     };

@@ -77,7 +77,7 @@ pub struct HostedArgs {
     /// Postgres URL for the operator role (bypasses row-level security).
     #[arg(long, env = "MCP_FORGE_OPERATOR_DATABASE_URL", hide_env_values = true)]
     pub operator_database_url: Option<String>,
-    /// Tenants are served at `{tenant}.{base domain}`.
+    /// Each tenant is served at `https://{base domain}/t/{tenant}/`.
     #[arg(long, env = "MCP_FORGE_BASE_DOMAIN")]
     pub base_domain: Option<String>,
     /// Key-encryption key: `local:/path/to/keyfile` or `aws-kms:<key arn>`.
@@ -278,7 +278,7 @@ pub fn router(state: HostedState) -> Router {
     };
     app.route("/healthz", get(healthz))
         .route("/livez", get(livez))
-        .route("/mcp/{slug}", any(mcp::handle_subdomain))
+        .route("/mcp/{slug}", any(mcp::handle_root))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
         .nest(
             "/operator/v1",
@@ -311,16 +311,10 @@ pub fn router(state: HostedState) -> Router {
         .with_state(state)
 }
 
-/// The tenant's public origin with subdomain routing.
-pub fn public_origin(cfg: &HostedConfig, tenant_slug: &str) -> String {
-    format!("{}://{tenant_slug}.{}", cfg.public_scheme, cfg.base_domain)
-}
-
-/// How a request reached a tenant: its subdomain, `/t/{tenant}` on the base
-/// domain, or one of its verified custom domains.
+/// How a request reached a tenant: `/t/{tenant}` on the base domain, or one
+/// of its verified custom domains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Via {
-    Subdomain,
     Path,
     Custom(String),
 }
@@ -329,7 +323,6 @@ impl Via {
     /// The tenant's origin as reached this way.
     pub fn origin(&self, cfg: &HostedConfig, tenant_slug: &str) -> String {
         match self {
-            Via::Subdomain => public_origin(cfg, tenant_slug),
             Via::Path => path_origin(cfg, tenant_slug),
             Via::Custom(d) => format!("{}://{d}", cfg.public_scheme),
         }
@@ -337,8 +330,7 @@ impl Via {
 }
 
 /// Where links and endpoints for a tenant should point: its first
-/// verified custom domain (independent of the subdomain switch), else its
-/// subdomain when that is on, else its path on the base domain.
+/// verified custom domain, else its path on the base domain.
 pub async fn canonical_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String {
     origin_of(&s.store, &s.cfg, tenant).await
 }
@@ -360,14 +352,9 @@ pub async fn link_origin(s: &HostedState, tenant: &forge_core::Tenant) -> String
     canonical_origin(s, tenant).await
 }
 
-/// The tenant's own origin on the base domain: its subdomain when that is
-/// on, else its path.
+/// The tenant's own origin on the base domain.
 pub fn tenant_origin(cfg: &HostedConfig, tenant: &forge_core::Tenant) -> String {
-    if tenant.subdomain_enabled {
-        public_origin(cfg, &tenant.slug)
-    } else {
-        path_origin(cfg, &tenant.slug)
-    }
+    path_origin(cfg, &tenant.slug)
 }
 
 /// The tenant's public origin with path routing (`/t/{tenant}` on the base domain).

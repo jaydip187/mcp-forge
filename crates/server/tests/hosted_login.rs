@@ -40,23 +40,12 @@ async fn hand_over(b: &Browser, p: &Page, origin: &str) -> Page {
 #[tokio::test]
 async fn admin_lands_in_their_tenant() {
     let Some(h) = start().await else { return };
-    // On a subdomain, a path, and a custom domain.
-    let (sub, _) = h.admin().await;
+    // On the base address, and on a custom domain.
     let (path, _) = h.admin().await;
     let (own, _) = h.admin().await;
-    h.ok(
-        Method::PATCH,
-        &format!("/tenants/{path}"),
-        json!({ "subdomain_enabled": false }),
-    )
-    .await;
     let d = h.domain(&own).await;
-    for (t, origin) in [
-        (&sub, site(&sub)),
-        (&path, format!("https://{BASE}/t/{path}")),
-        (&own, format!("https://{d}")),
-    ] {
-        let b = Browser::with_hosts(&h, &[t], &[&d]);
+    for (t, origin) in [(&path, site(&path)), (&own, format!("https://{d}"))] {
+        let b = Browser::with_hosts(&h, &[&d]);
         let page = b.get(LOGIN).await;
         assert_eq!(page.status, 200);
         assert!(page.body.contains("action=\"/login\""), "{}", page.body);
@@ -88,7 +77,7 @@ async fn every_failure_is_identical() {
         serde_json::Value::Null,
     )
     .await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let mut seen = Vec::new();
     for (login, pw) in [
         (format!("nobody-{t}"), PW),
@@ -114,7 +103,7 @@ async fn lockout_counts_across_both_forms() {
     let Some(h) = start().await else { return };
     let (t, ann) = h.admin().await;
     let login = format!("ann-{t}");
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     for _ in 0..3 {
         refused(&sign_in(&b, &login, "wrong password here").await);
     }
@@ -131,7 +120,7 @@ async fn lockout_counts_across_both_forms() {
 async fn success_clears_the_count() {
     let Some(h) = start().await else { return };
     let (t, ann) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &format!("ann-{t}"), "wrong password here").await);
     assert_eq!(h.failures(ann).await, (1, false));
     assert_eq!(sign_in(&b, &format!("ann-{t}"), PW).await.status, 303);
@@ -145,7 +134,7 @@ async fn shared_name_one_fits_or_none() {
     let name = uniq("shared");
     let pa = h.person(&a, &name, Some(PW)).await;
     let pz = h.person(&z, &name, Some("another fine password")).await;
-    let b = Browser::new(&h, &[&a, &z]);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &name, "neither of the two").await);
     assert_eq!(h.failures(pa.member).await, (1, false));
     assert_eq!(h.failures(pz.member).await, (1, false));
@@ -162,17 +151,12 @@ async fn shared_name_two_fit() {
     let name = uniq("shared");
     let pa = h.person(&a, &name, Some(PW)).await;
     let pz = h.person(&z, &name, Some(PW)).await;
-    let b = Browser::new(&h, &[&a, &z]);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &name, PW).await);
     assert_eq!(h.failures(pa.member).await, (0, false));
     assert_eq!(h.failures(pz.member).await, (0, false));
     // Coming from one of them settles it.
-    let from = [
-        ("login", name.as_str()),
-        ("password", PW),
-        ("site", &z),
-        ("via", "subdomain"),
-    ];
+    let from = [("login", name.as_str()), ("password", PW), ("site", &z)];
     let r = post(&b, LOGIN, &from).await;
     hand_over(&b, &r, &site(&z)).await;
 }
@@ -193,18 +177,13 @@ async fn a_locked_account_never_opens_another_tenant() {
     let name = uniq("shared");
     let pa = h.person(&a, &name, Some(PW)).await;
     let pz = h.person(&z, &name, Some(PW)).await;
-    let b = Browser::new(&h, &[&a, &z]);
+    let b = Browser::new(&h);
     lock(&b, &a, &name).await;
     assert!(h.failures(pa.member).await.1);
     // The password still fits both, so it doesn't say which tenant is meant.
     refused(&sign_in(&b, &name, PW).await);
     // Coming from the locked one, it is that one, and it is locked.
-    let from = [
-        ("login", name.as_str()),
-        ("password", PW),
-        ("site", &a),
-        ("via", "subdomain"),
-    ];
+    let from = [("login", name.as_str()), ("password", PW), ("site", &a)];
     refused(&post(&b, LOGIN, &from).await);
     assert_eq!(h.failures(pz.member).await, (0, false));
 }
@@ -219,8 +198,7 @@ async fn shared_name_six_matches() {
         let pw = format!("password number {i} here");
         all.push((h.person(&t, &name, Some(&pw)).await, t, pw));
     }
-    let slugs: Vec<&str> = all.iter().map(|a| a.1.as_str()).collect();
-    let b = Browser::new(&h, &slugs);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &name, &all[2].2).await);
     for (p, ..) in &all {
         assert_eq!(h.failures(p.member).await, (0, false));
@@ -231,7 +209,6 @@ async fn shared_name_six_matches() {
                 ("login", name.clone()),
                 ("password", pw),
                 ("site", t.clone()),
-                ("via", "subdomain".into()),
             ]
         };
         // Their own tenant's account is checked, so a miss counts there.
@@ -251,16 +228,15 @@ async fn shared_name_six_matches() {
 }
 
 /// The form fields for signing in as `login`, coming from `t`.
-async fn come_from(b: &Browser, login: &str, t: &str, via: &str, next: &str) -> Page {
+async fn come_from(b: &Browser, login: &str, t: &str, next: &str) -> Page {
     let mut u = url::Url::parse(LOGIN).unwrap();
     u.query_pairs_mut()
         .append_pair("site", t)
-        .append_pair("via", via)
         .append_pair("next", next);
     let page = b.get(u.as_str()).await;
     assert_eq!(page.status, 200);
     let mut form = vec![("login", login.to_owned()), ("password", PW.to_owned())];
-    for k in ["site", "via", "next"] {
+    for k in ["site", "next"] {
         if let Some(v) = hidden(&page, k) {
             form.push((k, v));
         }
@@ -284,25 +260,47 @@ fn hidden(page: &Page, name: &str) -> Option<String> {
 async fn return_place_for_the_right_tenant() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let path = format!("https://{BASE}/t/{t}");
-    for (via, origin, next) in [
-        ("subdomain", site(&t), "/auth/me?x=1".to_owned()),
-        ("path", path, format!("/t/{t}/auth/me?x=1")),
-    ] {
-        let b = Browser::new(&h, &[&t]);
-        let r = come_from(&b, &format!("ann-{t}"), &t, via, &next).await;
-        let r = hand_over(&b, &r, &origin).await;
-        assert_eq!(r.location.unwrap(), format!("{origin}/auth/me?x=1"));
-        assert_eq!(me(&b, &origin).await.0, 200);
-    }
+    let b = Browser::new(&h);
+    let next = format!("/t/{t}/auth/me?x=1");
+    let r = come_from(&b, &format!("ann-{t}"), &t, &next).await;
+    let r = hand_over(&b, &r, &site(&t)).await;
+    assert_eq!(r.location.unwrap(), format!("{}/auth/me?x=1", site(&t)));
+    assert_eq!(me(&b, &site(&t)).await.0, 200);
+}
+
+/// Bookmarks from when tenants had subdomains.
+#[tokio::test]
+async fn old_via_parameter_is_ignored() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h);
+    let page = b
+        .get(&format!("{LOGIN}?site={t}&via=subdomain&next=/auth/me"))
+        .await;
+    assert_eq!(page.status, 200);
+    assert_eq!(hidden(&page, "site").as_deref(), Some(t.as_str()));
+    assert_eq!(hidden(&page, "via"), None);
+    let login = format!("ann-{t}");
+    let f = [
+        ("login", login.as_str()),
+        ("password", PW),
+        ("site", &t),
+        ("via", "subdomain"),
+        ("next", "/auth/me"),
+    ];
+    let r = post(&b, LOGIN, &f).await;
+    let r = hand_over(&b, &r, &site(&t)).await;
+    assert_eq!(r.location.unwrap(), format!("{}/", site(&t)));
+    assert_eq!(me(&b, &site(&t)).await.0, 200);
 }
 
 #[tokio::test]
 async fn return_place_of_another_tenant() {
     let Some(h) = start().await else { return };
     let ((t, _), (other, _)) = (h.admin().await, h.admin().await);
-    let b = Browser::new(&h, &[&t, &other]);
-    let r = come_from(&b, &format!("ann-{t}"), &other, "subdomain", "/auth/me").await;
+    let b = Browser::new(&h);
+    let next = format!("/t/{other}/auth/me");
+    let r = come_from(&b, &format!("ann-{t}"), &other, &next).await;
     let r = hand_over(&b, &r, &site(&t)).await;
     assert_eq!(r.location.unwrap(), format!("{}/", site(&t)));
     assert_eq!(me(&b, &site(&other)).await.0, 401);
@@ -314,24 +312,21 @@ async fn return_place_invalid_is_ignored() {
     let ((t, _), (other, _)) = (h.admin().await, h.admin().await);
     let login = format!("ann-{t}");
     let elsewhere = format!("/t/{other}/auth/me");
-    for (slug, via, next) in [
-        ("nobody-here", "subdomain", "/auth/me"),
-        ("Not A Slug", "path", "/auth/me"),
-        (t.as_str(), "subdomain", "//evil.test/x"),
-        (&t, "subdomain", "/\\evil.test/x"),
-        (&t, "subdomain", "https://evil.test/x"),
-        (&t, "path", &elsewhere),
-        (&t, "sideways", "/auth/me"),
+    for (slug, next) in [
+        ("nobody-here", "/auth/me"),
+        ("Not A Slug", "/auth/me"),
+        (t.as_str(), "//evil.test/x"),
+        (&t, "/\\evil.test/x"),
+        (&t, "https://evil.test/x"),
+        (&t, "/auth/me"),
+        (&t, &elsewhere),
     ] {
-        let b = Browser::new(&h, &[&t]);
-        let r = come_from(&b, &login, slug, via, next).await;
-        assert_eq!(r.status, 303, "{slug} {via} {next}: {}", r.body);
+        let b = Browser::new(&h);
+        let r = come_from(&b, &login, slug, next).await;
+        assert_eq!(r.status, 303, "{slug} {next}: {}", r.body);
         let r = b.get(r.location.as_deref().unwrap()).await;
         let to = r.location.unwrap();
-        assert!(
-            to == format!("{}/", site(&t)) || to == format!("https://{BASE}/t/{t}/"),
-            "{slug} {via} {next}: {to}"
-        );
+        assert_eq!(to, format!("{}/", site(&t)), "{slug} {next}");
     }
 }
 
@@ -339,7 +334,7 @@ async fn return_place_invalid_is_ignored() {
 async fn refused_from_another_site() {
     let Some(h) = start().await else { return };
     let (t, ann) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let login = format!("ann-{t}");
     let f = [("login", login.as_str()), ("password", PW)];
     let tenant = site(&t);
@@ -366,7 +361,7 @@ async fn refused_from_another_site() {
 #[tokio::test]
 async fn limited_per_name_and_address() {
     let Some(h) = start().await else { return };
-    let b = Browser::new(&h, &[]);
+    let b = Browser::new(&h);
     let limited = |p: &Page| {
         assert_eq!(p.status, 429, "{}", p.body);
         let secs = p.headers["retry-after"].to_str().unwrap();
@@ -406,7 +401,7 @@ async fn operator_accounts_fail_here() {
         .create_operator(&name, &mcp_forge::login::hash_password(PW), &scopes)
         .await
         .unwrap();
-    let b = Browser::new(&h, &[]);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &name, PW).await);
 }
 
@@ -432,7 +427,7 @@ async fn tenant_accounts_fail_at_operator_sign_in() {
 async fn session_unknown_at_another_tenant() {
     let Some(h) = start().await else { return };
     let ((t, _), (other, _)) = (h.admin().await, h.admin().await);
-    let b = Browser::new(&h, &[&t, &other]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &format!("ann-{t}"), PW).await;
     let code = r
         .location
@@ -447,9 +442,9 @@ async fn session_unknown_at_another_tenant() {
         .await;
     assert_eq!(stolen.status, 400);
     hand_over(&b, &r, &site(&t)).await;
-    let name = "__Host-forge_session";
-    let cookie = b.cookie(&format!("{t}.{BASE}"), name).unwrap();
-    b.plant(&format!("{other}.{BASE}"), "/", name, &cookie);
+    let name = "forge_session";
+    let cookie = b.cookie(&format!("{BASE}/t/{t}"), name).unwrap();
+    b.plant(BASE, &format!("/t/{other}"), name, &cookie);
     assert_eq!(me(&b, &site(&other)).await.0, 401);
 }
 
@@ -479,7 +474,7 @@ async fn nothing_secret_is_logged() {
     )
     .unwrap();
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let bad = format!("wrong {}", uniq("secret"));
     refused(&sign_in(&b, &format!("ann-{t}"), &bad).await);
     let r = sign_in(&b, &format!("ann-{t}"), PW).await;
@@ -491,9 +486,7 @@ async fn nothing_secret_is_logged() {
         .split("code=")
         .nth(1)
         .unwrap();
-    let cookie = b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
-        .unwrap();
+    let cookie = b.cookie(&format!("{BASE}/t/{t}"), "forge_session").unwrap();
     let text = String::from_utf8_lossy(&logs.0.lock().unwrap()).into_owned();
     assert!(
         text.contains("/auth/handoff"),
@@ -508,7 +501,7 @@ async fn nothing_secret_is_logged() {
 async fn username_ignores_case_and_outer_spaces() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &format!("  Ann-{}  ", t.to_uppercase()), PW).await;
     hand_over(&b, &r, &site(&t)).await;
 }
@@ -519,7 +512,7 @@ async fn password_is_not_trimmed() {
     let (t, _) = h.admin().await;
     let login = format!("sam-{t}");
     h.person(&t, &login, Some("  spaces at both ends ")).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     refused(&sign_in(&b, &login, "spaces at both ends").await);
     let r = sign_in(&b, &login, "  spaces at both ends ").await;
     hand_over(&b, &r, &site(&t)).await;
@@ -529,7 +522,7 @@ async fn password_is_not_trimmed() {
 async fn used_handoff_offers_sign_in() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &format!("ann-{t}"), PW).await;
     hand_over(&b, &r, &site(&t)).await;
     let again = b.get(r.location.as_deref().unwrap()).await;
@@ -545,7 +538,7 @@ async fn a_new_password_ends_waiting_handoffs() {
     let (t, _) = h.admin().await;
     let login = uniq("ravi");
     let p = h.person(&t, &login, Some(PW)).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let waiting = sign_in(&b, &login, PW).await;
     let id = h
         .state
@@ -571,7 +564,7 @@ async fn a_new_password_ends_waiting_handoffs() {
 async fn tenant_disabled_before_handoff() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &format!("ann-{t}"), PW).await;
     h.ok(
         Method::POST,
@@ -582,7 +575,7 @@ async fn tenant_disabled_before_handoff() {
     let p = b.get(r.location.as_deref().unwrap()).await;
     assert_eq!(p.status, 403, "{}", p.body);
     assert!(b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
 }
 
@@ -611,23 +604,16 @@ async fn start_oidc() -> Option<(Hosted, MockIdp)> {
 async fn plain_tenant_goes_to_login() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    for (origin, via, next) in [
-        (site(&t), "subdomain", "/auth/me".to_owned()),
-        (
-            format!("https://{BASE}/t/{t}"),
-            "path",
-            format!("/t/{t}/auth/me"),
-        ),
-    ] {
-        let b = Browser::new(&h, &[&t]);
+    {
+        let (origin, next) = (site(&t), format!("/t/{t}/auth/me"));
+        let b = Browser::new(&h);
         let r = b.get(&format!("{origin}/auth/login?next={next}")).await;
         assert_eq!(r.status, 303);
         let to = url::Url::parse(r.location.as_deref().unwrap()).unwrap();
         assert_eq!(to.as_str().split('?').next(), Some(LOGIN));
         let q: Vec<_> = to.query_pairs().into_owned().collect();
-        for (k, v) in [("site", t.as_str()), ("via", via), ("next", &next)] {
-            assert!(q.contains(&(k.into(), v.into())), "{q:?}");
-        }
+        let want = [("site".into(), t.clone()), ("next".into(), next.clone())];
+        assert_eq!(q, want);
         let page = b.get(to.as_str()).await;
         assert_eq!(hidden(&page, "next").as_deref(), Some(next.as_str()));
         // Without a place to go back to, or with a bad one.
@@ -643,12 +629,17 @@ async fn branded_or_custom_domain_keeps_its_page() {
     let Some(h) = start().await else { return };
     let (own, _) = h.admin().await;
     let d = h.domain(&own).await;
-    let b = Browser::with_hosts(&h, &[&own], &[&d]);
-    for origin in [format!("https://{d}"), site(&own)] {
-        let p = b.get(&format!("{origin}/auth/login?next=/auth/me")).await;
+    let b = Browser::with_hosts(&h, &[&d]);
+    for (origin, prefix) in [
+        (format!("https://{d}"), String::new()),
+        (site(&own), format!("/t/{own}")),
+    ] {
+        let next = format!("{prefix}/auth/me");
+        let p = b.get(&format!("{origin}/auth/login?next={next}")).await;
         assert_eq!(p.status, 200, "{origin}");
-        assert!(p.body.contains("action=\"/auth/password\""));
-        assert_eq!(hidden(&p, "next").as_deref(), Some("/auth/me"));
+        let action = format!("action=\"{prefix}/auth/password\"");
+        assert!(p.body.contains(&action), "{}", p.body);
+        assert_eq!(hidden(&p, "next"), Some(next));
     }
     for branding in [
         json!({ "product_name": "Northwind" }),
@@ -662,7 +653,7 @@ async fn branded_or_custom_domain_keeps_its_page() {
             branding.clone(),
         )
         .await;
-        let b = Browser::new(&h, &[&t]);
+        let b = Browser::new(&h);
         let p = b.get(&format!("{}/auth/login", site(&t))).await;
         assert_eq!(p.status, 200, "{branding}");
         // The shared page signs them in all the same.
@@ -675,12 +666,10 @@ async fn branded_or_custom_domain_keeps_its_page() {
 async fn here_shows_the_tenants_page() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
-    for origin in [site(&t), format!("https://{BASE}/t/{t}")] {
-        let p = b.get(&format!("{origin}/auth/login?here=1")).await;
-        assert_eq!(p.status, 200);
-        assert!(p.body.contains("/auth/password\""), "{}", p.body);
-    }
+    let b = Browser::new(&h);
+    let p = b.get(&format!("{}/auth/login?here=1", site(&t))).await;
+    assert_eq!(p.status, 200);
+    assert!(p.body.contains("/auth/password\""), "{}", p.body);
 }
 
 #[tokio::test]
@@ -697,9 +686,9 @@ async fn provider_link_skips_the_name_question() {
     )
     .await;
     idp.sign_in_as(&sub, Some(&format!("{sub}@x.io")), true);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b
-        .follow(&format!("{}/auth/login?next=/auth/me", site(&t)))
+        .follow(&format!("{}/auth/login?next=/t/{t}/auth/me", site(&t)))
         .await;
     assert_eq!(p.url.path(), "/login");
     let to = link(&p, "Sign in with it instead");
@@ -708,7 +697,7 @@ async fn provider_link_skips_the_name_question() {
         "{to}"
     );
     let done = b.follow(&to).await;
-    assert_eq!(done.url.path(), "/auth/me");
+    assert_eq!(done.url.path(), format!("/t/{t}/auth/me"));
     assert_eq!(done.status, 200, "{}", done.body);
     // Not coming from anywhere, the page has to ask.
     let p = b.get(LOGIN).await;
@@ -724,7 +713,7 @@ async fn domain_hop_still_works() {
         return;
     };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     for q in [
         "via=oidc",
         "via=oidc&domain=nobody.test",
@@ -743,7 +732,7 @@ async fn organization_opens_the_tenants_page() {
     let (t, _) = h.admin().await;
     let (own, _) = h.admin().await;
     let d = h.domain(&own).await;
-    let b = Browser::with_hosts(&h, &[&t], &[&d]);
+    let b = Browser::with_hosts(&h, &[&d]);
     let url = format!("{LOGIN}/organization");
     let p = b.get(&url).await;
     assert_eq!(p.status, 200);
@@ -772,7 +761,7 @@ async fn organization_opens_the_tenants_page() {
 #[tokio::test]
 async fn help_link_wording() {
     let Some(h) = start().await else { return };
-    let b = Browser::new(&h, &[]);
+    let b = Browser::new(&h);
     let organization = format!("{LOGIN}/organization");
     let own_page = "Use your organization&#39;s own page";
     // Without a provider.
@@ -783,7 +772,7 @@ async fn help_link_wording() {
     let Some((h, _idp)) = start_oidc().await else {
         return;
     };
-    let b = Browser::new(&h, &[]);
+    let b = Browser::new(&h);
     let p = b.get(LOGIN).await;
     assert!(p.body.contains("Organization account?"), "{}", p.body);
     // After an error.
@@ -792,17 +781,17 @@ async fn help_link_wording() {
     assert_eq!(link(&p, own_page), organization);
     // Coming from a tenant, straight to its page.
     let (t, _) = h.admin().await;
+    let next = format!("/t/{t}/auth/me");
     let f = [
         ("login", "nobody"),
         ("password", PW),
         ("site", &t),
-        ("via", "subdomain"),
-        ("next", "/auth/me"),
+        ("next", &next),
     ];
     let p = post(&b, LOGIN, &f).await;
     assert_eq!(
         link(&p, own_page),
-        format!("{}/auth/login?here=1&next=%2Fauth%2Fme", site(&t))
+        format!("{}/auth/login?here=1&next=%2Ft%2F{t}%2Fauth%2Fme", site(&t))
     );
 }
 
@@ -810,7 +799,7 @@ async fn help_link_wording() {
 async fn forgot_password_pages() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let base = format!("https://{BASE}/forgot-password");
     let p = b.get(LOGIN).await;
     assert_eq!(link(&p, "Forgot your password?"), base);
@@ -840,7 +829,7 @@ async fn forgot_password_pages() {
 async fn login_on_a_tenant_site() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     for origin in [site(&t), format!("https://{BASE}/t/{t}")] {
         let r = b.get(&format!("{origin}/login")).await;
         assert_eq!(r.status, 303, "{origin}");
@@ -862,7 +851,7 @@ async fn root_without_dashboard_goes_to_login() {
         else {
             return;
         };
-        let b = Browser::new(&h, &[]);
+        let b = Browser::new(&h);
         let r = b.get(&format!("https://{BASE}/")).await;
         assert_eq!(r.location.as_deref(), Some(LOGIN), "{ui}");
         assert_eq!(b.get(LOGIN).await.status, 200);
@@ -873,7 +862,7 @@ async fn root_without_dashboard_goes_to_login() {
         cfg.default_tenant = Some(t.clone());
         cfg.home_builtin = false;
         let h = h.restart_with(state).await;
-        let b = Browser::new(&h, &[]);
+        let b = Browser::new(&h);
         let r = b.get(&format!("https://{BASE}/")).await;
         let want = match ui {
             "portal" => format!("https://{BASE}/t/{t}/"),
@@ -887,7 +876,7 @@ async fn root_without_dashboard_goes_to_login() {
 async fn signed_out_page_links_back() {
     let Some(h) = start().await else { return };
     let (t, _) = h.admin().await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &format!("ann-{t}"), PW).await;
     hand_over(&b, &r, &site(&t)).await;
     let url = format!("{}/auth/logout", site(&t));

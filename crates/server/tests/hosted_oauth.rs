@@ -44,7 +44,7 @@ async fn tenant(h: &Hosted) -> String {
 }
 
 fn origin(t: &str) -> String {
-    format!("https://{t}.{BASE}")
+    format!("https://{BASE}/t/{t}")
 }
 
 /// A reqwest call to one of the server's hosts (the URL as the server names it).
@@ -170,7 +170,7 @@ async fn exchange(h: &Hosted, origin: &str, client: &str, code: &str, p: &Pkce) 
 }
 
 async fn mcp_status(h: &Hosted, t: &str, project: &str, bearer: &str) -> u16 {
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     h.http(&host)
         .post(h.url(&host, &format!("/mcp/{project}")))
         .bearer_auth(bearer)
@@ -199,7 +199,7 @@ async fn connect(
     idp.sign_in_as(&uniq("sub"), Some(email), true);
     let client = register(h, &o).await;
     let p = pkce();
-    let b = Browser::new(h, &[t]);
+    let b = Browser::new(h);
     let consent = to_consent(&b, &o, &client, project, &p).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
     let done = decide(&b, &consent, "approve").await;
@@ -293,7 +293,7 @@ async fn unauthenticated_mcp_points_at_metadata() {
         return;
     };
     let t = tenant(&h).await;
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let r = h
         .http(&host)
         .post(h.url(&host, "/mcp/crm"))
@@ -343,10 +343,10 @@ async fn full_flow_with_consent() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     let client = register(&h, &o).await;
     let p = pkce();
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let consent = to_consent(&b, &o, &client, "crm", &p).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
-    assert_eq!(consent.url.host_str(), Some(format!("{t}.{BASE}").as_str()));
+    assert!(consent.url.as_str().starts_with(&format!("{o}/")));
     for shown in ["Claude", "claude.ai", "crm", &format!("Acme {t}")] {
         assert!(
             consent.body.contains(shown),
@@ -430,7 +430,7 @@ async fn deny_sends_access_denied() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let consent = to_consent(&b, &o, &client, "crm", &pkce()).await;
     let done = decide(&b, &consent, "deny").await;
     assert_eq!(done.status, 303);
@@ -457,7 +457,7 @@ async fn authorization_code_works_once() {
     let o = origin(&t);
     let client = register(&h, &o).await;
     let p = pkce();
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let consent = to_consent(&b, &o, &client, "crm", &p).await;
     let done = decide(&b, &consent, "approve").await;
     let code = query(done.location.as_ref().unwrap())["code"].clone();
@@ -496,7 +496,7 @@ async fn client_from_acme_unknown_at_globex() {
     };
     let (a, g) = (tenant(&h).await, tenant(&h).await);
     let client = register(&h, &origin(&a)).await;
-    let b = Browser::new(&h, &[&g]);
+    let b = Browser::new(&h);
     let page = b
         .follow_idp(&authorize_url(&origin(&g), &client, "crm", &pkce()))
         .await;
@@ -534,7 +534,7 @@ async fn member_limited_to_projects() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = to_consent(&b, &o, &client, "billing", &pkce()).await;
     assert_eq!(page.status, 403, "{}", page.body);
     assert!(!page.body.contains("name=\"csrf\""));
@@ -637,8 +637,7 @@ async fn register_limit_is_per_client_behind_a_trusted_proxy() {
         return;
     };
     // The test harness trusts 127.0.0.1 as a proxy.
-    let o = origin(&tenant(&h).await);
-    let host = url::Url::parse(&o).unwrap().host_str().unwrap().to_owned();
+    let host = format!("{BASE}/t/{}", tenant(&h).await);
     let body = json!({ "client_name": "x", "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none" });
     let reg = |from: &'static str| {
         h.http(&host)
@@ -768,7 +767,7 @@ async fn connect_from_start_to_finish() {
     };
     let (t, login) = with_user(&h).await;
     let o = origin(&t);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     // Signed out first; the second app finds them signed in.
     for signed_in in [false, true] {
         let client = register(&h, &o).await;
@@ -811,7 +810,7 @@ async fn sign_in_names_the_app_and_host() {
     let (t, login) = with_user(&h).await;
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
     let named = |p: &Page| {
         p.body.contains("Sign in to connect Claude")
@@ -840,7 +839,7 @@ async fn sign_in_names_the_app_and_host() {
         (&t, format!("{next}/x")),
         (&t, next),
     ] {
-        let url = format!("https://mcp.test/login?site={site}&via=subdomain&next={next}");
+        let url = format!("https://mcp.test/login?site={site}&next={next}");
         let page = b.get(&url).await;
         assert_eq!(page.status, 200);
         assert!(!page.body.contains("to connect"), "{url}: {}", page.body);
@@ -856,7 +855,7 @@ async fn allow_page_shows_the_username() {
     let (t, login) = with_user(&h).await;
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
     let consent = sign_in_on(&b, &page, &login).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
@@ -875,7 +874,7 @@ async fn allow_page_shows_the_username() {
     h.ok(Method::POST, &format!("/tenants/{t}/members"), body)
         .await;
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let c = Browser::new(&h, &[&t]);
+    let c = Browser::new(&h);
     let consent = to_consent(&c, &o, &client, "crm", &pkce()).await;
     assert!(consent.body.contains(&email), "{}", consent.body);
 }
@@ -890,7 +889,7 @@ async fn switch_account_returns_to_the_same_request() {
     h.person(&t, &sam, Some(PW)).await;
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = pkce();
     let page = b.follow(&authorize_url(&o, &client, "crm", &p)).await;
     let consent = sign_in_on(&b, &page, &login).await;
@@ -926,7 +925,7 @@ async fn no_access_and_expired_pages() {
     ts.update_user(user.id, &only_crm).await.unwrap();
     let o = origin(&t);
     let client = register(&h, &o).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
         .follow(&authorize_url(&o, &client, "billing", &pkce()))
         .await;
@@ -965,7 +964,7 @@ async fn bad_requests_get_a_page() {
         return;
     };
     let t = tenant(&h).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let url = authorize_url(&origin(&t), "unknown", "crm", &pkce());
     let page = b.get(&url).await;
     assert_eq!(page.status, 400);
@@ -988,7 +987,7 @@ async fn strange_app_names_are_escaped() {
     let markup = "<img src=x onerror=alert(1)>\"'&";
     for name in [markup, &"W".repeat(300)] {
         let client = register_as(&h, &o, name).await;
-        let b = Browser::new(&h, &[&t]);
+        let b = Browser::new(&h);
         let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
         let consent = sign_in_on(&b, &page, &login).await;
         for p in [&page, &consent] {

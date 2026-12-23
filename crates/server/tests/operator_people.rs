@@ -243,8 +243,8 @@ async fn embed_session_url_is_one_time_shape() {
         )
         .await;
     let url = url::Url::parse(r["url"].as_str().unwrap()).unwrap();
-    assert_eq!(url.host_str(), Some(format!("{t}.{BASE}").as_str()));
-    assert_eq!(url.path(), "/auth/embed");
+    assert_eq!(url.host_str(), Some(BASE));
+    assert_eq!(url.path(), format!("/t/{t}/auth/embed"));
     assert!(url.query_pairs().any(|(k, v)| k == "token" && v.len() > 20));
     assert!(r["expires_at"].is_string());
     for bad in [

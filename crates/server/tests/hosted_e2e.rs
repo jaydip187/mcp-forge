@@ -116,7 +116,7 @@ async fn operator_to_agent_end_to_end() {
         .as_str()
         .unwrap()
         .to_owned();
-    let host = format!("acme.{BASE}");
+    let host = format!("{BASE}/t/acme");
     let r = h
         .http(&host)
         .post(h.url(&host, "/mcp/shop"))

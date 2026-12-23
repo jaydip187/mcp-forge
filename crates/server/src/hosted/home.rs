@@ -98,7 +98,6 @@ async fn create(state: &HostedState) -> anyhow::Result<String> {
             name: HOME_NAME.into(),
             external_ref: Some(HOME_REF.into()),
             policy: home_policy(),
-            subdomain_enabled: false,
             inbound_choice: InboundChoice {
                 oauth: false,
                 external_jwt: false,

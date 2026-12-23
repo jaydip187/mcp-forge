@@ -21,7 +21,7 @@ async fn start() -> Option<Hosted> {
 }
 
 fn site(t: &str) -> String {
-    format!("https://{t}.{BASE}")
+    format!("https://{BASE}/t/{t}")
 }
 
 /// A new tenant named `name` with admin `ann`: (slug, invite link).
@@ -61,7 +61,7 @@ fn script(p: &Page) -> Option<&str> {
 async fn pages_are_always_light() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     for url in [
         format!("{}/auth/login?here=1", site(&t)),
         link,
@@ -80,7 +80,7 @@ async fn pages_are_always_light() {
 async fn password_pages_allow_one_script_by_hash() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     for url in [format!("{}/auth/login?here=1", site(&t)), link] {
         let p = b.get(&url).await;
         let js = script(&p).expect("a script");
@@ -101,7 +101,7 @@ async fn password_pages_allow_one_script_by_hash() {
 async fn policy_blocks_framing_and_other_sites() {
     let Some(h) = start().await else { return };
     let (t, _) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b.get(&format!("{}/auth/login?here=1", site(&t))).await;
     for part in [
         "default-src 'none'",
@@ -118,8 +118,8 @@ async fn policy_blocks_framing_and_other_sites() {
 #[tokio::test]
 async fn a_short_password_reaches_the_server() {
     let Some(h) = start().await else { return };
-    let (t, link) = tenant(&h, "Acme").await;
-    let p = Browser::new(&h, &[&t]).get(&link).await;
+    let (_, link) = tenant(&h, "Acme").await;
+    let p = Browser::new(&h).get(&link).await;
     assert!(p.body.contains("autocomplete=\"new-password\""));
     // The browser's own popup would hide the error under the field.
     assert!(!p.body.contains("minlength"), "{}", p.body);
@@ -129,7 +129,7 @@ async fn a_short_password_reaches_the_server() {
 async fn fields_have_labels_and_tied_errors() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b.get(&format!("{}/auth/login?here=1", site(&t))).await;
     for part in [
         "<label for=\"login\">Username</label>",
@@ -180,7 +180,7 @@ async fn fields_have_labels_and_tied_errors() {
 async fn reset_page_says_reset() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b.get(&link).await;
     assert!(p.body.contains("Set your password"), "{}", p.body);
     let token = link.split("token=").nth(1).unwrap();
@@ -204,7 +204,7 @@ async fn reset_page_says_reset() {
 async fn branded_look_has_no_forge_picture() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let login = format!("{}/auth/login?here=1", site(&t));
     let plain = b.get(&login).await;
     assert!(plain.body.contains("/auth/static/stack.png"));
@@ -235,7 +235,7 @@ async fn branded_look_has_no_forge_picture() {
 async fn unbranded_tenant_shows_its_name() {
     let Some(h) = start().await else { return };
     let (t, _) = tenant(&h, "Acme Tools").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b.get(&format!("{}/auth/login?here=1", site(&t))).await;
     assert!(p.body.contains("Acme Tools"), "{}", p.body);
 }
@@ -244,7 +244,7 @@ async fn unbranded_tenant_shows_its_name() {
 async fn everything_is_escaped() {
     let Some(h) = start().await else { return };
     let (t, _) = tenant(&h, "<b>Acme</b>\"'").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let f = [("login", "\"><img src=x onerror=1>"), ("password", "nope")];
     let p = b
         .send(
@@ -270,16 +270,11 @@ async fn static_files_work_without_the_ui() {
     else {
         return;
     };
-    let (t, _) = tenant(&h, "Acme").await;
-    for host in [
-        BASE.to_owned(),
-        format!("{t}.{BASE}"),
-        "mcp.acme.test".into(),
-    ] {
+    for host in [BASE, "mcp.acme.test"] {
         for (file, mime) in [("inter.woff2", "font/woff2"), ("stack.png", "image/png")] {
             let r = h
-                .http(&host)
-                .get(h.url(&host, &format!("/auth/static/{file}")))
+                .http(host)
+                .get(h.url(host, &format!("/auth/static/{file}")))
                 .send()
                 .await
                 .unwrap();
@@ -311,8 +306,12 @@ async fn logo_is_shown() {
         .await
         .unwrap();
     assert!(r.status().is_success());
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let p = b.get(&format!("{}/auth/login?here=1", site(&t))).await;
-    assert!(p.body.contains("src=\"/branding/logo\""), "{}", p.body);
+    assert!(
+        p.body.contains(&format!("src=\"/t/{t}/branding/logo\"")),
+        "{}",
+        p.body
+    );
     assert!(!p.body.contains("stack.png"));
 }

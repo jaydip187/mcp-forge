@@ -14,7 +14,7 @@
 //!   and per login, and repeated failures lock the account for a while.
 //!   The forms are guarded against cross-site posts by their `Origin`.
 //!
-//! Every route here exists on the tenant's subdomain and under `/t/{tenant}`
+//! Every route here exists on a tenant's custom domain and under `/t/{tenant}`
 //! on the base domain. Sessions live in the tenant's rows, so a session
 //! from one tenant is unknown at any other.
 
@@ -43,7 +43,7 @@ use uuid::Uuid;
 use super::branding::look;
 use super::pages::{Look, PasswordErrors, SignInPage};
 use super::resolve::{resolve_host, resolve_tenant, Resolved};
-use super::{error, pages, path_origin, public_origin, safe_path, tenant_origin, HostedState};
+use super::{error, pages, path_origin, safe_path, tenant_origin, HostedState};
 use crate::security::constant_time_eq;
 
 /// Issuer recorded for people signed in through an embed link.
@@ -51,7 +51,7 @@ pub const EMBED_ISSUER: &str = "embed";
 /// Issuer of password-signing admins' identities; their subject is
 /// `{tenant_id}:{member_id}`.
 pub const LOCAL_ISSUER: &str = "local";
-const SUBDOMAIN_COOKIE: &str = "__Host-forge_session";
+const DOMAIN_COOKIE: &str = "__Host-forge_session";
 const PATH_COOKIE: &str = "forge_session";
 
 // ---- the identity provider ---------------------------------------------------
@@ -209,11 +209,10 @@ impl Oidc {
 
 // ---- which tenant site a request is on ----------------------------------------
 
-/// The tenant whose site (subdomain, or `/t/{slug}` on the base domain) a
-/// request is on.
+/// The tenant whose site (`/t/{slug}` on the base domain, or a custom
+/// domain) a request is on.
 pub(crate) struct Site {
     pub tenant: Tenant,
-    pub path_routed: bool,
     /// The verified custom domain the request came in on.
     pub domain: Option<String>,
 }
@@ -221,18 +220,15 @@ pub(crate) struct Site {
 impl Site {
     /// The site's public origin, including `/t/{slug}` with path routing.
     pub fn origin(&self, s: &HostedState) -> String {
-        if let Some(d) = &self.domain {
-            format!("{}://{d}", s.cfg.public_scheme)
-        } else if self.path_routed {
-            path_origin(&s.cfg, &self.tenant.slug)
-        } else {
-            public_origin(&s.cfg, &self.tenant.slug)
+        match &self.domain {
+            Some(d) => format!("{}://{d}", s.cfg.public_scheme),
+            None => path_origin(&s.cfg, &self.tenant.slug),
         }
     }
 
     /// The prefix site paths start with (`""` or `/t/{slug}`).
     pub fn prefix(&self) -> String {
-        if self.path_routed {
+        if self.domain.is_none() {
             format!("/t/{}", self.tenant.slug)
         } else {
             String::new()
@@ -240,16 +236,16 @@ impl Site {
     }
 
     fn cookie_name(&self) -> &'static str {
-        if self.path_routed {
+        if self.domain.is_none() {
             PATH_COOKIE
         } else {
-            SUBDOMAIN_COOKIE
+            DOMAIN_COOKIE
         }
     }
 
     /// `Set-Cookie` for a new session (or clearing it, with `None`).
     fn session_cookie(&self, token: Option<&str>) -> HeaderValue {
-        let path = if self.path_routed {
+        let path = if self.domain.is_none() {
             self.prefix()
         } else {
             "/".into()
@@ -275,10 +271,9 @@ impl FromRequestParts<HostedState> for Site {
             .get(HOST)
             .and_then(|h| h.to_str().ok())
             .unwrap_or_default();
-        let (slug, path_routed, domain) = match resolve_host(s, host, parts.uri.path()).await {
-            Resolved::Subdomain(slug) => (slug, false, None),
-            Resolved::Path(slug) => (slug, true, None),
-            Resolved::Custom { slug, domain } => (slug, false, Some(domain)),
+        let (slug, domain) = match resolve_host(s, host, parts.uri.path()).await {
+            Resolved::Path(slug) => (slug, None),
+            Resolved::Custom { slug, domain } => (slug, Some(domain)),
             _ => {
                 return Err(error(
                     StatusCode::NOT_FOUND,
@@ -287,14 +282,8 @@ impl FromRequestParts<HostedState> for Site {
                 ))
             }
         };
-        let tenant = super::mcp::active_tenant_on(s, &slug, !path_routed && domain.is_none())
-            .await
-            .map_err(|r| *r)?;
-        Ok(Self {
-            tenant,
-            path_routed,
-            domain,
-        })
+        let tenant = super::mcp::active_tenant(s, &slug).await.map_err(|r| *r)?;
+        Ok(Self { tenant, domain })
     }
 }
 
@@ -410,7 +399,7 @@ struct LoginQuery {
     /// Shows this site's own page even when the tenant uses the shared one.
     here: Option<String>,
     /// Set when a sign-in started on a custom domain (which can't set the
-    /// base domain's login cookie) moved to the subdomain to begin.
+    /// base domain's login cookie) moved to the base domain to begin.
     domain: Option<String>,
 }
 
@@ -426,7 +415,7 @@ pub(crate) fn landing(site: &Site, next: Option<&str>) -> Option<String> {
 /// shows it (password form, plus the identity provider when there is one);
 /// with `via=oidc` the start of a sign-in at the provider.
 async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQuery>) -> Response {
-    // `domain` is only set on the hop from a custom domain to the subdomain,
+    // `domain` is only set on the hop from a custom domain to the base,
     // which is always a provider sign-in.
     let to_provider = q.via.as_deref() == Some("oidc") || q.domain.is_some();
     let oidc = match s.oidc.as_ref() {
@@ -441,7 +430,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         }
     };
     // A custom domain can't set the login cookie for the base domain: begin
-    // on the tenant's subdomain, and come back to the domain at the end.
+    // on the tenant's path there, and come back to the domain at the end.
     if let Some(d) = &site.domain {
         let mut u = match url::Url::parse(&format!(
             "{}/auth/login",
@@ -459,8 +448,6 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         return see_other(u.as_str());
     }
     // Only one of this tenant's verified domains is a place to return to.
-    // (Allowed on a path-routed site too: that is where a custom domain's
-    // sign-in begins when the tenant's subdomain is off.)
     let back_to = match q.domain.as_deref() {
         Some(d) => match forge_core::normalize_custom_domain(d, &s.cfg.base_domain) {
             Ok(d) if s.domains.owner(&s, &d).await.as_deref() == Some(&site.tenant.slug) => Some(d),
@@ -484,7 +471,6 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
                 "next": next,
                 "nonce": nonce,
                 "verifier": verifier,
-                "path_routed": site.path_routed,
                 "domain": back_to,
             }),
             Duration::minutes(10),
@@ -510,7 +496,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
     // started here, so nobody can sign someone else in as themselves.
     r.headers_mut().append(
         SET_COOKIE,
-        login_cookie(&s, site.path_routed, Some(&forge_store::key_hash(&state))),
+        login_cookie(Some(&forge_store::key_hash(&state))),
     );
     r
 }
@@ -519,20 +505,13 @@ const LOGIN_COOKIE: &str = "forge_login";
 
 /// The cookie that ties a sign-in to the browser that started it, sent only
 /// to the callback on the base domain (`None` clears it).
-fn login_cookie(s: &HostedState, path_routed: bool, value: Option<&str>) -> HeaderValue {
-    // A tenant subdomain sets it for the base domain; a path-routed site
-    // is already on it.
-    let domain = if path_routed {
-        String::new()
-    } else {
-        format!("; Domain={}", s.cfg.base_domain)
-    };
+fn login_cookie(value: Option<&str>) -> HeaderValue {
     let (value, age) = match value {
         Some(v) => (v, 600),
         None => ("", 0),
     };
     HeaderValue::from_str(&format!(
-        "{LOGIN_COOKIE}={value}; Path=/auth/oidc/callback{domain}; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"
+        "{LOGIN_COOKIE}={value}; Path=/auth/oidc/callback; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"
     ))
     .expect("cookie header is ASCII")
 }
@@ -660,10 +639,6 @@ async fn callback(
             return pages::internal(&look);
         }
     }
-    let path_routed = data
-        .get("path_routed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let handoff = ts
         .put_pending(
             "handoff",
@@ -685,7 +660,6 @@ async fn callback(
     };
     let origin = match domain {
         Some(d) => format!("{}://{d}", s.cfg.public_scheme),
-        None if path_routed => path_origin(&s.cfg, &tenant.slug),
         None => tenant_origin(&s.cfg, &tenant),
     };
     let mut u = match url::Url::parse(&format!("{origin}/auth/handoff")) {
@@ -694,8 +668,7 @@ async fn callback(
     };
     u.query_pairs_mut().append_pair("code", &code);
     let mut r = see_other(u.as_str());
-    r.headers_mut()
-        .append(SET_COOKIE, login_cookie(&s, path_routed, None));
+    r.headers_mut().append(SET_COOKIE, login_cookie(None));
     r
 }
 
@@ -983,8 +956,8 @@ fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
 pub(crate) fn posted_from(origin: &str, headers: &HeaderMap) -> bool {
     // Browsers that send `Sec-Fetch-Site` are believed first: a page sent
     // with `Referrer-Policy: no-referrer` (the link page) posts its form
-    // with `Origin: null`. `same-site` is refused too: other tenants'
-    // subdomains are the same site.
+    // with `Origin: null`. `same-site` is refused too: another
+    // host under the same domain isn't this site.
     if let Some(fetch_site) = headers.get("sec-fetch-site") {
         return matches!(fetch_site.to_str(), Ok("same-origin" | "none"));
     }

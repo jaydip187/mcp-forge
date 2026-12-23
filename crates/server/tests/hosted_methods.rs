@@ -117,7 +117,7 @@ impl World {
     }
 
     fn host(&self) -> String {
-        format!("{}.{BASE}", self.t)
+        format!("{BASE}/t/{}", self.t)
     }
 
     /// Sets the operator ceiling and the tenant choice, each as
@@ -541,7 +541,7 @@ impl World {
     }
 
     fn portal(&self, path: &str) -> String {
-        format!("https://{}.{BASE}/portal/api{path}", self.t)
+        format!("https://{BASE}/t/{}/portal/api{path}", self.t)
     }
 
     /// A browser signed in as a tenant administrator: browser, CSRF, member id.
@@ -556,7 +556,7 @@ impl World {
                 json!({ "subject": subject, "email": email, "role": "admin" }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         let landed = b.follow(link["url"].as_str().unwrap()).await;
         assert!(landed.status < 400, "{}", landed.body);
         let (s, session) = b
@@ -1160,7 +1160,10 @@ async fn connect_lists_enabled_methods_without_secrets() {
     assert_eq!(s, 200, "{v}");
     let list = v.as_array().unwrap();
     let shop = list.iter().find(|p| p["project"] == "shop").unwrap();
-    assert_eq!(shop["endpoint"], format!("https://{}.{BASE}/mcp/shop", w.t));
+    assert_eq!(
+        shop["endpoint"],
+        format!("https://{BASE}/t/{}/mcp/shop", w.t)
+    );
     assert_eq!(shop["methods"], json!(["oauth", "api_key"]));
     assert!(list.iter().any(|p| p["project"] == "other"), "{v}");
     let text = v.to_string();

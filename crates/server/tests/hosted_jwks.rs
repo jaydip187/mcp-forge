@@ -85,7 +85,7 @@ async fn jwks_has_public_keys_only() {
         assert!(k.get("d").is_none(), "no private part: {k}");
     }
     // Every host serves the same set.
-    assert_eq!(jwks(&h, &format!("acme.{BASE}")).await, set);
+    assert_eq!(jwks(&h, "mcp.acme.example").await, set);
 }
 
 #[tokio::test]

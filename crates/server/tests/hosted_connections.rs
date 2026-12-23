@@ -114,7 +114,7 @@ struct Person {
 
 impl World {
     fn api(&self, p: &str) -> String {
-        format!("https://{}.{BASE}/portal/api{p}", self.t)
+        format!("https://{BASE}/t/{}/portal/api{p}", self.t)
     }
 
     async fn person(&self) -> Person {
@@ -128,7 +128,7 @@ impl World {
                 json!({ "subject": subject, "email": email, "role": "member" }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         let landed = b.follow(link["url"].as_str().unwrap()).await;
         assert!(landed.status < 400, "{}", landed.body);
         let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
@@ -274,7 +274,7 @@ async fn member_connects_and_calls_with_own_token() {
     assert_eq!(query(&go, "client_id"), "forge");
     assert_eq!(
         query(&go, "redirect_uri"),
-        format!("https://{}.{BASE}/portal/oauth/callback", w.t)
+        format!("https://{BASE}/t/{}/portal/oauth/callback", w.t)
     );
     assert!(!query(&go, "code_challenge").is_empty());
     w.token_for("alice-code", "alice-up").await;
@@ -282,7 +282,7 @@ async fn member_connects_and_calls_with_own_token() {
     assert_eq!(back.status, 303, "{}", back.body);
     assert_eq!(
         back.location,
-        Some(format!("https://{}.{BASE}/#/connections", w.t))
+        Some(format!("https://{BASE}/t/{}/#/connections", w.t))
     );
     let list = w.connections(&alice).await;
     assert_eq!(list[0]["connected"], true, "{list:?}");
@@ -324,7 +324,7 @@ async fn callback_is_single_use_and_bound() {
     // Someone else's browser can't finish Alice's flow.
     let stolen = bob.b.get(&url).await;
     assert_eq!(stolen.status, 403, "{}", stolen.body);
-    let signed_out = Browser::new(&w.h, &[&w.t]).get(&url).await;
+    let signed_out = Browser::new(&w.h).get(&url).await;
     assert_eq!(signed_out.status, 401, "{}", signed_out.body);
     assert_eq!(w.token_requests().await, 0);
     assert_eq!(w.connections(&bob).await[0]["connected"], false);
@@ -341,7 +341,7 @@ async fn callback_is_single_use_and_bound() {
     let bogus = alice
         .b
         .get(&format!(
-            "https://{}.{BASE}/portal/oauth/callback?state=nope&code=x",
+            "https://{BASE}/t/{}/portal/oauth/callback?state=nope&code=x",
             w.t
         ))
         .await;

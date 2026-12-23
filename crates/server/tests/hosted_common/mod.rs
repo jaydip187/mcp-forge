@@ -15,6 +15,7 @@ use rmcp::ServiceExt;
 use serde_json::Value;
 
 pub const BASE: &str = "mcp.test";
+
 pub const BOOT: &str = "bootstrap-token-for-tests-0123456789abcdef";
 
 pub struct Hosted {
@@ -126,15 +127,20 @@ impl Hosted {
         }
     }
 
-    pub fn http(&self, host: &str) -> reqwest::Client {
+    /// A client that reaches `site`: a host, or a host and path such as
+    /// `mcp.test/t/acme`.
+    pub fn http(&self, site: &str) -> reqwest::Client {
+        let host = site.split('/').next().unwrap();
         reqwest::Client::builder()
             .resolve(host, self.addr)
             .build()
             .unwrap()
     }
 
-    pub fn url(&self, host: &str, path: &str) -> String {
-        format!("http://{host}:{}{path}", self.addr.port())
+    /// `path` on `site` (see [`http`](Self::http)).
+    pub fn url(&self, site: &str, path: &str) -> String {
+        let (host, prefix) = site.find('/').map_or((site, ""), |i| site.split_at(i));
+        format!("http://{host}:{}{prefix}{path}", self.addr.port())
     }
 
     /// The operator API on the base host: status and JSON body.
@@ -247,9 +253,9 @@ impl Hosted {
             .unwrap();
     }
 
-    /// An MCP client on `<tenant>.mcp.test/mcp/<project>`.
+    /// An MCP client on `mcp.test/t/<tenant>/mcp/<project>`.
     pub async fn connect(&self, tenant: &str, project: &str, key: &str) -> Client {
-        self.connect_host(&format!("{tenant}.{BASE}"), project, key)
+        self.connect_host(&format!("{BASE}/t/{tenant}"), project, key)
             .await
     }
 

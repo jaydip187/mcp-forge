@@ -460,7 +460,6 @@ async fn hosted_steps<F: Fn(StepState)>(
             name: input.tenant_name.trim().to_owned(),
             external_ref: None,
             policy: plan.policy.clone(),
-            subdomain_enabled: true,
             inbound_choice: forge_core::InboundChoice {
                 oauth: true,
                 external_jwt: false,

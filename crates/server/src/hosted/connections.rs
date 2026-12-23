@@ -7,7 +7,7 @@
 //! id is the OAuth `state`; the provider sends the browser back to
 //! `{site}/portal/oauth/callback`, which needs the same person signed in.
 
-use axum::extract::{Query, State};
+use axum::extract::{Query, RawPathParams, State};
 use axum::http::header::LOCATION;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -24,7 +24,6 @@ use uuid::Uuid;
 use super::portal_api::{Portal, PortalResult};
 use super::signin::{signed_in, Site};
 use super::HostedState;
-use crate::api::ApiPath;
 use crate::oauth::problem;
 
 const PENDING_KIND: &str = "upstream_oauth";
@@ -91,14 +90,23 @@ async fn list(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Vec<
     Ok(Json(out))
 }
 
+/// `{auth}` by name: on the base domain the path also holds the tenant.
+fn auth_id(params: &RawPathParams) -> PortalResult<Uuid> {
+    params
+        .iter()
+        .find(|(k, _)| *k == "auth")
+        .and_then(|(_, v)| v.parse().ok())
+        .ok_or_else(|| StoreError::NotFound("auth config").into())
+}
+
 async fn start(
     State(s): State<HostedState>,
     p: Portal,
-    ApiPath(auth): ApiPath<Uuid>,
+    params: RawPathParams,
 ) -> PortalResult<Json<Value>> {
     p.write()?;
     let ts = p.store(&s);
-    let (proj, cfg) = config(&p, &ts, auth).await?;
+    let (proj, cfg) = config(&p, &ts, auth_id(&params)?).await?;
     let redirect = format!("{}{CALLBACK}", p.site.origin(&s));
     let (verifier, challenge) = pkce_pair();
     let state = ts
@@ -124,11 +132,11 @@ async fn start(
 async fn disconnect(
     State(s): State<HostedState>,
     p: Portal,
-    ApiPath(auth): ApiPath<Uuid>,
+    params: RawPathParams,
 ) -> PortalResult<StatusCode> {
     p.write()?;
     let ts = p.store(&s);
-    let (_, cfg) = config(&p, &ts, auth).await?;
+    let (_, cfg) = config(&p, &ts, auth_id(&params)?).await?;
     let me = p.who.identity.id;
     s.exec.tokens.delete(&ts, cfg.id, Some(me)).await?;
     s.exec.http.tokens().forget_person(cfg.id, me);

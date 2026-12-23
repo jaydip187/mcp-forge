@@ -16,8 +16,9 @@ pub fn uniq(p: &str) -> String {
     format!("{p}{}", &Uuid::new_v4().simple().to_string()[..10])
 }
 
+/// Where a tenant's pages are.
 pub fn site(t: &str) -> String {
-    format!("https://{t}.{BASE}")
+    format!("https://{BASE}/t/{t}")
 }
 
 /// A form post that arrives from its own address, so tests don't share the

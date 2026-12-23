@@ -121,7 +121,7 @@ async fn world() -> Option<World> {
         .await;
     }
     h.allow_keys(&t).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let admin = signed(b, &t, &format!("ann-{t}"), PW).await;
     Some(World {
         tid: h.tenant_id(&t).await,
@@ -161,7 +161,7 @@ impl World {
 
     /// Uses a password link the way its page does.
     async fn use_link(&self, link: &Value, pw: &str) -> u16 {
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         let token = link["url"]
             .as_str()
             .unwrap()
@@ -183,7 +183,7 @@ impl World {
     }
 
     async fn web(&self, login: &str, pw: &str) -> Web {
-        signed(Browser::new(&self.h, &[&self.t]), &self.t, login, pw).await
+        signed(Browser::new(&self.h), &self.t, login, pw).await
     }
 
     async fn listed(&self, user: &str) -> Value {
@@ -268,7 +268,7 @@ async fn reset_signs_out_everywhere() {
     let new = "a brand new passphrase";
     assert_eq!(w.use_link(&link, new).await, 303);
     assert_eq!(web.get("/session").await.0, 401);
-    let b = Browser::new(&w.h, &[&w.t]);
+    let b = Browser::new(&w.h);
     assert_eq!(sign_in(&b, &login, PW).await.status, 401);
     assert_eq!(sign_in(&b, &login, new).await.status, 303);
 }
@@ -299,7 +299,7 @@ async fn turning_off_keeps_the_keys() {
     let (s, _) = w.admin.call(Method::DELETE, &path, Value::Null).await;
     assert_eq!(s, 204);
     assert_eq!(web.get("/session").await.0, 401);
-    let b = Browser::new(&w.h, &[&w.t]);
+    let b = Browser::new(&w.h);
     assert_eq!(sign_in(&b, &login, PW).await.status, 401);
     assert_eq!(w.listed(&id).await["sign_in"], "none");
     let (is_error, text) = w.call_tool(&key).await;
@@ -322,7 +322,7 @@ async fn only_admins_with_csrf() {
         let url = format!("{}{path}", w.admin.api);
         let (s, v) = w.admin.b.api(m.clone(), &url, None, None).await;
         assert_eq!((s, v["error"]["code"].as_str()), (403, Some("csrf")));
-        let nobody = Browser::new(&w.h, &[&w.t]);
+        let nobody = Browser::new(&w.h);
         assert_eq!(nobody.api(m, &url, None, None).await.0, 401);
     }
     assert_eq!(w.listed(&id).await["sign_in"], "active");
@@ -425,7 +425,7 @@ async fn removing_the_user_ends_it() {
         .await;
     assert_eq!(s, 204);
     assert_eq!(web.get("/session").await.0, 401);
-    let b = Browser::new(&w.h, &[&w.t]);
+    let b = Browser::new(&w.h);
     assert_eq!(sign_in(&b, &login, PW).await.status, 401);
     assert_eq!(me(&web.b, &site(&w.t)).await.0, 401);
 }
@@ -485,7 +485,7 @@ impl World {
                 json!({ "subject": uniq("sub"), "role": "member" }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         b.follow(link["url"].as_str().unwrap()).await;
         Web::open(b, &self.t).await
     }
@@ -601,8 +601,8 @@ async fn turning_off_returns_the_key_to_before() {
     assert!(text.contains("needs a person who signs in"), "{text}");
     // The app they allowed is cut off with the sign-in.
     let r =
-        w.h.http(&format!("{}.{}", w.t, hosted_common::BASE))
-            .post(w.h.url(&format!("{}.{}", w.t, hosted_common::BASE), "/mcp/shop"))
+        w.h.http(&format!("{}/t/{}", hosted_common::BASE, w.t))
+            .post(w.h.url(&format!("{}/t/{}", hosted_common::BASE, w.t), "/mcp/shop"))
             .bearer_auth(app)
             .json(&json!({}))
             .send()
@@ -632,7 +632,7 @@ async fn key_limits_still_apply() {
     w.admin
         .ok(Method::PATCH, &format!("/users/{id}"), to_crm)
         .await;
-    let host = format!("{}.{}", w.t, hosted_common::BASE);
+    let host = format!("{}/t/{}", hosted_common::BASE, w.t);
     let r =
         w.h.http(&host)
             .post(w.h.url(&host, "/mcp/shop"))

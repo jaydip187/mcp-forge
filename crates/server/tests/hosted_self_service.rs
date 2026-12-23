@@ -57,7 +57,7 @@ async fn world(caps: Value) -> Option<World> {
 
 impl World {
     fn api(&self, p: &str) -> String {
-        format!("https://{}.{BASE}/portal/api{p}", self.t)
+        format!("https://{BASE}/t/{}/portal/api{p}", self.t)
     }
 
     async fn person(&self, role: &str) -> (Browser, String) {
@@ -70,7 +70,7 @@ impl World {
                 json!({ "subject": sub, "email": format!("{sub}@acme.test"), "role": role }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         assert!(b.follow(link["url"].as_str().unwrap()).await.status < 400);
         let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
         assert_eq!(s, 200);

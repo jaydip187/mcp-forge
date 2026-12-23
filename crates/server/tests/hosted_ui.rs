@@ -22,7 +22,7 @@ async fn tenant(h: &Hosted) -> String {
 
 async fn get(h: &Hosted, host: &str, path: &str) -> (u16, reqwest::header::HeaderMap, String) {
     let r = reqwest::Client::builder()
-        .resolve(host, h.addr)
+        .resolve(host.split('/').next().unwrap(), h.addr)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap()
@@ -36,7 +36,7 @@ async fn get(h: &Hosted, host: &str, path: &str) -> (u16, reqwest::header::Heade
 
 fn navigation(h: &Hosted, host: &str, path: &str) -> reqwest::RequestBuilder {
     reqwest::Client::builder()
-        .resolve(host, h.addr)
+        .resolve(host.split('/').next().unwrap(), h.addr)
         .build()
         .unwrap()
         .get(h.url(host, path))
@@ -98,14 +98,11 @@ async fn ui_served_only_where_configured() {
         return;
     };
     let t = tenant(&h).await;
-    let site = format!("{t}.{BASE}");
-    // Portal: the tenant's site, both routings.
+    let site = format!("{BASE}/t/{t}");
+    // Portal: the tenant's site.
     let (s, _, body) = get(&h, &site, "/").await;
     assert_eq!(s, 200);
     assert!(body.contains("forge-portal"), "{body}");
-    let (s, _, body) = get(&h, BASE, &format!("/t/{t}/")).await;
-    assert_eq!(s, 200);
-    assert!(body.contains("forge-portal"));
     assert_eq!(get(&h, BASE, &format!("/t/{t}")).await.0, 200);
     // Console: the base domain only.
     let (s, _, body) = get(&h, BASE, "/").await;
@@ -143,7 +140,7 @@ async fn ui_served_only_where_configured() {
         assert_json_404(navigation(&h, host, "/gone").send().await.unwrap()).await;
     }
     // An unknown tenant has no portal.
-    let ghost = format!("{}.{BASE}", uniq("nobody"));
+    let ghost = format!("{BASE}/t/{}", uniq("nobody"));
     assert_eq!(get(&h, &ghost, "/").await.0, 404);
     assert_eq!(get(&h, &ghost, "/console").await.0, 404);
     // Built assets are served where the pages are.
@@ -153,7 +150,7 @@ async fn ui_served_only_where_configured() {
         .and_then(|s| s.split('"').next())
         .expect("the console page loads a bundle")
         .to_owned();
-    for host in [BASE, site.as_str()] {
+    for host in [BASE, custom.as_str()] {
         let (s, hd, _) = get(&h, host, &format!("/assets/{asset}")).await;
         assert_eq!(s, 200, "{host}");
         assert!(hd["cache-control"].to_str().unwrap().contains("immutable"));
@@ -169,7 +166,6 @@ async fn ui_served_only_where_configured() {
     assert_eq!(get(&h, BASE, "/console").await.0, 302);
     assert_eq!(get(&h, &site, "/").await.0, 404);
     assert_eq!(get(&h, &custom, "/").await.0, 404);
-    assert_eq!(get(&h, BASE, &format!("/t/{t}/")).await.0, 404);
 
     // Portal only: no console.
     let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
@@ -184,7 +180,7 @@ async fn ui_served_only_where_configured() {
     assert_eq!((s, hd["location"].to_str().unwrap()), (302, "/login"));
     assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
-    assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 200);
+    assert_eq!(get(&h, &format!("{BASE}/t/{t}"), "/").await.0, 200);
 
     // Headless: neither.
     let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
@@ -199,7 +195,48 @@ async fn ui_served_only_where_configured() {
     assert_eq!((s, hd["location"].to_str().unwrap()), (302, "/login"));
     assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
-    assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 404);
+    assert_eq!(get(&h, &format!("{BASE}/t/{t}"), "/").await.0, 404);
+}
+
+#[tokio::test]
+async fn tenant_subdomain_is_not_found() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let old = format!("{t}.{BASE}");
+    for path in [
+        "/",
+        "/mcp/crm",
+        "/auth/login",
+        "/auth/link",
+        "/.well-known/oauth-authorization-server",
+        "/api/branding",
+        "/portal/api/session",
+        &format!("/t/{t}/"),
+    ] {
+        assert_eq!(get(&h, &old, path).await.0, 404, "{path}");
+    }
+    let site = format!("{BASE}/t/{t}");
+    assert_eq!(get(&h, &site, "/").await.0, 200);
+    assert_eq!(get(&h, &site, "/auth/login?here=1").await.0, 200);
+    assert_eq!(get(&h, &site, "/mcp/crm").await.0, 401);
+}
+
+#[tokio::test]
+async fn longest_slug_opens() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let t = format!("{}{}", uniq("s"), "a".repeat(64));
+    let t = &t[..64];
+    h.ok(
+        Method::POST,
+        "/tenants",
+        json!({ "slug": t, "name": "Long" }),
+    )
+    .await;
+    assert_eq!(get(&h, &format!("{BASE}/t/{t}"), "/").await.0, 200);
 }
 
 #[tokio::test]
@@ -220,7 +257,7 @@ async fn console_serves_app_with_operator_marker() {
     assert!(!body.contains("forge-console"), "{body}");
     // The tenant portal is not in operator mode.
     let t = tenant(&h).await;
-    let (_, _, portal) = get(&h, &format!("{t}.{BASE}"), "/").await;
+    let (_, _, portal) = get(&h, &format!("{BASE}/t/{t}"), "/").await;
     assert!(!portal.contains("forge-mode"), "{portal}");
 }
 
@@ -230,8 +267,20 @@ async fn ui_pages_have_csp_and_base_meta() {
         return;
     };
     let t = tenant(&h).await;
+    let id = h
+        .state
+        .store
+        .operator()
+        .tenant_by_slug(&t)
+        .await
+        .unwrap()
+        .id;
+    let custom = format!("{t}.example.org");
+    let ts = h.state.store.tenant(id);
+    ts.add_domain(&custom, 1).await.unwrap();
+    ts.record_domain_check(&custom, true, None).await.unwrap();
     for (host, path, base) in [
-        (format!("{t}.{BASE}"), "/".to_owned(), String::new()),
+        (custom, "/".to_owned(), String::new()),
         (BASE.to_owned(), format!("/t/{t}/"), format!("/t/{t}")),
     ] {
         let (_, hd, body) = get(&h, &host, &path).await;
@@ -272,12 +321,12 @@ async fn sign_in_lands_on_portal() {
             json!({ "subject": uniq("s"), "role": "member" }),
         )
         .await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let first = b.get(link["url"].as_str().unwrap()).await;
     assert_eq!(first.status, 303, "{}", first.body);
     assert_eq!(
         first.location.as_deref(),
-        Some(format!("https://{t}.{BASE}/").as_str())
+        Some(format!("https://{BASE}/t/{t}/").as_str())
     );
     // Headless deployments keep the plain "signed in" page.
     let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
@@ -295,9 +344,7 @@ async fn sign_in_lands_on_portal() {
             json!({ "subject": uniq("s"), "role": "member" }),
         )
         .await;
-    let page = Browser::new(&h, &[&t])
-        .get(link["url"].as_str().unwrap())
-        .await;
+    let page = Browser::new(&h).get(link["url"].as_str().unwrap()).await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("signed in"), "{}", page.body);
 }
@@ -319,7 +366,11 @@ async fn operator_sign_in_has_its_own_address() {
         );
         assert_eq!(hd["cache-control"], "no-store");
         assert!(hd.contains_key("content-security-policy"));
-        assert_eq!(get(&h, &format!("{t}.{BASE}"), path).await.0, 404, "{path}");
+        assert_eq!(
+            get(&h, &format!("{BASE}/t/{t}"), path).await.0,
+            404,
+            "{path}"
+        );
         assert_eq!(get(&h, BASE, &format!("/t/{t}{path}")).await.0, 404);
     }
     let (_, _, dashboard) = get(&h, BASE, "/").await;

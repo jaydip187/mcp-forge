@@ -21,16 +21,9 @@ pub struct Tenant {
     /// The operator's own id for this customer.
     pub external_ref: Option<String>,
     pub policy: TenantPolicy,
-    /// Whether projects are also reachable on `{project}.{tenant}` host names.
-    #[serde(default = "default_true")]
-    pub subdomain_enabled: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub suspended_at: Option<DateTime<Utc>>,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -550,7 +543,7 @@ pub fn normalize_custom_domain(raw: &str, base_domain: &str) -> Result<String, V
     }
     let base = base_domain.trim_end_matches('.').to_ascii_lowercase();
     if d == base || d.ends_with(&format!(".{base}")) {
-        return bad("is already served as part of this service");
+        return bad("can't be under this service's own address");
     }
     Ok(d)
 }

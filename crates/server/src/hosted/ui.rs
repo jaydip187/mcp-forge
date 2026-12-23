@@ -104,17 +104,10 @@ async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
             _ => redirect("/login"),
         },
         _ if !s.cfg.portal => not_found(),
-        r @ (Resolved::Subdomain(_) | Resolved::Custom { .. }) => {
-            let (slug, on_subdomain) = match r {
-                Resolved::Subdomain(slug) => (slug, true),
-                Resolved::Custom { slug, .. } => (slug, false),
-                _ => unreachable!(),
-            };
-            match super::mcp::active_tenant_on(&s, &slug, on_subdomain).await {
-                Ok(_) => page("portal.html", "", ""),
-                Err(r) => *r,
-            }
-        }
+        Resolved::Custom { slug, .. } => match super::mcp::active_tenant(&s, &slug).await {
+            Ok(_) => page("portal.html", "", ""),
+            Err(r) => *r,
+        },
         _ => not_found(),
     }
 }

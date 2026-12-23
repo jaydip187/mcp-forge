@@ -85,7 +85,7 @@ async fn world() -> Option<World> {
 
 impl World {
     fn api(&self, path: &str) -> String {
-        format!("https://{}.{BASE}/portal/api{path}", self.t)
+        format!("https://{BASE}/t/{}/portal/api{path}", self.t)
     }
 
     /// A browser signed in through an embed link.
@@ -100,7 +100,7 @@ impl World {
                 json!({ "subject": subject, "email": email, "role": role }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.t]);
+        let b = Browser::new(&self.h);
         let landed = b.follow(link["url"].as_str().unwrap()).await;
         assert!(landed.status < 400, "{}", landed.body);
         let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
@@ -145,14 +145,14 @@ async fn session_shows_person_and_role() {
 #[tokio::test]
 async fn signed_out_gets_login_url() {
     let Some(w) = world().await else { return };
-    let b = Browser::new(&w.h, &[&w.t]);
+    let b = Browser::new(&w.h);
     let (s, v) = b.api(Method::GET, &w.api("/projects"), None, None).await;
     assert_eq!(s, 401, "{v}");
     assert_eq!(v["error"]["code"], "signed_out");
     assert!(
         v["error"]["login"]
             .as_str()
-            .is_some_and(|l| l.starts_with("/auth/login?next=")),
+            .is_some_and(|l| l.starts_with(&format!("/t/{}/auth/login?next=", w.t))),
         "{v}"
     );
     // Nothing on the bare base domain.
@@ -213,7 +213,7 @@ async fn project_detail_lists_tools_and_missing_secrets() {
     assert_eq!(v["slug"], "crm");
     assert_eq!(
         v["mcp_url"],
-        json!(format!("https://{}.{BASE}/mcp/crm", w.t))
+        json!(format!("https://{BASE}/t/{}/mcp/crm", w.t))
     );
     assert_eq!(v["template"]["version"], 1);
     let tool = &v["tools"][0];
@@ -287,12 +287,9 @@ async fn path_session_cant_reach_other_tenant() {
             json!({ "subject": uniq("s"), "role": "admin" }),
         )
         .await;
-    let path_link = link["url"].as_str().unwrap().replace(
-        &format!("https://{}.{BASE}", w.t),
-        &format!("https://{BASE}/t/{}", w.t),
-    );
-    let b = Browser::new(&w.h, &[]);
-    b.follow(&path_link).await;
+    let path_link = link["url"].as_str().unwrap();
+    let b = Browser::new(&w.h);
+    b.follow(path_link).await;
     let mine = format!("https://{BASE}/t/{}/portal/api/session", w.t);
     assert_eq!(b.api(Method::GET, &mine, None, None).await.0, 200);
     let token = b
@@ -467,7 +464,10 @@ async fn portal_writes_are_audited_as_person() {
         "{log}"
     );
     assert!(e["actor"].as_str().unwrap().starts_with("person:"), "{log}");
-    assert_eq!(e["target"], "/portal/api/secrets/key");
+    assert_eq!(
+        e["target"],
+        json!(format!("/t/{}/portal/api/secrets/key", w.t))
+    );
     assert_eq!(e["details"], json!({}));
     // Refused writes aren't recorded.
     b.api(

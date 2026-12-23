@@ -163,9 +163,9 @@ async fn linked_edits() {
             json!({"subject":"local","email":"local@example.org","role":"admin"}),
         )
         .await;
-    let b = Browser::new(&h, &["northwind"]);
+    let b = Browser::new(&h);
     assert!(b.follow(link["url"].as_str().unwrap()).await.status < 400);
-    let portal = format!("https://northwind.{BASE}/portal/api");
+    let portal = format!("https://{BASE}/t/northwind/portal/api");
     let (_, session) = b
         .api(Method::GET, &format!("{portal}/session"), None, None)
         .await;

@@ -45,19 +45,16 @@ fn in_path(at: &str, path: &str) -> bool {
 }
 
 impl Browser {
-    /// Reaches `BASE` and `{tenant}.BASE` for each of `tenants`.
-    pub fn new(h: &Hosted, tenants: &[&str]) -> Self {
-        Self::with_hosts(h, tenants, &[])
+    /// Reaches `BASE`, where every tenant has its `/t/{slug}`.
+    pub fn new(h: &Hosted) -> Self {
+        Self::with_hosts(h, &[])
     }
 
     /// Like [`new`](Self::new), also reaching `hosts` (custom domains).
-    pub fn with_hosts(h: &Hosted, tenants: &[&str], hosts: &[&str]) -> Self {
+    pub fn with_hosts(h: &Hosted, hosts: &[&str]) -> Self {
         let mut b = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .resolve(BASE, h.addr);
-        for t in tenants {
-            b = b.resolve(&format!("{t}.{BASE}"), h.addr);
-        }
         for x in hosts {
             b = b.resolve(x, h.addr);
         }
@@ -71,7 +68,7 @@ impl Browser {
     }
 
     fn ours(&self, host: &str) -> bool {
-        host == BASE || host.ends_with(&format!(".{BASE}")) || self.extra.iter().any(|x| x == host)
+        host == BASE || self.extra.iter().any(|x| x == host)
     }
 
     /// The URL actually requested: ours over http on the test port.
@@ -160,13 +157,20 @@ impl Browser {
             .is_some_and(|h| h.split("; ").any(|c| c.starts_with(&format!("{name}="))))
     }
 
-    /// The value of the cookie `name` this browser holds for `host`.
-    pub fn cookie(&self, host: &str, name: &str) -> Option<String> {
+    /// The value of the cookie `name` this browser holds for `site`: a host,
+    /// or a host and the path the cookie is for (`mcp.test/t/acme`).
+    pub fn cookie(&self, site: &str, name: &str) -> Option<String> {
+        let (host, path) = match site.split_once('/') {
+            Some((h, p)) => (h, Some(format!("/{p}"))),
+            None => (site, None),
+        };
         self.jar
             .lock()
             .unwrap()
             .iter()
-            .find(|c| c.host == host && c.name == name)
+            .find(|c| {
+                c.host == host && c.name == name && path.as_ref().is_none_or(|p| *p == c.path)
+            })
             .map(|c| c.value.clone())
     }
 

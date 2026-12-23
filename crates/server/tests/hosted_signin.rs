@@ -1,6 +1,6 @@
 //! Signing people in to tenants: through the operator's identity provider
-//! (one callback on the base domain, then a one-time handoff to the tenant
-//! host) or through a one-time embed link.
+//! (one callback on the base domain, then a one-time handoff to the
+//! tenant's site) or through a one-time embed link.
 
 mod hosted_common;
 
@@ -38,7 +38,7 @@ async fn member(h: &Hosted, t: &str, body: Value) {
 }
 
 fn host(t: &str) -> String {
-    format!("{t}.{BASE}")
+    format!("{BASE}/t/{t}")
 }
 
 #[tokio::test]
@@ -50,15 +50,16 @@ async fn oidc_sign_in_sets_a_session() {
     let email = format!("{}@acme.test", uniq("alice"));
     member(&h, &t, json!({ "email": email, "role": "admin" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
         .follow(&format!(
-            "https://{}/auth/login?via=oidc&next=/auth/me",
+            "https://{}/auth/login?via=oidc&next=/t/{t}/auth/me",
             host(&t)
         ))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
-    assert_eq!(page.url.host_str(), Some(host(&t).as_str()));
+    assert_eq!(page.url.host_str(), Some(BASE));
+    assert_eq!(page.url.path(), format!("/t/{t}/auth/me"));
     let me: Value = serde_json::from_str(&page.body).unwrap();
     assert_eq!(me["email"], json!(email));
     assert_eq!(me["role"], "admin");
@@ -74,10 +75,15 @@ async fn oidc_sign_in_sets_a_session() {
         .lock()
         .unwrap()
         .iter()
-        .find(|c| c.starts_with("__Host-forge_session="))
+        .find(|c| c.starts_with("forge_session="))
         .cloned()
         .expect("a session cookie");
-    for attr in ["Path=/", "HttpOnly", "Secure", "SameSite=Lax"] {
+    for attr in [
+        &*format!("Path=/t/{t}"),
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+    ] {
         assert!(
             cookie.split("; ").any(|a| a == attr),
             "{attr} missing: {cookie}"
@@ -106,17 +112,17 @@ async fn non_member_is_refused() {
     };
     let t = tenant(&h).await;
     idp.sign_in_as(&uniq("bob"), Some("bob@elsewhere.test"), true);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
         .follow(&format!(
-            "https://{}/auth/login?via=oidc&next=/auth/me",
+            "https://{}/auth/login?via=oidc&next=/t/{t}/auth/me",
             host(&t)
         ))
         .await;
     assert_eq!(page.status, 403, "{}", page.body);
     assert!(page.body.contains("have access"), "{}", page.body);
     assert!(page.body.contains(&format!("Acme {t}")), "{}", page.body);
-    assert!(b.cookie(&host(&t), "__Host-forge_session").is_none());
+    assert!(b.cookie(&host(&t), "forge_session").is_none());
 }
 
 #[tokio::test]
@@ -128,7 +134,7 @@ async fn unverified_email_isnt_linked() {
     let email = format!("{}@acme.test", uniq("mallory"));
     member(&h, &t, json!({ "email": email, "role": "admin" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), false);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
         .follow(&format!("https://{}/auth/login?via=oidc", host(&t)))
         .await;
@@ -150,7 +156,7 @@ async fn embed_link_signs_in_once() {
         )
         .await;
     let url = r["url"].as_str().unwrap().to_owned();
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b.follow(&url).await;
     assert_eq!(page.status, 200, "{}", page.body);
     let me: Value = serde_json::from_str(&page.body).unwrap();
@@ -162,7 +168,7 @@ async fn embed_link_signs_in_once() {
         .await;
     assert_eq!(members.as_array().unwrap().len(), 1);
 
-    let again = Browser::new(&h, &[&t]).follow(&url).await;
+    let again = Browser::new(&h).follow(&url).await;
     assert_eq!(again.status, 400, "{}", again.body);
     assert!(
         again.body.contains("expired or was already used"),
@@ -178,9 +184,7 @@ async fn embed_link_signs_in_once() {
             json!({ "subject": "stranger" }),
         )
         .await;
-    let p = Browser::new(&h, &[&t])
-        .follow(r["url"].as_str().unwrap())
-        .await;
+    let p = Browser::new(&h).follow(r["url"].as_str().unwrap()).await;
     assert_eq!(p.status, 403, "{}", p.body);
 }
 
@@ -195,7 +199,7 @@ async fn one_time_codes_work_once() {
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
 
     // The callback (OIDC state) can't be replayed.
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let at_callback = b
         .follow_until(&format!("https://{}/auth/login?via=oidc", host(&t)), |u| {
             u.path() == "/auth/oidc/callback"
@@ -204,7 +208,7 @@ async fn one_time_codes_work_once() {
     let callback = at_callback.location.unwrap();
     let handoff = b.get(&callback).await;
     assert_eq!(handoff.status, 303, "{}", handoff.body);
-    let replay = Browser::new(&h, &[&t]).get(&callback).await;
+    let replay = Browser::new(&h).get(&callback).await;
     assert_eq!(replay.status, 400, "{}", replay.body);
 
     // Nor can the handoff code.
@@ -212,7 +216,7 @@ async fn one_time_codes_work_once() {
     assert!(handoff.contains("/auth/handoff?code="), "{handoff}");
     let first = b.get(&handoff).await;
     assert!(first.status < 400, "{}", first.body);
-    let second = Browser::new(&h, &[&t]).get(&handoff).await;
+    let second = Browser::new(&h).get(&handoff).await;
     assert_eq!(second.status, 400, "{}", second.body);
 }
 
@@ -233,14 +237,14 @@ async fn return_to_only_same_host_paths() {
         "/%2F/evil.com",
     ] {
         idp.sign_in_as(&sub, Some(&email), true);
-        let b = Browser::new(&h, &[&t]);
+        let b = Browser::new(&h);
         let mut u = url::Url::parse(&format!("https://{}/auth/login?via=oidc", host(&t))).unwrap();
         u.query_pairs_mut().append_pair("next", next);
         let page = b.follow(u.as_str()).await;
         assert_eq!(page.status, 200, "{next}: {}", page.body);
-        assert_eq!(page.url.host_str(), Some(host(&t).as_str()), "{next}");
+        assert_eq!(page.url.host_str(), Some(BASE), "{next}");
         // Back on the tenant's own portal.
-        assert_eq!(page.url.path(), "/", "{next}");
+        assert_eq!(page.url.path(), format!("/t/{t}/"), "{next}");
         assert!(page.body.contains("forge-portal"), "{next}: {}", page.body);
     }
 }
@@ -258,7 +262,7 @@ async fn session_of_a_similar_slug_is_not_sent() {
     let email = format!("{}@acme.test", uniq("a"));
     member(&h, &x, json!({ "email": email, "role": "admin" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let b = Browser::new(&h, &[&x, &x2]);
+    let b = Browser::new(&h);
     let me = |t: &str| format!("https://{BASE}/t/{t}/auth/me");
     let page = b
         .follow(&format!(
@@ -283,7 +287,7 @@ async fn path_routing_session_is_tenant_bound() {
     // still not carry over.
     member(&h, &other, json!({ "email": email, "role": "admin" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
-    let b = Browser::new(&h, &[&a, &other]);
+    let b = Browser::new(&h);
     let page = b
         .follow(&format!(
             "https://{BASE}/t/{a}/auth/login?via=oidc&next=/t/{a}/auth/me"
@@ -301,20 +305,12 @@ async fn path_routing_session_is_tenant_bound() {
     assert!(cookie.contains(&format!("Path=/t/{a}")), "{cookie}");
     let value = b.cookie(BASE, "forge_session").unwrap();
 
-    // Sent where it doesn't belong (a client ignoring the cookie path, or
-    // another host), it doesn't sign anyone in.
-    let x = Browser::new(&h, &[&a, &other]);
+    // Sent where it doesn't belong (a client ignoring the cookie path), it
+    // doesn't sign anyone in.
+    let x = Browser::new(&h);
     x.plant(BASE, "/", "forge_session", &value);
-    x.plant(&host(&other), "/", "__Host-forge_session", &value);
-    x.plant(&host(&a), "/", "__Host-forge_session", &value);
     assert_eq!(
         x.get(&format!("https://{BASE}/t/{other}/auth/me"))
-            .await
-            .status,
-        401
-    );
-    assert_eq!(
-        x.get(&format!("https://{}/auth/me", host(&other)))
             .await
             .status,
         401
@@ -335,26 +331,26 @@ async fn callback_needs_the_browser_that_started() {
     member(&h, &t, json!({ "email": email, "role": "member" })).await;
     idp.sign_in_as(&uniq("sub"), Some(&email), true);
     // The attacker signs in but doesn't finish; the victim gets the link.
-    let attacker = Browser::new(&h, &[&t]);
+    let attacker = Browser::new(&h);
     let at_callback = attacker
-        .follow_until(&format!("https://{t}.{BASE}/auth/login?via=oidc"), |u| {
+        .follow_until(&format!("https://{BASE}/t/{t}/auth/login?via=oidc"), |u| {
             u.path() == "/auth/oidc/callback"
         })
         .await;
     let link = at_callback.location.unwrap();
-    let victim = Browser::new(&h, &[&t]);
+    let victim = Browser::new(&h);
     let page = victim.follow(&link).await;
     assert_eq!(page.status, 400, "{}", page.body);
     assert!(victim
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
     // In the browser that started it, the same kind of link works.
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
-        .follow(&format!("https://{t}.{BASE}/auth/login?via=oidc"))
+        .follow(&format!("https://{BASE}/t/{t}/auth/login?via=oidc"))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_some());
 }

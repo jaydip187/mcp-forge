@@ -1,7 +1,7 @@
 //! Custom domains (Phase 6b): a tenant adds a host name, publishes
 //! `_mcp-forge.{domain} TXT "mcp-forge-verify={token}"`, and once that is
 //! seen (through DNS-over-HTTPS) the tenant is served on it exactly as on
-//! its subdomain. `GET /internal/domains/allowed?domain=` tells an
+//! its path address. `GET /internal/domains/allowed?domain=` tells an
 //! on-demand-TLS ingress which names it may get certificates for.
 
 use std::collections::HashMap;
@@ -128,7 +128,7 @@ fn txt_value(data: &str) -> String {
         .collect()
 }
 
-fn describe(s: &HostedState, slug: &str, d: &TenantDomain) -> Value {
+fn describe(s: &HostedState, d: &TenantDomain) -> Value {
     json!({
         "domain": d.domain,
         "verified": d.verified_at.is_some(),
@@ -139,7 +139,7 @@ fn describe(s: &HostedState, slug: &str, d: &TenantDomain) -> Value {
         "verify_token": d.verify_token,
         "txt_name": format!("_mcp-forge.{}", d.domain),
         "txt_value": format!("mcp-forge-verify={}", d.verify_token),
-        "cname_target": format!("{slug}.{}", s.cfg.base_domain),
+        "cname_target": s.cfg.base_domain,
     })
 }
 
@@ -152,7 +152,7 @@ fn normalize(s: &HostedState, raw: &str) -> Result<String, OpError> {
     normalize_custom_domain(raw, &s.cfg.base_domain).map_err(OpError::from)
 }
 
-async fn add_core(s: &HostedState, ts: &TenantStore, slug: &str, raw: &str) -> OpResult<Value> {
+async fn add_core(s: &HostedState, ts: &TenantStore, raw: &str) -> OpResult<Value> {
     let d = normalize(s, raw)?;
     if s.store
         .operator()
@@ -163,7 +163,7 @@ async fn add_core(s: &HostedState, ts: &TenantStore, slug: &str, raw: &str) -> O
         return Err(StoreError::Conflict(format!("{d} is already in use")).into());
     }
     let added = ts.add_domain(&d, MAX_TENANT_DOMAINS).await?;
-    Ok(describe(s, slug, &added))
+    Ok(describe(s, &added))
 }
 
 /// Checks a claim now and records the outcome.
@@ -189,7 +189,7 @@ pub(crate) async fn verify_core(
     if recorded.verified_at.is_some() && d.verified_at.is_none() {
         tracing::info!(domain = %d.domain, tenant = slug, "custom domain verified");
     }
-    Ok(describe(s, slug, &recorded))
+    Ok(describe(s, &recorded))
 }
 
 async fn delete_core(s: &HostedState, ts: &TenantStore, raw: &str) -> OpResult<()> {
@@ -199,12 +199,12 @@ async fn delete_core(s: &HostedState, ts: &TenantStore, raw: &str) -> OpResult<(
     Ok(())
 }
 
-async fn list_core(s: &HostedState, ts: &TenantStore, slug: &str) -> OpResult<Value> {
+async fn list_core(s: &HostedState, ts: &TenantStore) -> OpResult<Value> {
     Ok(json!(ts
         .list_domains()
         .await?
         .iter()
-        .map(|d| describe(s, slug, d))
+        .map(|d| describe(s, d))
         .collect::<Vec<_>>()))
 }
 
@@ -227,7 +227,7 @@ async fn op_list(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
     let t = tenant(&s, &t).await?;
-    Ok(Json(list_core(&s, &s.store.tenant(t.id), &t.slug).await?))
+    Ok(Json(list_core(&s, &s.store.tenant(t.id)).await?))
 }
 
 async fn op_add(
@@ -238,7 +238,7 @@ async fn op_add(
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
-    let v = add_core(&s, &s.store.tenant(t.id), &t.slug, &b.domain).await?;
+    let v = add_core(&s, &s.store.tenant(t.id), &b.domain).await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -292,9 +292,7 @@ fn domain_param(params: &axum::extract::RawPathParams) -> String {
 
 async fn p_list(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
     p.admin()?;
-    Ok(Json(
-        list_core(&s, &p.store(&s), &p.site.tenant.slug).await?,
-    ))
+    Ok(Json(list_core(&s, &p.store(&s)).await?))
 }
 
 async fn p_add(
@@ -304,7 +302,7 @@ async fn p_add(
 ) -> PortalResult<(StatusCode, Json<Value>)> {
     p.admin()?;
     p.write()?;
-    let v = add_core(&s, &p.store(&s), &p.site.tenant.slug, &b.domain).await?;
+    let v = add_core(&s, &p.store(&s), &b.domain).await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -344,7 +342,7 @@ struct AskQuery {
 }
 
 /// 200 when a certificate may be issued for `domain`: a verified custom
-/// domain or a tenant subdomain; 404 otherwise.
+/// domain or the base domain; 404 otherwise.
 async fn allowed(State(s): State<HostedState>, Query(q): Query<AskQuery>) -> Response {
     let Some(raw) = q.domain.filter(|d| !d.trim().is_empty()) else {
         return super::error(StatusCode::BAD_REQUEST, "bad_request", "pass ?domain=");
@@ -352,7 +350,6 @@ async fn allowed(State(s): State<HostedState>, Query(q): Query<AskQuery>) -> Res
     let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     let yes = match resolve_tenant(&host, "/", &s.cfg.base_domain) {
         Resolved::Base => true,
-        Resolved::Subdomain(slug) => super::mcp::active_tenant_on(&s, &slug, true).await.is_ok(),
         _ => match normalize_custom_domain(&host, &s.cfg.base_domain) {
             Ok(d) => s.domains.owner(&s, &d).await.is_some(),
             Err(ValidationErrors { .. }) => false,

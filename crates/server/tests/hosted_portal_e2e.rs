@@ -82,7 +82,7 @@ async fn portal_end_to_end() {
         json!({ "slug": "billing", "name": "Billing", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
-    let api = |p: &str| format!("https://{t}.{BASE}/portal/api{p}");
+    let api = |p: &str| format!("https://{BASE}/t/{t}/portal/api{p}");
 
     // Alice, admin, arrives through an embed link and lands on the portal.
     let link = h
@@ -92,7 +92,7 @@ async fn portal_end_to_end() {
             json!({ "subject": uniq("alice"), "email": "alice@acme.test", "role": "admin" }),
         )
         .await;
-    let alice = Browser::new(&h, &[&t]);
+    let alice = Browser::new(&h);
     let landed = alice.follow(link["url"].as_str().unwrap()).await;
     assert_eq!(landed.status, 200, "{}", landed.body);
     assert!(landed.body.contains("forge-portal"), "{}", landed.body);
@@ -169,9 +169,9 @@ async fn portal_end_to_end() {
 
     // Bob signs in through the identity provider with his verified email.
     idp.sign_in_as(&uniq("bob"), Some("bob@acme.test"), true);
-    let bob = Browser::new(&h, &[&t]);
+    let bob = Browser::new(&h);
     let page = bob
-        .follow(&format!("https://{t}.{BASE}/auth/login?via=oidc"))
+        .follow(&format!("https://{BASE}/t/{t}/auth/login?via=oidc"))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(page.body.contains("forge-portal"), "{}", page.body);
@@ -261,7 +261,7 @@ async fn portal_end_to_end() {
         let c = h.http(&host);
         async move { c.get(url).send().await.unwrap() }
     };
-    let r = get(format!("{t}.{BASE}"), "/").await;
+    let r = get(format!("{BASE}/t/{t}"), "/").await;
     assert_eq!(r.status(), 200);
     assert!(r.headers()["content-security-policy"]
         .to_str()
@@ -271,5 +271,5 @@ async fn portal_end_to_end() {
     assert_eq!(r.status(), 200);
     assert!(r.headers().contains_key("content-security-policy"));
     assert!(r.text().await.unwrap().contains("content=\"operator\""));
-    assert_eq!(get(format!("{t}.{BASE}"), "/console").await.status(), 404);
+    assert_eq!(get(format!("{BASE}/t/{t}"), "/console").await.status(), 404);
 }

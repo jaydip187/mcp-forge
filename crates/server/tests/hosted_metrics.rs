@@ -40,7 +40,7 @@ async fn metrics_only_on_their_port() {
     let text = r.text().await.unwrap();
     assert!(text.contains("forge_build_info{version=\""), "{text}");
     // Not on the public listener, under any host.
-    for host in [BASE.to_owned(), format!("acme.{BASE}")] {
+    for host in [BASE.to_owned(), format!("{BASE}/t/acme")] {
         let r = h
             .http(&host)
             .get(h.url(&host, "/metrics"))

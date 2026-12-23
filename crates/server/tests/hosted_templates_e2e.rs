@@ -38,7 +38,7 @@ async fn watch(
     mpsc::UnboundedReceiver<()>,
 ) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let host = format!("{tenant}.{BASE}");
+    let host = format!("{BASE}/t/{tenant}");
     let config =
         StreamableHttpClientTransportConfig::with_uri(h.url(&host, "/mcp/crm")).auth_header(key);
     let c = Watcher { changed: tx }

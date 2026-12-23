@@ -1,6 +1,6 @@
 //! The operator creates tenants with a first admin (a password account and
-//! a one-time invite link), changes their method ceiling and subdomain
-//! switch, and issues reset links. Admins set their password from a link
+//! a one-time invite link), changes their method ceiling,
+//! and issues reset links. Admins set their password from a link
 //! and sign in with it.
 
 mod hosted_common;
@@ -89,10 +89,9 @@ async fn create_with_admin_login_returns_invite_once() {
         .await;
     assert_eq!(status, 201, "{v}");
     assert_eq!(v["slug"], t);
-    assert_eq!(v["subdomain_enabled"], true);
     let token = token_of(
         v["invite"]["url"].as_str().unwrap(),
-        &format!("https://{t}.{BASE}"),
+        &format!("https://{BASE}/t/{t}"),
     );
     let expires: chrono::DateTime<chrono::Utc> =
         serde_json::from_value(v["invite"]["expires_at"].clone()).unwrap();
@@ -140,21 +139,6 @@ async fn create_with_admin_login_returns_invite_once() {
     let log = Value::from(audit(&h, &t).await).to_string();
     assert!(log.contains("tenant.admin_invited"), "{log}");
     assert!(!log.contains(&token) && !log.contains("token="), "{log}");
-
-    // With the subdomain off, the link uses the path form.
-    let t2 = uniq("t");
-    let v2 = h
-        .ok(
-            Method::POST,
-            "/tenants",
-            json!({ "slug": t2, "name": t2, "admin_login": "root", "subdomain_enabled": false }),
-        )
-        .await;
-    assert_eq!(v2["subdomain_enabled"], false);
-    token_of(
-        v2["invite"]["url"].as_str().unwrap(),
-        &format!("https://{BASE}/t/{t2}"),
-    );
 }
 
 #[tokio::test]
@@ -222,7 +206,6 @@ async fn create_without_admin_login_still_works() {
         .await;
     assert_eq!(status, 201, "{v}");
     assert!(v.get("invite").is_none(), "{v}");
-    assert_eq!(v["subdomain_enabled"], true);
     assert_eq!(v["policy"]["inbound"]["api_key"], false);
     assert_eq!(v["policy"]["inbound"]["oauth"], true);
     let members = h
@@ -265,7 +248,7 @@ async fn operator_reset_needs_credentials_scope() {
     let creds = creds["token"].as_str().unwrap().to_owned();
     let (status, v) = h.api(Method::POST, &path, &creds, Value::Null).await;
     assert_eq!(status, 200, "{v}");
-    let token = token_of(v["url"].as_str().unwrap(), &format!("https://{t}.{BASE}"));
+    let token = token_of(v["url"].as_str().unwrap(), &format!("https://{BASE}/t/{t}"));
     let expires: chrono::DateTime<chrono::Utc> =
         serde_json::from_value(v["expires_at"].clone()).unwrap();
     assert!(expires - chrono::Utc::now() <= chrono::Duration::hours(1));
@@ -343,8 +326,7 @@ async fn policy_patch_is_audited() {
         .ok(
             Method::PATCH,
             &format!("/tenants/{t}"),
-            json!({ "policy": { "inbound": { "api_key": true, "key_max_days": 30 } },
-                    "subdomain_enabled": false }),
+            json!({ "policy": { "inbound": { "api_key": true, "key_max_days": 30 } } }),
         )
         .await;
     assert_eq!(v["policy"]["inbound"]["api_key"], true);
@@ -353,16 +335,6 @@ async fn policy_patch_is_audited() {
         "merge keeps the rest"
     );
     assert_eq!(v["policy"]["inbound"]["key_max_days"], 30);
-    assert_eq!(v["subdomain_enabled"], false);
-    let (status, v) = h
-        .api(
-            Method::PATCH,
-            &format!("/tenants/{t}"),
-            BOOT,
-            json!({ "subdomain_enabled": "no" }),
-        )
-        .await;
-    assert!(status == 400 || status == 422, "{status} {v}");
 
     let log = audit(&h, &t).await;
     let entry = log
@@ -372,29 +344,35 @@ async fn policy_patch_is_audited() {
     let d = &entry["details"];
     assert_eq!(d["before"]["policy"]["inbound"]["api_key"], false, "{d}");
     assert_eq!(d["after"]["policy"]["inbound"]["api_key"], true, "{d}");
-    assert_eq!(d["before"]["subdomain_enabled"], true, "{d}");
-    assert_eq!(d["after"]["subdomain_enabled"], false, "{d}");
     assert_eq!(entry["actor"], "operator:bootstrap");
+}
 
-    // A reset link for a tenant with the subdomain off uses the path form.
-    let t2 = uniq("t");
-    let (_, admin) = with_admin(&h, &t2, "root").await;
-    h.ok(
-        Method::PATCH,
-        &format!("/tenants/{t2}"),
-        json!({ "subdomain_enabled": false }),
-    )
-    .await;
+/// Tenants used to have a subdomain switch; scripts and dashboards opened
+/// before the update still send it.
+#[tokio::test]
+async fn old_subdomain_field_is_ignored() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
     let v = h
         .ok(
             Method::POST,
-            &format!("/tenants/{t2}/members/{admin}/reset-link"),
-            Value::Null,
+            "/tenants",
+            json!({ "slug": t, "name": t, "subdomain_enabled": true }),
         )
         .await;
-    token_of(
-        v["url"].as_str().unwrap(),
-        &format!("https://{BASE}/t/{t2}"),
+    assert!(v.get("subdomain_enabled").is_none(), "{v}");
+    let v = h
+        .ok(
+            Method::PATCH,
+            &format!("/tenants/{t}"),
+            json!({ "subdomain_enabled": "no" }),
+        )
+        .await;
+    assert!(v.get("subdomain_enabled").is_none(), "{v}");
+    let log = audit(&h, &t).await;
+    assert!(
+        !log.iter().any(|e| e["action"] == "tenant.changed"),
+        "{log:?}"
     );
 }
 
@@ -473,7 +451,7 @@ const PW: &str = "correct horse battery staple";
 const REDIRECT: &str = "https://claude.ai/api/mcp/auth_callback";
 
 fn site(t: &str) -> String {
-    format!("https://{t}.{BASE}")
+    format!("https://{BASE}/t/{t}")
 }
 
 /// A new tenant `t` whose first admin is `login`: (admin member id, invite token).
@@ -505,7 +483,7 @@ async fn sign_in(b: &Browser, origin: &str, login: &str, pw: &str) -> Page {
 
 /// The same sign-in as a JSON API call: status and body.
 async fn sign_in_json(h: &Hosted, t: &str, login: &str, pw: &str) -> (u16, Value) {
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let r = h
         .http(&host)
         .post(h.url(&host, "/auth/password"))
@@ -531,7 +509,7 @@ async fn session(b: &Browser, origin: &str) -> (u16, Value) {
 /// signed in as her: (browser, admin member id).
 async fn signed_admin(h: &Hosted, t: &str) -> (Browser, Uuid) {
     let (id, token) = invited(h, t, "ann").await;
-    let b = Browser::new(h, &[t]);
+    let b = Browser::new(h);
     let r = set_password(&b, &site(t), &token, PW).await;
     assert_eq!(r.status, 303, "{}", r.body);
     (b, id)
@@ -556,7 +534,7 @@ async fn invite_link_sets_password_and_signs_in() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "ann@x.io").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
         .get(&format!("{}/auth/link?token={token}", site(&t)))
         .await;
@@ -578,7 +556,7 @@ async fn invite_link_sets_password_and_signs_in() {
     assert_eq!(v["role"], "admin");
 
     // The password now signs in from another browser.
-    let other = Browser::new(&h, &[&t]);
+    let other = Browser::new(&h);
     let r = sign_in(
         &other,
         &site(&t),
@@ -588,31 +566,6 @@ async fn invite_link_sets_password_and_signs_in() {
     .await;
     assert_eq!(r.status, 303, "{}", r.body);
     assert_eq!(session(&other, &site(&t)).await.0, 200);
-
-    // A tenant with the subdomain off does the same under /t/{slug}.
-    let t2 = uniq("t");
-    let v2 = h
-        .ok(
-            Method::POST,
-            "/tenants",
-            json!({ "slug": t2, "name": t2, "admin_login": "root", "subdomain_enabled": false }),
-        )
-        .await;
-    let origin = format!("https://{BASE}/t/{t2}");
-    let token = token_of(v2["invite"]["url"].as_str().unwrap(), &origin);
-    let b = Browser::new(&h, &[]);
-    let r = set_password(&b, &origin, &token, PW).await;
-    assert_eq!(r.status, 303, "{}", r.body);
-    assert_eq!(r.location.as_deref(), Some(format!("{origin}/").as_str()));
-    assert_eq!(session(&b, &origin).await.0, 200);
-    let fresh = Browser::new(&h, &[]);
-    assert_eq!(
-        sign_in(&fresh, &origin, &full("root", &t2), PW)
-            .await
-            .status,
-        303
-    );
-    assert_eq!(session(&fresh, &origin).await.0, 200);
 }
 
 #[tokio::test]
@@ -620,14 +573,14 @@ async fn link_second_use_refused() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "ann").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     assert_eq!(set_password(&b, &site(&t), &token, PW).await.status, 303);
-    let again = Browser::new(&h, &[&t]);
+    let again = Browser::new(&h);
     let r = set_password(&again, &site(&t), &token, "another long passphrase").await;
     assert_eq!(r.status, 410, "{}", r.body);
     assert!(r.body.contains("no longer"), "{}", r.body);
     assert!(again
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
     let page = again
         .get(&format!("{}/auth/link?token={token}", site(&t)))
@@ -646,7 +599,7 @@ async fn link_second_use_refused() {
     );
     assert_eq!(
         sign_in(
-            &Browser::new(&h, &[&t]),
+            &Browser::new(&h),
             &site(&t),
             &full("ann", &t),
             "another long passphrase"
@@ -662,7 +615,7 @@ async fn weak_password_is_422() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "administrator1").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     // The username, with or without the tenant.
     let whole = full("administrator1", &t);
     for pw in ["too short", "administrator1", "ADMINISTRATOR1", &whole] {
@@ -671,7 +624,7 @@ async fn weak_password_is_422() {
         assert!(r.body.contains("name=\"password\""), "{}", r.body);
     }
     // The API form names the field.
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let r = h
         .http(&host)
         .post(h.url(&host, "/auth/link"))
@@ -690,7 +643,7 @@ async fn unknown_login_and_wrong_password_identical() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     signed_admin(&h, &t).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let unknown = sign_in(&b, &site(&t), &full("nobody", &t), PW).await;
     let wrong = sign_in(&b, &site(&t), &full("ann", &t), "not the password at all").await;
     assert_eq!(unknown.status, 401, "{}", unknown.body);
@@ -701,7 +654,7 @@ async fn unknown_login_and_wrong_password_identical() {
         wrong.body.replace(&full("ann", &t), "NAME")
     );
     assert!(b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
 
     let failed = json!({ "error": "sign_in_failed" });
@@ -743,7 +696,7 @@ async fn unknown_login_and_wrong_password_identical() {
     invited(&h, &t2, "ann").await;
     assert_eq!(sign_in_json(&h, &t2, "ann", PW).await, (401, failed));
     // A form posted from another site is refused before anything is checked.
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let r = h
         .http(&host)
         .post(h.url(&host, "/auth/password"))
@@ -757,7 +710,7 @@ async fn unknown_login_and_wrong_password_identical() {
     let r = h
         .http(&host)
         .post(h.url(&host, "/auth/password"))
-        .header("origin", site(&t))
+        .header("origin", format!("https://{BASE}"))
         .header("content-type", "application/x-www-form-urlencoded")
         .body(enc(&[("login", &full("ann", &t)), ("password", PW)]))
         .send()
@@ -772,7 +725,7 @@ async fn lockout_after_five_failures() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     signed_admin(&h, &t).await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let failed = sign_in(&b, &site(&t), &full("nobody", &t), PW).await.body;
     for i in 0..5 {
         let r = sign_in(&b, &site(&t), &full("ann", &t), "wrong password here").await;
@@ -786,7 +739,7 @@ async fn lockout_after_five_failures() {
         failed.replace(&full("nobody", &t), "NAME")
     );
     assert!(b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
     let tid = h
         .state
@@ -834,8 +787,8 @@ async fn portal_cookie_does_not_authenticate_mcp() {
         json!({ "slug": "crm", "name": "crm", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
-    let host = format!("{t}.{BASE}");
-    let cookie = b.cookie(&host, "__Host-forge_session").expect("signed in");
+    let host = format!("{BASE}/t/{t}");
+    let cookie = b.cookie(&host, "forge_session").expect("signed in");
     let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {},
         "clientInfo": { "name": "t", "version": "1" } } });
@@ -856,7 +809,7 @@ async fn portal_cookie_does_not_authenticate_mcp() {
     assert_eq!(
         send(
             http.post(&url)
-                .header("cookie", format!("__Host-forge_session={cookie}"))
+                .header("cookie", format!("forge_session={cookie}"))
         )
         .await,
         401
@@ -872,24 +825,15 @@ async fn session_of_one_tenant_unknown_at_another() {
     let (b, _) = signed_admin(&h, &a).await;
     signed_admin(&h, &other).await;
     let cookie = b
-        .cookie(&format!("{a}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{a}"), "forge_session")
         .expect("signed in");
     assert_eq!(session(&b, &site(&a)).await.0, 200);
-    let thief = Browser::new(&h, &[&other]);
-    thief.plant(
-        &format!("{other}.{BASE}"),
-        "/",
-        "__Host-forge_session",
-        &cookie,
-    );
-    assert_eq!(session(&thief, &site(&other)).await.0, 401);
+    let thief = Browser::new(&h);
     thief.plant(BASE, &format!("/t/{other}"), "forge_session", &cookie);
-    assert_eq!(
-        session(&thief, &format!("https://{BASE}/t/{other}"))
-            .await
-            .0,
-        401
-    );
+    assert_eq!(session(&thief, &site(&other)).await.0, 401);
+    let thief = Browser::new(&h);
+    thief.plant(BASE, "/", "forge_session", &cookie);
+    assert_eq!(session(&thief, &site(&other)).await.0, 401);
     // The same login at the other tenant is a different account.
     assert_eq!(
         sign_in_json(&h, &other, "ann", "not ann's password!")
@@ -931,13 +875,17 @@ async fn oidc_email_equal_to_user_login_does_not_sign_in() {
         .unwrap();
 
     // With a provider, the sign-in page offers both.
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let page = b
-        .get(&format!("{}/auth/login?here=1&next=/auth/me", site(&t)))
+        .get(&format!(
+            "{}/auth/login?here=1&next=/t/{t}/auth/me",
+            site(&t)
+        ))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(
-        page.body.contains("action=\"/auth/password\""),
+        page.body
+            .contains(&format!("action=\"/t/{t}/auth/password\"")),
         "{}",
         page.body
     );
@@ -946,11 +894,14 @@ async fn oidc_email_equal_to_user_login_does_not_sign_in() {
     // The provider vouches for ann@x.io: no session for anyone.
     idp.sign_in_as(&uniq("sub"), Some("ann@x.io"), true);
     let page = b
-        .follow(&format!("{}/auth/login?via=oidc&next=/auth/me", site(&t)))
+        .follow(&format!(
+            "{}/auth/login?via=oidc&next=/t/{t}/auth/me",
+            site(&t)
+        ))
         .await;
     assert_eq!(page.status, 403, "{}", page.body);
     assert!(b
-        .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
+        .cookie(&format!("{BASE}/t/{t}"), "forge_session")
         .is_none());
     assert_eq!(session(&b, &site(&t)).await.0, 401);
     // Nor does the password form know the user.
@@ -981,7 +932,7 @@ async fn reset_notice_shown_once() {
         )
         .await;
     let token = token_of(link["url"].as_str().unwrap(), &site(&t));
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let new_pw = "a brand new long passphrase";
     assert_eq!(
         set_password(&b, &site(&t), &token, new_pw).await.status,
@@ -996,7 +947,7 @@ async fn reset_notice_shown_once() {
     assert_eq!(s, 200, "{v}");
     assert!(v.get("notice").is_none_or(Value::is_null), "{v}");
 
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     assert!(
         sign_in(&b, &site(&t), &full("ann", &t), new_pw)
             .await
@@ -1026,7 +977,7 @@ async fn sign_out_everywhere_ends_all_sessions() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (one, _) = signed_admin(&h, &t).await;
-    let two = Browser::new(&h, &[&t]);
+    let two = Browser::new(&h);
     assert_eq!(
         sign_in(&two, &site(&t), &full("ann", &t), PW).await.status,
         303
@@ -1036,7 +987,7 @@ async fn sign_out_everywhere_ends_all_sessions() {
     let (s, _) = one.api(Method::POST, &url, None, None).await;
     assert_eq!(s, 403, "needs the CSRF token");
     assert_eq!(session(&two, &site(&t)).await.0, 200);
-    let (s, _) = Browser::new(&h, &[&t])
+    let (s, _) = Browser::new(&h)
         .api(Method::POST, &url, None, Some("x"))
         .await;
     assert_eq!(s, 401, "needs a session");
@@ -1055,7 +1006,7 @@ async fn oauth_consent_accepts_password_sign_in() {
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "ann").await;
     assert_eq!(
-        set_password(&Browser::new(&h, &[&t]), &site(&t), &token, PW)
+        set_password(&Browser::new(&h), &site(&t), &token, PW)
             .await
             .status,
         303
@@ -1066,7 +1017,7 @@ async fn oauth_consent_accepts_password_sign_in() {
         json!({ "slug": "crm", "name": "crm", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let reg: Value = h
         .http(&host)
         .post(h.url(&host, "/oauth/register"))
@@ -1097,12 +1048,15 @@ async fn oauth_consent_accepts_password_sign_in() {
 
     // Not signed in: authorize sends the browser to the shared sign-in
     // page. (The tenant's own form still takes the same `next`.)
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let login = b.follow(u.as_str()).await;
     assert_eq!(login.status, 200, "{}", login.body);
     assert_eq!(login.url.path(), "/login");
     let next = hidden(&login, "next");
-    assert!(next.starts_with("/oauth/consent/"), "{next}");
+    assert!(
+        next.starts_with(&format!("/t/{t}/oauth/consent/")),
+        "{next}"
+    );
     let r = b
         .send(
             Method::POST,
@@ -1117,7 +1071,7 @@ async fn oauth_consent_accepts_password_sign_in() {
     assert_eq!(r.status, 303, "{}", r.body);
     assert_eq!(
         r.location.as_deref(),
-        Some(format!("{}{next}", site(&t)).as_str())
+        Some(format!("https://{BASE}{next}").as_str())
     );
     let consent = b.get(r.location.as_deref().unwrap()).await;
     assert_eq!(consent.status, 200, "{}", consent.body);
@@ -1153,7 +1107,7 @@ async fn oauth_consent_accepts_password_sign_in() {
     assert!(tok["access_token"].is_string(), "{tok}");
 
     // A `next` off the site is ignored.
-    let c = Browser::new(&h, &[&t]);
+    let c = Browser::new(&h);
     let r = c
         .send(
             Method::POST,
@@ -1197,7 +1151,7 @@ async fn embedded(h: &Hosted, t: &str, role: &str) -> (Browser, String) {
             json!({ "subject": subject, "email": format!("{subject}@acme.test"), "role": role }),
         )
         .await;
-    let b = Browser::new(h, &[t]);
+    let b = Browser::new(h);
     let landed = b.follow(link["url"].as_str().unwrap()).await;
     assert!(landed.status < 400, "{}", landed.body);
     let c = csrf(&b, t).await;
@@ -1250,7 +1204,7 @@ async fn admin_invites_admin() {
     assert!(!log.contains(&token) && !log.contains("token="), "{log}");
 
     // Bob sets his password from the link and is an admin.
-    let bb = Browser::new(&h, &[&t]);
+    let bb = Browser::new(&h);
     assert_eq!(set_password(&bb, &site(&t), &token, PW).await.status, 303);
     let (s, v) = session(&bb, &site(&t)).await;
     assert_eq!(s, 200, "{v}");
@@ -1367,13 +1321,13 @@ async fn admin_resets_other_admin_not_self() {
         left > chrono::Duration::minutes(59) && left <= chrono::Duration::hours(1),
         "{left}"
     );
-    let bb = Browser::new(&h, &[&t]);
+    let bb = Browser::new(&h);
     assert_ne!(
         set_password(&bb, &site(&t), &invite, PW).await.status,
         303,
         "the older invite was cancelled"
     );
-    let bb = Browser::new(&h, &[&t]);
+    let bb = Browser::new(&h);
     assert_eq!(set_password(&bb, &site(&t), &token, PW).await.status, 303);
     assert_eq!(sign_in_json(&h, &t, &full("bob", &t), PW).await.0, 200);
     let log = Value::from(audit(&h, &t).await).to_string();
@@ -1789,7 +1743,7 @@ async fn user_login_taken_is_409() {
     assert_eq!(ts.list_users().await.unwrap().len(), 1);
 }
 
-// ---- the subdomain switch (Task 10) --------------------------------------------
+// ---- addresses --------------------------------------------------------------
 
 /// Status and body of a plain GET of `path` on `host`.
 async fn raw_get(h: &Hosted, host: &str, path: &str) -> (u16, String) {
@@ -1798,64 +1752,7 @@ async fn raw_get(h: &Hosted, host: &str, path: &str) -> (u16, String) {
 }
 
 #[tokio::test]
-async fn switch_off_subdomain_404_path_works() {
-    let Some(h) = start().await else { return };
-    let t = uniq("t");
-    // Signed in on the subdomain while it is still on.
-    let (b, _) = signed_admin(&h, &t).await;
-    assert_eq!(session(&b, &site(&t)).await.0, 200);
-    let host = format!("{t}.{BASE}");
-    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
-
-    // Switching it off takes effect at once (nothing is cached).
-    h.ok(
-        Method::PATCH,
-        &format!("/tenants/{t}"),
-        json!({ "subdomain_enabled": false }),
-    )
-    .await;
-
-    // The subdomain now looks like a slug nobody has: same status and body.
-    let ghost = uniq("ghost");
-    let ghost_host = format!("{ghost}.{BASE}");
-    for path in ["/auth/login", "/mcp/shop", "/", "/portal/api/session"] {
-        let off = raw_get(&h, &host, path).await;
-        let unknown = raw_get(&h, &ghost_host, path).await;
-        assert_eq!(off.0, 404, "{path}: {off:?}");
-        assert_eq!(off, unknown, "{path} must look like an unknown tenant");
-    }
-    let (s, _) = session(&b, &site(&t)).await;
-    assert_eq!(s, 404, "the old subdomain session is not reachable");
-
-    // The path form works: sign-in page, MCP (401, not 404), and sign-in.
-    let origin = format!("https://{BASE}/t/{t}");
-    assert_eq!(
-        raw_get(&h, BASE, &format!("/t/{t}/auth/login?here=1"))
-            .await
-            .0,
-        200
-    );
-    assert_eq!(raw_get(&h, BASE, &format!("/t/{t}/mcp/shop")).await.0, 401);
-    let fresh = Browser::new(&h, &[]);
-    assert_eq!(
-        sign_in(&fresh, &origin, &full("ann", &t), PW).await.status,
-        303
-    );
-    assert_eq!(session(&fresh, &origin).await.0, 200);
-
-    // Turning it back on restores the subdomain.
-    h.ok(
-        Method::PATCH,
-        &format!("/tenants/{t}"),
-        json!({ "subdomain_enabled": true }),
-    )
-    .await;
-    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
-    assert_eq!(session(&b, &site(&t)).await.0, 200);
-}
-
-#[tokio::test]
-async fn links_use_path_form_when_off() {
+async fn links_use_the_path_address() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, admin) = with_admin(&h, &t, "root").await;
@@ -1866,8 +1763,7 @@ async fn links_use_path_form_when_off() {
                 "bundle": json!({ "version": 1, "auth_configs": [], "tools": [] }).to_string() }),
     )
     .await;
-    let path_origin = format!("https://{BASE}/t/{t}");
-    let sub_origin = site(&t);
+    let path_origin = site(&t);
     let endpoint = |v: &Value| v[0]["url"].as_str().unwrap().to_owned();
     let eps = h
         .ok(
@@ -1878,21 +1774,6 @@ async fn links_use_path_form_when_off() {
         .await;
     // MCP addresses carry the port the caller used.
     let port = h.addr.port();
-    assert_eq!(endpoint(&eps), format!("{sub_origin}:{port}/mcp/shop"));
-
-    h.ok(
-        Method::PATCH,
-        &format!("/tenants/{t}"),
-        json!({ "subdomain_enabled": false }),
-    )
-    .await;
-    let eps = h
-        .ok(
-            Method::GET,
-            &format!("/tenants/{t}/mcp-endpoints"),
-            Value::Null,
-        )
-        .await;
     assert_eq!(
         endpoint(&eps),
         format!("https://{BASE}:{port}/t/{t}/mcp/shop")
@@ -1906,8 +1787,7 @@ async fn links_use_path_form_when_off() {
         .await;
     token_of(v["url"].as_str().unwrap(), &path_origin);
 
-    // The portal's connect page, reached on the path site, shows the path
-    // form, and so does the OAuth metadata.
+    // So do the portal's connect page and the OAuth metadata.
     let v = h
         .ok(
             Method::POST,
@@ -1916,7 +1796,7 @@ async fn links_use_path_form_when_off() {
         )
         .await;
     let token = token_of(v["url"].as_str().unwrap(), &path_origin);
-    let b = Browser::new(&h, &[]);
+    let b = Browser::new(&h);
     let r = set_password(&b, &path_origin, &token, PW).await;
     assert_eq!(r.status, 303, "{}", r.body);
     let (s, v) = b
@@ -1940,30 +1820,6 @@ async fn links_use_path_form_when_off() {
     assert_eq!(doc["issuer"], path_origin, "{doc}");
 }
 
-#[tokio::test]
-async fn existing_tenants_default_on() {
-    let Some(h) = start().await else { return };
-    let t = uniq("t");
-    let v = h
-        .ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
-        .await;
-    assert_eq!(v["subdomain_enabled"], true, "{v}");
-    let got = h
-        .ok(Method::GET, &format!("/tenants/{t}"), Value::Null)
-        .await;
-    assert_eq!(got["subdomain_enabled"], true, "{got}");
-    let host = format!("{t}.{BASE}");
-    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
-    assert_eq!(raw_get(&h, &host, "/mcp/shop").await.0, 401);
-    // Both forms work for a tenant with the switch on.
-    assert_eq!(
-        raw_get(&h, BASE, &format!("/t/{t}/auth/login?here=1"))
-            .await
-            .0,
-        200
-    );
-}
-
 /// A raw form post to `path` on tenant `t`'s site with these extra headers:
 /// its status (redirects not followed).
 async fn post_with(
@@ -1973,9 +1829,9 @@ async fn post_with(
     form: &[(&str, &str)],
     extra: &[(&str, &str)],
 ) -> u16 {
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let client = reqwest::Client::builder()
-        .resolve(&host, h.addr)
+        .resolve(BASE, h.addr)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
@@ -2051,7 +1907,7 @@ async fn origin_null_without_fetch_site_refused() {
     .await;
     assert_eq!(s, 403);
     // The link is still usable from the site itself.
-    let ours = site(&t);
+    let ours = format!("https://{BASE}");
     let s = post_with(
         &h,
         &t,
@@ -2068,8 +1924,8 @@ async fn same_site_fetch_site_refused() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "ann").await;
-    // Another tenant's subdomain is the same site, not the same origin.
-    let other = format!("https://{}.{BASE}", uniq("o"));
+    // Another host under the same domain is the same site, not the same origin.
+    let other = format!("https://other.{BASE}");
     let sibling = [("origin", other.as_str()), ("sec-fetch-site", "same-site")];
     let s = post_with(
         &h,
@@ -2090,7 +1946,7 @@ async fn same_site_fetch_site_refused() {
     .await;
     assert_eq!(s, 403);
     // Even if it claimed this site's origin.
-    let ours = site(&t);
+    let ours = format!("https://{BASE}");
     let s = post_with(
         &h,
         &t,
@@ -2166,7 +2022,7 @@ async fn new_logins_end_with_the_tenant() {
     assert_eq!(v["login"], full("ravi", &t2));
 
     // Signing in takes the full login.
-    let fresh = Browser::new(&h, &[&t]);
+    let fresh = Browser::new(&h);
     assert_eq!(sign_in(&fresh, &site(&t), "ann", PW).await.status, 401);
     let r = sign_in(&fresh, &site(&t), &full("ann", &t), PW).await;
     assert_eq!(r.status, 303);
@@ -2202,7 +2058,7 @@ async fn older_logins_still_sign_in() {
         .unwrap();
     ts.set_password_hash(old, &phc).await.unwrap();
     assert_ne!(old, id);
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     let r = sign_in(&b, &site(&t), "old-timer", PW).await;
     assert_eq!(r.status, 303, "{}", r.body);
 }
@@ -2248,7 +2104,7 @@ async fn change(b: &Browser, t: &str, fields: [&str; 4]) -> Page {
 
 /// Whether `ann` can sign in with `pw`.
 async fn works(h: &Hosted, t: &str, pw: &str) -> bool {
-    let b = Browser::new(h, &[t]);
+    let b = Browser::new(h);
     let f = [("login", &*full("ann", t)), ("password", pw)];
     let url = format!("{}/auth/password", site(t));
     let r = hosted_common::accounts::post(&b, &url, &f).await;
@@ -2260,7 +2116,7 @@ async fn changes_password_and_ends_other_sessions() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (b, id) = signed_admin(&h, &t).await;
-    let other = Browser::new(&h, &[&t]);
+    let other = Browser::new(&h);
     let ann = full("ann", &t);
     assert_eq!(sign_in(&other, &site(&t), &ann, PW).await.status, 303);
     let path = format!("/tenants/{t}/members/{id}/reset-link");
@@ -2283,7 +2139,7 @@ async fn changes_password_and_ends_other_sessions() {
     assert!(works(&h, &t, NEW).await);
     assert_eq!(session(&b, &site(&t)).await.0, 200, "this session stays");
     assert_eq!(session(&other, &site(&t)).await.0, 401);
-    let fresh = Browser::new(&h, &[&t]);
+    let fresh = Browser::new(&h);
     let r = set_password(&fresh, &site(&t), &open, "one more passphrase").await;
     assert_eq!(r.status, 410, "open links are dead");
     let log = audit(&h, &t).await;
@@ -2346,7 +2202,7 @@ async fn new_password_rules_apply() {
     let Some(h) = start().await else { return };
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "ann-the-administrator").await;
-    let b = Browser::new(&h, &[&t]);
+    let b = Browser::new(&h);
     assert_eq!(set_password(&b, &site(&t), &token, PW).await.status, 303);
     let token = csrf(&b, &t).await;
     let login = full("ann-the-administrator", &t);
@@ -2362,7 +2218,7 @@ async fn new_password_rules_apply() {
         assert!(r.body.contains(says), "{new}: {}", r.body);
         assert!(!r.body.contains(NEW), "passwords aren't sent back");
     }
-    let fresh = Browser::new(&h, &[&t]);
+    let fresh = Browser::new(&h);
     assert_eq!(sign_in(&fresh, &site(&t), &login, PW).await.status, 303);
 }
 
@@ -2372,8 +2228,11 @@ async fn needs_a_session_and_csrf() {
     let t = uniq("t");
     let (b, _) = signed_admin(&h, &t).await;
     let url = format!("{}/auth/change-password", site(&t));
-    let to_sign_in = format!("{}/auth/login?next=%2Fauth%2Fchange-password", site(&t));
-    let nobody = Browser::new(&h, &[&t]);
+    let to_sign_in = format!(
+        "{}/auth/login?next=%2Ft%2F{t}%2Fauth%2Fchange-password",
+        site(&t)
+    );
+    let nobody = Browser::new(&h);
     let r = nobody.get(&url).await;
     assert_eq!((r.status, r.location), (303, Some(to_sign_in.clone())));
     let r = change(&nobody, &t, ["x", PW, NEW, NEW]).await;
@@ -2388,7 +2247,7 @@ async fn needs_a_session_and_csrf() {
     let f = [
         ("login", &*full("ann", &t)),
         ("password", PW),
-        ("next", "/auth/change-password"),
+        ("next", &*format!("/t/{t}/auth/change-password")),
     ];
     let r =
         hosted_common::accounts::post(&nobody, &format!("{}/auth/password", site(&t)), &f).await;

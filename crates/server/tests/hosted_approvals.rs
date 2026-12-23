@@ -115,7 +115,6 @@ impl Fixture {
                     name: slug.clone(),
                     external_ref: None,
                     policy: Default::default(),
-                    subdomain_enabled: true,
                     inbound_choice: forge_core::InboundChoice::all_on(),
                 },
                 &wrapped,
@@ -174,7 +173,7 @@ impl Fixture {
         client: C,
         key: &str,
     ) -> rmcp::service::RunningService<RoleClient, C> {
-        let host = format!("{}.{BASE}", self.slug);
+        let host = format!("{BASE}/t/{}", self.slug);
         let config =
             StreamableHttpClientTransportConfig::with_uri(self.h.url(&host, "/mcp/orders"))
                 .auth_header(key);
@@ -199,7 +198,7 @@ impl Fixture {
     }
 
     fn api(&self, path: &str) -> String {
-        format!("https://{}.{BASE}/portal/api{path}", self.slug)
+        format!("https://{BASE}/t/{}/portal/api{path}", self.slug)
     }
 
     /// Someone signed in to the portal.
@@ -214,7 +213,7 @@ impl Fixture {
                 json!({ "subject": subject, "email": email, "role": role }),
             )
             .await;
-        let b = Browser::new(&self.h, &[&self.slug]);
+        let b = Browser::new(&self.h);
         b.follow(link["url"].as_str().unwrap()).await;
         let (s, session) = b.api(Method::GET, &self.api("/session"), None, None).await;
         assert_eq!(s, 200, "{session}");
@@ -836,7 +835,7 @@ async fn missing_csrf_is_refused() {
     for csrf in [None, Some("wrong")] {
         assert_eq!(admin.b.api(Method::POST, &url, None, csrf).await.0, 403);
     }
-    let out = Browser::new(&f.h, &[&f.slug]);
+    let out = Browser::new(&f.h);
     assert_eq!(out.api(Method::POST, &url, None, None).await.0, 401);
     assert_eq!(f.waiting().await.id, w.id);
 }
@@ -956,7 +955,7 @@ async fn approval_event_has_no_arguments() {
     assert_eq!(d["asked_by"], json!(w.asked_by));
     assert_eq!(d["client"], json!(w.client));
     assert!(d["expires_at"].is_string());
-    let page = format!("https://{}.{BASE}/#/approvals", f.slug);
+    let page = format!("https://{BASE}/t/{}/#/approvals", f.slug);
     assert_eq!(d["url"], page.as_str());
     assert!(d.get("arguments").is_none());
     let all = e.to_string();
@@ -1109,7 +1108,7 @@ async fn lost_connection_removes_the_call() {
     let Some(f) = Fixture::start().await else {
         return;
     };
-    let host = format!("{}.{BASE}", f.slug);
+    let host = format!("{BASE}/t/{}", f.slug);
     let (http, url) = (f.h.http(&host), f.h.url(&host, "/mcp/orders"));
     let post = |session: Option<String>, body: Value| {
         let mut r = http

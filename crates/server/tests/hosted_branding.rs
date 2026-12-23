@@ -30,7 +30,7 @@ async fn tenant(h: &Hosted) -> String {
 }
 
 fn host(t: &str) -> String {
-    format!("{t}.{BASE}")
+    format!("{BASE}/t/{t}")
 }
 
 /// Puts a logo through the operator API.
@@ -69,7 +69,7 @@ async fn admin(h: &Hosted, t: &str, role: &str) -> (Browser, String) {
             json!({ "subject": sub, "email": format!("{sub}@acme.test"), "role": role }),
         )
         .await;
-    let b = Browser::new(h, &[t]);
+    let b = Browser::new(h);
     assert!(b.follow(link["url"].as_str().unwrap()).await.status < 400);
     let (s, session) = b
         .api(
@@ -335,7 +335,7 @@ async fn consent_page_uses_branding() {
     assert!(!page.body.contains("Acme <AI>"));
     assert!(page.body.contains("#123456"));
     assert!(
-        page.body.contains("src=\"/branding/logo\""),
+        page.body.contains(&format!("src=\"/t/{t}/branding/logo\"")),
         "{}",
         page.body
     );

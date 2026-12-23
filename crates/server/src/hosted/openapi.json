@@ -365,7 +365,6 @@
                         },
                         "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                       },
-                      "subdomain_enabled": true,
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
                       "suspended_at": null
@@ -389,7 +388,6 @@
                         },
                         "inbound": {"oauth":true,"external_jwt":true,"api_key":false,"key_max_days":null}
                       },
-                      "subdomain_enabled": true,
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
                       "suspended_at": null
@@ -481,7 +479,6 @@
                         }
                       }
                     },
-                    "subdomain_enabled": {"type":"boolean"},
                     "created_at": {"type":"string","format":"date-time"},
                     "updated_at": {"type":"string","format":"date-time"},
                     "suspended_at": {"description":"Can be null"},
@@ -510,11 +507,10 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": null,
-                  "invite": {"login":"alex@acme.example-acme","url":"https://acme.mcp.example.com/auth/link?token=…","expires_at":"2026-12-23T13:13:22Z"}
+                  "invite": {"login":"alex@acme.example-acme","url":"https://mcp.example.com/t/acme/auth/link?token=…","expires_at":"2026-12-23T13:13:22Z"}
                 }
               }
             }
@@ -570,7 +566,6 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": null
@@ -588,7 +583,7 @@
       "patch": {
         "operationId": "update-tenant",
         "summary": "Change a tenant",
-        "description": "Changes the name, your own reference, the policy or the subdomain. `policy` is a merge patch: send only the parts that change. The slug can’t be changed: sending a different one answers 422.",
+        "description": "Changes the name, your own reference or the policy. `policy` is a merge patch: send only the parts that change. The slug can’t be changed: sending a different one answers 422.",
         "tags": ["Tenants"],
         "x-level": "tenant",
         "x-scope": "tenants:write",
@@ -617,8 +612,7 @@
                   "policy": {
                     "$ref": "#/components/schemas/TenantPolicy",
                     "description": "What the tenant may do: `egress` (which hosts tools may call), `capabilities` (databases, own tools), `limits` (rates and sizes), `inbound` (ways to sign in to MCP servers, such as `api_key`) and `oauth`. See “Get a tenant” for every field"
-                  },
-                  "subdomain_enabled": {"type":"boolean"}
+                  }
                 }
               },
               "example": {
@@ -656,7 +650,6 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": null
@@ -713,7 +706,6 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:25Z",
                   "suspended_at": "2026-12-22T13:13:25Z"
@@ -772,7 +764,6 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": "2026-12-22T13:13:22Z"
@@ -831,7 +822,6 @@
                     },
                     "inbound": {"oauth":true,"external_jwt":true,"api_key":true,"key_max_days":null}
                   },
-                  "subdomain_enabled": true,
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": null
@@ -1444,7 +1434,7 @@
             "content": {
               "application/json": {
                 "schema": {"$ref":"#/components/schemas/CredentialLink"},
-                "example": {"url":"https://acme.mcp.example.com/auth/link?token=…","expires_at":"2026-12-22T14:13:24Z"}
+                "example": {"url":"https://mcp.example.com/t/acme/auth/link?token=…","expires_at":"2026-12-22T14:13:24Z"}
               }
             }
           },
@@ -1570,7 +1560,7 @@
                   "type": "object",
                   "properties": {"url":{"type":"string"},"expires_at":{"type":"string","format":"date-time"}}
                 },
-                "example": {"url":"https://acme.mcp.example.com/auth/embed?token=…","expires_at":"2026-12-22T13:15:24Z"}
+                "example": {"url":"https://mcp.example.com/t/acme/auth/embed?token=…","expires_at":"2026-12-22T13:15:24Z"}
               }
             }
           },
@@ -1729,7 +1719,7 @@
                     "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                     "txt_name": "_mcp-forge.mcp.acme.example",
                     "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                    "cname_target": "acme.mcp.example.com"
+                    "cname_target": "mcp.example.com"
                   }
                 ]
               }
@@ -1765,7 +1755,7 @@
               "schema": {
                 "type": "object",
                 "required": ["domain"],
-                "properties": {"domain":{"type":"string","example":"mcp.example.com"}}
+                "properties": {"domain":{"type":"string","example":"mcp.acme.com"}}
               },
               "example": {"domain":"mcp.acme.example"}
             }
@@ -1801,7 +1791,7 @@
                   "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                   "txt_name": "_mcp-forge.mcp.acme.example",
                   "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                  "cname_target": "acme.mcp.example.com"
+                  "cname_target": "mcp.example.com"
                 }
               }
             }
@@ -1870,7 +1860,7 @@
                   "verify_token": "cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
                   "txt_name": "_mcp-forge.mcp.acme.example",
                   "txt_value": "mcp-forge-verify=cPa0KO3bEFiARMe3xNPLJlOopeR8ykHw",
-                  "cname_target": "acme.mcp.example.com"
+                  "cname_target": "mcp.example.com"
                 }
               }
             }
@@ -3888,7 +3878,7 @@
                       {"name":"iss","description":"who issued it: mcp-forge's address"},
                       {"name":"aud","description":"who it is for: the audience set for your API"}
                     ],
-                    "verify_url": "https://acme.mcp.example.com/#/verify"
+                    "verify_url": "https://mcp.example.com/t/acme/#/verify"
                   }
                 }
               }
@@ -8076,8 +8066,8 @@
                   "items": {"type":"object","properties":{"project":{"type":"string"},"url":{"type":"string"}}}
                 },
                 "example": [
-                  {"project":"orders","url":"https://acme.mcp.example.com/mcp/orders"},
-                  {"project":"status","url":"https://acme.mcp.example.com/mcp/status"}
+                  {"project":"orders","url":"https://mcp.example.com/t/acme/mcp/orders"},
+                  {"project":"status","url":"https://mcp.example.com/t/acme/mcp/status"}
                 ]
               }
             }
@@ -9321,11 +9311,6 @@
             "minLength": 1,
             "maxLength": 254,
             "description": "The first admin's login: any username or email, trimmed, no control characters. Saved with `-` and the slug at the end, such as `ravi-acme`; the answer’s `invite.login` has it in full. Creates an admin with a password account and returns a one-time invite link (24 h)"
-          },
-          "subdomain_enabled": {
-            "type": "boolean",
-            "default": true,
-            "description": "Whether {slug}.{base} serves the tenant; /t/{slug} always does"
           }
         }
       },
@@ -9441,7 +9426,6 @@
               }
             }
           },
-          "subdomain_enabled": {"type":"boolean"},
           "created_at": {"type":"string","format":"date-time"},
           "updated_at": {"type":"string","format":"date-time"},
           "suspended_at": {"type":["string","null"]}

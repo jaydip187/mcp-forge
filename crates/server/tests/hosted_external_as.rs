@@ -75,7 +75,7 @@ async fn world() -> Option<World> {
 
 impl World {
     fn origin(&self) -> String {
-        format!("https://{}.{BASE}", self.t)
+        format!("https://{BASE}/t/{}", self.t)
     }
 
     fn claims(&self, sub: &str) -> Value {
@@ -89,7 +89,7 @@ impl World {
 
     /// The status of an MCP initialize with `bearer`, and its challenge.
     async fn status(&self, bearer: &str) -> (u16, Option<String>) {
-        let host = format!("{}.{BASE}", self.t);
+        let host = format!("{BASE}/t/{}", self.t);
         let r = self
             .h
             .http(&host)
@@ -200,7 +200,7 @@ async fn external_jwt_rejections() {
         ),
         (
             "another project",
-            tweak(&|c| c["aud"] = json!(format!("https://{}.{BASE}/mcp/other", w.t))),
+            tweak(&|c| c["aud"] = json!(format!("https://{BASE}/t/{}/mcp/other", w.t))),
         ),
         ("expired", tweak(&|c| c["exp"] = json!(now - 120))),
         ("not yet valid", tweak(&|c| c["nbf"] = json!(now + 600))),
@@ -240,7 +240,7 @@ async fn external_jwt_rejections() {
         );
     }
     // A JWT for this tenant isn't accepted at the other one.
-    let host = format!("{other}.{BASE}");
+    let host = format!("{BASE}/t/{other}");
     w.h.ok(
         Method::POST,
         &format!("/tenants/{other}/projects?dry_run=false"),
@@ -289,7 +289,7 @@ async fn external_jwt_rejections() {
 #[tokio::test]
 async fn metadata_lists_external_issuer() {
     let Some(w) = world().await else { return };
-    let host = format!("{}.{BASE}", w.t);
+    let host = format!("{BASE}/t/{}", w.t);
     let m: Value =
         w.h.http(&host)
             .get(w.h.url(&host, "/.well-known/oauth-protected-resource/mcp/shop"))
@@ -333,7 +333,7 @@ async fn failing_key_set_is_not_hammered() {
         json!({ "slug": "shop", "name": "Shop", "bundle": json!({ "version": 1 }).to_string() }),
     )
     .await;
-    let host = format!("{t}.{BASE}");
+    let host = format!("{BASE}/t/{t}");
     let send = || {
         let (h, host) = (&h, &host);
         async move {
