@@ -897,6 +897,7 @@ async fn sign_in_page(
         u
     });
     let keep: Vec<_> = next.map(|n| ("next", n)).into_iter().collect();
+    let app = super::oauth::waiting_app(s, site, next).await;
     pages::sign_in(
         status,
         look(s, site).await,
@@ -909,7 +910,7 @@ async fn sign_in_page(
             other: provider
                 .as_deref()
                 .map(|u| ("Organization account?", "Sign in with it instead", u)),
-            app: None,
+            app: app.as_ref().map(|(name, host)| (&**name, &**host)),
         },
     )
 }

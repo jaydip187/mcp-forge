@@ -159,7 +159,7 @@ async fn page(
     }
     let back =
         ReturnTo::from_query(&s, q.site.as_deref(), q.via.as_deref(), q.next.as_deref()).await;
-    form(&s, StatusCode::OK, back.as_ref(), "", None)
+    form(&s, StatusCode::OK, back.as_ref(), "", None).await
 }
 
 /// A tenant site has no `/login`; its sign-in page is `/auth/login`.
@@ -212,7 +212,7 @@ struct OtherWay {
     href: String,
 }
 
-fn form(
+async fn form(
     s: &HostedState,
     status: StatusCode,
     back: Option<&ReturnTo>,
@@ -220,6 +220,10 @@ fn form(
     alert: Option<&str>,
 ) -> Response {
     let other = other_way(s, back, alert.is_some());
+    let app = match back {
+        Some(b) => super::oauth::waiting_app(s, &b.site, b.next.as_deref()).await,
+        None => None,
+    };
     pages::sign_in(
         status,
         Look::forge(),
@@ -230,7 +234,7 @@ fn form(
             alert,
             forgot: "/forgot-password",
             other: Some((other.question, other.text, &other.href)),
-            app: None,
+            app: app.as_ref().map(|(name, host)| (&**name, &**host)),
         },
     )
 }
@@ -283,19 +287,23 @@ async fn submit(
             back.as_ref(),
             login,
             Some(&alert),
-        );
+        )
+        .await;
         r.headers_mut().insert(RETRY_AFTER, HeaderValue::from(secs));
         return r;
     }
     match find(&s, back.as_ref(), login, pw).await {
         Ok(Some((tenant, identity))) => hand_over(&s, back, &tenant, identity).await,
-        Ok(None) => form(
-            &s,
-            StatusCode::UNAUTHORIZED,
-            back.as_ref(),
-            login,
-            Some(pages::WRONG),
-        ),
+        Ok(None) => {
+            form(
+                &s,
+                StatusCode::UNAUTHORIZED,
+                back.as_ref(),
+                login,
+                Some(pages::WRONG),
+            )
+            .await
+        }
         Err(e) => {
             tracing::error!(error = %e, "signing in");
             pages::internal(Look::forge())

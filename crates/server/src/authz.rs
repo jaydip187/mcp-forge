@@ -219,7 +219,8 @@ async fn authorize(
     let ts = s.store.local();
     let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
         Ok(c) => c,
-        Err(r) => return *r,
+        Err(oauth_core::Refused::Back(r)) => return *r,
+        Err(oauth_core::Refused::Page(why)) => return oauth_core::problem_page(why),
     };
     let project = match ts.get_project_by_slug(&c.slug).await {
         Ok(p) => p,

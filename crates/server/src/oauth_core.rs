@@ -276,28 +276,34 @@ pub(crate) fn resource_slug<'a>(resource: &'a str, origin: &str) -> Option<&'a s
     (!slug.is_empty() && !slug.contains(['/', '?', '#'])).then_some(slug)
 }
 
+/// Why an authorize request goes no further.
+pub(crate) enum Refused {
+    /// The app is unknown, or where it is: say so on a page.
+    Page(&'static str),
+    /// Sent back to the app with an OAuth error.
+    Back(Box<Response>),
+}
+
 /// Checks an authorize request against the registered client. `iss` is
 /// this authorization server's issuer, which `resource` must be under.
 pub(crate) async fn check_authorize(
     ts: &TenantStore,
     q: &AuthorizeQuery,
     iss: &str,
-) -> Result<Checked, Box<Response>> {
+) -> Result<Checked, Refused> {
     let Some(client_id) = q.client_id.as_deref() else {
-        return Err(Box::new(problem_page("The request names no client.")));
+        return Err(Refused::Page("The request names no client."));
     };
     let client = match ts.get_oauth_client(client_id).await {
         Ok(Some((c, _))) => c,
         Ok(None) => {
-            return Err(Box::new(problem_page(
+            return Err(Refused::Page(
                 "This app isn't registered with mcp-forge (unknown client_id).",
-            )))
+            ))
         }
         Err(e) => {
             tracing::error!(error = %e, "authorize");
-            return Err(Box::new(problem_page(
-                "Internal error; see the server log.",
-            )));
+            return Err(Refused::Page("Internal error; see the server log."));
         }
     };
     let redirect_uri = match q.redirect_uri.as_deref() {
@@ -306,19 +312,19 @@ pub(crate) async fn check_authorize(
         // exact match when given).
         None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
         _ => {
-            return Err(Box::new(problem_page(
+            return Err(Refused::Page(
                 "The app's redirect URI doesn't match what it registered.",
-            )))
+            ))
         }
     };
     let state = q.state.as_deref();
     if q.response_type.as_deref() != Some("code") {
-        return Err(Box::new(redirect_error(
+        return Err(Refused::Back(Box::new(redirect_error(
             &redirect_uri,
             "unsupported_response_type",
             state,
             iss,
-        )));
+        ))));
     }
     let challenge = match (
         q.code_challenge.as_deref(),
@@ -326,21 +332,21 @@ pub(crate) async fn check_authorize(
     ) {
         (Some(c), Some("S256")) if (43..=128).contains(&c.len()) => c.to_owned(),
         _ => {
-            return Err(Box::new(redirect_error(
+            return Err(Refused::Back(Box::new(redirect_error(
                 &redirect_uri,
                 "invalid_request",
                 state,
                 iss,
-            )))
+            ))))
         }
     };
     let Some(slug) = q.resource.as_deref().and_then(|r| resource_slug(r, iss)) else {
-        return Err(Box::new(redirect_error(
+        return Err(Refused::Back(Box::new(redirect_error(
             &redirect_uri,
             "invalid_target",
             state,
             iss,
-        )));
+        ))));
     };
     Ok(Checked {
         slug: slug.to_owned(),

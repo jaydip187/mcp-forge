@@ -316,7 +316,7 @@ async fn consent_page_uses_branding() {
 
     let page = b.follow(u.as_str()).await;
     assert_eq!(page.status, 200, "{}", page.body);
-    assert!(page.body.contains("Allow access?"));
+    assert!(page.body.contains("to use your tools?"));
     assert!(page.body.contains("Powered by mcp-forge"), "{}", page.body);
 
     h.ok(

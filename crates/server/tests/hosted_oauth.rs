@@ -3,6 +3,7 @@
 
 mod hosted_common;
 
+use hosted_common::accounts::{post, PW};
 use hosted_common::browser::{Browser, Page};
 use hosted_common::mock_idp::MockIdp;
 use hosted_common::{Hosted, BASE};
@@ -693,5 +694,305 @@ async fn approved_calls_check_the_sign_in_again() {
         let (_, text) = running.await.unwrap();
         assert_eq!(text.contains("the caller lost access"), ended, "{text}");
         assert_eq!(text.starts_with("Not run"), ended, "{text}");
+    }
+}
+
+// ---- the pages people see --------------------------------------------------------
+
+/// Registers an app called `name` that is sent back to `redirect`.
+async fn register_as(h: &Hosted, origin: &str, name: &str) -> String {
+    let url = format!("{origin}/oauth/register");
+    let body = json!({ "client_name": name, "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none" });
+    let (s, _, body) = call(h, Method::POST, &url, Some(body), None).await;
+    assert_eq!(s, 201, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    v["client_id"].as_str().unwrap().to_owned()
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&#39;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// The hidden values of a page's form.
+fn kept(page: &Page) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for part in page.body.split("<input type=\"hidden\" name=\"").skip(1) {
+        let (name, rest) = part.split_once("\" value=\"").unwrap();
+        let value = rest.split_once('"').unwrap().0;
+        out.push((name.to_owned(), unescape(value)));
+    }
+    out
+}
+
+/// Fills in the shared sign-in page `b` is on and goes where it leads.
+async fn sign_in_on(b: &Browser, page: &Page, login: &str) -> Page {
+    let r = submit(b, page, login, PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    b.follow(r.location.as_deref().unwrap()).await
+}
+
+async fn submit(b: &Browser, page: &Page, login: &str, pw: &str) -> Page {
+    let kept = kept(page);
+    let mut f: Vec<(&str, &str)> = kept.iter().map(|(k, v)| (&**k, &**v)).collect();
+    f.extend([("login", login), ("password", pw)]);
+    post(b, "https://mcp.test/login", &f).await
+}
+
+/// The address of the link called `text`.
+fn link(page: &Page, text: &str) -> String {
+    let end = page
+        .body
+        .find(&format!(">{text}</a>"))
+        .unwrap_or_else(|| panic!("no {text} in {}", page.body));
+    let start = page.body[..end].rfind("href=\"").unwrap() + 6;
+    let href = page.body[start..].split('"').next().unwrap();
+    page.url.join(&unescape(href)).unwrap().into()
+}
+
+/// A tenant with a user `ravi-{tenant}` who can sign in.
+async fn with_user(h: &Hosted) -> (String, String) {
+    let t = tenant(h).await;
+    let login = format!("ravi-{t}");
+    h.person(&t, &login, Some(PW)).await;
+    (t, login)
+}
+
+#[tokio::test]
+async fn connect_from_start_to_finish() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let o = origin(&t);
+    let b = Browser::new(&h, &[&t]);
+    // Signed out first; the second app finds them signed in.
+    for signed_in in [false, true] {
+        let client = register(&h, &o).await;
+        let p = pkce();
+        let page = b.follow(&authorize_url(&o, &client, "crm", &p)).await;
+        let consent = if signed_in {
+            page
+        } else {
+            assert_eq!(page.url.path(), "/login");
+            sign_in_on(&b, &page, &login).await
+        };
+        assert!(
+            consent.body.contains("Allow Claude to use your tools?"),
+            "{}",
+            consent.body
+        );
+        let done = decide(&b, &consent, "approve").await;
+        assert_eq!(done.status, 303, "{}", done.body);
+        let code = query(done.location.as_ref().unwrap())["code"].clone();
+        let (s, tok) = exchange(&h, &o, &client, &code, &p).await;
+        assert_eq!(s, 200, "{tok}");
+        let c = h
+            .connect(&t, "crm", tok["access_token"].as_str().unwrap())
+            .await;
+        c.list_all_tools().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn sign_in_names_the_app_and_host() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let o = origin(&t);
+    let client = register(&h, &o).await;
+    let b = Browser::new(&h, &[&t]);
+    let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
+    let named = |p: &Page| {
+        p.body.contains("Sign in to connect Claude")
+            && p.body.contains("You'll go back to <b>claude.ai</b>")
+    };
+    assert!(named(&page), "{}", page.body);
+    // Still there after a mistake, and on the tenant's own page.
+    let wrong = submit(&b, &page, &login, "not the password").await;
+    assert_eq!(wrong.status, 401);
+    assert!(named(&wrong), "{}", wrong.body);
+    let next = kept(&page)
+        .into_iter()
+        .find(|(k, _)| k == "next")
+        .unwrap()
+        .1;
+    let own = b.get(&format!("{o}/auth/login?here=1&next={next}")).await;
+    assert!(named(&own), "{}", own.body);
+
+    // Another tenant's request, an invented one and a used one name nothing.
+    let other = tenant(&h).await;
+    let consent = sign_in_on(&b, &page, &login).await;
+    decide(&b, &consent, "deny").await;
+    for (site, next) in [
+        (&other, next.clone()),
+        (&t, "/oauth/consent/invented".into()),
+        (&t, format!("{next}/x")),
+        (&t, next),
+    ] {
+        let url = format!("https://mcp.test/login?site={site}&via=subdomain&next={next}");
+        let page = b.get(&url).await;
+        assert_eq!(page.status, 200);
+        assert!(!page.body.contains("to connect"), "{url}: {}", page.body);
+        assert!(!page.body.contains("claude.ai"), "{url}: {}", page.body);
+    }
+}
+
+#[tokio::test]
+async fn allow_page_shows_the_username() {
+    let Some((h, idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let o = origin(&t);
+    let client = register(&h, &o).await;
+    let b = Browser::new(&h, &[&t]);
+    let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
+    let consent = sign_in_on(&b, &page, &login).await;
+    assert_eq!(consent.status, 200, "{}", consent.body);
+    assert!(consent.body.contains(&login), "{}", consent.body);
+    let tid = h.tenant_id(&t).await.0.to_string();
+    assert!(!consent.body.contains(&tid), "no internal id");
+    assert!(consent.body.contains("Sends you back to"));
+    assert!(consent.body.contains("claude.ai"));
+    let csp = consent.headers["content-security-policy"].to_str().unwrap();
+    assert!(!csp.contains("script-src"), "{csp}");
+    assert!(!consent.body.contains("<script"));
+
+    // Someone from an identity provider is shown by email, as before.
+    let email = format!("{}@acme.test", uniq("a"));
+    let body = json!({ "email": email, "role": "member" });
+    h.ok(Method::POST, &format!("/tenants/{t}/members"), body)
+        .await;
+    idp.sign_in_as(&uniq("sub"), Some(&email), true);
+    let c = Browser::new(&h, &[&t]);
+    let consent = to_consent(&c, &o, &client, "crm", &pkce()).await;
+    assert!(consent.body.contains(&email), "{}", consent.body);
+}
+
+#[tokio::test]
+async fn switch_account_returns_to_the_same_request() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let sam = format!("sam-{t}");
+    h.person(&t, &sam, Some(PW)).await;
+    let o = origin(&t);
+    let client = register(&h, &o).await;
+    let b = Browser::new(&h, &[&t]);
+    let p = pkce();
+    let page = b.follow(&authorize_url(&o, &client, "crm", &p)).await;
+    let consent = sign_in_on(&b, &page, &login).await;
+    let again = b.follow(&link(&consent, "Switch account")).await;
+    assert_eq!(again.url.path(), "/login", "{}", again.body);
+    assert!(again.body.contains("Sign in to connect Claude"));
+    let second = sign_in_on(&b, &again, &sam).await;
+    assert_eq!(second.url, consent.url);
+    assert!(second.body.contains(&sam), "{}", second.body);
+
+    // The first account's page is still open in another tab.
+    let r = decide(&b, &consent, "approve").await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    let done = decide(&b, &second, "approve").await;
+    assert_eq!(done.status, 303, "{}", done.body);
+    let code = query(done.location.as_ref().unwrap())["code"].clone();
+    assert_eq!(exchange(&h, &o, &client, &code, &p).await.0, 200);
+}
+
+#[tokio::test]
+async fn no_access_and_expired_pages() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let ts = h.tenant_store(&t).await;
+    let crm = ts.get_project_by_slug("crm").await.unwrap().id;
+    let user = &ts.list_users().await.unwrap()[0];
+    let only_crm = forge_store::TenantUserPatch {
+        display_name: None,
+        projects: Some(Some(vec![crm])),
+    };
+    ts.update_user(user.id, &only_crm).await.unwrap();
+    let o = origin(&t);
+    let client = register(&h, &o).await;
+    let b = Browser::new(&h, &[&t]);
+    let page = b
+        .follow(&authorize_url(&o, &client, "billing", &pkce()))
+        .await;
+    let page = sign_in_on(&b, &page, &login).await;
+    assert_eq!(page.status, 403, "{}", page.body);
+    for says in [
+        "You can&#39;t use this server",
+        &format!(
+            "You're signed in as <b>{login}</b>, but you don't have access to <b>billing</b>."
+        ),
+        "Ask your administrator",
+        "Then connect again",
+    ] {
+        assert!(page.body.contains(says), "{says}: {}", page.body);
+    }
+    assert_eq!(link(&page, "Go to your portal"), format!("{o}/"));
+    let switch = b.follow(&link(&page, "Switch account")).await;
+    assert!(switch.body.contains("Sign in to connect Claude"));
+
+    let page = b.get(&format!("{o}/oauth/consent/invented")).await;
+    assert_eq!(page.status, 400);
+    for says in [
+        "This request has expired",
+        "Requests last 10 minutes and work once.",
+        "Go back to your app",
+        "Check Connected apps in your portal.",
+    ] {
+        assert!(page.body.contains(says), "{says}: {}", page.body);
+    }
+}
+
+/// Requests that can't go back to the app get a page in the same look.
+#[tokio::test]
+async fn bad_requests_get_a_page() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let b = Browser::new(&h, &[&t]);
+    let url = authorize_url(&origin(&t), "unknown", "crm", &pkce());
+    let page = b.get(&url).await;
+    assert_eq!(page.status, 400);
+    assert!(
+        page.body.contains("This app can&#39;t connect"),
+        "{}",
+        page.body
+    );
+    assert!(page.body.contains("color-scheme:light"), "{}", page.body);
+    assert!(page.body.contains(&format!("Acme {t}")), "{}", page.body);
+}
+
+#[tokio::test]
+async fn strange_app_names_are_escaped() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let (t, login) = with_user(&h).await;
+    let o = origin(&t);
+    let markup = "<img src=x onerror=alert(1)>\"'&";
+    for name in [markup, &"W".repeat(300)] {
+        let client = register_as(&h, &o, name).await;
+        let b = Browser::new(&h, &[&t]);
+        let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
+        let consent = sign_in_on(&b, &page, &login).await;
+        for p in [&page, &consent] {
+            assert_eq!(p.status, 200, "{}", p.body);
+            assert!(!p.body.contains("<img src=x"), "{}", p.body);
+            assert!(p.body.contains("claude.ai"));
+            assert!(!p.body.contains(&"W".repeat(101)), "cut to 100");
+        }
+        if name == markup {
+            assert!(consent.body.contains("&lt;img src=x"), "{}", consent.body);
+        }
     }
 }

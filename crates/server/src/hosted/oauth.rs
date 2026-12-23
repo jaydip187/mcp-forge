@@ -18,16 +18,17 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Duration;
 use forge_core::Tenant;
+use forge_store::StoreError;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::branding::look;
-use super::signin::{signed_in, Site};
+use super::signin::{signed_in, Signed, Site};
 use super::{error, pages, path_origin, HostedState};
 use crate::oauth_core::{
-    self, escape, problem_page, redirect_error, redirect_host, redirect_with, AuthorizeQuery,
-    IssuedCode, TokenForm,
+    self, escape, redirect_error, redirect_host, redirect_with, AuthorizeQuery, IssuedCode,
+    Refused, TokenForm,
 };
 use crate::security::constant_time_eq;
 
@@ -316,9 +317,14 @@ fn see_other(location: &str) -> Response {
 
 /// Where someone who isn't signed in goes to sign in and come back.
 pub(crate) fn sign_in_first(site: &Site, back: &str) -> Response {
+    see_other(&sign_in_for(site, back))
+}
+
+/// The sign-in page of `site`, coming back to `back`.
+fn sign_in_for(site: &Site, back: &str) -> String {
     let mut u = format!("{}/auth/login?next=", site.prefix());
-    u.push_str(&url::form_urlencoded::byte_serialize(back.as_bytes()).collect::<String>());
-    see_other(&u)
+    u.extend(url::form_urlencoded::byte_serialize(back.as_bytes()));
+    u
 }
 
 async fn authorize(
@@ -331,7 +337,8 @@ async fn authorize(
     let ts = s.store.tenant(site.tenant.id);
     let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
         Ok(c) => c,
-        Err(r) => return *r,
+        Err(Refused::Back(r)) => return *r,
+        Err(Refused::Page(why)) => return cant_connect(&s, &site, why).await,
     };
     let project = match ts.get_project_by_slug(&c.slug).await {
         Ok(p) => p,
@@ -358,15 +365,51 @@ async fn authorize(
         Ok(id) => id,
         Err(e) => {
             tracing::error!(error = %e, "authorize");
-            return problem_page("Internal error; see the server log.");
+            return pages::internal(look(&s, &site).await);
         }
     };
-    let consent = format!("{}/oauth/consent/{id}", site.prefix());
+    let consent = consent_path(&site, &id);
     if signed_in(&s, &site, &headers).await.is_some() {
         see_other(&consent)
     } else {
         sign_in_first(&site, &consent)
     }
+}
+
+/// A request that can't be sent back to the app: unknown app or address.
+async fn cant_connect(s: &HostedState, site: &Site, why: &str) -> Response {
+    pages::message(
+        StatusCode::BAD_REQUEST,
+        look(s, site).await,
+        "This app can't connect",
+        why,
+        None,
+    )
+}
+
+/// The app waiting to be allowed at `next`, and the host it is at; only
+/// when `next` is the path of a live request on `site`.
+pub(crate) async fn waiting_app(
+    s: &HostedState,
+    site: &Site,
+    next: Option<&str>,
+) -> Option<(String, String)> {
+    let id = next?.strip_prefix(&consent_path(site, ""))?;
+    let ts = s.store.tenant(site.tenant.id);
+    let waiting = match ts.peek_pending("authorize", id).await {
+        Ok(v) => v?,
+        Err(e) => {
+            tracing::error!(error = %e, "reading a waiting app");
+            return None;
+        }
+    };
+    let p: Pending = serde_json::from_value(waiting).ok()?;
+    let host = redirect_host(&p.redirect_uri);
+    Some((p.client_name, host))
+}
+
+fn consent_path(site: &Site, id: &str) -> String {
+    format!("{}/oauth/consent/{id}", site.prefix())
 }
 
 async fn load(s: &HostedState, site: &Site, id: &str) -> Result<Pending, Box<Response>> {
@@ -388,19 +431,101 @@ async fn load(s: &HostedState, site: &Site, id: &str) -> Result<Pending, Box<Res
     }
 }
 
-/// The request being answered is gone: start again.
-async fn expired(s: &HostedState, site: &Site) -> Response {
-    let sign_in = format!("{}/auth/login", site.prefix());
-    pages::expired(look(s, site).await, &sign_in)
+/// The button to the portal, when there is one.
+fn to_portal(s: &HostedState, site: &Site) -> String {
+    if s.cfg.portal {
+        pages::go("Go to your portal", &format!("{}/", site.prefix()))
+    } else {
+        String::new()
+    }
 }
 
-async fn not_allowed(s: &HostedState, site: &Site) -> Response {
-    pages::message(
+/// The request being answered is gone: start again.
+async fn expired(s: &HostedState, site: &Site) -> Response {
+    let body = format!(
+        "<ul class=\"st\"><li><b>Go back to your app</b>\
+         Open Claude, ChatGPT or the app you use and connect again.</li></ul>{}",
+        to_portal(s, site)
+    );
+    let help = [(
+        "Already connected?",
+        "Check Connected apps in your portal.".to_owned(),
+    )];
+    pages::screen(
+        StatusCode::BAD_REQUEST,
+        look(s, site).await,
+        pages::Screen {
+            title: "This request has expired",
+            intro: "Requests last 10 minutes and work once.",
+            alert: None,
+            body: &body,
+            help: if s.cfg.portal { &help } else { &[] },
+            script: false,
+        },
+    )
+}
+
+/// Who is signed in, the way they know themselves: their username, or
+/// their email or name at an identity provider.
+async fn known_as(s: &HostedState, site: &Site, who: &Signed) -> Result<String, StoreError> {
+    let ts = s.store.tenant(site.tenant.id);
+    let account = ts.account_for_member(who.member.id).await?;
+    Ok(account
+        .map(|a| a.login)
+        .or_else(|| who.identity.email.clone())
+        .or_else(|| who.member.email.clone())
+        .or_else(|| who.identity.name.clone())
+        .unwrap_or_else(|| who.identity.subject.clone()))
+}
+
+/// The signed-in person can't use the server `p` asks for.
+async fn not_allowed(
+    s: &HostedState,
+    site: &Site,
+    who: &Signed,
+    p: &Pending,
+    id: &str,
+) -> Response {
+    let ts = s.store.tenant(site.tenant.id);
+    let found = async {
+        let project = ts.get_project(p.project_id).await?;
+        Ok::<_, StoreError>((project.name, known_as(s, site, who).await?))
+    };
+    let (server, person) = match found.await {
+        Ok(x) => x,
+        Err(StoreError::NotFound(_)) => return expired(s, site).await,
+        Err(e) => {
+            tracing::error!(error = %e, "consent");
+            return pages::internal(look(s, site).await);
+        }
+    };
+    let intro = format!(
+        "You're signed in as <b>{}</b>, but you don't have access to <b>{}</b>.",
+        escape(&person),
+        escape(&server)
+    );
+    let body = format!(
+        "<ul class=\"st\"><li><b>Ask your administrator</b>They can give you access on the Users page.</li>\
+         <li><b>Then connect again</b>Start from {}.</li></ul>{}\
+         <p class=\"alt\"><a href=\"{}\">Switch account</a></p>",
+        escape(&p.client_name),
+        to_portal(s, site),
+        escape(&sign_in_for(site, &consent_path(site, id))),
+    );
+    pages::screen(
         StatusCode::FORBIDDEN,
         look(s, site).await,
-        "Not allowed",
-        "You don't have access to this MCP server. Ask an administrator of this workspace.",
-        None,
+        pages::Screen {
+            title: "You can't use this server",
+            intro: &intro,
+            alert: None,
+            body: &body,
+            help: &[(
+                "Wrong account?",
+                "Switch to the one your administrator set up.".into(),
+            )],
+            script: false,
+        },
     )
 }
 
@@ -415,54 +540,59 @@ async fn consent_page(
         Ok(p) => p,
         Err(r) => return *r,
     };
+    let back = consent_path(&site, &id);
     let Some(who) = signed_in(&s, &site, &headers).await else {
-        return sign_in_first(&site, &format!("{}/oauth/consent/{id}", site.prefix()));
+        return sign_in_first(&site, &back);
     };
     if !who.member.can_use(p.project_id) {
-        return not_allowed(&s, &site).await;
+        return not_allowed(&s, &site, &who, &p, &id).await;
     }
-    let project = match s
-        .store
-        .tenant(site.tenant.id)
-        .get_project(p.project_id)
-        .await
-    {
-        Ok(pr) => pr,
-        Err(_) => return expired(&s, &site).await,
+    let ts = s.store.tenant(site.tenant.id);
+    let Ok(project) = ts.get_project(p.project_id).await else {
+        return expired(&s, &site).await;
     };
-    let person = who
-        .identity
-        .email
-        .clone()
-        .or(who.identity.name.clone())
-        .unwrap_or_else(|| who.identity.subject.clone());
+    let person = match known_as(&s, &site, &who).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!(error = %e, "consent");
+            return pages::internal(look(&s, &site).await);
+        }
+    };
     let body = format!(
-        "<dl class=\"facts\"><div><dt>Signed in as</dt><dd>{person}</dd></div>\
+        "<dl class=\"facts\"><div><dt>Signed in as</dt><dd><a href=\"{switch}\">Switch account</a>{person}</dd></div>\
          <div><dt>Server</dt><dd>{project} <small>in {tenant}</small></dd></div>\
          <div><dt>Sends you back to</dt><dd>{host}</dd></div></dl>\
+         <ul class=\"can\"><li>It can use the tools on this server that you can use.</li>\
+         <li>Tools that need approval still wait for one.</li></ul>\
          <form method=\"post\">{csrf}<div class=\"two\">\
          <button class=\"go\" name=\"decision\" value=\"approve\">Allow</button>\
          <button class=\"no\" name=\"decision\" value=\"deny\">Deny</button></div></form>",
+        switch = escape(&sign_in_for(&site, &back)),
         project = escape(&project.name),
         tenant = escape(&site.tenant.name),
         host = escape(&redirect_host(&p.redirect_uri)),
         person = escape(&person),
         csrf = pages::hidden("csrf", &who.csrf),
     );
-    let intro = format!(
-        "<b>{}</b> wants to use <b>{}</b> as you.",
-        escape(&p.client_name),
-        escape(&project.name)
-    );
+    let mut help = vec![(
+        "Don't know this app?",
+        "Choose Deny. Nothing is shared.".to_owned(),
+    )];
+    if s.cfg.portal {
+        help.push((
+            "Changed your mind later?",
+            "Disconnect it in your portal, under Connected apps.".into(),
+        ));
+    }
     pages::screen(
         StatusCode::OK,
         look(&s, &site).await,
         pages::Screen {
-            title: "Allow access?",
-            intro: &intro,
+            title: &format!("Allow {} to use your tools?", p.client_name),
+            intro: &format!("It wants to use <b>{}</b> as you.", escape(&project.name)),
             alert: None,
             body: &body,
-            help: &[],
+            help: &help,
             script: false,
         },
     )
@@ -482,8 +612,15 @@ async fn consent_decide(
     Form(f): Form<Decision>,
 ) -> Response {
     let id = param(&params, "id");
+    let back = consent_path(&site, &id);
     let Some(who) = signed_in(&s, &site, &headers).await else {
-        return not_allowed(&s, &site).await;
+        return pages::message(
+            StatusCode::FORBIDDEN,
+            look(&s, &site).await,
+            "You're signed out",
+            "Nothing was allowed. Sign in to answer this request.",
+            Some(("Sign in", &sign_in_for(&site, &back))),
+        );
     };
     let csrf_ok = f
         .csrf
@@ -494,8 +631,8 @@ async fn consent_decide(
             StatusCode::FORBIDDEN,
             look(&s, &site).await,
             "Try again",
-            "This form expired. Go back to your app and connect again.",
-            None,
+            "You may have switched accounts. Nothing was allowed yet; check the request again.",
+            Some(("Check the request", &back)),
         );
     }
     let p = match load(&s, &site, &id).await {
@@ -504,7 +641,7 @@ async fn consent_decide(
     };
     // Checked now, not when the page was shown: access may have changed.
     if !who.member.can_use(p.project_id) {
-        return not_allowed(&s, &site).await;
+        return not_allowed(&s, &site, &who, &p, &id).await;
     }
     let ts = s.store.tenant(site.tenant.id);
     match ts.take_pending("authorize", &id).await {
@@ -569,6 +706,6 @@ async fn consent_decide(
     }
     match redirect_with(&p.redirect_uri, &params, &iss) {
         Some(u) => see_other(&u),
-        None => problem_page("The app's redirect URI is invalid."),
+        None => cant_connect(&s, &site, "The app's redirect URI is invalid.").await,
     }
 }
