@@ -83,6 +83,7 @@
       <li><a href="../hosted/portal.html">Portal</a></li>
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html" aria-current="page">Running hosted mode</a></li>
+      <li><a href="../hosted/api-access.html">API access</a></li>
     </ul>
   </nav>
 
@@ -104,7 +105,7 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
     <li><strong>Tenant APIs</strong> and <strong>Project APIs</strong>: every endpoint with its permission, parameters and examples in curl, JavaScript and Python. Pick a tenant and project to fill them in.</li>
     <li><strong>MCP servers</strong>: the address and client settings for a project, and step-by-step guides for running servers through the API, webhooks included.</li>
   </ul>
-  <p>A token works on <strong>every tenant</strong>, so keep it on your own servers and never give one to a customer. Tenants don't get API tokens. The bootstrap token in the configuration isn't listed; remove it once you have an account or a token.</p>
+  <p>A token works on <strong>every tenant</strong>, so keep it on your own servers and never give one to a customer. Tenants don't get API tokens. The bootstrap token in the configuration isn't listed; remove it once you have an account or a token. <a href="../hosted/api-access.html">API access</a> has working examples, permissions, errors and webhooks.</p>
   <figure class="shot"><a href="../img/examples/settings-tokens.webp"><img src="../img/examples/settings-tokens.webp" width="1440" height="920" alt="API tokens tab in Settings listing billing-sync and customer-onboarding with their permissions, dates, and Regenerate and Revoke buttons." loading="lazy" decoding="async"></a><figcaption>Give each system its own token, with only the permissions it needs.</figcaption></figure>
   <figure class="shot"><a href="../img/examples/settings-api.webp"><img src="../img/examples/settings-api.webp" width="1440" height="920" alt="Project APIs tab in Settings with a tenant and project picker, endpoint search, a choice of curl, JavaScript or Python, and a list of endpoints." loading="lazy" decoding="async"></a><figcaption>Open an endpoint to see its permission, fields and a request you can copy.</figcaption></figure>
   <h3 id="usage-webhooks-and-the-audit-log">Usage, webhooks and the audit log</h3>
@@ -129,7 +130,7 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
 
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/domains-and-branding.html"><span>← Previous</span>Domains and branding</a><span></span></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/domains-and-branding.html"><span>← Previous</span>Domains and branding</a><a class="pager-next" href="../hosted/api-access.html"><span>Next →</span>API access</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.5.1. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>

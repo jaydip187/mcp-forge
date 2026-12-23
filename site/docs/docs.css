@@ -104,3 +104,4 @@ body.docs { font-size: 15px; }
 }
 .nf .nf-search span { display: inline; }
 @media (prefers-reduced-motion: reduce) { .dside { transition: none; } }
+.keep-codes th code { white-space: nowrap; }

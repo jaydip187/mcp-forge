@@ -83,6 +83,7 @@
       <li><a href="../hosted/portal.html">Portal</a></li>
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
+      <li><a href="../hosted/api-access.html">API access</a></li>
     </ul>
   </nav>
 
@@ -97,7 +98,7 @@ MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
 MCP_FORGE_UI=console+portal \
 mcp-forge serve --bind 0.0.0.0:7410</code></pre>
-  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <code>/operator/v1</code> API with scoped operator tokens, or by signing in to the operator dashboard at the base domain’s root, <code>https://mcp.example.com/</code>. Old <code>/console</code> bookmarks still lead there. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
+  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <a href="../hosted/api-access.html"><code>/operator/v1</code> API</a> with scoped operator tokens, or by signing in to the operator dashboard at the base domain’s root, <code>https://mcp.example.com/</code>. Old <code>/console</code> bookmarks still lead there. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th scope="col">Who</th><th scope="col">Where</th><th scope="col">What they do</th></tr></thead>

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API access · mcp-forge docs</title>
+<meta name="description" content="Call the mcp-forge operator API from your own programs: which credential to use, API tokens and permissions, errors, paging, webhooks and working examples.">
+<link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/api-access.html">
+<meta name="theme-color" content="#171815">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="mcp-forge">
+<meta property="og:title" content="API access · mcp-forge docs">
+<meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/hosted/api-access.html">
+<meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../docs.css">
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
+</head>
+<body class="docs" data-root="../">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="dtop">
+  <a class="brand" href="../../" aria-label="mcp-forge home"><svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M9 22V10l7 7 7-7v12" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>mcp-forge</a>
+  <a class="dtop-docs" href="../">docs</a>
+  <button class="dsearch-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>Ctrl K</kbd></button>
+  <nav class="dtop-links" aria-label="Site">
+    <a href="../../">Home</a>
+    <a href="https://github.com/jaydip187/mcp-forge">GitHub</a>
+  </nav>
+  <button class="theme-toggle icon-btn" type="button" aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  <button class="dside-open icon-btn" type="button" aria-label="Open the contents" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</header>
+
+<div class="dlayout">
+  <nav class="dside" id="dside" aria-label="Docs">
+    <p class="side-group">Introduction</p>
+    <ul>
+      <li><a href="../introduction/installation.html">Installation</a></li>
+      <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Sources</p>
+    <ul>
+      <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
+      <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
+      <li><a href="../sources/graphql.html">GraphQL</a></li>
+      <li><a href="../sources/sql.html">SQL</a></li>
+      <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
+      <li><a href="../sources/allowing-writes.html">Allowing writes</a></li>
+      <li><a href="../sources/nosql.html">NoSQL</a></li>
+    </ul>
+    <p class="side-group">Building tools</p>
+    <ul>
+      <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
+      <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
+      <li><a href="../building-tools/description-quality.html">Description quality</a></li>
+      <li><a href="../building-tools/curating-large-apis.html">Curating large APIs</a></li>
+      <li><a href="../building-tools/share-tools-as-yaml.html">Share tools as YAML</a></li>
+    </ul>
+    <p class="side-group">Operating</p>
+    <ul>
+      <li><a href="../operating/approvals.html">Approvals</a></li>
+      <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
+    </ul>
+    <p class="side-group">Hosted</p>
+    <ul>
+      <li><a href="../hosted/overview.html">Overview</a></li>
+      <li><a href="../hosted/tenants.html">Tenants</a></li>
+      <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
+      <li><a href="../hosted/my-projects.html">My projects</a></li>
+      <li><a href="../hosted/templates.html">Templates</a></li>
+      <li><a href="../hosted/sign-in.html">Sign-in</a></li>
+      <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
+      <li><a href="../hosted/portal.html">Portal</a></li>
+      <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
+      <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
+      <li><a href="../hosted/api-access.html" aria-current="page">API access</a></li>
+    </ul>
+  </nav>
+
+  <main id="main" class="doc darticle">
+    <p class="crumb">Hosted</p>
+    <h1>API access</h1>
+<!-- body -->
+<section id="api-access">  <p>The operator API lets your own programs do what your team does in the hosted dashboard: create tenants, add projects, issue access keys, and read calls and usage. It lives at <code>/operator/v1</code> on your base domain, for example <code>https://mcp.example.com/operator/v1</code>. For a self-hosted install, see <a href="#self-hosted-api">Self-hosted API</a>.</p>
+<h3 id="which-credential">Which credential to use</h3>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Credential</th><th scope="col">Who it is for</th><th scope="col">What it opens</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">API token<br><code>mcpop_…</code></th><td>Your own programs</td><td>The operator API, for every tenant, limited by the permissions you choose</td></tr>
+      <tr><th scope="row">MCP access key<br><code>mcpf_…</code></th><td>An agent or script that calls tools</td><td>One project's MCP address. It can't call the API, and an API token can't open an MCP address</td></tr>
+      <tr><th scope="row">Dashboard account</th><td>People on your team</td><td>The dashboard in a browser. Don't build programs on its cookie</td></tr>
+      <tr><th scope="row">Admin token</th><td>Your programs, self-hosted only</td><td>The <code>/api</code> of a self-hosted install</td></tr>
+    </tbody>
+  </table>
+</div>
+<p><strong>An API token works on every tenant.</strong> Its permissions limit what it can do, not where. Keep it on your own servers: never give one to a customer or put one in a web page or app. Tenants don't have API tokens; they manage their workspace in the <a href="../hosted/portal.html">portal</a>.</p>
+<h3 id="first-request">Create a token and make a request</h3>
+<ol>
+  <li>In the dashboard, open <strong>Settings → API tokens</strong> and choose <strong>New token</strong>. Your account needs the <code>tokens:write</code> permission.</li>
+  <li>Name it after the system that will use it, tick only the permissions it needs, and set an expiry if you can.</li>
+  <li>Copy the token. It is shown once, because mcp-forge keeps only a hash.</li>
+  <li>Put it in the environment variable <code>MCP_FORGE_TOKEN</code> and ask the API who you are. This works with any valid token.</li>
+</ol>
+<pre class="code"><code>curl "https://mcp.example.com/operator/v1/whoami" \
+  -H "Authorization: Bearer $MCP_FORGE_TOKEN"
+<span class="c"># {"token_id": "…", "name": "billing-sync", "scopes": ["tenants:read", "usage:read"], "home_tenant": "my-projects"}</span></code></pre>
+<p>The same request in JavaScript (Node.js 18 or later):</p>
+<pre class="code"><code>const res = await fetch("https://mcp.example.com/operator/v1/whoami", {
+  headers: { Authorization: `Bearer ${process.env.MCP_FORGE_TOKEN}` },
+});
+if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+console.log(await res.json());</code></pre>
+<p>And in Python, with the <code>requests</code> package:</p>
+<pre class="code"><code>import os
+import requests
+
+res = requests.get(
+    "https://mcp.example.com/operator/v1/whoami",
+    headers={"Authorization": f"Bearer {os.environ['MCP_FORGE_TOKEN']}"},
+)
+res.raise_for_status()
+print(res.json())</code></pre>
+<h3 id="permissions">Permissions</h3>
+<p>Each endpoint needs the permission shown beside it in <a href="../hosted/running-hosted-mode.html#settings-and-api-tokens">Settings</a>. A token can only be given permissions its creator has.</p>
+<div class="table-wrap keep-codes">
+  <table>
+    <thead><tr><th scope="col">Permission</th><th scope="col">Allows</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>tenants:read</code></th><td>List and read tenants, projects, tools, members and domains.</td></tr>
+      <tr><th scope="row"><code>tenants:write</code></th><td>Create, change, suspend and delete tenants; import projects; domains and branding.</td></tr>
+      <tr><th scope="row"><code>secrets:write</code></th><td>Set, restore and delete tenants' secrets. Values can never be read back.</td></tr>
+      <tr><th scope="row"><code>keys:write</code></th><td>Create, renew and revoke access keys for MCP servers.</td></tr>
+      <tr><th scope="row"><code>calls:read</code></th><td>Read tool calls, including their arguments and errors.</td></tr>
+      <tr><th scope="row"><code>tokens:write</code></th><td>List, create, regenerate and revoke API tokens.</td></tr>
+      <tr><th scope="row"><code>templates:read</code></th><td>Read templates, their versions and rollouts.</td></tr>
+      <tr><th scope="row"><code>templates:write</code></th><td>Create, publish and roll out templates; publish shared projects.</td></tr>
+      <tr><th scope="row"><code>members:write</code></th><td>Add, change and remove a tenant's members, and create embed sign-in links.</td></tr>
+      <tr><th scope="row"><code>grants:write</code></th><td>Disconnect apps that people connected to a tenant.</td></tr>
+      <tr><th scope="row"><code>audit:read</code></th><td>Read the audit log.</td></tr>
+      <tr><th scope="row"><code>usage:read</code></th><td>Read usage totals.</td></tr>
+      <tr><th scope="row"><code>webhooks:write</code></th><td>List, add and remove webhooks.</td></tr>
+      <tr><th scope="row"><code>signing-keys:write</code></th><td>Rotate the keys that sign identity tokens.</td></tr>
+      <tr><th scope="row"><code>credentials:write</code></th><td>Create password reset links for members.</td></tr>
+      <tr><th scope="row"><code>projects:write</code></th><td>Create, edit and delete projects and tools, and test them.</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="replace-a-token">Replace or revoke a token</h3>
+<p><strong>Regenerate</strong> gives a token a new value and stops the old one at once; its name, permissions and expiry stay. To switch without a gap, create a second token, move your program to it, then <strong>Revoke</strong> the first. The API can do the same:</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Request</th><th scope="col">What it does</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>GET /tokens</code></th><td>Lists tokens with their permissions, last use and expiry, never the token itself</td></tr>
+      <tr><th scope="row"><code>POST /tokens</code></th><td>Creates a token and returns it once</td></tr>
+      <tr><th scope="row"><code>POST /tokens/{id}/regenerate</code></th><td>Replaces the value. An expired token needs a new <code>expires_at</code></td></tr>
+      <tr><th scope="row"><code>DELETE /tokens/{id}</code></th><td>Revokes it at once</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="errors">Errors</h3>
+<p>Every error has the same shape. Use <code>code</code> in programs and show <code>message</code> to people.</p>
+<pre class="code"><code>{
+  "error": {
+    "code": "validation",
+    "message": "…",
+    "type": "…",
+    "fields": [{ "field": "slug", "message": "…" }]
+  }
+}</code></pre>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Status</th><th scope="col">Meaning</th><th scope="col">What to do</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">400</th><td>The request couldn't be read</td><td>Check that the body is valid JSON with the right types</td></tr>
+      <tr><th scope="row">401</th><td>The token is missing or doesn't work</td><td>Check the header. The token may have expired, or been regenerated or revoked</td></tr>
+      <tr><th scope="row">403</th><td>The token lacks a permission</td><td>Use a token with the permission listed for the endpoint</td></tr>
+      <tr><th scope="row">404</th><td>No such tenant, project or item</td><td>Check the slug or id, and whether the address wants one or the other</td></tr>
+      <tr><th scope="row">409</th><td>It clashes with how things are now</td><td>Read the message: a name may be taken, or an item in use</td></tr>
+      <tr><th scope="row">422</th><td>A value isn't accepted</td><td><code>fields</code> names each problem</td></tr>
+      <tr><th scope="row">429</th><td>Too many requests</td><td>Wait as long as the <code>Retry-After</code> header says, when there is one</td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="long-lists">Long lists</h3>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">List</th><th scope="col">How to get the next page</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>GET /tenants</code></th><td>Pass <code>next</code> from the answer as <code>?after=</code>. It is <code>null</code> on the last page</td></tr>
+      <tr><th scope="row"><code>GET /usage</code></th><td>Pass <code>next_cursor</code> as <code>?cursor=</code>. Send <code>Accept: text/csv</code> for a spreadsheet</td></tr>
+      <tr><th scope="row"><code>GET /tenants/{tenant}/calls</code></th><td>Newest first. Pass the last <code>ts</code> as <code>?before=</code></td></tr>
+    </tbody>
+  </table>
+</div>
+<h3 id="webhooks">Webhooks</h3>
+<p>Instead of asking repeatedly, let mcp-forge call you. Register an address with a token that has <code>webhooks:write</code>. The answer holds the signing secret once.</p>
+<pre class="code"><code>curl -X POST "https://mcp.example.com/operator/v1/webhooks" \
+  -H "Authorization: Bearer $MCP_FORGE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://hooks.example.com/mcp-forge", "events": ["tenant.suspended", "approval.requested"]}'</code></pre>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Event</th><th scope="col">When it is sent</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>tenant.suspended</code>, <code>tenant.resumed</code></th><td>A tenant's status changes</td></tr>
+      <tr><th scope="row"><code>template.rollout_completed</code></th><td>A template rollout finishes</td></tr>
+      <tr><th scope="row"><code>usage.hourly</code></th><td>An hour closes, with that hour's totals per project and tool</td></tr>
+      <tr><th scope="row"><code>approval.requested</code></th><td>A call waits for approval and its app can't ask. It never includes the arguments</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Anyone can send a request to your address, so check <code>X-Forge-Signature</code> before trusting one. A delivery can be repeated: <code>Idempotency-Key</code> stays the same, so skip any you have already handled.</p>
+<pre class="code"><code>import hmac, hashlib, time
+
+def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -&gt; bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    t, sig = parts["t"], parts["v1"]
+    if abs(time.time() - int(t)) &gt; tolerance:
+        return False
+    mac = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, sig)</code></pre>
+<h3 id="every-endpoint">Every endpoint</h3>
+<p>The dashboard's <strong>Settings</strong> lists every endpoint with its permission, fields and examples, filled in with a tenant and project you pick:</p>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Tab</th><th scope="col">What it covers</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Tenant APIs</th><td>Tokens, tenants, secrets, members and users, connected apps, domains, branding, usage and audit, webhooks, templates, signing keys</td></tr>
+      <tr><th scope="row">Project APIs</th><td>Projects, tools, auth, databases, resources and prompts, spec imports, calls and approvals, access keys, publishing to tenants</td></tr>
+      <tr><th scope="row">MCP servers</th><td>Client settings, and guides to set up a server, keep it running, roll out a change and get notified</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>To use Postman, Insomnia or a client generator, choose <strong>Download API description</strong> on the Overview tab, or fetch the OpenAPI file:</p>
+<pre class="code"><code>curl "https://mcp.example.com/operator/v1/openapi.json" \
+  -H "Authorization: Bearer $MCP_FORGE_TOKEN" -o mcp-forge-openapi.json</code></pre>
+<figure class="shot"><a href="../img/examples/settings-api.webp"><img src="../img/examples/settings-api.webp" width="1440" height="920" alt="Project APIs tab in Settings with a tenant and project picker, endpoint search, a choice of curl, JavaScript or Python, and a list of endpoints." loading="lazy" decoding="async"></a><figcaption>Pick a tenant and project first, and the examples use their real addresses.</figcaption></figure>
+<h3 id="self-hosted-api">Self-hosted API</h3>
+<p>A self-hosted install has a smaller API at <code>/api</code>, the one its own pages use. There are no API tokens: send the admin token you start the server with. It has full control, so treat it like a password.</p>
+<pre class="code"><code>curl "http://127.0.0.1:7410/api/projects" \
+  -H "Authorization: Bearer $MCP_FORGE_ADMIN_TOKEN"</code></pre>
+<p>The <a href="../introduction/cli-reference.html#rest-api">CLI reference</a> shows how to check a change without saving it.</p>
+<h3 id="worked-example">Set up a customer from a script</h3>
+<p>This makes a tenant with one tool and gives an agent a key. The token needs <code>tenants:read</code>, <code>tenants:write</code> and <code>keys:write</code>. Save the tool first, as <code>orders.yaml</code>:</p>
+<pre class="code"><code>version: 2
+tools:
+- name: list_orders
+  description: List a customer's orders, newest first
+  kind: { type: http, method: GET, base_url: "https://api.example.com", path_template: /orders }</code></pre>
+<p>Then run these in macOS, Linux or Git Bash. They need <a href="https://jqlang.org/">jq</a>.</p>
+<pre class="code"><code>API="https://mcp.example.com/operator/v1"
+AUTH="Authorization: Bearer $MCP_FORGE_TOKEN"
+JSON="Content-Type: application/json"
+
+<span class="c"># 1. The tenant and its first administrator. Send them the link in invite.url; it is shown only now.</span>
+curl -s -X POST "$API/tenants" -H "$AUTH" -H "$JSON" \
+  -d '{"slug": "acme", "name": "Acme", "admin_login": "alex@acme.example", "policy": {"inbound": {"api_key": true}}}'
+
+<span class="c"># 2. The project. Without dry_run=false this only reports what would happen.</span>
+jq -Rs '{slug: "orders", name: "Orders", bundle: .}' orders.yaml |
+  curl -s -X POST "$API/tenants/acme/projects?dry_run=false" -H "$AUTH" -H "$JSON" -d @-
+
+<span class="c"># 3. Turn the tool on.</span>
+curl -s -X PATCH "$API/tenants/acme/projects/orders/tools/list_orders" -H "$AUTH" -H "$JSON" \
+  -d '{"enabled": true}'
+
+<span class="c"># 4. An access key. Every key acts for a person: here, the administrator. It is shown once.</span>
+MEMBER=$(curl -s "$API/tenants/acme/members" -H "$AUTH" | jq -r '.[0].id')
+curl -s -X POST "$API/tenants/acme/projects/orders/keys" -H "$AUTH" -H "$JSON" \
+  -d "{\"name\": \"claude-desktop\", \"owner\": {\"member\": \"$MEMBER\"}}"
+
+<span class="c"># 5. The address to give the agent, together with the key.</span>
+curl -s "$API/tenants/acme/mcp-endpoints" -H "$AUTH"</code></pre>
+<p>The key starts working once the administrator accepts the invite and turns on <strong>Access keys</strong> on the portal's Access page. If a tool uses a secret, set it with <code>PUT /tenants/acme/secrets/NAME</code> and the <code>secrets:write</code> permission.</p>
+<p>To look into failures later, a token with <code>calls:read</code> can list them:</p>
+<pre class="code"><code>curl "https://mcp.example.com/operator/v1/tenants/acme/calls?project=orders&amp;status=error&amp;limit=20" \
+  -H "Authorization: Bearer $MCP_FORGE_TOKEN"</code></pre>
+</section>
+<!-- /body -->
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/running-hosted-mode.html"><span>← Previous</span>Running hosted mode</a><span></span></nav>
+    <footer class="dfoot">
+      <p>mcp-forge 0.5.1. Licensed MIT or Apache-2.0.</p>
+      <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
+    </footer>
+  </main>
+
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#which-credential">Which credential to use</a></li>
+      <li><a href="#first-request">Create a token and make a request</a></li>
+      <li><a href="#permissions">Permissions</a></li>
+      <li><a href="#replace-a-token">Replace or revoke a token</a></li>
+      <li><a href="#errors">Errors</a></li>
+      <li><a href="#long-lists">Long lists</a></li>
+      <li><a href="#webhooks">Webhooks</a></li>
+      <li><a href="#every-endpoint">Every endpoint</a></li>
+      <li><a href="#self-hosted-api">Self-hosted API</a></li>
+      <li><a href="#worked-example">Set up a customer from a script</a></li>
+    </ol>
+  </nav>
+</div>
+<script src="../../site.js" defer></script>
+<script src="../docs.js" type="module"></script>
+</body>
+</html>

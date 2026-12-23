@@ -43,6 +43,7 @@ const RAW = [
     ["Portal", ["hosted-portal"]],
     ["Domains and branding", ["hosted-whitelabel"]],
     ["Running hosted mode", ["hosted-ops"]],
+    ["API access", []],
   ]],
 ];
 

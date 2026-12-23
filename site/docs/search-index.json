@@ -279,5 +279,22 @@
    "Follow an operator change"
   ],
   "text": "Your team signs in to the dashboard at https://mcp.example.com/ with a username and password. It is on when MCP_FORGE_UI=console+portal. Create accounts on the server, with the same database settings as the service: --admin gives every permission; otherwise repeat --scope. add and passwd ask for the"
+ },
+ {
+  "path": "hosted/api-access.html",
+  "title": "API access",
+  "headings": [
+   "Which credential to use",
+   "Create a token and make a request",
+   "Permissions",
+   "Replace or revoke a token",
+   "Errors",
+   "Long lists",
+   "Webhooks",
+   "Every endpoint",
+   "Self-hosted API",
+   "Set up a customer from a script"
+  ],
+  "text": "The operator API lets your own programs do what your team does in the hosted dashboard: create tenants, add projects, issue access keys, and read calls and usage. It lives at /operator/v1 on your base domain, for example https://mcp.example.com/operator/v1. For a self-hosted install, see Self-hosted"
  }
 ]
