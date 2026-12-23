@@ -29,6 +29,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 tracing-opentelemetry = { version = "0.34", default-features = false }
 anyhow.workspace = true
 argon2.workspace = true
+base64 = "0.22"
 chrono.workspace = true
 axum.workspace = true
 clap.workspace = true
@@ -66,7 +67,6 @@ tempfile.workspace = true
 sqlx.workspace = true
 tower = { version = "0.5", features = ["util"] }
 ring.workspace = true
-base64 = "0.22"
 
 # Released with cargo-dist even though it isn't published to crates.io.
 [package.metadata.dist]

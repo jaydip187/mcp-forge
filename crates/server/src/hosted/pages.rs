@@ -1,14 +1,19 @@
-//! Small server-rendered pages for hosted sign-in and consent (hosted mode
-//! has no web UI yet). Everything interpolated is escaped.
+//! The server-drawn pages for signing in, passwords and consent: one light
+//! layout, with the form on the left and a tinted panel (picture and small
+//! help text) on the right. Everything interpolated is escaped.
+
+use std::sync::LazyLock;
 
 use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
+use base64::Engine as _;
+use sha2::{Digest as _, Sha256};
 
 use crate::oauth_core::escape;
 
-/// How a tenant's pages look: its (product) name, colour, logo, and
-/// whether "Powered by mcp-forge" is shown.
+/// How a site's pages look: its (product) name, colour, logo, and whether
+/// "Powered by mcp-forge" is shown.
 #[derive(Debug, Clone)]
 pub(crate) struct Look {
     pub name: String,
@@ -17,6 +22,22 @@ pub(crate) struct Look {
     /// Same-origin path of the logo.
     pub logo: Option<String>,
     pub powered_by: bool,
+    /// The tenant set some branding of its own, so its pages don't show
+    /// mcp-forge's mark or picture.
+    pub own: bool,
+}
+
+impl Look {
+    /// mcp-forge's own pages on the base address.
+    pub fn forge() -> Self {
+        Self {
+            name: "mcp-forge".into(),
+            primary: None,
+            logo: None,
+            powered_by: false,
+            own: false,
+        }
+    }
 }
 
 impl From<&str> for Look {
@@ -26,13 +47,8 @@ impl From<&str> for Look {
             primary: None,
             logo: None,
             powered_by: true,
+            own: false,
         }
-    }
-}
-
-impl From<&String> for Look {
-    fn from(name: &String) -> Self {
-        name.as_str().into()
     }
 }
 
@@ -42,89 +58,315 @@ impl From<&Look> for Look {
     }
 }
 
+const PAPER: &str = "#fcfaf6";
+const INK: &str = "#24241e";
+const RUST: &str = "#994520";
+const PANEL: &str = "#f6e7db";
+
+/// The three channels of a `#rrggbb` colour.
+fn rgb(hex: &str) -> [u8; 3] {
+    [1, 3, 5].map(|i| {
+        hex.get(i..i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(0)
+    })
+}
+
+/// WCAG contrast between two `#rrggbb` colours.
+fn contrast(a: &str, b: &str) -> f64 {
+    let luminance = |hex: &str| {
+        let [r, g, b] = rgb(hex).map(|c| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// Button text for a `#rrggbb` background: white or a dark ink, whichever
-/// has the higher WCAG contrast (the portal makes the same choice).
+/// has the higher contrast (the portal makes the same choice).
 fn text_on(bg: &str) -> &'static str {
-    fn lin(hex: &str) -> f64 {
-        let c = f64::from(u8::from_str_radix(hex, 16).unwrap_or(0)) / 255.0;
-        if c <= 0.03928 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    }
-    fn luminance(h: &str) -> f64 {
-        0.2126 * lin(&h[1..3]) + 0.7152 * lin(&h[3..5]) + 0.0722 * lin(&h[5..7])
-    }
-    let l = luminance(bg);
-    let on_white = 1.05 / (l + 0.05);
-    let on_dark = (l + 0.05) / (luminance("#1b1500") + 0.05);
-    if on_white >= on_dark {
+    if contrast(bg, "#ffffff") >= contrast(bg, "#1b1500") {
         "#fff"
     } else {
         "#1b1500"
     }
 }
 
-/// A page with the tenant's name (or product name and logo) in the
-/// heading. `body` is trusted HTML.
-pub(crate) fn page(status: StatusCode, look: impl Into<Look>, title: &str, body: &str) -> Response {
+/// 12% of a brand colour over white.
+fn tint(hex: &str) -> String {
+    let [r, g, b] = rgb(hex).map(|c| (255.0 - (255.0 - f64::from(c)) * 0.12).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// What goes on a page. Text marked HTML is trusted: escape what goes in.
+pub(crate) struct Screen<'a> {
+    pub title: &'a str,
+    /// HTML under the title.
+    pub intro: &'a str,
+    /// A problem with the whole form, shown above it.
+    pub alert: Option<&'a str>,
+    /// HTML.
+    pub body: &'a str,
+    /// Small help text in the panel: heading, and HTML.
+    pub help: &'a [(&'a str, String)],
+    /// Whether the page has a password field (and so the "Show" script).
+    pub script: bool,
+}
+
+/// Adds a "Show" button to each password field, and hides the password
+/// again before the form is sent. Forms work without it.
+const SHOW_JS: &str = "for(const i of document.querySelectorAll('input[type=password]')){const b=document.createElement('button'),n=i.labels[0].textContent.toLowerCase();const set=v=>{i.type=v?'text':'password';b.textContent=v?'Hide':'Show';b.setAttribute('aria-label',(v?'Hide ':'Show ')+n)};b.type='button';b.className='show';set(false);b.onclick=()=>{set(i.type==='password');i.focus()};i.form.addEventListener('submit',()=>set(false));i.after(b)}";
+
+/// `script-src` for [`SHOW_JS`], by its hash.
+static SHOW_CSP: LazyLock<String> = LazyLock::new(|| {
+    let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(SHOW_JS));
+    format!("; script-src 'sha256-{hash}'")
+});
+
+const CSS: &str = "@font-face{font-family:Inter;src:url(/auth/static/inter.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.w{min-height:100vh;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+main{padding:32px clamp(20px,5vw,72px) 28px;display:flex;flex-direction:column;min-width:0}
+.t{display:flex;align-items:center;gap:10px;margin:0;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+.t img{height:30px;width:auto;max-width:160px;object-fit:contain}.t svg,.mark{width:30px;height:30px;flex:none}
+.mark{border-radius:7px;display:grid;place-items:center;font-weight:700}
+.f{margin:auto;padding:28px 0;width:100%;max-width:400px}
+h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650;overflow-wrap:anywhere;text-wrap:balance}
+.d{margin:8px 0 22px;color:var(--sub);overflow-wrap:anywhere}.d b{color:var(--ink);font-weight:600}
+form{margin:0}.fd{margin:0 0 16px}label{display:block;font-weight:550;font-size:14px;margin:0 0 6px}
+.in{position:relative}input:not([type=hidden]){display:block;width:100%;height:44px;padding:0 12px;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1px solid var(--field);border-radius:8px}
+input[hidden]{display:none!important}.in:has(.show) input{padding-right:64px}
+.show{position:absolute;right:4px;top:4px;height:36px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--sub);font:inherit;font-size:13px;cursor:pointer}
+input[aria-invalid=true]{border-color:var(--bad)}.h{margin:6px 0 0;font-size:13px;color:var(--sub)}.e{margin:6px 0 0;font-size:13px;color:var(--bad)}
+.go,.no{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;padding:8px 14px;border-radius:8px;font:inherit;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
+.no{border:1px solid var(--field);background:#fff;color:var(--ink)}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+a{color:var(--link);font-weight:550}.alt{margin:16px 0 0;font-size:14px}.alt a{text-decoration:none}.alt a:hover{text-decoration:underline}
+:is(a,button,input):focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.al{margin:0 0 18px;padding:10px 12px;border:1px solid #e3b6b1;border-radius:8px;background:#fbeceb;color:#7d1a14;font-size:14px}
+.st{margin:0 0 22px;padding:0;list-style:none}.st li{padding:12px 0;border-top:1px solid var(--line);color:var(--sub)}.st b{display:block;color:var(--ink);font-weight:600}
+code{font:13px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.facts{margin:0 0 20px;border:1px solid var(--line);border-radius:10px;background:#fff}.facts div{padding:10px 14px;border-top:1px solid var(--line)}.facts div:first-child{border-top:0}
+.facts dt{font-size:12.5px;color:var(--sub)}.facts dd{margin:0;font-weight:550;overflow-wrap:anywhere}.facts dd a{float:right;margin-left:12px;font-size:13px}.facts small{font-size:13px;font-weight:400;color:var(--sub)}
+.can{margin:0 0 20px;padding-left:18px;color:var(--sub);font-size:14px}.can li{margin:3px 0}
+.pw{margin:0;font-size:12.5px;color:var(--sub)}
+aside{--link:var(--panel-link);background:var(--panel);padding:28px clamp(20px,3vw,40px);display:flex;flex-direction:column;min-width:0}
+.pic{flex:1;display:grid;place-items:center;min-height:0}.pic img{width:100%;max-width:310px;height:auto;display:block}
+.help{margin:auto 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 22px;font-size:12.5px;line-height:1.45;color:var(--help)}
+.help b{display:block;color:var(--ink);font-weight:600}.help p{margin:0;overflow-wrap:anywhere}.nw{white-space:nowrap}
+@media(max-width:759px){.w{display:flex;flex-direction:column}main{flex:1;padding:26px 20px 22px}.f{margin:0;max-width:none;padding:30px 0 26px}h1{font-size:24px}.pw{margin-top:auto}.pic{display:none}aside{padding:18px 20px}.help{margin:0;grid-template-columns:1fr;gap:10px}}";
+
+const FORGE_MARK: &str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#994520\"/><path d=\"M9 22V10l7 7 7-7v12\" fill=\"none\" stroke=\"#fffaf6\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
+
+/// Draws a page. Never framed, never cached, nothing from other sites, and
+/// no script but [`SHOW_JS`] where the page asks for it.
+pub(crate) fn screen(status: StatusCode, look: impl Into<Look>, p: Screen) -> Response {
     let look = look.into();
-    let primary = look
-        .primary
-        .as_deref()
-        .filter(|c| {
-            c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
-        })
-        .map(|c| (escape(c), text_on(c).to_string()))
-        // No brand colour: the app's primary, ink on paper in either theme.
-        .unwrap_or_else(|| ("var(--ink)".to_string(), "var(--bg)".to_string()));
-    let logo = look
-        .logo
-        .as_deref()
-        .map(|src| format!("<img src=\"{}\" alt=\"\" height=\"28\">", escape(src)))
-        .unwrap_or_default();
-    let footer = if look.powered_by {
-        "<p class=\"f\">Powered by mcp-forge</p>"
+    let brand = look.primary.as_deref().filter(|c| {
+        c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+    });
+    let primary = brand.unwrap_or(RUST);
+    let panel = brand.map_or_else(|| PANEL.to_owned(), tint);
+    // Links and focus rings in a pale brand colour couldn't be seen.
+    let on_ground = |ground: &str| {
+        if contrast(primary, ground) >= 4.5 {
+            primary
+        } else {
+            INK
+        }
+    };
+    let (link, panel_link) = (on_ground(PAPER), on_ground(&panel));
+    let on = if brand.is_some() {
+        text_on(primary)
+    } else {
+        "#fffaf6"
+    };
+    let mark = match &look.logo {
+        Some(src) => format!("<img src=\"{}\" alt=\"\">", escape(src)),
+        None if look.own => {
+            let first = look.name.chars().find(|c| c.is_alphanumeric());
+            first.map_or_else(String::new, |c| {
+                let c = c.to_uppercase().to_string();
+                format!(
+                    "<span class=\"mark\" style=\"background:{primary};color:{on}\" aria-hidden=\"true\">{}</span>",
+                    escape(&c)
+                )
+            })
+        }
+        None => FORGE_MARK.to_owned(),
+    };
+    let alert = p.alert.map_or_else(String::new, |a| {
+        format!("<p class=\"al\" role=\"alert\">{}</p>", escape(a))
+    });
+    let intro = if p.intro.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"d\">{}</p>", p.intro)
+    };
+    let powered = if look.powered_by {
+        "<p class=\"pw\">Powered by mcp-forge</p>"
     } else {
         ""
     };
+    let picture = if look.own {
+        ""
+    } else {
+        "<div class=\"pic\"><img src=\"/auth/static/stack.png\" alt=\"\" width=\"858\" height=\"946\"></div>"
+    };
+    let help: String = p
+        .help
+        .iter()
+        .map(|(h, t)| format!("<div><b>{}</b><p>{t}</p></div>", escape(h)))
+        .collect();
+    let help = if help.is_empty() {
+        help
+    } else {
+        format!("<div class=\"help\">{help}</div>")
+    };
+    let script = if p.script {
+        format!("<script>{SHOW_JS}</script>")
+    } else {
+        String::new()
+    };
     let html = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">         <title>{title} · {tenant}</title>         <style>:root{{color-scheme:light dark;--bg:#fff;--ink:#0a0b0f;--sub:#5f5f66;--faint:#8b8b92;--line:rgba(0,0,0,.1)}}         @media (prefers-color-scheme:dark){{:root{{--bg:#08090a;--ink:#f5f5f4;--sub:#a1a1aa;--faint:#71717a;--line:rgba(255,255,255,.1)}}}}         body{{font:14px/1.55 Inter,ui-sans-serif,system-ui,sans-serif;max-width:24rem;margin:14vh auto;padding:0 1.5rem;color:var(--ink);background:var(--bg)}}         .t{{color:var(--sub);font-size:.85rem;font-weight:600;display:flex;align-items:center;gap:.6rem}}         h1{{font-size:1.6rem;font-weight:600;letter-spacing:-.015em;margin:1.4rem 0 1rem}}p{{color:var(--sub)}}dl{{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}}         dt{{color:var(--sub)}}button{{font:inherit;font-weight:500;height:34px;padding:0 .9rem;border-radius:6px;border:1px solid var(--line);         background:var(--bg);color:var(--ink);cursor:pointer;margin-right:.5rem}}button.p{{background:{primary};color:{on_primary};border-color:{primary}}}         button:focus-visible,input:focus-visible,a:focus-visible{{outline:2px solid var(--ink);outline-offset:2px}}a{{color:var(--ink);font-weight:500}}         .f{{margin-top:3rem;color:var(--faint);font-size:.8rem}}label{{display:block;margin:.9rem 0;font-weight:500;font-size:13px}}         input{{font:inherit;font-weight:400;display:block;width:100%;box-sizing:border-box;margin-top:.35rem;height:34px;padding:0 .7rem;         border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}}input[hidden]{{display:none}}.e{{color:#dc2626}}</style>         <p class=\"t\">{logo}{tenant}</p><h1>{title}</h1>{body}{footer}</html>",
-        title = escape(title),
-        tenant = escape(&look.name),
-        primary = primary.0,
-        on_primary = primary.1,
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>{title} · {name}</title>\
+         <style>:root{{color-scheme:light;--paper:{PAPER};--ink:{INK};--sub:#595a51;--line:#ddd9d1;--field:#c9c4b9;--bad:#b3261e;\
+         --panel:{panel};--help:{help_ink};--link:{link};--panel-link:{panel_link}}}\n{CSS}\n\
+         .go{{background:{primary};color:{on};border:1px solid {link}}}</style></head>\
+         <body><div class=\"w\"><main><p class=\"t\">{mark}<span>{name}</span></p>\
+         <div class=\"f\"><h1>{title}</h1>{intro}{alert}{body}</div>{powered}</main>\
+         <aside>{picture}{help}</aside></div>{script}</body></html>",
+        title = escape(p.title),
+        name = escape(&look.name),
+        help_ink = if brand.is_some() { INK } else { "#5b3421" },
+        body = p.body,
     );
     let mut r = (status, Html(html)).into_response();
     let h = r.headers_mut();
     h.insert(CACHE_CONTROL, "no-store".parse().expect("static header"));
-    // No scripts, no framing: the consent form can't be clickjacked.
-    h.insert(
-        CONTENT_SECURITY_POLICY,
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'"
-            .parse()
-            .expect("static header"),
+    // No framing: the consent form can't be clickjacked. (No `form-action`:
+    // browsers apply it to the redirect after a form too, and these forms
+    // lead to other sites.)
+    let csp = format!(
+        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'{}",
+        if p.script { SHOW_CSP.as_str() } else { "" }
     );
+    h.insert(CONTENT_SECURITY_POLICY, csp.parse().expect("ASCII header"));
     r
 }
 
-/// A one-paragraph page.
+/// What a form field holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    Username,
+    Text,
+    Password { new: bool },
+}
+
+/// One labelled field. `hint` is HTML; an error replaces it.
+pub(crate) fn field(
+    label: &str,
+    name: &str,
+    kind: Field,
+    value: &str,
+    hint: &str,
+    error: Option<&str>,
+    focus: bool,
+) -> String {
+    let attrs = match kind {
+        Field::Username => {
+            "type=\"text\" autocomplete=\"username\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" maxlength=\"254\""
+        }
+        Field::Text => {
+            "type=\"text\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" maxlength=\"254\""
+        }
+        Field::Password { new: true } => {
+            "type=\"password\" autocomplete=\"new-password\" minlength=\"12\""
+        }
+        Field::Password { new: false } => "type=\"password\" autocomplete=\"current-password\"",
+    };
+    let value = if value.is_empty() {
+        String::new()
+    } else {
+        format!(" value=\"{}\"", escape(value))
+    };
+    let (note, tied) = match (error, hint) {
+        (Some(e), _) => (
+            format!("<p class=\"e\" id=\"{name}-error\">{}</p>", escape(e)),
+            format!(" aria-invalid=\"true\" aria-describedby=\"{name}-error\""),
+        ),
+        (None, "") => Default::default(),
+        (None, h) => (
+            format!("<p class=\"h\" id=\"{name}-hint\">{h}</p>"),
+            format!(" aria-describedby=\"{name}-hint\""),
+        ),
+    };
+    format!(
+        "<div class=\"fd\"><label for=\"{name}\">{label}</label><div class=\"in\">\
+         <input id=\"{name}\" name=\"{name}\" {attrs}{value}{tied} required{}></div>{note}</div>",
+        if focus { " autofocus" } else { "" },
+        label = escape(label),
+    )
+}
+
+/// A hidden form value.
+pub(crate) fn hidden(name: &str, value: &str) -> String {
+    format!(
+        "<input type=\"hidden\" name=\"{name}\" value=\"{}\">",
+        escape(value)
+    )
+}
+
+/// The main button of a page without a form.
+pub(crate) fn go(label: &str, href: &str) -> String {
+    format!(
+        "<a class=\"go\" href=\"{}\">{}</a>",
+        escape(href),
+        escape(label)
+    )
+}
+
+/// A page with only words, and perhaps one thing to do next.
 pub(crate) fn message(
     status: StatusCode,
     look: impl Into<Look>,
     title: &str,
     text: &str,
+    next: Option<(&str, &str)>,
 ) -> Response {
-    page(status, look, title, &format!("<p>{}</p>", escape(text)))
+    let body = next.map_or_else(String::new, |(label, href)| go(label, href));
+    screen(
+        status,
+        look,
+        Screen {
+            title,
+            intro: &escape(text),
+            alert: None,
+            body: &body,
+            help: &[],
+            script: false,
+        },
+    )
 }
 
-pub(crate) fn expired(tenant_name: &str) -> Response {
+/// A one-time value that is unknown, used or too old. `sign_in` is where
+/// to start again.
+pub(crate) fn expired(look: impl Into<Look>, sign_in: &str) -> Response {
     message(
         StatusCode::BAD_REQUEST,
-        tenant_name,
-        "This link doesn't work",
-        "This sign-in link has expired or was already used. Start again from your app.",
+        look,
+        "This sign-in took too long",
+        "This sign-in link has expired or was already used. Start again.",
+        Some(("Go to sign in", sign_in)),
     )
 }
 
@@ -134,52 +376,159 @@ pub(crate) fn no_access(look: impl Into<Look>) -> Response {
         "You signed in, but you don't have access to {}. Ask its administrator to add you.",
         look.name
     );
-    message(StatusCode::FORBIDDEN, look, "No access", &text)
+    message(StatusCode::FORBIDDEN, look, "No access", &text, None)
+}
+
+pub(crate) fn signed_out(look: impl Into<Look>, sign_in: &str) -> Response {
+    screen(
+        StatusCode::OK,
+        look,
+        Screen {
+            title: "You're signed out",
+            intro: "You can close this tab.",
+            alert: None,
+            body: &go("Sign in again", sign_in),
+            help: &[("On a shared computer?", "Close the browser too.".into())],
+            script: false,
+        },
+    )
 }
 
 pub(crate) fn signed_in(look: impl Into<Look>) -> Response {
     let look = look.into();
     let text = format!("You're signed in to {}. You can close this tab.", look.name);
-    message(StatusCode::OK, look, "You're signed in", &text)
+    message(StatusCode::OK, look, "You're signed in", &text, None)
 }
 
-/// The password sign-in page, posting to `{prefix}/auth/password`, with a
-/// link to the identity provider when there is one (`oidc_href`). `next`
-/// is a checked site path; `failed` shows the one sign-in error there is.
-pub(crate) fn sign_in(
-    status: StatusCode,
-    look: impl Into<Look>,
-    prefix: &str,
-    next: Option<&str>,
-    oidc_href: Option<&str>,
-    failed: bool,
-) -> Response {
-    let error = if failed {
-        "<p class=\"e\" role=\"alert\">That login and password didn't work.</p>"
-    } else {
-        ""
+/// What a sign-in form shows.
+pub(crate) struct SignInPage<'a> {
+    pub action: &'a str,
+    /// Hidden values to send back.
+    pub keep: &'a [(&'a str, &'a str)],
+    /// What was typed before.
+    pub login: &'a str,
+    pub alert: Option<&'a str>,
+    pub forgot: &'a str,
+    /// Another way in: question, link text, link.
+    pub other: Option<(&'a str, &'a str, &'a str)>,
+    /// The app being connected: its name and where it is.
+    pub app: Option<(&'a str, &'a str)>,
+}
+
+/// The one answer to a failed password sign-in.
+pub(crate) const WRONG: &str = "That username and password don't match. Check both and try again.";
+
+/// The password sign-in form.
+pub(crate) fn sign_in(status: StatusCode, look: impl Into<Look>, p: &SignInPage) -> Response {
+    let look = look.into();
+    let (title, intro) = match p.app {
+        Some((app, host)) => (
+            format!("Sign in to connect {app}"),
+            format!(
+                "You'll go back to <b>{}</b> when you're done.",
+                escape(host)
+            ),
+        ),
+        None => (
+            "Sign in".into(),
+            "Use the username your administrator gave you.".into(),
+        ),
     };
-    let next = next
-        .map(|n| {
-            format!(
-                "<input type=\"hidden\" name=\"next\" value=\"{}\">",
-                escape(n)
-            )
-        })
-        .unwrap_or_default();
-    let oidc = oidc_href
-        .map(|h| {
-            format!(
-                "<p>Or <a class=\"oidc\" href=\"{}\">sign in with your organization's account</a>.</p>",
-                escape(h)
-            )
-        })
-        .unwrap_or_default();
+    let keep: String = p.keep.iter().map(|(k, v)| hidden(k, v)).collect();
+    let typed = !p.login.is_empty();
     let body = format!(
-        "{error}<form method=\"post\" action=\"{action}\">{next}         <label>Login<input name=\"login\" autocomplete=\"username\" maxlength=\"254\" required autofocus></label>         <label>Password<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>         <button class=\"p\">Sign in</button></form>{oidc}",
-        action = escape(&format!("{prefix}/auth/password")),
+        "<form method=\"post\" action=\"{}\">{keep}{}{}<button class=\"go\">Sign in</button></form>\
+         <p class=\"alt\"><a href=\"{}\">Forgot your password?</a></p>",
+        escape(p.action),
+        field("Username", "login", Field::Username, p.login, "", None, !typed),
+        field(
+            "Password",
+            "password",
+            Field::Password { new: false },
+            "",
+            "",
+            None,
+            typed
+        ),
+        escape(p.forgot),
     );
-    page(status, look, "Sign in", &body)
+    let mut help = vec![(
+        "Your username",
+        if look.own {
+            "Your administrator gave it to you.".to_owned()
+        } else {
+            "It ends with your organization, like <span class=\"nw\">ravi-acme</span>.".into()
+        },
+    )];
+    help.push(match p.other {
+        Some((question, text, href)) => (
+            question,
+            format!(
+                "<a class=\"oidc\" href=\"{}\">{}</a>",
+                escape(href),
+                escape(text)
+            ),
+        ),
+        None => (
+            "Forgot your password?",
+            "Ask your administrator for a reset link.".into(),
+        ),
+    });
+    screen(
+        status,
+        look,
+        Screen {
+            title: &title,
+            intro: &intro,
+            alert: p.alert,
+            body: &body,
+            help: &help,
+            script: true,
+        },
+    )
+}
+
+/// Problems with a new password, by field.
+#[derive(Default)]
+pub(crate) struct PasswordErrors {
+    pub password: Option<String>,
+    pub again: Option<String>,
+}
+
+pub(crate) const MISMATCH: &str = "The two passwords don't match.";
+/// A `check_password` message as a sentence under the field.
+pub(crate) fn password_problem(message: &str) -> String {
+    match message {
+        m if m.contains("at least") => "Use at least 12 characters.".into(),
+        m if m.contains("the login") => "Your password can't be your username.".into(),
+        m if m.contains("too common") => "That password is too common. Choose another.".into(),
+        m => format!("Your password {m}."),
+    }
+}
+
+pub(crate) const PASSWORD_RULE: &str =
+    "At least 12 characters. Not your username or a common password.";
+
+/// The two fields for choosing a new password.
+pub(crate) fn new_password_fields(errors: &PasswordErrors, focus: bool) -> String {
+    let new = Field::Password { new: true };
+    field(
+        "New password",
+        "password",
+        new,
+        "",
+        PASSWORD_RULE,
+        errors.password.as_deref(),
+        focus,
+    ) + &field(
+        "Type it again",
+        "password2",
+        new,
+        "",
+        "",
+        errors.again.as_deref(),
+        false,
+    )
 }
 
 /// The page a password link opens: a form posting the link's `token` and
@@ -191,28 +540,80 @@ pub(crate) fn set_password(
     prefix: &str,
     token: &str,
     login: &str,
-    errors: &[String],
+    reset: bool,
+    errors: &PasswordErrors,
 ) -> Response {
-    let errors: String = errors
-        .iter()
-        .map(|e| format!("<p class=\"e\" role=\"alert\">Password {}.</p>", escape(e)))
-        .collect();
+    let login = escape(login);
+    let (title, button, once) = if reset {
+        (
+            "Reset your password",
+            "Reset password and sign in",
+            "After you reset your password, it stops working.",
+        )
+    } else {
+        (
+            "Set your password",
+            "Set password and sign in",
+            "After you set a password, it stops working.",
+        )
+    };
+    let intro = if reset {
+        format!("For <b>{login}</b>. This signs you out everywhere else.")
+    } else {
+        format!("For <b>{login}</b>. You'll use it to sign in.")
+    };
     let body = format!(
-        "<p>Choose a password for <strong>{login}</strong>: at least 12 characters,          not a common password and not your login.</p>{errors}         <form method=\"post\" action=\"{action}\">         <input type=\"hidden\" name=\"token\" value=\"{token}\">         <input type=\"text\" name=\"login\" value=\"{login}\" autocomplete=\"username\" hidden readonly>         <label>New password<input type=\"password\" name=\"password\" autocomplete=\"new-password\" minlength=\"12\" required autofocus></label>         <button class=\"p\">Set password</button></form>",
-        login = escape(login),
-        token = escape(token),
-        action = escape(&format!("{prefix}/auth/link")),
+        "<form method=\"post\" action=\"{}\">{}\
+         <input type=\"text\" name=\"login\" value=\"{login}\" autocomplete=\"username\" hidden readonly>\
+         {}<button class=\"go\">{button}</button></form>",
+        escape(&format!("{prefix}/auth/link")),
+        hidden("token", token),
+        new_password_fields(errors, true),
     );
-    no_referrer(page(status, look, "Set your password", &body))
+    let not_you = format!("Not {login}?");
+    let help = [
+        ("This link works once", once.to_owned()),
+        (
+            "Someone else's link?",
+            format!("{not_you} Close this page and tell your administrator."),
+        ),
+    ];
+    no_referrer(screen(
+        status,
+        look,
+        Screen {
+            title,
+            intro: &intro,
+            alert: None,
+            body: &body,
+            help: &help,
+            script: true,
+        },
+    ))
 }
 
 /// A password link that is unknown, used, cancelled or expired (410).
-pub(crate) fn link_gone(look: impl Into<Look>) -> Response {
-    no_referrer(message(
+pub(crate) fn link_gone(look: impl Into<Look>, sign_in: &str) -> Response {
+    let body = format!(
+        "<ul class=\"st\"><li><b>Ask your administrator for a new link</b>\
+         Set-password links last 24 hours. Reset links last 1 hour.</li></ul>{}",
+        go("Go to sign in", sign_in)
+    );
+    let help = [(
+        "Already set your password?",
+        "Sign in with it. You don't need the link again.".to_owned(),
+    )];
+    no_referrer(screen(
         StatusCode::GONE,
         look,
-        "This link no longer works",
-        "This link is no longer valid: it was already used, replaced by a newer one, or it expired. Ask an administrator for a new link.",
+        Screen {
+            title: "This link no longer works",
+            intro: "It was already used, replaced by a newer one, or it expired.",
+            alert: None,
+            body: &body,
+            help: &help,
+            script: false,
+        },
     ))
 }
 
@@ -225,18 +626,37 @@ pub(crate) fn no_referrer(mut r: Response) -> Response {
     r
 }
 
-pub(crate) fn internal(tenant_name: &str) -> Response {
+pub(crate) fn internal(look: impl Into<Look>) -> Response {
     message(
         StatusCode::INTERNAL_SERVER_ERROR,
-        tenant_name,
+        look,
         "Something went wrong",
-        "Something went wrong on our side. Try again in a moment.",
+        "The problem is on our side. Try again in a moment.",
+        None,
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn branded(primary: &str) -> Look {
+        Look {
+            name: "Acme".into(),
+            primary: Some(primary.into()),
+            logo: None,
+            powered_by: true,
+            own: true,
+        }
+    }
+
+    async fn html(look: Look) -> String {
+        let res = message(StatusCode::OK, look, "Hi", "There", Some(("Go", "/x")));
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
 
     #[test]
     fn button_text_reads_on_any_brand_colour() {
@@ -246,71 +666,45 @@ mod tests {
         assert_eq!(text_on("#ffffff"), "#1b1500");
     }
 
+    #[test]
+    fn standard_colours_are_readable() {
+        for (fg, bg) in [
+            (INK, PAPER),
+            ("#595a51", PAPER),
+            (RUST, PAPER),
+            (RUST, PANEL),
+            ("#5b3421", PANEL),
+            ("#fffaf6", RUST),
+            ("#b3261e", PAPER),
+            ("#7d1a14", "#fbeceb"),
+        ] {
+            assert!(contrast(fg, bg) >= 4.5, "{fg} on {bg}");
+        }
+    }
+
     #[tokio::test]
-    async fn consent_button_uses_readable_text() {
-        let look = Look {
-            name: "Acme".into(),
-            primary: Some("#ffd166".into()),
-            logo: None,
-            powered_by: true,
-        };
-        let res = page(
-            StatusCode::OK,
-            look,
-            "Allow access?",
-            "<button class=\"p\">Allow</button>",
-        );
-        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        let html = String::from_utf8(body.to_vec()).unwrap();
+    async fn brand_button_uses_readable_text() {
+        let html = html(branded("#ffd166")).await;
         assert!(html.contains("background:#ffd166;color:#1b1500"), "{html}");
     }
 
     #[tokio::test]
-    async fn unbranded_page_follows_the_theme_without_gradients() {
-        let look = Look {
-            name: "Acme".into(),
-            primary: None,
-            logo: None,
-            powered_by: true,
-        };
-        let res = page(
-            StatusCode::OK,
-            look,
-            "Sign in",
-            "<button class=\"p\">Go</button>",
-        );
-        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        let html = String::from_utf8(body.to_vec()).unwrap();
-        assert!(
-            html.contains("background:var(--ink);color:var(--bg)"),
-            "{html}"
-        );
-        assert!(html.contains("prefers-color-scheme:dark"), "{html}");
+    async fn unbranded_page_is_light_without_gradients() {
+        let html = html("Acme".into()).await;
+        assert!(html.contains("background:#994520;color:#fffaf6"), "{html}");
+        assert!(html.contains("color-scheme:light;"), "{html}");
+        assert!(!html.contains("prefers-color-scheme"), "{html}");
         assert!(!html.contains("gradient("), "{html}");
     }
 
-    /// A pale brand can't be the focus ring (invisible on white), and links
-    /// follow the theme instead of the browser's light-mode blue.
+    /// A pale brand can't be the focus ring or a link (invisible on paper).
     #[tokio::test]
-    async fn pale_brand_keeps_focus_and_links_visible_in_both_themes() {
-        let look = Look {
-            name: "Acme".into(),
-            primary: Some("#fffbe6".into()),
-            logo: None,
-            powered_by: true,
-        };
-        let res = page(StatusCode::OK, look, "Sign in", "<a href=\"/x\">SSO</a>");
-        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        let html = String::from_utf8(body.to_vec()).unwrap();
-        assert!(html.contains("outline:2px solid var(--ink)"), "{html}");
-        assert!(!html.contains("outline:2px solid #fffbe6"), "{html}");
-        assert!(html.contains("color-scheme:light dark"), "{html}");
-        assert!(html.contains("a{color:var(--ink)"), "{html}");
+    async fn pale_brand_keeps_focus_and_links_visible() {
+        let pale = html(branded("#fffbe6")).await;
+        assert!(pale.contains("--link:#24241e"), "{pale}");
+        assert!(pale.contains("outline:2px solid var(--link)"), "{pale}");
+        let dark = html(branded("#0a7c59")).await;
+        assert!(dark.contains("--link:#0a7c59"), "{dark}");
+        assert!(dark.contains("--panel:#e2efeb"), "{dark}");
     }
 }

@@ -22,6 +22,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::branding::look;
 use super::signin::{signed_in, Site};
 use super::{error, pages, path_origin, HostedState};
 use crate::oauth_core::{
@@ -375,23 +376,31 @@ async fn load(s: &HostedState, site: &Site, id: &str) -> Result<Pending, Box<Res
         .peek_pending("authorize", id)
         .await
     {
-        Ok(Some(v)) => {
-            serde_json::from_value(v).map_err(|_| Box::new(pages::expired(&site.tenant.name)))
-        }
-        Ok(None) => Err(Box::new(pages::expired(&site.tenant.name))),
+        Ok(Some(v)) => match serde_json::from_value(v) {
+            Ok(p) => Ok(p),
+            Err(_) => Err(Box::new(expired(s, site).await)),
+        },
+        Ok(None) => Err(Box::new(expired(s, site).await)),
         Err(e) => {
             tracing::error!(error = %e, "consent");
-            Err(Box::new(pages::internal(&site.tenant.name)))
+            Err(Box::new(pages::internal(look(s, site).await)))
         }
     }
 }
 
-fn not_allowed(site: &Site) -> Response {
+/// The request being answered is gone: start again.
+async fn expired(s: &HostedState, site: &Site) -> Response {
+    let sign_in = format!("{}/auth/login", site.prefix());
+    pages::expired(look(s, site).await, &sign_in)
+}
+
+async fn not_allowed(s: &HostedState, site: &Site) -> Response {
     pages::message(
         StatusCode::FORBIDDEN,
-        &site.tenant.name,
+        look(s, site).await,
         "Not allowed",
         "You don't have access to this MCP server. Ask an administrator of this workspace.",
+        None,
     )
 }
 
@@ -410,7 +419,7 @@ async fn consent_page(
         return sign_in_first(&site, &format!("{}/oauth/consent/{id}", site.prefix()));
     };
     if !who.member.can_use(p.project_id) {
-        return not_allowed(&site);
+        return not_allowed(&s, &site).await;
     }
     let project = match s
         .store
@@ -419,7 +428,7 @@ async fn consent_page(
         .await
     {
         Ok(pr) => pr,
-        Err(_) => return pages::expired(&site.tenant.name),
+        Err(_) => return expired(&s, &site).await,
     };
     let person = who
         .identity
@@ -428,24 +437,35 @@ async fn consent_page(
         .or(who.identity.name.clone())
         .unwrap_or_else(|| who.identity.subject.clone());
     let body = format!(
-        "<p><strong>{client}</strong> wants to use the <strong>{project}</strong> tools \
-         in {tenant} as you.</p>\
-         <dl><dt>App</dt><dd>{client}</dd><dt>Sends you back to</dt><dd>{host}</dd>\
-         <dt>MCP server</dt><dd>{project} ({slug})</dd><dt>Signed in as</dt><dd>{person}</dd></dl>\
-         <p>Only allow apps you trust. You can disconnect it later.</p>\
-         <form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
-         <button class=\"p\" name=\"decision\" value=\"approve\">Allow</button>\
-         <button name=\"decision\" value=\"deny\">Deny</button></form>",
-        client = escape(&p.client_name),
+        "<dl class=\"facts\"><div><dt>Signed in as</dt><dd>{person}</dd></div>\
+         <div><dt>Server</dt><dd>{project} <small>in {tenant}</small></dd></div>\
+         <div><dt>Sends you back to</dt><dd>{host}</dd></div></dl>\
+         <form method=\"post\">{csrf}<div class=\"two\">\
+         <button class=\"go\" name=\"decision\" value=\"approve\">Allow</button>\
+         <button class=\"no\" name=\"decision\" value=\"deny\">Deny</button></div></form>",
         project = escape(&project.name),
-        slug = escape(&project.slug),
         tenant = escape(&site.tenant.name),
         host = escape(&redirect_host(&p.redirect_uri)),
         person = escape(&person),
-        csrf = escape(&who.csrf),
+        csrf = pages::hidden("csrf", &who.csrf),
     );
-    let look = super::branding::look(&s, &site).await;
-    pages::page(StatusCode::OK, &look, "Allow access?", &body)
+    let intro = format!(
+        "<b>{}</b> wants to use <b>{}</b> as you.",
+        escape(&p.client_name),
+        escape(&project.name)
+    );
+    pages::screen(
+        StatusCode::OK,
+        look(&s, &site).await,
+        pages::Screen {
+            title: "Allow access?",
+            intro: &intro,
+            alert: None,
+            body: &body,
+            help: &[],
+            script: false,
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -463,7 +483,7 @@ async fn consent_decide(
 ) -> Response {
     let id = param(&params, "id");
     let Some(who) = signed_in(&s, &site, &headers).await else {
-        return not_allowed(&site);
+        return not_allowed(&s, &site).await;
     };
     let csrf_ok = f
         .csrf
@@ -472,9 +492,10 @@ async fn consent_decide(
     if !csrf_ok {
         return pages::message(
             StatusCode::FORBIDDEN,
-            &site.tenant.name,
+            look(&s, &site).await,
             "Try again",
             "This form expired. Go back to your app and connect again.",
+            None,
         );
     }
     let p = match load(&s, &site, &id).await {
@@ -483,15 +504,15 @@ async fn consent_decide(
     };
     // Checked now, not when the page was shown: access may have changed.
     if !who.member.can_use(p.project_id) {
-        return not_allowed(&site);
+        return not_allowed(&s, &site).await;
     }
     let ts = s.store.tenant(site.tenant.id);
     match ts.take_pending("authorize", &id).await {
         Ok(Some(_)) => {}
-        Ok(None) => return pages::expired(&site.tenant.name),
+        Ok(None) => return expired(&s, &site).await,
         Err(e) => {
             tracing::error!(error = %e, "consent");
-            return pages::internal(&site.tenant.name);
+            return pages::internal(look(&s, &site).await);
         }
     }
     let iss = site.origin(&s);
@@ -538,7 +559,7 @@ async fn consent_decide(
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "issuing a code");
-            return pages::internal(&site.tenant.name);
+            return pages::internal(look(&s, &site).await);
         }
     };
     audit("oauth.approve").await;

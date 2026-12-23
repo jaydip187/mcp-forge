@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
-use forge_core::{logo_type, Branding, ValidationErrors, MAX_LOGO_BYTES};
+use forge_core::{logo_type, Branding, Tenant, ValidationErrors, MAX_LOGO_BYTES};
 use forge_store::TenantStore;
 use serde_json::{json, Value};
 
@@ -31,16 +31,22 @@ fn describe(b: &Branding, has_logo: bool) -> Value {
 
 /// How `site`'s pages look; the plain tenant name if branding can't be read.
 pub(crate) async fn look(s: &HostedState, site: &Site) -> Look {
-    match s.store.tenant(site.tenant.id).branding().await {
+    look_at(s, &site.tenant, &site.prefix()).await
+}
+
+/// [`look`] for `tenant`'s pages served under `prefix`.
+pub(crate) async fn look_at(s: &HostedState, tenant: &Tenant, prefix: &str) -> Look {
+    match s.store.tenant(tenant.id).branding().await {
         Ok((b, has_logo)) => Look {
-            name: b.product_name.unwrap_or_else(|| site.tenant.name.clone()),
+            own: has_logo || b != Branding::default(),
+            name: b.product_name.unwrap_or_else(|| tenant.name.clone()),
             primary: b.primary_color,
-            logo: has_logo.then(|| format!("{}/branding/logo", site.prefix())),
+            logo: has_logo.then(|| format!("{prefix}/branding/logo")),
             powered_by: !b.hide_powered_by,
         },
         Err(e) => {
             tracing::error!(error = %e, "reading tenant branding");
-            site.tenant.name.as_str().into()
+            tenant.name.as_str().into()
         }
     }
 }

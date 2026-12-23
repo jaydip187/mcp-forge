@@ -40,6 +40,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::branding::look;
+use super::pages::{Look, PasswordErrors, SignInPage};
 use super::resolve::{resolve_host, resolve_tenant, Resolved};
 use super::{error, pages, path_origin, public_origin, safe_path, tenant_origin, HostedState};
 use crate::security::constant_time_eq;
@@ -348,12 +350,22 @@ pub(crate) async fn signed_in_for(
 
 /// Where someone lands after signing in without a `next`: the portal, or
 /// a plain "signed in" page when the portal is off.
-fn home(s: &HostedState, site: &Site) -> Response {
+async fn home(s: &HostedState, site: &Site) -> Response {
     if s.cfg.portal {
         see_other(&format!("{}/", site.prefix()))
     } else {
-        pages::signed_in(&site.tenant.name)
+        pages::signed_in(look(s, site).await)
     }
+}
+
+/// A one-time value that was used or is too old: start again.
+async fn expired(s: &HostedState, site: &Site) -> Response {
+    let sign_in = format!("{}/auth/login", site.prefix());
+    pages::expired(look(s, site).await, &sign_in)
+}
+
+async fn internal(s: &HostedState, site: &Site) -> Response {
+    pages::internal(look(s, site).await)
 }
 
 fn see_other(location: &str) -> Response {
@@ -413,7 +425,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         Some(o) if to_provider => o,
         _ => {
             let next = landing(&site, q.next.as_deref());
-            return sign_in_page(&s, &site, StatusCode::OK, next.as_deref(), false).await;
+            return sign_in_page(&s, &site, StatusCode::OK, next.as_deref(), "", None).await;
         }
     };
     // A custom domain can't set the login cookie for the base domain: begin
@@ -424,7 +436,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
             tenant_origin(&s.cfg, &site.tenant)
         )) {
             Ok(u) => u,
-            Err(_) => return pages::internal(&site.tenant.name),
+            Err(_) => return internal(&s, &site).await,
         };
         u.query_pairs_mut()
             .append_pair("via", "oidc")
@@ -470,7 +482,7 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         Ok(id) => id,
         Err(e) => {
             tracing::error!(error = %e, "starting a sign-in");
-            return pages::internal(&site.tenant.name);
+            return internal(&s, &site).await;
         }
     };
     let mut r = see_other(&authorize_url(
@@ -540,39 +552,41 @@ async fn callback(
     if resolve_tenant(host, "/", &s.cfg.base_domain) != Resolved::Base {
         return error(StatusCode::NOT_FOUND, "not_found", "no such endpoint");
     }
-    let generic = "mcp";
     let Some(oidc) = s.oidc.as_ref() else {
-        return pages::expired(generic);
+        return pages::expired(Look::forge(), "/login");
     };
     let Some(state) = q.state.as_deref() else {
-        return pages::expired(generic);
+        return pages::expired(Look::forge(), "/login");
     };
     let started_here = cookie(&headers, LOGIN_COOKIE)
         .is_some_and(|c| constant_time_eq(c.as_bytes(), forge_store::key_hash(state).as_bytes()));
     if !started_here {
         tracing::info!("sign-in callback from a browser that didn't start it");
-        return pages::expired(generic);
+        return pages::expired(Look::forge(), "/login");
     }
     let (tenant_id, data) = match s.store.operator().take_pending_any("login", state).await {
         Ok(Some(v)) => v,
-        Ok(None) => return pages::expired(generic),
+        Ok(None) => return pages::expired(Look::forge(), "/login"),
         Err(e) => {
             tracing::error!(error = %e, "sign-in callback");
-            return pages::internal(generic);
+            return pages::internal(Look::forge());
         }
     };
     let tenant = match s.store.operator().get_tenant(tenant_id).await {
         Ok(t) if t.status == TenantStatus::Active => t,
-        Ok(_) | Err(_) => return pages::expired(generic),
+        Ok(_) | Err(_) => return pages::expired(Look::forge(), "/login"),
     };
-    let name = tenant.name.clone();
+    // This page is on the base address; the tenant's logo is under its path.
+    let look = super::branding::look_at(&s, &tenant, &format!("/t/{}", tenant.slug)).await;
+    let sign_in = format!("{}/auth/login", tenant_origin(&s.cfg, &tenant));
     if let Some(e) = q.error.as_deref() {
         tracing::info!(error = %e, tenant = %tenant.slug, "the identity provider refused a sign-in");
         return pages::message(
             StatusCode::FORBIDDEN,
-            &name,
+            &look,
             "Sign-in didn't finish",
-            "The sign-in was cancelled or refused. Start again from your app.",
+            "The sign-in was cancelled or refused.",
+            Some(("Go to sign in", &sign_in)),
         );
     }
     let str_of = |k: &str| {
@@ -583,7 +597,7 @@ async fn callback(
     };
     let (nonce, verifier) = (str_of("nonce"), str_of("verifier"));
     let Some(code) = q.code.as_deref() else {
-        return pages::expired(&name);
+        return pages::expired(&look, &sign_in);
     };
     let claims = match oidc.exchange(code, &callback_uri(&s), &verifier).await {
         Ok(id_token) => oidc.verify(&id_token, &nonce).await,
@@ -595,9 +609,10 @@ async fn callback(
             tracing::warn!(error = %e, tenant = %tenant.slug, "sign-in rejected");
             return pages::message(
                 StatusCode::BAD_REQUEST,
-                &name,
+                &look,
                 "Sign-in didn't work",
                 "The identity provider's answer couldn't be checked. Try again.",
+                Some(("Go to sign in", &sign_in)),
             );
         }
     };
@@ -614,7 +629,7 @@ async fn callback(
         Ok(i) => i,
         Err(e) => {
             tracing::error!(error = %e, "recording an identity");
-            return pages::internal(&name);
+            return pages::internal(&look);
         }
     };
     let ts = s.store.tenant(tenant.id);
@@ -627,10 +642,10 @@ async fn callback(
         .await
     {
         Ok(Some(_)) => {}
-        Ok(None) => return pages::no_access(&name),
+        Ok(None) => return pages::no_access(&look),
         Err(e) => {
             tracing::error!(error = %e, "finding a membership");
-            return pages::internal(&name);
+            return pages::internal(&look);
         }
     }
     let path_routed = data
@@ -648,7 +663,7 @@ async fn callback(
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "handing a sign-in over");
-            return pages::internal(&name);
+            return pages::internal(&look);
         }
     };
     // Back to the custom domain the sign-in started on, if it still is one.
@@ -663,7 +678,7 @@ async fn callback(
     };
     let mut u = match url::Url::parse(&format!("{origin}/auth/handoff")) {
         Ok(u) => u,
-        Err(_) => return pages::internal(&name),
+        Err(_) => return pages::internal(&look),
     };
     u.query_pairs_mut().append_pair("code", &code);
     let mut r = see_other(u.as_str());
@@ -698,7 +713,7 @@ async fn new_session_as(
         Ok((t, _)) => Ok(site.session_cookie(Some(&t))),
         Err(e) => {
             tracing::error!(error = %e, "starting a session");
-            Err(Box::new(pages::internal(&site.tenant.name)))
+            Err(Box::new(internal(s, site).await))
         }
     }
 }
@@ -716,7 +731,7 @@ async fn start_session(
     };
     let mut r = match landing(site, next) {
         Some(n) => see_other(&n),
-        None => home(s, site),
+        None => home(s, site).await,
     };
     r.headers_mut().append(SET_COOKIE, cookie);
     r
@@ -729,7 +744,7 @@ struct CodeQuery {
 
 async fn handoff(State(s): State<HostedState>, site: Site, Query(q): Query<CodeQuery>) -> Response {
     let Some(code) = q.code.as_deref() else {
-        return pages::expired(&site.tenant.name);
+        return expired(&s, &site).await;
     };
     let data = match s
         .store
@@ -738,10 +753,10 @@ async fn handoff(State(s): State<HostedState>, site: Site, Query(q): Query<CodeQ
         .await
     {
         Ok(Some(d)) => d,
-        Ok(None) => return pages::expired(&site.tenant.name),
+        Ok(None) => return expired(&s, &site).await,
         Err(e) => {
             tracing::error!(error = %e, "sign-in handoff");
-            return pages::internal(&site.tenant.name);
+            return internal(&s, &site).await;
         }
     };
     let Some(identity) = data
@@ -749,7 +764,7 @@ async fn handoff(State(s): State<HostedState>, site: Site, Query(q): Query<CodeQ
         .and_then(Value::as_str)
         .and_then(|i| i.parse().ok())
     else {
-        return pages::expired(&site.tenant.name);
+        return expired(&s, &site).await;
     };
     start_session(
         &s,
@@ -766,22 +781,21 @@ struct EmbedQuery {
 }
 
 async fn embed(State(s): State<HostedState>, site: Site, Query(q): Query<EmbedQuery>) -> Response {
-    let name = site.tenant.name.clone();
     let Some(token) = q.token.as_deref() else {
-        return pages::expired(&name);
+        return expired(&s, &site).await;
     };
     let ts = s.store.tenant(site.tenant.id);
     let data = match ts.take_pending("embed", token).await {
         Ok(Some(d)) => d,
-        Ok(None) => return pages::expired(&name),
+        Ok(None) => return expired(&s, &site).await,
         Err(e) => {
             tracing::error!(error = %e, "embed sign-in");
-            return pages::internal(&name);
+            return internal(&s, &site).await;
         }
     };
     let field = |k: &str| data.get(k).and_then(Value::as_str);
     let Some(subject) = field("subject") else {
-        return pages::expired(&name);
+        return expired(&s, &site).await;
     };
     let identity = match s
         .store
@@ -792,7 +806,7 @@ async fn embed(State(s): State<HostedState>, site: Site, Query(q): Query<EmbedQu
         Ok(i) => i,
         Err(e) => {
             tracing::error!(error = %e, "recording an identity");
-            return pages::internal(&name);
+            return internal(&s, &site).await;
         }
     };
     let role: Option<MemberRole> = data
@@ -809,10 +823,10 @@ async fn embed(State(s): State<HostedState>, site: Site, Query(q): Query<EmbedQu
     };
     match member {
         Ok(Some(_)) => {}
-        Ok(None) => return pages::no_access(&name),
+        Ok(None) => return pages::no_access(look(&s, &site).await),
         Err(e) => {
             tracing::error!(error = %e, "embed membership");
-            return pages::internal(&name);
+            return internal(&s, &site).await;
         }
     }
     // An embed link's return_to is a site-relative path as the operator's
@@ -827,12 +841,8 @@ async fn logout(State(s): State<HostedState>, site: Site, headers: HeaderMap) ->
             tracing::error!(error = %e, "signing out");
         }
     }
-    let mut r = pages::message(
-        StatusCode::OK,
-        &site.tenant.name,
-        "Signed out",
-        "You're signed out.",
-    );
+    let sign_in = format!("{}/auth/login", site.prefix());
+    let mut r = pages::signed_out(look(&s, &site).await, &sign_in);
     r.headers_mut()
         .append(SET_COOKIE, site.session_cookie(None));
     r
@@ -855,24 +865,41 @@ async fn me(State(s): State<HostedState>, site: Site, headers: HeaderMap) -> Res
 
 // ---- passwords ---------------------------------------------------------------
 
-/// The sign-in page for `site`, keeping `next` (already checked).
+/// The sign-in page for `site`, keeping `next` (already checked) and the
+/// username typed before, with `alert` above the form.
 async fn sign_in_page(
     s: &HostedState,
     site: &Site,
     status: StatusCode,
     next: Option<&str>,
-    failed: bool,
+    login: &str,
+    alert: Option<&str>,
 ) -> Response {
-    let oidc = s.oidc.as_ref().map(|_| {
-        let mut u = format!("{}/auth/login?via=oidc", site.prefix());
+    let prefix = site.prefix();
+    let provider = s.oidc.as_ref().map(|_| {
+        let mut u = format!("{prefix}/auth/login?via=oidc");
         if let Some(n) = next {
             u.push_str("&next=");
             u.extend(url::form_urlencoded::byte_serialize(n.as_bytes()));
         }
         u
     });
-    let look = super::branding::look(s, site).await;
-    pages::sign_in(status, &look, &site.prefix(), next, oidc.as_deref(), failed)
+    let keep: Vec<_> = next.map(|n| ("next", n)).into_iter().collect();
+    pages::sign_in(
+        status,
+        look(s, site).await,
+        &SignInPage {
+            action: &format!("{prefix}/auth/password"),
+            keep: &keep,
+            login,
+            alert,
+            forgot: &format!("{prefix}/auth/forgot-password"),
+            other: provider
+                .as_deref()
+                .map(|u| ("Organization account?", "Sign in with it instead", u)),
+            app: None,
+        },
+    )
 }
 
 /// A posted body's string fields, from JSON or a form, and whether it was
@@ -924,7 +951,7 @@ fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
     matches!((origin.to_str(), ours), (Ok(o), Ok(ours)) if o == ours)
 }
 
-fn cross_site(site: &Site, json: bool) -> Response {
+async fn cross_site(s: &HostedState, site: &Site, json: bool) -> Response {
     if json {
         error(
             StatusCode::FORBIDDEN,
@@ -934,9 +961,10 @@ fn cross_site(site: &Site, json: bool) -> Response {
     } else {
         pages::message(
             StatusCode::FORBIDDEN,
-            &site.tenant.name,
+            look(s, site).await,
             "Try again",
             "This form can only be sent from this site. Open the sign-in page and try again.",
+            Some(("Go to sign in", &format!("{}/auth/login", site.prefix()))),
         )
     }
 }
@@ -951,7 +979,13 @@ fn bad_body() -> Response {
 
 /// The one answer for every failed password sign-in: unknown login, wrong
 /// password, no password set yet, or locked.
-async fn sign_in_failed(s: &HostedState, site: &Site, json: bool, next: Option<&str>) -> Response {
+async fn sign_in_failed(
+    s: &HostedState,
+    site: &Site,
+    json: bool,
+    next: Option<&str>,
+    login: &str,
+) -> Response {
     if json {
         (
             StatusCode::UNAUTHORIZED,
@@ -959,7 +993,15 @@ async fn sign_in_failed(s: &HostedState, site: &Site, json: bool, next: Option<&
         )
             .into_response()
     } else {
-        sign_in_page(s, site, StatusCode::UNAUTHORIZED, next, true).await
+        sign_in_page(
+            s,
+            site,
+            StatusCode::UNAUTHORIZED,
+            next,
+            login,
+            Some(pages::WRONG),
+        )
+        .await
     }
 }
 
@@ -1012,7 +1054,7 @@ async fn password(
     body: axum::body::Bytes,
 ) -> Response {
     if !from_this_site(&s, &site, &headers) {
-        return cross_site(&site, is_json(&headers));
+        return cross_site(&s, &site, is_json(&headers)).await;
     }
     let Some((f, json)) = posted(&headers, &body) else {
         return bad_body();
@@ -1030,22 +1072,26 @@ async fn password(
                 format!("too many sign-in attempts; retry in {secs} s"),
             )
         } else {
-            pages::message(
+            let alert = format!("Too many attempts. Try again in {secs} seconds.");
+            sign_in_page(
+                &s,
+                &site,
                 StatusCode::TOO_MANY_REQUESTS,
-                &site.tenant.name,
-                "Too many attempts",
-                &format!("Too many sign-in attempts. Try again in {secs} seconds."),
+                next.as_deref(),
+                login,
+                Some(&alert),
             )
+            .await
         };
         r.headers_mut().insert(RETRY_AFTER, HeaderValue::from(secs));
         return r;
     }
     let identity = match password_identity(&s, &site, login, pw).await {
         Ok(Some(i)) => i,
-        Ok(None) => return sign_in_failed(&s, &site, json, next.as_deref()).await,
+        Ok(None) => return sign_in_failed(&s, &site, json, next.as_deref(), login).await,
         Err(e) => {
             tracing::error!(error = %e, "password sign-in");
-            return pages::internal(&site.tenant.name);
+            return internal(&s, &site).await;
         }
     };
     let cookie = match new_session(&s, &site, identity).await {
@@ -1058,7 +1104,7 @@ async fn password(
     } else {
         match next {
             Some(n) => see_other(&n),
-            None => home(&s, &site),
+            None => home(&s, &site).await,
         }
     };
     r.headers_mut().append(SET_COOKIE, cookie);
@@ -1078,7 +1124,7 @@ async fn link_page(
     site: Site,
     Query(q): Query<LinkQuery>,
 ) -> Response {
-    let look = super::branding::look(&s, &site).await;
+    let look = look(&s, &site).await;
     let token = q.token.unwrap_or_default();
     match s.store.tenant(site.tenant.id).link_account(&token).await {
         Ok(Some(account)) => pages::set_password(
@@ -1087,12 +1133,13 @@ async fn link_page(
             &site.prefix(),
             &token,
             &account.login,
-            &[],
+            account.has_password,
+            &PasswordErrors::default(),
         ),
-        Ok(None) => pages::link_gone(&look),
+        Ok(None) => pages::link_gone(&look, &format!("{}/auth/login", site.prefix())),
         Err(e) => {
             tracing::error!(error = %e, "opening a password link");
-            pages::no_referrer(pages::internal(&site.tenant.name))
+            pages::no_referrer(pages::internal(&look))
         }
     }
 }
@@ -1108,7 +1155,7 @@ async fn use_link(
     body: axum::body::Bytes,
 ) -> Response {
     if !from_this_site(&s, &site, &headers) {
-        return pages::no_referrer(cross_site(&site, is_json(&headers)));
+        return pages::no_referrer(cross_site(&s, &site, is_json(&headers)).await);
     }
     let Some((f, json)) = posted(&headers, &body) else {
         return bad_body();
@@ -1134,7 +1181,10 @@ async fn set_from_link(
                 "this link is no longer valid",
             )
         } else {
-            pages::link_gone(super::branding::look(s, site).await)
+            pages::link_gone(
+                look(s, site).await,
+                &format!("{}/auth/login", site.prefix()),
+            )
         }
     };
     let account = match ts.link_account(token).await {
@@ -1142,37 +1192,51 @@ async fn set_from_link(
         Ok(None) => return gone().await,
         Err(e) => {
             tracing::error!(error = %e, "using a password link");
-            return pages::internal(&site.tenant.name);
+            return internal(s, site).await;
         }
     };
     // Not the login, nor the name in it before the tenant.
     let suffix = format!("-{}", site.tenant.slug);
     let name = account.login.strip_suffix(&suffix).unwrap_or_default();
-    if let Err(errs) = check_password(&pw, &account.login).and_then(|()| check_password(&pw, name))
-    {
+    let mut errs = check_password(&pw, &account.login)
+        .and_then(|()| check_password(&pw, name))
+        .err()
+        .unwrap_or_default();
+    let refused = errs
+        .errors
+        .first()
+        .map(|e| pages::password_problem(&e.message));
+    // Only compared when sent: JSON callers may send one.
+    let again = f.get("password2").is_some_and(|p| *p != pw);
+    if again {
+        errs.push("password2", pages::MISMATCH);
+    }
+    if !errs.errors.is_empty() {
         if json {
             return super::operator_api::OpError::from(errs).into_response();
         }
-        let messages: Vec<String> = errs.errors.into_iter().map(|e| e.message).collect();
-        let look = super::branding::look(s, site).await;
         return pages::set_password(
             StatusCode::UNPROCESSABLE_ENTITY,
-            &look,
+            look(s, site).await,
             &site.prefix(),
             token,
             &account.login,
-            &messages,
+            account.has_password,
+            &PasswordErrors {
+                password: refused,
+                again: again.then(|| pages::MISMATCH.to_owned()),
+            },
         );
     }
     let hash = match tokio::task::spawn_blocking(move || hash_password(&pw)).await {
         Ok(Ok(h)) => h,
         Ok(Err(e)) => {
             tracing::error!(error = %e, "hashing a password");
-            return pages::internal(&site.tenant.name);
+            return internal(s, site).await;
         }
         Err(e) => {
             tracing::error!(error = %e, "hashing a password");
-            return pages::internal(&site.tenant.name);
+            return internal(s, site).await;
         }
     };
     let account = match ts.consume_link(token, &hash).await {
@@ -1180,19 +1244,19 @@ async fn set_from_link(
         Err(StoreError::NotFound(_)) => return gone().await,
         Err(e) => {
             tracing::error!(error = %e, "using a password link");
-            return pages::internal(&site.tenant.name);
+            return internal(s, site).await;
         }
     };
     let identity = match ts.get_member(account.member_id).await {
         Ok(m) => m.identity_id,
         Err(e) => {
             tracing::error!(error = %e, "using a password link");
-            return pages::internal(&site.tenant.name);
+            return internal(s, site).await;
         }
     };
     let Some(identity) = identity else {
         tracing::error!(member = %account.member_id, "a password account's member has no identity");
-        return pages::internal(&site.tenant.name);
+        return internal(s, site).await;
     };
     if let Err(e) = s
         .store
@@ -1219,7 +1283,7 @@ async fn set_from_link(
     } else {
         match landing(site, None) {
             Some(n) => see_other(&n),
-            None => home(s, site),
+            None => home(s, site).await,
         }
     };
     r.headers_mut().append(SET_COOKIE, cookie);

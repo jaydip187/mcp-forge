@@ -3,6 +3,7 @@
 //! the per-tenant OAuth server, with small server-rendered pages.
 
 pub mod approvals;
+mod auth_assets;
 pub mod branding;
 pub mod builder_api;
 pub mod connections;
@@ -283,6 +284,7 @@ pub fn router(state: HostedState) -> Router {
                 .nest("/tenants/{tenant}/api", builder_api::router(&state))
                 .route_layer(audit),
         )
+        .merge(auth_assets::router())
         .merge(signin::router())
         .merge(oauth::router())
         .merge(identity::public_router())

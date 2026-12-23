@@ -695,7 +695,11 @@ async fn unknown_login_and_wrong_password_identical() {
     let wrong = sign_in(&b, &site(&t), &full("ann", &t), "not the password at all").await;
     assert_eq!(unknown.status, 401, "{}", unknown.body);
     assert_eq!(wrong.status, 401, "{}", wrong.body);
-    assert_eq!(unknown.body, wrong.body);
+    // Alike but for the username, which stays filled in.
+    assert_eq!(
+        unknown.body.replace(&full("nobody", &t), "NAME"),
+        wrong.body.replace(&full("ann", &t), "NAME")
+    );
     assert!(b
         .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
         .is_none());
@@ -777,7 +781,10 @@ async fn lockout_after_five_failures() {
     // Locked: the right password is refused, the same way.
     let r = sign_in(&b, &site(&t), &full("ann", &t), PW).await;
     assert_eq!(r.status, 401, "{}", r.body);
-    assert_eq!(r.body, failed);
+    assert_eq!(
+        r.body.replace(&full("ann", &t), "NAME"),
+        failed.replace(&full("nobody", &t), "NAME")
+    );
     assert!(b
         .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
         .is_none());
