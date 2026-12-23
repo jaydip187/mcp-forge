@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API access · mcp-forge docs</title>
-<meta name="description" content="Call the mcp-forge operator API from your own programs: which credential to use, API tokens and permissions, errors, paging, webhooks and working examples.">
+<meta name="description" content="Call the mcp-forge operator API from your own programs: which credential to use, API tokens and permissions, errors, paging, webhooks, and checking the signed tokens mcp-forge sends to your API.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/api-access.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -105,6 +105,7 @@
   </table>
 </div>
 <p><strong>An API token works on every tenant.</strong> Its permissions limit what it can do, not where. Keep it on your own servers: never give one to a customer or put one in a web page or app. Tenants don't have API tokens; they manage their workspace in the <a href="../hosted/portal.html">portal</a>.</p>
+<p>These all open mcp-forge. For the signed token mcp-forge sends to your own API, see <a href="#tokens-sent-to-your-api">Tokens sent to your API</a>.</p>
 <h3 id="first-request">Create a token and make a request</h3>
 <ol>
   <li>In the dashboard, open <strong>Settings → API tokens</strong> and choose <strong>New token</strong>. Your account needs the <code>tokens:write</code> permission.</li>
@@ -233,6 +234,73 @@ def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -&gt; bo
         return False
     mac = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(mac, sig)</code></pre>
+<h3 id="tokens-sent-to-your-api">Tokens sent to your API</h3>
+<p>The sections above are about calling mcp-forge. In the other direction, when a tool calls an API you run, mcp-forge can create a signed token (a JWT) for each call that says who is asking. This is called an <strong>identity assertion</strong>.</p>
+<ol>
+  <li>On the project's <strong>Auth</strong> tab, add an auth config and choose <strong>Identity assertion</strong>.</li>
+  <li>Set the audience to your API's address, for example <code>https://api.example.com</code>. Your API will check it.</li>
+  <li>Set the secret reference, for example <code>sealed:SERVICE_KEY</code>, and save that secret for the tenant.</li>
+  <li>Choose this auth config on each HTTP tool that calls your API.</li>
+</ol>
+<p>Your API then receives:</p>
+<pre class="code"><code>GET /orders
+X-Forge-Identity: eyJhbGciOiJFUzI1NiIs...
+Authorization: Bearer &lt;the value of SERVICE_KEY&gt;</code></pre>
+<p>To send the signed token as the bearer token instead, set the header to <code>Authorization</code>. The secret is then not sent. Decoded, the token holds:</p>
+<pre class="code"><code>{
+  "iss": "https://mcp.example.com",
+  "aud": "https://api.example.com",
+  "sub": "idp|priya",
+  "email": "priya@acme.example",
+  "tenant": "acme",
+  "tenant_id": "0b9d3c52-6f0e-4a55-9a51-3f8f0f6f2a11",
+  "project": "orders",
+  "tool": "list_orders",
+  "iat": 1798000000,
+  "exp": 1798000060,
+  "jti": "9f2c4e7a1b3d5f60718293a4b5c6d7e8"
+}</code></pre>
+<p><code>sub</code> identifies the person: their identity from sign-in, <code>local|&lt;tenant id&gt;:&lt;member id&gt;</code> for an admin who signs in with a password, or <code>user|&lt;id&gt;</code> for a user's access key, which also adds their <code>login</code>. <code>email</code> is there only when it is known. The token lasts 60 seconds unless you set another lifetime, from 30 to 300.</p>
+<p>Check the signature, <code>iss</code>, <code>aud</code> and <code>exp</code> before trusting it. The public keys are at <code>/.well-known/jwks.json</code> on your base domain. In JavaScript:</p>
+<pre class="code"><code>// npm install jose
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const JWKS = createRemoteJWKSet(
+  new URL("https://mcp.example.com/.well-known/jwks.json"));
+
+// Express: call with the request; returns who is calling.
+export async function verifyForge(req) {
+  const token = (req.get("X-Forge-Identity") ?? "").replace(/^Bearer\s+/i, "");
+  const { payload } = await jwtVerify(token, JWKS, {
+    issuer: "https://mcp.example.com",
+    audience: "https://api.example.com",
+    algorithms: ["ES256"],
+  });
+  if (payload.sample) throw new Error("sample tokens are refused");
+  return payload;
+}</code></pre>
+<p>And in Python:</p>
+<pre class="code"><code># pip install "pyjwt[crypto]"
+import jwt
+
+JWKS = jwt.PyJWKClient("https://mcp.example.com/.well-known/jwks.json")
+
+def verify_forge(headers):
+    """Flask: verify_forge(request.headers); returns who is calling."""
+    raw = headers.get("X-Forge-Identity", "")
+    token = raw[7:] if raw.lower().startswith("bearer ") else raw
+    claims = jwt.decode(
+        token,
+        JWKS.get_signing_key_from_jwt(token).key,
+        algorithms=["ES256"],
+        issuer="https://mcp.example.com",
+        audience="https://api.example.com",
+    )
+    if claims.get("sample"):
+        raise PermissionError("sample tokens are refused")
+    return claims</code></pre>
+<p>The Auth tab has the same code with your own values filled in, also for Go, Rust and Java. The portal's <strong>Verify</strong> page makes a sample token to test with. It is marked <code>"sample": true</code>, so refuse those in production, as the code above does.</p>
+<p>This works in hosted mode only, and the call must come from a signed-in person or an access key with an owner. Otherwise the tool fails without calling your API. For APIs that need their own tokens, see <a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a>.</p>
 <h3 id="every-endpoint">Every endpoint</h3>
 <p>The dashboard's <strong>Settings</strong> lists every endpoint with its permission, fields and examples, filled in with a tenant and project you pick:</p>
 <div class="table-wrap">
@@ -317,6 +385,7 @@ curl -s "$API/tenants/acme/mcp-endpoints" -H "$AUTH"</code></pre>
       <li><a href="#errors">Errors</a></li>
       <li><a href="#long-lists">Long lists</a></li>
       <li><a href="#webhooks">Webhooks</a></li>
+      <li><a href="#tokens-sent-to-your-api">Tokens sent to your API</a></li>
       <li><a href="#every-endpoint">Every endpoint</a></li>
       <li><a href="#self-hosted-api">Self-hosted API</a></li>
       <li><a href="#worked-example">Set up a customer from a script</a></li>
