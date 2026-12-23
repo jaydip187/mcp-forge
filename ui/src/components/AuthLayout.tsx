@@ -13,7 +13,7 @@ export function AuthLayout({ title, description, help, children }: { title: stri
   useLayoutEffect(holdLight, []);
   return (
     <div className="flex min-h-svh flex-col bg-background text-[15px] text-foreground min-[760px]:grid min-[760px]:grid-cols-2">
-      <main className="flex min-w-0 flex-1 flex-col px-5 pt-[26px] pb-[22px] min-[760px]:px-12 min-[760px]:pt-8 min-[760px]:pb-7">
+      <main className="flex min-w-0 flex-1 flex-col px-5 pt-[26px] pb-[22px] min-[760px]:px-[clamp(20px,5vw,72px)] min-[760px]:pt-8 min-[760px]:pb-7">
         <p className="flex items-center gap-2.5 font-semibold tracking-tight">
           <Logo className="size-[30px]" />
           mcp-forge
@@ -21,10 +21,10 @@ export function AuthLayout({ title, description, help, children }: { title: stri
         <div className="w-full pt-[30px] pb-[26px] min-[760px]:my-auto min-[760px]:max-w-[400px] min-[760px]:py-[26px]">
           <h1 className="text-2xl leading-[1.15] font-semibold tracking-[-0.03em] text-balance [overflow-wrap:anywhere] min-[760px]:text-[28px]">{title}</h1>
           {description && <p className="mt-2 text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
-          <div className="mt-[22px] [&_button[data-slot=button]]:h-11 [&_input]:h-11 [&_input]:bg-white [&_input]:text-[15px]">{children}</div>
+          <div className="mt-[22px] [&_[data-slot=button]]:h-11 [&_[data-slot=button]]:text-[15px] [&_input]:h-11 [&_input]:bg-white [&_input]:text-[15px] [&_input:focus-visible]:outline-solid">{children}</div>
         </div>
       </main>
-      <aside className="flex min-w-0 flex-col bg-brand-tint px-5 py-[18px] min-[760px]:p-7">
+      <aside className="flex min-w-0 flex-col bg-brand-tint px-5 py-[18px] min-[760px]:px-[clamp(20px,3vw,40px)] min-[760px]:py-7">
         <div className="hidden min-h-0 flex-1 place-items-center min-[760px]:grid">
           <img src={heroStack} alt="" className="h-auto w-full max-w-[310px]" />
         </div>

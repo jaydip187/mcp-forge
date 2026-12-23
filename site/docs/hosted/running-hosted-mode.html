@@ -92,7 +92,7 @@
     <h1>Running hosted mode</h1>
 <!-- body -->
 <section id="hosted-ops">  <h3 id="dashboard-accounts">Dashboard accounts</h3>
-  <p>Your team signs in to the dashboard at <code>https://mcp.example.com/</code> with a username and password. It is on when <code>MCP_FORGE_UI=console+portal</code>. Create accounts on the server, with the same database settings as the service:</p>
+  <p>Your team signs in to the dashboard at <code>https://mcp.example.com/operator/login</code> with a username and password. It is on when <code>MCP_FORGE_UI=console+portal</code>. Create accounts on the server, with the same database settings as the service:</p>
 <pre class="code"><code>mcp-forge operator add alex --admin
 mcp-forge operator add reader --scope tenants:read --scope calls:read
 mcp-forge operator passwd alex                   <span class="c"># forgot the password</span>

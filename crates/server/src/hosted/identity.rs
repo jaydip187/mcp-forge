@@ -65,7 +65,7 @@ async fn rotate(op: Operator, State(s): State<HostedState>) -> OpResult<Json<Val
 
 /// The claims an assertion carries, for upstream developers.
 const CLAIMS: [(&str, &str); 13] = [
-    ("sub", "who the call is for: `user|{id}` for a user's key, `local|{tenant_id}:{member_id}` for a password admin, else the person's identity"),
+    ("sub", "who the call is for: `user|{id}` for a user, with a key or signed in, `local|{tenant_id}:{member_id}` for a password admin, else the person's identity"),
     ("iss", "the issuer below"),
     ("aud", "the audience below"),
     ("iat", "issued at (seconds since the epoch)"),
@@ -76,7 +76,7 @@ const CLAIMS: [(&str, &str); 13] = [
     ("project", "the project's slug"),
     ("tool", "the tool's name"),
     ("email", "the person's email, when they have one (people who sign in)"),
-    ("login", "the user's login (keys held by users only)"),
+    ("login", "the user's login (users only, with a key or signed in)"),
     ("sample", "present, and true, only on test assertions made from the portal; refuse any assertion that carries it in production"),
 ];
 

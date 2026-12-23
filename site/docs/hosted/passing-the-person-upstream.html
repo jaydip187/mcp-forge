@@ -102,7 +102,7 @@
       </tbody>
     </table>
   </div>
-  <p>A user's access key carries that user, so <code>identity_assertion</code> works for them (subject <code>user|&lt;id&gt;</code> with their <code>login</code>); the other two need someone who signs in and refuse user keys. Set the assertion's header, audience and lifetime on the project's <strong>Auth</strong> tab, which also shows how to verify it. <a href="../hosted/api-access.html#tokens-sent-to-your-api">Tokens sent to your API</a> has an example token and code to check it.</p>
+  <p>A user's access key carries that user, so <code>identity_assertion</code> works for them (subject <code>user|&lt;id&gt;</code> with their <code>login</code>); the subject and <code>login</code> are the same when they connect an app by signing in. The other two need someone who signs in: they work with a user's key only once that user has a sign-in and has connected their account. Set the assertion's header, audience and lifetime on the project's <strong>Auth</strong> tab, which also shows how to verify it. <a href="../hosted/api-access.html#tokens-sent-to-your-api">Tokens sent to your API</a> has an example token and code to check it.</p>
   <h3 id="your-own-authorization-server">Your own authorization server</h3>
   <p>If you already issue access tokens, set <code>MCP_FORGE_EXTERNAL_AS_ISSUER</code> and MCP clients can present them directly. A token is accepted when it is RS256 or ES256 from that issuer, unexpired, for this server's URL or the tenant's origin, and its tenant claim names this tenant, so a token for one tenant never works at another. The person becomes a member on first use; the built-in server keeps working alongside.</p>
 

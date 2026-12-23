@@ -208,7 +208,7 @@
   "headings": [
    "Choose an identity and a connection method"
   ],
-  "text": "A tenant distinguishes people who can sign in from callers who only have access keys. Members sign in through the configured identity provider or an embed link. Members with the admin role can administer the portal. Admins sign in to the portal with a login and password and run the tenant. Users nev"
+  "text": "Admins sign in to the portal with a username and password and run the tenant. Users use its MCP servers with access keys an admin gives them, by signing in, or both, and their calls act as them. Members sign in through your identity provider or an embed link; members with the admin role can run the "
  },
  {
   "path": "hosted/my-projects.html",
@@ -232,9 +232,10 @@
   "path": "hosted/sign-in.html",
   "title": "Sign-in",
   "headings": [
+   "Organization accounts",
    "Connect a client as a tenant member"
   ],
-  "text": "People sign in through your OIDC provider (one client, one redirect URI on the base domain) or through a one-time link your own app asks for with POST /tenants/{t}/embed-sessions, so people already signed in to your product don't sign in twice. Only members can sign in; add them by email or by the p"
+  "text": "Everyone in every tenant signs in at one address, https://mcp.example.com/login, with the username and password their administrator helped them set up. mcp-forge finds the tenant from the username and opens its portal. Your own team uses a separate page, /operator/login, and neither page accepts the"
  },
  {
   "path": "hosted/passing-the-person-upstream.html",
@@ -278,7 +279,7 @@
    "Not in this preview",
    "Follow an operator change"
   ],
-  "text": "Your team signs in to the dashboard at https://mcp.example.com/ with a username and password. It is on when MCP_FORGE_UI=console+portal. Create accounts on the server, with the same database settings as the service: --admin gives every permission; otherwise repeat --scope. add and passwd ask for the"
+  "text": "Your team signs in to the dashboard at https://mcp.example.com/operator/login with a username and password. It is on when MCP_FORGE_UI=console+portal. Create accounts on the server, with the same database settings as the service: --admin gives every permission; otherwise repeat --scope. add and pass"
  },
  {
   "path": "hosted/api-access.html",

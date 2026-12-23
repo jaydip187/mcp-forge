@@ -260,7 +260,7 @@ Authorization: Bearer &lt;the value of SERVICE_KEY&gt;</code></pre>
   "exp": 1798000060,
   "jti": "9f2c4e7a1b3d5f60718293a4b5c6d7e8"
 }</code></pre>
-<p><code>sub</code> identifies the person: their identity from sign-in, <code>local|&lt;tenant id&gt;:&lt;member id&gt;</code> for an admin who signs in with a password, or <code>user|&lt;id&gt;</code> for a user's access key, which also adds their <code>login</code>. <code>email</code> is there only when it is known. The token lasts 60 seconds unless you set another lifetime, from 30 to 300.</p>
+<p><code>sub</code> identifies the person: their identity from sign-in, <code>local|&lt;tenant id&gt;:&lt;member id&gt;</code> for an admin who signs in with a password, or <code>user|&lt;id&gt;</code> for a user, with their <code>login</code>, both with an access key and through an app they connected by signing in. <code>email</code> is there only when it is known. The token lasts 60 seconds unless you set another lifetime, from 30 to 300.</p>
 <p>Check the signature, <code>iss</code>, <code>aud</code> and <code>exp</code> before trusting it. The public keys are at <code>/.well-known/jwks.json</code> on your base domain. In JavaScript:</p>
 <pre class="code"><code>// npm install jose
 import { createRemoteJWKSet, jwtVerify } from "jose";

@@ -1460,7 +1460,7 @@
       "get": {
         "operationId": "list-users",
         "summary": "List users",
-        "description": "People who hold access keys but do not sign in. The tenant’s admins manage them in the portal.",
+        "description": "People and programs that use the servers with access keys, by signing in, or both. The tenant’s admins manage them, and who can sign in, in the portal.",
         "tags": ["Members and users"],
         "x-level": "tenant",
         "x-scope": "tenants:read",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admins, users and keys · mcp-forge docs</title>
-<meta name="description" content="A tenant distinguishes people who can sign in from callers who only have access keys. Members sign in through the configured identity provider or an…">
+<meta name="description" content="Admins run a tenant. Users use its MCP servers with access keys, by signing in, or both. Members sign in through your identity provider.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/admins-users-and-keys.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -91,7 +91,7 @@
     <p class="crumb">Hosted</p>
     <h1>Admins, users and keys</h1>
 <!-- body -->
-<section id="hosted-people">  <p>A tenant distinguishes people who can sign in from callers who only have access keys. Members sign in through the configured identity provider or an embed link. Members with the admin role can administer the portal. <strong>Admins</strong> sign in to the portal with a login and password and run the tenant. <strong>Users</strong> never sign in anywhere: they only use the access keys an admin gives them, and their calls act as them. Nothing is ever emailed, so every credential reaches a person as a one-time link or a key handed over by hand.</p>
+<section id="hosted-people">  <p><strong>Admins</strong> sign in to the portal with a username and password and run the tenant. <strong>Users</strong> use its MCP servers with access keys an admin gives them, by signing in, or both, and their calls act as them. <strong>Members</strong> sign in through your identity provider or an embed link; members with the admin role can run the tenant too. Nothing is ever emailed, so every credential reaches a person as a one-time link or a key handed over by hand.</p>
 <pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
   -H 'content-type: application/json' \
   -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
@@ -104,7 +104,8 @@
     <li><strong>Slug</strong>: choose it with care. It is in the tenant's address and usernames and can't be changed later. If it is wrong, create a new tenant with the right one and delete the old one.</li>
     <li><strong>First admin</strong>: create the tenant with <code>admin_login</code> and pass on the invite link (24 hours). The admin chooses their own password: at least 12 characters, not a common one and not the login. Five wrong tries lock the login for 15 minutes.</li>
     <li><strong>More admins and lost passwords</strong>: admins invite admins and give each other reset links (1 hour) from the portal. When a tenant's only admin is locked out, you issue the reset link (<code>POST /tenants/{t}/members/{id}/reset-link</code>, scope <code>credentials:write</code>); their next sign-in shows who reset it and when.</li>
-    <li><strong>Users</strong>: admins add them on the portal's <strong>Users</strong> page with the MCP servers they may use. Removing a user deletes their keys.</li>
+    <li><strong>Users</strong>: admins add them on the portal's <strong>Users</strong> page with the MCP servers they may use. Removing a user deletes their keys and their sign-in.</li>
+    <li><strong>Users who sign in</strong>: turn on <strong>Let them sign in</strong> when you add a user, or choose <strong>Send set-password link</strong> later. You get a link to pass on (24 hours, works once). A signed-in user can connect apps such as Claude, answer their own approvals and see their keys, but not create keys or read the call log, which shows everyone's calls. <strong>Turn off sign-in</strong> signs them out and disconnects what they connected; their keys keep working.</li>
     <li><strong>Access keys</strong>: every new key belongs to a user or an admin, for one server and optionally some tools. Each call checks the key, its owner and the owner's access. You can cap key lifetime per tenant and renew a key, with the old one working for a grace period.</li>
     <li><strong>Sign-in methods</strong>: OAuth, tokens from your own authorization server, and access keys. The tenant's policy sets which are allowed; its admins switch them on within that on the <strong>Access</strong> page. New tenants start with keys off.</li>
     <li><strong>Subdomain</strong>: turn <code>acme.mcp.example.com</code> off per tenant; <code>/t/acme/</code> keeps working.</li>
@@ -113,7 +114,7 @@
 
 
 <h3 id="worked-example">Choose an identity and a connection method</h3>
-<p>A portal member signs in. An admin can manage the tenant, invite another admin, create reset links and control server access. A key-only user represents a person or program that never signs in to the portal. For a reporting job, create the user <code>reports-job</code>, assign the <code>shop</code> server, and create an access key for that owner and server.</p>
+<p>An admin can manage the tenant, invite another admin, create reset links and control server access. A user without a sign-in suits a program, or a person who only needs a key. For a reporting job, create the user <code>reports-job</code>, assign the <code>shop</code> server, and create an access key for that owner and server.</p>
 <p>On Access, turn on Access keys if the tenant policy permits it. Pick only the necessary tools, for example <code>get_order</code>, and set an expiry. Copy the new value immediately. Renew a key when the client needs continuity, and revoke it when its owner or integration no longer needs access. Removing a grant under Connected apps is a separate action for OAuth clients.</p>
 <figure class="shot"><a href="../img/examples/portal-access.webp"><img src="../img/examples/portal-access.webp" width="1440" height="920" alt="Tenant Access page with the authentication methods available to this workspace." loading="lazy" decoding="async"></a><figcaption>The tenant chooses which of its operator-permitted methods are enabled.</figcaption></figure>
 

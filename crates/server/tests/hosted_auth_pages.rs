@@ -116,6 +116,16 @@ async fn policy_blocks_framing_and_other_sites() {
 }
 
 #[tokio::test]
+async fn a_short_password_reaches_the_server() {
+    let Some(h) = start().await else { return };
+    let (t, link) = tenant(&h, "Acme").await;
+    let p = Browser::new(&h, &[&t]).get(&link).await;
+    assert!(p.body.contains("autocomplete=\"new-password\""));
+    // The browser's own popup would hide the error under the field.
+    assert!(!p.body.contains("minlength"), "{}", p.body);
+}
+
+#[tokio::test]
 async fn fields_have_labels_and_tied_errors() {
     let Some(h) = start().await else { return };
     let (t, link) = tenant(&h, "Acme").await;

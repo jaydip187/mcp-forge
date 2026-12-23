@@ -89,7 +89,7 @@ mcp-forge operator add reader --scope tenants:read --scope calls:read
 `--admin` grants all current scopes. For limited access, repeat `--scope` for each permission.
 The command prompts for a password without echoing it. Use `--password-stdin` to read one
 line from a secret manager. Start the service with `MCP_FORGE_UI=console+portal` and check
-sign-in at `https://{base}/`. Existing bootstrap and scoped bearer credentials continue
+sign-in at `https://{base}/operator/login`. Existing bootstrap and scoped bearer credentials continue
 to work for API clients.
 
 To recover a forgotten password, run `mcp-forge operator passwd alice`. To disable sign-in,
@@ -372,8 +372,8 @@ The rollout status shows `stage`: `canaries`, `percent`, `promoted_version` and 
 ## Tenant admins, users and access keys
 
 A tenant has two kinds of people. **Admins** sign in to the tenant portal with a login and
-password and run the tenant. **Users** never sign in anywhere: they only use the access keys an
-admin gives them, and their calls act as them. Nothing is ever emailed, so every credential
+password and run the tenant. **Users** use the MCP servers, with access keys an admin gives them,
+by signing in, or both, and their calls act as them. Nothing is ever emailed, so every credential
 reaches a person as a one-time link or a key handed over by you or an admin.
 
 **Usernames and slugs.** New users and password admins get the tenant's slug at the end of their
@@ -397,7 +397,20 @@ when, and the audit log records it. Nobody else ever sees or picks a password.
 
 **Users.** Admins add users in the portal (**Users**): a login, a display name and the MCP
 servers they may use (all, or a list). A login names one person per tenant, across admins and
-users. Removing a user deletes their keys at once.
+users. Removing a user deletes their keys at once, and their sign-in.
+
+**Users who sign in.** A user has no sign-in until an admin turns on **Let them sign in** when
+adding them, or chooses **Send set-password link** later. The link is shown once, works once and
+lasts 24 hours; **Send reset link** (1 hour) replaces a lost password. Signed in, a user can
+connect apps such as Claude, connect their own upstream accounts, answer their own approvals and
+see their keys under **My keys**. They can't create or revoke keys, and there is no call log for
+them, because it shows everyone's calls. **Turn off sign-in** ends their sessions and disconnects
+the apps and accounts they connected; the user and their keys stay. The operator API lists each
+user's `sign_in` as `none`, `invited` or `active`, but only the tenant's admins change it.
+
+**Changing a password.** Anyone with a password changes it from the portal's sidebar
+(`/auth/change-password` on the tenant's site). They stay signed in there and are signed out
+everywhere else. People who sign in through your identity provider change it with the provider.
 
 **Access keys.** Every new key has one owner, a user or an admin, and is for one project,
 optionally only some tools. On every call the key must be unexpired, its owner must still exist
@@ -429,6 +442,20 @@ code in Node, Python, Go, Rust and Java, and a sample assertion (marked `sample:
 backends must refuse).
 
 ## Sign-in and OAuth
+
+**Addresses.** Everyone in every tenant signs in at `https://{base}/login` with their username
+and password; mcp-forge finds the tenant and opens its portal. The same page links to one that
+asks for the organization's short name (its slug) and opens that tenant's own sign-in page, for
+people who use your identity provider. Operators sign in at
+`https://{base}/operator/login`, and neither page accepts the other's accounts.
+
+A tenant's `/auth/login` goes to `/login`, unless the tenant has a verified custom domain or its
+own branding: then it keeps its own sign-in page, with its name and colours. Its people can use
+`/login` too. Old links and bookmarks keep working.
+
+A username from before the tenant's slug was added can exist in several tenants. If its password
+fits more than one of them, `/login` shows the usual error, and the person signs in through
+**Trouble signing in? Use your organization's own page**.
 
 People connect MCP clients such as Claude to their tenant with OAuth instead of an access key.
 Each tenant's site is its own OAuth authorization server: a client that gets a 401 from
@@ -498,7 +525,8 @@ session's CSRF token, and is recorded in the audit log as `portal <METHOD> <rout
 
 The **operator console** is at `https://{base}/` when `MCP_FORGE_UI=console+portal`.
 Existing `/console` bookmarks redirect there and keep their query string and selected tab.
-Sign in with your [dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
+Signed out, it goes to `/operator/login` and comes back to the same page. Sign in with your
+[dashboard username and password](#dashboard-accounts). The console lists tenants (create, suspend,
 resume, edit policy as JSON, see members and revoke connected apps), templates (add drafts,
 publish, follow the rollout), the audit log and **Settings** (API tokens, the API reference and
 MCP server guides). It uses the same `/operator/v1` API, so the
@@ -748,8 +776,9 @@ restore can itself be undone. Workspace admins can do the same from the portal's
 By default a tool reaches its API with the workspace's own credential: the API sees the
 workspace, not who is asking. When people connect with OAuth sign-in, tools can carry the
 person upstream in three ways. A user's access key carries that user: the identity assertion
-works for them (below), but per-person connections and token exchange don't, since users never
-sign in ("a user's access key can't use it"). A key with no owner carries nobody; tools using
+works for them (below). Per-person connections and token exchange need someone who signs in, so
+they work with a user's key only once the user has a sign-in and has connected their account; for
+anyone else the call fails with "a user's access key can't use it". A key with no owner carries nobody; tools using
 any of these fail with "tool `x` needs a signed-in person: connect with OAuth sign-in, not an
 access key".
 
@@ -766,8 +795,9 @@ Each call carries a fresh ES256 JWT in `X-Forge-Identity` (and the secret as
 `Authorization: Bearer …`). With `header: Authorization` the JWT is the bearer token and the
 secret isn't sent. Claims: `iss` (`https://{base domain}`), `aud`, `sub` (the person's subject at
 the identity provider; for anyone else, such as people signed in through an embed link,
-`{issuer}|{subject}`, so they can't pass for someone at your IdP; for a user's key,
-`user|{user id}` with their `login`), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
+`{issuer}|{subject}`, so they can't pass for someone at your IdP; for a user,
+`user|{user id}` with their `login`, whether the call comes through their key or an app they
+connected by signing in), `email` (when known), `tenant`, `tenant_id`, `project`, `tool`, `iat`,
 `exp`, `jti`. Verify it against `https://{base domain}/.well-known/jwks.json` (served on every
 host, cached 5 minutes), checking `iss`, `aud` and `exp`:
 

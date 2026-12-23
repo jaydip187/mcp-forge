@@ -138,7 +138,7 @@ main{padding:32px clamp(20px,5vw,72px) 28px;display:flex;flex-direction:column;m
 .t{display:flex;align-items:center;gap:10px;margin:0;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
 .t img{height:30px;width:auto;max-width:160px;object-fit:contain}.t svg,.mark{width:30px;height:30px;flex:none}
 .mark{border-radius:7px;display:grid;place-items:center;font-weight:700}
-.f{margin:auto;padding:28px 0;width:100%;max-width:400px}
+.f{margin:auto 0;padding:28px 0;width:100%;max-width:400px}
 h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.03em;font-weight:650;overflow-wrap:anywhere;text-wrap:balance}
 .d{margin:8px 0 22px;color:var(--sub);overflow-wrap:anywhere}.d b{color:var(--ink);font-weight:600}
 form{margin:0}.fd{margin:0 0 16px}label{display:block;font-weight:550;font-size:14px;margin:0 0 6px}
@@ -290,7 +290,7 @@ pub(crate) fn field(
             "type=\"text\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" maxlength=\"254\""
         }
         Field::Password { new: true } => {
-            "type=\"password\" autocomplete=\"new-password\" minlength=\"12\""
+            "type=\"password\" autocomplete=\"new-password\""
         }
         Field::Password { new: false } => "type=\"password\" autocomplete=\"current-password\"",
     };
