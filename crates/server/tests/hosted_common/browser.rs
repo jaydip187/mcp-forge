@@ -159,8 +159,22 @@ impl Browser {
 
     /// One request, no redirects followed.
     pub async fn send(&self, method: Method, url: &str, form: Option<&[(&str, &str)]>) -> Page {
+        self.send_with(method, url, form, &[]).await
+    }
+
+    /// [`send`](Self::send) with extra request headers.
+    pub async fn send_with(
+        &self,
+        method: Method,
+        url: &str,
+        form: Option<&[(&str, &str)]>,
+        headers: &[(&str, &str)],
+    ) -> Page {
         let u = url::Url::parse(url).unwrap();
         let mut req = self.client.request(method, self.wire(&u));
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
         if let Some(c) = self.cookie_header(&u) {
             req = req.header(COOKIE, c);
         }

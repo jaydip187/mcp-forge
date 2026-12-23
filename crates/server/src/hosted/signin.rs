@@ -361,14 +361,14 @@ async fn home(s: &HostedState, site: &Site) -> Response {
 /// A one-time value that was used or is too old: start again.
 async fn expired(s: &HostedState, site: &Site) -> Response {
     let sign_in = format!("{}/auth/login", site.prefix());
-    pages::expired(look(s, site).await, &sign_in)
+    pages::no_referrer(pages::expired(look(s, site).await, &sign_in))
 }
 
 async fn internal(s: &HostedState, site: &Site) -> Response {
     pages::internal(look(s, site).await)
 }
 
-fn see_other(location: &str) -> Response {
+pub(crate) fn see_other(location: &str) -> Response {
     (StatusCode::SEE_OTHER, [(LOCATION, location.to_owned())]).into_response()
 }
 
@@ -409,7 +409,7 @@ struct LoginQuery {
 
 /// Where a sign-in started on `site` lands: `next` when it's a path on the
 /// site, else the signed-in page.
-fn landing(site: &Site, next: Option<&str>) -> Option<String> {
+pub(crate) fn landing(site: &Site, next: Option<&str>) -> Option<String> {
     let next = next.and_then(safe_path)?;
     (next.starts_with(&format!("{}/", site.prefix())) || site.prefix().is_empty())
         .then(|| next.to_owned())
@@ -904,7 +904,7 @@ async fn sign_in_page(
 
 /// A posted body's string fields, from JSON or a form, and whether it was
 /// JSON; `None` for JSON that isn't an object.
-fn posted(headers: &HeaderMap, body: &[u8]) -> Option<(HashMap<String, String>, bool)> {
+pub(crate) fn posted(headers: &HeaderMap, body: &[u8]) -> Option<(HashMap<String, String>, bool)> {
     if is_json(headers) {
         let v: serde_json::Map<String, Value> = serde_json::from_slice(body).ok()?;
         let f = v
@@ -931,12 +931,17 @@ fn is_json(headers: &HeaderMap) -> bool {
         })
 }
 
-/// Whether a post may have come from this site's own pages, so a form on
+/// [`posted_from`] for a form on `site`.
+fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
+    posted_from(&site.origin(s), headers)
+}
+
+/// Whether a post may have come from a page on `origin`, so a form on
 /// another site (login CSRF) is refused: `Sec-Fetch-Site` decides when
 /// present (`same-origin` or `none`), else `Origin` must be absent or this
 /// site's. Clients that send neither (API callers) are let through; they
 /// carry no victim's cookies.
-fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
+pub(crate) fn posted_from(origin: &str, headers: &HeaderMap) -> bool {
     // Browsers that send `Sec-Fetch-Site` are believed first: a page sent
     // with `Referrer-Policy: no-referrer` (the link page) posts its form
     // with `Origin: null`. `same-site` is refused too: other tenants'
@@ -944,11 +949,11 @@ fn from_this_site(s: &HostedState, site: &Site, headers: &HeaderMap) -> bool {
     if let Some(fetch_site) = headers.get("sec-fetch-site") {
         return matches!(fetch_site.to_str(), Ok("same-origin" | "none"));
     }
-    let Some(origin) = headers.get(ORIGIN) else {
+    let Some(sent) = headers.get(ORIGIN) else {
         return true;
     };
-    let ours = url::Url::parse(&site.origin(s)).map(|u| u.origin().ascii_serialization());
-    matches!((origin.to_str(), ours), (Ok(o), Ok(ours)) if o == ours)
+    let ours = url::Url::parse(origin).map(|u| u.origin().ascii_serialization());
+    matches!((sent.to_str(), ours), (Ok(o), Ok(ours)) if o == ours)
 }
 
 async fn cross_site(s: &HostedState, site: &Site, json: bool) -> Response {
@@ -969,7 +974,7 @@ async fn cross_site(s: &HostedState, site: &Site, json: bool) -> Response {
     }
 }
 
-fn bad_body() -> Response {
+pub(crate) fn bad_body() -> Response {
     error(
         StatusCode::BAD_REQUEST,
         "bad_request",
@@ -1005,6 +1010,24 @@ async fn sign_in_failed(
     }
 }
 
+/// Whether `pw` is right for each of `hashes` (never, for an account
+/// without one). With none to check, does the same work once against a
+/// dummy, so the time taken doesn't tell whether an account exists.
+pub(crate) async fn passwords_match(pw: &str, hashes: Vec<Option<String>>) -> Vec<bool> {
+    let (pw, n) = (pw.to_owned(), hashes.len());
+    tokio::task::spawn_blocking(move || {
+        if hashes.is_empty() {
+            verify_password(&pw, None);
+        }
+        hashes
+            .iter()
+            .map(|h| verify_password(&pw, h.as_deref()))
+            .collect()
+    })
+    .await
+    .unwrap_or_else(|_| vec![false; n])
+}
+
 /// The identity of the admin whose login and password these are, if they
 /// are right and the account isn't locked. Unknown logins cost the same
 /// Argon2 work as wrong passwords.
@@ -1021,10 +1044,7 @@ async fn password_identity(
         ts.account_for_login(login).await?
     };
     let hash = account.as_ref().and_then(|(_, h)| h.clone());
-    let pw = pw.to_owned();
-    let ok = tokio::task::spawn_blocking(move || verify_password(&pw, hash.as_deref()))
-        .await
-        .unwrap_or(false);
+    let ok = passwords_match(pw, vec![hash]).await[0];
     let Some((account, _)) = account else {
         return Ok(None);
     };

@@ -1,6 +1,7 @@
 //! A hosted server on the Postgres test database, driven over HTTP only.
 #![allow(dead_code)]
 
+pub mod accounts;
 pub mod browser;
 pub mod mock_idp;
 

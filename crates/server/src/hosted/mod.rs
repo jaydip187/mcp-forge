@@ -13,6 +13,7 @@ pub mod home;
 pub mod identity;
 pub mod jobs;
 pub mod limits;
+mod login;
 pub mod managed_projects;
 pub mod mcp;
 pub mod metrics;
@@ -285,6 +286,7 @@ pub fn router(state: HostedState) -> Router {
                 .route_layer(audit),
         )
         .merge(auth_assets::router())
+        .merge(login::router())
         .merge(signin::router())
         .merge(oauth::router())
         .merge(identity::public_router())
