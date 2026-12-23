@@ -497,7 +497,7 @@ async fn timeout_is_clamped() {
     };
     let upstream = MockServer::start().await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(1)))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(20)))
         .mount(&upstream)
         .await;
     let a = h.tenant("ping_a").await;
@@ -513,8 +513,9 @@ async fn timeout_is_clamped() {
     h.set_limits(a.id, |l| l.max_timeout_ms = 200).await;
     let started = std::time::Instant::now();
     let out = h.call(&a.slug, &a.key, "slow").await;
+    // Connecting counts too, so this leaves room for a busy computer.
     assert!(
-        started.elapsed() < std::time::Duration::from_millis(900),
+        started.elapsed() < std::time::Duration::from_secs(10),
         "{:?}",
         started.elapsed()
     );

@@ -31,7 +31,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Duration;
-use forge_core::{Identity, Member, MemberRole, Tenant, TenantStatus};
+use forge_core::{Identity, Member, MemberRole, Tenant, TenantStatus, ValidationErrors};
 use forge_exec_http::oauth::{pkce_challenge, random_token};
 use forge_hosted::oidc::{authorize_url, verify_id_token, IdClaims, IdTokenError, Jwks};
 use forge_hosted::password::{check_password, hash_password, verify_password};
@@ -318,6 +318,11 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(|(_, v)| v)
 }
 
+/// The session token `headers` carry for `site`.
+pub(crate) fn session_token<'a>(site: &Site, headers: &'a HeaderMap) -> Option<&'a str> {
+    cookie(headers, site.cookie_name())
+}
+
 /// The person signed in on `site`, if any.
 pub(crate) async fn signed_in(s: &HostedState, site: &Site, headers: &HeaderMap) -> Option<Signed> {
     signed_in_for(s, site, headers, true).await
@@ -331,7 +336,7 @@ pub(crate) async fn signed_in_for(
     headers: &HeaderMap,
     active: bool,
 ) -> Option<Signed> {
-    let token = cookie(headers, site.cookie_name())?;
+    let token = session_token(site, headers)?;
     let ts = s.store.tenant(site.tenant.id);
     match ts.session_for(token, active).await {
         Ok(Some((identity, member, csrf, from_link))) => Some(Signed {
@@ -1191,6 +1196,33 @@ async fn use_link(
     pages::no_referrer(r)
 }
 
+/// What is wrong with `pw` as the new password of `login` at the tenant
+/// `slug`: it can't be the login, nor the name in it before the tenant.
+pub(crate) fn new_password_errors(login: &str, slug: &str, pw: &str) -> ValidationErrors {
+    let suffix = format!("-{slug}");
+    let name = login.strip_suffix(&suffix).unwrap_or_default();
+    check_password(pw, login)
+        .and_then(|()| check_password(pw, name))
+        .err()
+        .unwrap_or_default()
+}
+
+/// The hash of `pw`, worked out off the async threads; `None` (logged)
+/// when that fails.
+pub(crate) async fn hash_in_background(pw: String) -> Option<String> {
+    match tokio::task::spawn_blocking(move || hash_password(&pw)).await {
+        Ok(Ok(h)) => Some(h),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "hashing a password");
+            None
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "hashing a password");
+            None
+        }
+    }
+}
+
 async fn set_from_link(
     s: &HostedState,
     site: &Site,
@@ -1222,13 +1254,7 @@ async fn set_from_link(
             return internal(s, site).await;
         }
     };
-    // Not the login, nor the name in it before the tenant.
-    let suffix = format!("-{}", site.tenant.slug);
-    let name = account.login.strip_suffix(&suffix).unwrap_or_default();
-    let mut errs = check_password(&pw, &account.login)
-        .and_then(|()| check_password(&pw, name))
-        .err()
-        .unwrap_or_default();
+    let mut errs = new_password_errors(&account.login, &site.tenant.slug, &pw);
     let refused = errs
         .errors
         .first()
@@ -1252,19 +1278,12 @@ async fn set_from_link(
             &PasswordErrors {
                 password: refused,
                 again: again.then(|| pages::MISMATCH.to_owned()),
+                ..Default::default()
             },
         );
     }
-    let hash = match tokio::task::spawn_blocking(move || hash_password(&pw)).await {
-        Ok(Ok(h)) => h,
-        Ok(Err(e)) => {
-            tracing::error!(error = %e, "hashing a password");
-            return internal(s, site).await;
-        }
-        Err(e) => {
-            tracing::error!(error = %e, "hashing a password");
-            return internal(s, site).await;
-        }
+    let Some(hash) = hash_in_background(pw).await else {
+        return internal(s, site).await;
     };
     let account = match ts.consume_link(token, &hash).await {
         Ok(a) => a,

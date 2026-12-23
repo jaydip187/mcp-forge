@@ -315,7 +315,7 @@ fn see_other(location: &str) -> Response {
 }
 
 /// Where someone who isn't signed in goes to sign in and come back.
-fn sign_in_first(site: &Site, back: &str) -> Response {
+pub(crate) fn sign_in_first(site: &Site, back: &str) -> Response {
     let mut u = format!("{}/auth/login?next=", site.prefix());
     u.push_str(&url::form_urlencoded::byte_serialize(back.as_bytes()).collect::<String>());
     see_other(&u)

@@ -2233,3 +2233,183 @@ async fn slug_cant_be_changed() {
         .await;
     assert_eq!(v["name"], "Renamed");
 }
+
+// ---- changing one's own password ------------------------------------------------
+
+const NEW: &str = "a much better passphrase";
+
+/// Sends the change-password form of `b`, signed in at tenant `t`.
+async fn change(b: &Browser, t: &str, fields: [&str; 4]) -> Page {
+    let names = ["csrf", "current", "password", "password2"];
+    let f: Vec<(&str, &str)> = names.into_iter().zip(fields).collect();
+    let url = format!("{}/auth/change-password", site(t));
+    hosted_common::accounts::post(b, &url, &f).await
+}
+
+/// Whether `ann` can sign in with `pw`.
+async fn works(h: &Hosted, t: &str, pw: &str) -> bool {
+    let b = Browser::new(h, &[t]);
+    let f = [("login", &*full("ann", t)), ("password", pw)];
+    let url = format!("{}/auth/password", site(t));
+    let r = hosted_common::accounts::post(&b, &url, &f).await;
+    r.status == 303
+}
+
+#[tokio::test]
+async fn changes_password_and_ends_other_sessions() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, id) = signed_admin(&h, &t).await;
+    let other = Browser::new(&h, &[&t]);
+    let ann = full("ann", &t);
+    assert_eq!(sign_in(&other, &site(&t), &ann, PW).await.status, 303);
+    let path = format!("/tenants/{t}/members/{id}/reset-link");
+    let link = h.ok(Method::POST, &path, Value::Null).await;
+    let open = token_of(link["url"].as_str().unwrap(), &site(&t));
+
+    let page = b.get(&format!("{}/auth/change-password", site(&t))).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page.body.contains("Change your password"), "{}", page.body);
+    assert!(page.body.contains(&ann), "{}", page.body);
+    assert_eq!(page.headers["cache-control"], "no-store");
+    let token = hidden(&page, "csrf");
+    let r = change(&b, &t, [&token, PW, NEW, NEW]).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    assert_eq!(
+        r.location.unwrap(),
+        format!("{}/?password=changed", site(&t))
+    );
+    assert!(!works(&h, &t, PW).await);
+    assert!(works(&h, &t, NEW).await);
+    assert_eq!(session(&b, &site(&t)).await.0, 200, "this session stays");
+    assert_eq!(session(&other, &site(&t)).await.0, 401);
+    let fresh = Browser::new(&h, &[&t]);
+    let r = set_password(&fresh, &site(&t), &open, "one more passphrase").await;
+    assert_eq!(r.status, 410, "open links are dead");
+    let log = audit(&h, &t).await;
+    let e = log
+        .iter()
+        .find(|e| e["action"] == "member.password_changed")
+        .unwrap();
+    assert_eq!(e["target"], id.to_string());
+    assert!(e["actor"].as_str().unwrap().starts_with("person:"));
+    let log = Value::from(log).to_string();
+    assert!(!log.contains(PW) && !log.contains(NEW));
+}
+
+#[tokio::test]
+async fn wrong_current_password_counts_toward_lockout() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, id) = signed_admin(&h, &t).await;
+    let token = csrf(&b, &t).await;
+    for i in 1..=5 {
+        let r = change(&b, &t, [&token, "not my password", NEW, NEW]).await;
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert!(r.body.contains("current-error"), "{}", r.body);
+        assert!(!r.body.contains("not my password"));
+        assert_eq!(h.failures(id).await.0, i % 5, "after {i}");
+    }
+    assert!(h.failures(id).await.1);
+    let r = change(&b, &t, [&token, PW, NEW, NEW]).await;
+    assert_eq!(r.status, 429, "{}", r.body);
+    assert!(r.headers.contains_key("retry-after"));
+    // Still their session; nothing changed.
+    assert_eq!(session(&b, &site(&t)).await.0, 200);
+    let ts = h.tenant_store(&t).await;
+    let (_, hash) = ts
+        .account_for_login(&full("ann", &t))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(forge_hosted::password::verify_password(PW, hash.as_deref()));
+}
+
+#[tokio::test]
+async fn changing_a_password_shares_the_sign_in_limits() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, _) = signed_admin(&h, &t).await;
+    let token = csrf(&b, &t).await;
+    // Refused for the new password, so nothing is counted as a wrong one.
+    for _ in 0..10 {
+        let r = change(&b, &t, [&token, PW, "short", "short"]).await;
+        assert_eq!(r.status, 422, "{}", r.body);
+    }
+    let r = change(&b, &t, [&token, PW, NEW, NEW]).await;
+    assert_eq!(r.status, 429, "{}", r.body);
+    assert!(!works(&h, &t, NEW).await);
+}
+
+#[tokio::test]
+async fn new_password_rules_apply() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, token) = invited(&h, &t, "ann-the-administrator").await;
+    let b = Browser::new(&h, &[&t]);
+    assert_eq!(set_password(&b, &site(&t), &token, PW).await.status, 303);
+    let token = csrf(&b, &t).await;
+    let login = full("ann-the-administrator", &t);
+    for (new, again, says) in [
+        ("short", "short", "at least 12"),
+        ("passwordpassword", "passwordpassword", "too common"),
+        (&login, &login, "username"),
+        ("ann-the-administrator", "ann-the-administrator", "username"),
+        (NEW, "something else entirely", "don&#39;t match"),
+    ] {
+        let r = change(&b, &t, [&token, PW, new, again]).await;
+        assert_eq!(r.status, 422, "{new}: {}", r.body);
+        assert!(r.body.contains(says), "{new}: {}", r.body);
+        assert!(!r.body.contains(NEW), "passwords aren't sent back");
+    }
+    let fresh = Browser::new(&h, &[&t]);
+    assert_eq!(sign_in(&fresh, &site(&t), &login, PW).await.status, 303);
+}
+
+#[tokio::test]
+async fn needs_a_session_and_csrf() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (b, _) = signed_admin(&h, &t).await;
+    let url = format!("{}/auth/change-password", site(&t));
+    let to_sign_in = format!("{}/auth/login?next=%2Fauth%2Fchange-password", site(&t));
+    let nobody = Browser::new(&h, &[&t]);
+    let r = nobody.get(&url).await;
+    assert_eq!((r.status, r.location), (303, Some(to_sign_in.clone())));
+    let r = change(&nobody, &t, ["x", PW, NEW, NEW]).await;
+    assert_eq!((r.status, r.location), (303, Some(to_sign_in)));
+    let mine = csrf(&b, &t).await;
+    for wrong in ["", "x", &mine[1..]] {
+        let r = change(&b, &t, [wrong, PW, NEW, NEW]).await;
+        assert_eq!(r.status, 403, "{}", r.body);
+    }
+    assert!(works(&h, &t, PW).await);
+    // Signing in comes back here.
+    let f = [
+        ("login", &*full("ann", &t)),
+        ("password", PW),
+        ("next", "/auth/change-password"),
+    ];
+    let r =
+        hosted_common::accounts::post(&nobody, &format!("{}/auth/password", site(&t)), &f).await;
+    assert_eq!(r.location, Some(url));
+}
+
+#[tokio::test]
+async fn provider_people_are_told_who_manages_it() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    signed_admin(&h, &t).await;
+    let (b, token) = embedded(&h, &t, "member").await;
+    let r = b.get(&format!("{}/auth/change-password", site(&t))).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(
+        r.body.contains("Your organization manages your password"),
+        "{}",
+        r.body
+    );
+    assert!(!r.body.contains("<form"), "{}", r.body);
+    let r = change(&b, &t, [&token, PW, NEW, NEW]).await;
+    assert!(!r.body.contains("<form"), "{}", r.body);
+    assert_ne!(r.status, 303);
+}

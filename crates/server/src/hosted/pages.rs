@@ -491,8 +491,16 @@ pub(crate) fn sign_in(status: StatusCode, look: impl Into<Look>, p: &SignInPage)
 /// Problems with a new password, by field.
 #[derive(Default)]
 pub(crate) struct PasswordErrors {
+    /// Only when changing a password.
+    pub current: Option<String>,
     pub password: Option<String>,
     pub again: Option<String>,
+}
+
+impl PasswordErrors {
+    pub fn any(&self) -> bool {
+        self.current.is_some() || self.password.is_some() || self.again.is_some()
+    }
 }
 
 pub(crate) const MISMATCH: &str = "The two passwords don't match.";
@@ -590,6 +598,54 @@ pub(crate) fn set_password(
             script: true,
         },
     ))
+}
+
+/// The form for changing one's own password.
+pub(crate) fn change_password(
+    status: StatusCode,
+    look: impl Into<Look>,
+    prefix: &str,
+    csrf: &str,
+    login: &str,
+    alert: Option<&str>,
+    errors: &PasswordErrors,
+) -> Response {
+    let login = escape(login);
+    let new_is_wrong = errors.current.is_none() && errors.any();
+    let body = format!(
+        "<form method=\"post\" action=\"{}\">{}\
+         <input type=\"text\" name=\"login\" value=\"{login}\" autocomplete=\"username\" hidden readonly>\
+         {}{}<button class=\"go\">Change password</button></form>\
+         <p class=\"alt\"><a href=\"{}\">Cancel</a></p>",
+        escape(&format!("{prefix}/auth/change-password")),
+        hidden("csrf", csrf),
+        field(
+            "Current password",
+            "current",
+            Field::Password { new: false },
+            "",
+            "",
+            errors.current.as_deref(),
+            !new_is_wrong,
+        ),
+        new_password_fields(errors, new_is_wrong),
+        escape(&format!("{prefix}/")),
+    );
+    screen(
+        status,
+        look,
+        Screen {
+            title: "Change your password",
+            intro: &format!("Signed in as <b>{login}</b>."),
+            alert,
+            body: &body,
+            help: &[(
+                "What happens next",
+                "You stay signed in here and are signed out everywhere else.".into(),
+            )],
+            script: true,
+        },
+    )
 }
 
 /// A password link that is unknown, used, cancelled or expired (410).

@@ -6,6 +6,7 @@ pub mod approvals;
 mod auth_assets;
 pub mod branding;
 pub mod builder_api;
+pub mod change_password;
 pub mod connections;
 pub mod domains;
 pub mod external_as;
@@ -287,6 +288,7 @@ pub fn router(state: HostedState) -> Router {
         )
         .merge(auth_assets::router())
         .merge(login::router())
+        .merge(change_password::router())
         .merge(signin::router())
         .merge(oauth::router())
         .merge(identity::public_router())
