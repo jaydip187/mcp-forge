@@ -89,9 +89,12 @@ async fn serves_only_hosted_routes() {
     let app = router(startup::prepare(&a).await.unwrap());
     assert_eq!(get(&app, "/healthz").await, 200);
     assert_eq!(get(&app, "/livez").await, 200);
-    for p in ["/api/projects", "/", "/index.html", "/api/login"] {
+    for p in ["/api/projects", "/index.html", "/api/login"] {
         assert_eq!(get(&app, p).await, 404, "{p}");
     }
+    // Tenants' people sign in from here.
+    assert_eq!(get(&app, "/").await, 302);
+    assert_eq!(get(&app, "/login").await, 200);
     // The OAuth server and sign-in are per tenant: nothing on the bare base domain.
     for p in [
         "/.well-known/oauth-authorization-server",

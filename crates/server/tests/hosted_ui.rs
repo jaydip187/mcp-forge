@@ -180,7 +180,8 @@ async fn ui_served_only_where_configured() {
         return;
     };
     let t = tenant(&h).await;
-    assert_eq!(get(&h, BASE, "/").await.0, 404);
+    let (s, hd, _) = get(&h, BASE, "/").await;
+    assert_eq!((s, hd["location"].to_str().unwrap()), (302, "/login"));
     assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
     assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 200);
@@ -194,7 +195,8 @@ async fn ui_served_only_where_configured() {
         return;
     };
     let t = tenant(&h).await;
-    assert_eq!(get(&h, BASE, "/").await.0, 404);
+    let (s, hd, _) = get(&h, BASE, "/").await;
+    assert_eq!((s, hd["location"].to_str().unwrap()), (302, "/login"));
     assert_json_404(navigation(&h, BASE, "/gone").send().await.unwrap()).await;
     assert_eq!(get(&h, BASE, "/console").await.0, 404);
     assert_eq!(get(&h, &format!("{t}.{BASE}"), "/").await.0, 404);

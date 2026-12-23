@@ -254,7 +254,7 @@ async fn everything_is_escaped() {
 #[tokio::test]
 async fn static_files_work_without_the_ui() {
     let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
-        a.ui = "off".into();
+        a.ui = "none".into();
     })
     .await
     else {

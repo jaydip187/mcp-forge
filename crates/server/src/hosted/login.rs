@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::pages::{Look, SignInPage};
+use super::pages::{Field, Look, Screen, SignInPage};
 use super::resolve::{resolve_tenant, Resolved};
 use super::signin::{landing, passwords_match, posted, posted_from, see_other, Site};
 use super::{canonical_origin, error, pages, HostedState};
@@ -30,7 +30,16 @@ use super::{canonical_origin, error, pages, HostedState};
 const MAX_MATCHES: usize = 5;
 
 pub fn router() -> Router<HostedState> {
-    Router::new().route("/login", get(page).post(submit))
+    Router::new()
+        .route("/login", get(page).post(submit))
+        .route(
+            "/login/organization",
+            get(organization).post(open_organization),
+        )
+        .route("/forgot-password", get(forgot))
+        .route("/t/{tenant}/login", get(tenant_login))
+        .route("/auth/forgot-password", get(tenant_forgot))
+        .route("/t/{tenant}/auth/forgot-password", get(tenant_forgot))
 }
 
 /// The tenant site someone came from, and the path there to go back to.
@@ -86,6 +95,34 @@ fn via(site: &Site) -> &'static str {
     }
 }
 
+/// The full address of the shared sign-in page for someone on `site`, who
+/// comes back to `next` there.
+pub(crate) fn address(s: &HostedState, site: &Site, next: Option<&str>) -> String {
+    let mut q = url::form_urlencoded::Serializer::new(String::new());
+    q.append_pair("site", &site.tenant.slug)
+        .append_pair("via", via(site));
+    if let Some(n) = next {
+        q.append_pair("next", n);
+    }
+    format!("{}/login?{}", base_origin(s), q.finish())
+}
+
+/// Whether `site` has a sign-in page of its own instead of the shared one:
+/// its people know the tenant by its own address or look, and may never
+/// have heard of mcp-forge.
+pub(crate) async fn keeps_own_page(s: &HostedState, site: &Site) -> bool {
+    if site.domain.is_some() || super::branding::look(s, site).await.own {
+        return true;
+    }
+    match s.store.operator().primary_domain(site.tenant.id).await {
+        Ok(d) => d.is_some(),
+        Err(e) => {
+            tracing::error!(error = %e, "reading a tenant's domain");
+            false
+        }
+    }
+}
+
 /// The base address's origin.
 pub(crate) fn base_origin(s: &HostedState) -> String {
     format!("{}://{}", s.cfg.public_scheme, s.cfg.base_domain)
@@ -112,16 +149,77 @@ async fn page(
     State(s): State<HostedState>,
     headers: HeaderMap,
     Query(q): Query<PageQuery>,
+    site: Result<Site, Response>,
 ) -> Response {
     if !on_base(&s, &headers) {
-        return not_found();
+        return match site {
+            Ok(site) => to_own_sign_in(&site),
+            Err(r) => r,
+        };
     }
     let back =
         ReturnTo::from_query(&s, q.site.as_deref(), q.via.as_deref(), q.next.as_deref()).await;
-    form(StatusCode::OK, back.as_ref(), "", None)
+    form(&s, StatusCode::OK, back.as_ref(), "", None)
 }
 
-fn form(status: StatusCode, back: Option<&ReturnTo>, login: &str, alert: Option<&str>) -> Response {
+/// A tenant site has no `/login`; its sign-in page is `/auth/login`.
+fn to_own_sign_in(site: &Site) -> Response {
+    see_other(&format!("{}/auth/login", site.prefix()))
+}
+
+async fn tenant_login(site: Site) -> Response {
+    to_own_sign_in(&site)
+}
+
+/// The other way in: the identity provider when there is one, and after an
+/// error (or without one) the tenant's own page, where a name that several
+/// tenants share still works.
+fn other_way(s: &HostedState, back: Option<&ReturnTo>, failed: bool) -> OtherWay {
+    let (question, text, q) = if s.oidc.is_some() && !failed {
+        (
+            "Organization account?",
+            "Sign in with it instead",
+            "via=oidc",
+        )
+    } else {
+        (
+            "Trouble signing in?",
+            "Use your organization's own page",
+            "here=1",
+        )
+    };
+    let href = match back {
+        None => "/login/organization".to_owned(),
+        Some(b) => {
+            let mut u = format!("{}/auth/login?{q}", b.site.origin(s));
+            if let Some(n) = &b.next {
+                u.push_str("&next=");
+                u.extend(url::form_urlencoded::byte_serialize(n.as_bytes()));
+            }
+            u
+        }
+    };
+    OtherWay {
+        question,
+        text,
+        href,
+    }
+}
+
+struct OtherWay {
+    question: &'static str,
+    text: &'static str,
+    href: String,
+}
+
+fn form(
+    s: &HostedState,
+    status: StatusCode,
+    back: Option<&ReturnTo>,
+    login: &str,
+    alert: Option<&str>,
+) -> Response {
+    let other = other_way(s, back, alert.is_some());
     pages::sign_in(
         status,
         Look::forge(),
@@ -131,9 +229,19 @@ fn form(status: StatusCode, back: Option<&ReturnTo>, login: &str, alert: Option<
             login,
             alert,
             forgot: "/forgot-password",
-            other: None,
+            other: Some((other.question, other.text, &other.href)),
             app: None,
         },
+    )
+}
+
+fn wrong_site() -> Response {
+    pages::message(
+        StatusCode::FORBIDDEN,
+        Look::forge(),
+        "Try again",
+        "This form can only be sent from this site. Open the sign-in page and try again.",
+        Some(("Go to sign in", "/login")),
     )
 }
 
@@ -155,13 +263,7 @@ async fn submit(
         return not_found();
     }
     if !posted_from(&base_origin(&s), &headers) {
-        return pages::message(
-            StatusCode::FORBIDDEN,
-            Look::forge(),
-            "Try again",
-            "This form can only be sent from this site. Open the sign-in page and try again.",
-            Some(("Go to sign in", "/login")),
-        );
+        return wrong_site();
     }
     let Some((f, _)) = posted(&headers, &body) else {
         return super::signin::bad_body();
@@ -176,6 +278,7 @@ async fn submit(
         let secs = super::limits::retry_secs(wait);
         let alert = format!("Too many attempts. Try again in {secs} seconds.");
         let mut r = form(
+            &s,
             StatusCode::TOO_MANY_REQUESTS,
             back.as_ref(),
             login,
@@ -187,6 +290,7 @@ async fn submit(
     match find(&s, back.as_ref(), login, pw).await {
         Ok(Some((tenant, identity))) => hand_over(&s, back, &tenant, identity).await,
         Ok(None) => form(
+            &s,
             StatusCode::UNAUTHORIZED,
             back.as_ref(),
             login,
@@ -322,4 +426,130 @@ async fn hand_over(
             pages::internal(Look::forge())
         }
     }
+}
+
+// ---- finding the tenant's own page ---------------------------------------------
+
+/// `GET /login/organization`: asks for the tenant, for people who sign in
+/// with its identity provider or whose username several tenants share.
+async fn organization(State(s): State<HostedState>, headers: HeaderMap) -> Response {
+    if !on_base(&s, &headers) {
+        return not_found();
+    }
+    organization_form(StatusCode::OK, "", None)
+}
+
+fn organization_form(status: StatusCode, name: &str, error: Option<&str>) -> Response {
+    let body = format!(
+        "<form method=\"post\" action=\"/login/organization\">{}\
+         <button class=\"go\">Continue</button></form>\
+         <p class=\"alt\"><a href=\"/login\">Back to sign in</a></p>",
+        pages::field(
+            "Organization short name",
+            "organization",
+            Field::Text,
+            name,
+            "It's the last part of your username, like <b>acme</b> in <span class=\"nw\">ravi-acme</span>.",
+            error,
+            true,
+        ),
+    );
+    pages::screen(
+        status,
+        Look::forge(),
+        Screen {
+            title: "Find your organization",
+            intro: "We'll open its own sign-in page.",
+            alert: None,
+            body: &body,
+            help: &[(
+                "Don't know it?",
+                "Ask your organization's administrator.".into(),
+            )],
+            script: false,
+        },
+    )
+}
+
+async fn open_organization(
+    State(s): State<HostedState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if !on_base(&s, &headers) {
+        return not_found();
+    }
+    if !posted_from(&base_origin(&s), &headers) {
+        return wrong_site();
+    }
+    let Some((f, _)) = posted(&headers, &body) else {
+        return super::signin::bad_body();
+    };
+    let typed = f.get("organization").map(|n| n.trim()).unwrap_or_default();
+    let slug = typed.to_lowercase();
+    let tenant = if forge_core::validate_tenant_slug(&slug).is_ok() {
+        super::mcp::active_tenant(&s, &slug).await.ok()
+    } else {
+        None
+    };
+    match tenant {
+        Some(t) => see_other(&format!(
+            "{}/auth/login?here=1",
+            canonical_origin(&s, &t).await
+        )),
+        None => organization_form(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            typed,
+            Some("We couldn't find that organization."),
+        ),
+    }
+}
+
+// ---- forgotten passwords -------------------------------------------------------
+
+/// Who to ask. Nothing is emailed and nothing is looked up.
+async fn forgot(State(s): State<HostedState>, headers: HeaderMap) -> Response {
+    if !on_base(&s, &headers) {
+        return not_found();
+    }
+    forgot_page(Look::forge(), "/login")
+}
+
+async fn tenant_forgot(State(s): State<HostedState>, site: Site) -> Response {
+    let look = super::branding::look(&s, &site).await;
+    forgot_page(look, &format!("{}/auth/login", site.prefix()))
+}
+
+fn forgot_page(look: Look, sign_in: &str) -> Response {
+    // A tenant's own people may not know who runs the server.
+    let (intro, only_admin) = if look.own {
+        (
+            "A person resets it for you.",
+            "Ask whoever set this up for you. They can make the link too.",
+        )
+    } else {
+        (
+            "mcp-forge doesn't send email, so a person resets it for you.",
+            "Ask whoever set up mcp-forge for you. They can make the link too.",
+        )
+    };
+    let body = format!(
+        "<ul class=\"st\"><li><b>Ask your organization's administrator</b>\
+         They can make you a reset link in the portal.</li>\
+         <li><b>Open the link within an hour</b>\
+         Choose a new password and you're signed in.</li></ul>{}",
+        pages::go("Back to sign in", sign_in)
+    );
+    pages::screen(
+        StatusCode::OK,
+        look,
+        Screen {
+            title: "Forgot your password?",
+            intro,
+            alert: None,
+            body: &body,
+            help: &[("Are you the only administrator?", only_admin.into())],
+            script: false,
+        },
+    )
 }

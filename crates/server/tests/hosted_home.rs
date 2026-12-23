@@ -134,11 +134,13 @@ async fn home_tenant_lifecycle() {
         1
     );
 
-    // The built-in home has no portal to redirect to.
+    // The built-in home has no portal to redirect to: tenants sign in.
     let mut portal_only = state.clone();
     std::sync::Arc::make_mut(&mut portal_only.cfg).console = false;
     h = h.restart_with(portal_only).await;
-    assert_eq!(base_page(&h, "/").await.status(), 404);
+    let r = base_page(&h, "/").await;
+    assert_eq!(r.status(), 302);
+    assert_eq!(r.headers()["location"], "/login");
 
     // Serve with the home tenant from here on.
     h = h.restart_with(state).await;

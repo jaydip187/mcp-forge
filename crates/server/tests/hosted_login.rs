@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use hosted_common::accounts::{me, post, sign_in, site, uniq, LOGIN, PW};
 use hosted_common::browser::{Browser, Page};
+use hosted_common::mock_idp::MockIdp;
 use hosted_common::{Hosted, BASE};
 use reqwest::Method;
 use serde_json::json;
@@ -523,4 +524,316 @@ async fn tenant_disabled_before_handoff() {
     assert!(b
         .cookie(&format!("{t}.{BASE}"), "__Host-forge_session")
         .is_none());
+}
+
+// ---- which sign-in page people see ---------------------------------------------
+
+/// A link in `page` with this text: its full address.
+fn link(page: &Page, text: &str) -> String {
+    let end = page
+        .body
+        .find(&format!("\">{text}</a>"))
+        .unwrap_or_else(|| panic!("no {text:?} in {}", page.body));
+    let start = page.body[..end].rfind("href=\"").unwrap() + 6;
+    let href = page.body[start..end]
+        .replace("&#x2F;", "/")
+        .replace("&amp;", "&");
+    page.url.join(&href).unwrap().to_string()
+}
+
+async fn start_oidc() -> Option<(Hosted, MockIdp)> {
+    let idp = MockIdp::start().await;
+    let h = Hosted::start_oidc(env!("CARGO_CRATE_NAME"), &idp).await?;
+    Some((h, idp))
+}
+
+#[tokio::test]
+async fn plain_tenant_goes_to_login() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    for (origin, via, next) in [
+        (site(&t), "subdomain", "/auth/me".to_owned()),
+        (
+            format!("https://{BASE}/t/{t}"),
+            "path",
+            format!("/t/{t}/auth/me"),
+        ),
+    ] {
+        let b = Browser::new(&h, &[&t]);
+        let r = b.get(&format!("{origin}/auth/login?next={next}")).await;
+        assert_eq!(r.status, 303);
+        let to = url::Url::parse(r.location.as_deref().unwrap()).unwrap();
+        assert_eq!(to.as_str().split('?').next(), Some(LOGIN));
+        let q: Vec<_> = to.query_pairs().into_owned().collect();
+        for (k, v) in [("site", t.as_str()), ("via", via), ("next", &next)] {
+            assert!(q.contains(&(k.into(), v.into())), "{q:?}");
+        }
+        let page = b.get(to.as_str()).await;
+        assert_eq!(hidden(&page, "next").as_deref(), Some(next.as_str()));
+        // Without a place to go back to, or with a bad one.
+        let r = b
+            .get(&format!("{origin}/auth/login?next=//evil.test"))
+            .await;
+        assert!(!r.location.unwrap().contains("evil"));
+    }
+}
+
+#[tokio::test]
+async fn branded_or_custom_domain_keeps_its_page() {
+    let Some(h) = start().await else { return };
+    let (own, _) = h.admin().await;
+    let d = h.domain(&own).await;
+    let b = Browser::with_hosts(&h, &[&own], &[&d]);
+    for origin in [format!("https://{d}"), site(&own)] {
+        let p = b.get(&format!("{origin}/auth/login?next=/auth/me")).await;
+        assert_eq!(p.status, 200, "{origin}");
+        assert!(p.body.contains("action=\"/auth/password\""));
+        assert_eq!(hidden(&p, "next").as_deref(), Some("/auth/me"));
+    }
+    for branding in [
+        json!({ "product_name": "Northwind" }),
+        json!({ "primary_color": "#0a7c59" }),
+        json!({ "hide_powered_by": true }),
+    ] {
+        let (t, _) = h.admin().await;
+        h.ok(
+            Method::PUT,
+            &format!("/tenants/{t}/branding"),
+            branding.clone(),
+        )
+        .await;
+        let b = Browser::new(&h, &[&t]);
+        let p = b.get(&format!("{}/auth/login", site(&t))).await;
+        assert_eq!(p.status, 200, "{branding}");
+        // The shared page signs them in all the same.
+        let r = sign_in(&b, &format!("ann-{t}"), PW).await;
+        hand_over(&b, &r, &site(&t)).await;
+    }
+}
+
+#[tokio::test]
+async fn here_shows_the_tenants_page() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h, &[&t]);
+    for origin in [site(&t), format!("https://{BASE}/t/{t}")] {
+        let p = b.get(&format!("{origin}/auth/login?here=1")).await;
+        assert_eq!(p.status, 200);
+        assert!(p.body.contains("/auth/password\""), "{}", p.body);
+    }
+}
+
+#[tokio::test]
+async fn provider_link_skips_the_name_question() {
+    let Some((h, idp)) = start_oidc().await else {
+        return;
+    };
+    let (t, _) = h.admin().await;
+    let sub = uniq("sub");
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/members"),
+        json!({ "email": format!("{sub}@x.io"), "role": "member" }),
+    )
+    .await;
+    idp.sign_in_as(&sub, Some(&format!("{sub}@x.io")), true);
+    let b = Browser::new(&h, &[&t]);
+    let p = b
+        .follow(&format!("{}/auth/login?next=/auth/me", site(&t)))
+        .await;
+    assert_eq!(p.url.path(), "/login");
+    let to = link(&p, "Sign in with it instead");
+    assert!(
+        to.starts_with(&format!("{}/auth/login?via=oidc", site(&t))),
+        "{to}"
+    );
+    let done = b.follow(&to).await;
+    assert_eq!(done.url.path(), "/auth/me");
+    assert_eq!(done.status, 200, "{}", done.body);
+    // Not coming from anywhere, the page has to ask.
+    let p = b.get(LOGIN).await;
+    assert_eq!(
+        link(&p, "Sign in with it instead"),
+        format!("{LOGIN}/organization")
+    );
+}
+
+#[tokio::test]
+async fn domain_hop_still_works() {
+    let Some((h, _idp)) = start_oidc().await else {
+        return;
+    };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h, &[&t]);
+    for q in [
+        "via=oidc",
+        "via=oidc&domain=nobody.test",
+        "domain=nobody.test",
+    ] {
+        let r = b.get(&format!("{}/auth/login?{q}", site(&t))).await;
+        let to = r.location.unwrap();
+        assert!(!to.contains("/login?site"), "{q}: {to}");
+        assert!(to.contains("code_challenge="), "{q}: {to}");
+    }
+}
+
+#[tokio::test]
+async fn organization_opens_the_tenants_page() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let (own, _) = h.admin().await;
+    let d = h.domain(&own).await;
+    let b = Browser::with_hosts(&h, &[&t], &[&d]);
+    let url = format!("{LOGIN}/organization");
+    let p = b.get(&url).await;
+    assert_eq!(p.status, 200);
+    assert!(p.body.contains("Find your organization"), "{}", p.body);
+    for (name, origin) in [
+        (format!(" {} ", t.to_uppercase()), site(&t)),
+        (own.clone(), format!("https://{d}")),
+    ] {
+        let r = post(&b, &url, &[("organization", &name)]).await;
+        assert_eq!(r.status, 303, "{}", r.body);
+        assert_eq!(
+            r.location.as_deref(),
+            Some(format!("{origin}/auth/login?here=1").as_str())
+        );
+        let p = b.get(r.location.as_deref().unwrap()).await;
+        assert_eq!(p.status, 200);
+    }
+    for name in ["nobody-here", "", "<b>x</b>", "../../x"] {
+        let r = post(&b, &url, &[("organization", name)]).await;
+        assert_eq!(r.status, 422, "{name}");
+        assert!(r.body.contains("find that organization."), "{}", r.body);
+        assert!(!r.body.contains("<b>x"), "{}", r.body);
+    }
+}
+
+#[tokio::test]
+async fn help_link_wording() {
+    let Some(h) = start().await else { return };
+    let b = Browser::new(&h, &[]);
+    let organization = format!("{LOGIN}/organization");
+    let own_page = "Use your organization&#39;s own page";
+    // Without a provider.
+    let p = b.get(LOGIN).await;
+    assert!(p.body.contains("Trouble signing in?"), "{}", p.body);
+    assert_eq!(link(&p, own_page), organization);
+    drop(b);
+    let Some((h, _idp)) = start_oidc().await else {
+        return;
+    };
+    let b = Browser::new(&h, &[]);
+    let p = b.get(LOGIN).await;
+    assert!(p.body.contains("Organization account?"), "{}", p.body);
+    // After an error.
+    let p = sign_in(&b, "nobody", PW).await;
+    assert!(p.body.contains("Trouble signing in?"), "{}", p.body);
+    assert_eq!(link(&p, own_page), organization);
+    // Coming from a tenant, straight to its page.
+    let (t, _) = h.admin().await;
+    let f = [
+        ("login", "nobody"),
+        ("password", PW),
+        ("site", &t),
+        ("via", "subdomain"),
+        ("next", "/auth/me"),
+    ];
+    let p = post(&b, LOGIN, &f).await;
+    assert_eq!(
+        link(&p, own_page),
+        format!("{}/auth/login?here=1&next=%2Fauth%2Fme", site(&t))
+    );
+}
+
+#[tokio::test]
+async fn forgot_password_pages() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h, &[&t]);
+    let base = format!("https://{BASE}/forgot-password");
+    let p = b.get(LOGIN).await;
+    assert_eq!(link(&p, "Forgot your password?"), base);
+    let first = b.get(&base).await;
+    assert_eq!(first.status, 200);
+    assert!(
+        first.body.contains("Ask your organization"),
+        "{}",
+        first.body
+    );
+    assert!(!first.body.contains("<form"), "nothing to look up");
+    assert_eq!(
+        b.get(&format!("{base}?login=ann-{t}")).await.body,
+        first.body
+    );
+    let own = format!("{}/auth/login?here=1", site(&t));
+    let forgot = link(&b.get(&own).await, "Forgot your password?");
+    assert_eq!(forgot, format!("{}/auth/forgot-password", site(&t)));
+    let p = b.get(&forgot).await;
+    assert_eq!(p.status, 200);
+    assert!(p.body.contains(&format!("Name {t}")), "{}", p.body);
+    let path = format!("https://{BASE}/t/{t}/auth/forgot-password");
+    assert_eq!(b.get(&path).await.status, 200);
+}
+
+#[tokio::test]
+async fn login_on_a_tenant_site() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h, &[&t]);
+    for origin in [site(&t), format!("https://{BASE}/t/{t}")] {
+        let r = b.get(&format!("{origin}/login")).await;
+        assert_eq!(r.status, 303, "{origin}");
+        assert_eq!(r.location.unwrap(), format!("{origin}/auth/login"));
+        let r = b
+            .send(Method::POST, &format!("{origin}/login"), Some(&[]))
+            .await;
+        assert!(r.status == 404 || r.status == 405, "{}", r.status);
+    }
+}
+
+#[tokio::test]
+async fn root_without_dashboard_goes_to_login() {
+    for ui in ["portal", "none"] {
+        let Some(h) = Hosted::start_args(env!("CARGO_CRATE_NAME"), false, None, |a| {
+            a.ui = ui.into();
+        })
+        .await
+        else {
+            return;
+        };
+        let b = Browser::new(&h, &[]);
+        let r = b.get(&format!("https://{BASE}/")).await;
+        assert_eq!(r.location.as_deref(), Some(LOGIN), "{ui}");
+        assert_eq!(b.get(LOGIN).await.status, 200);
+        // An upgraded install keeps its landing page.
+        let (t, _) = h.admin().await;
+        let mut state = h.state.clone();
+        let cfg = std::sync::Arc::make_mut(&mut state.cfg);
+        cfg.default_tenant = Some(t.clone());
+        cfg.home_builtin = false;
+        let h = h.restart_with(state).await;
+        let b = Browser::new(&h, &[]);
+        let r = b.get(&format!("https://{BASE}/")).await;
+        let want = match ui {
+            "portal" => format!("https://{BASE}/t/{t}/"),
+            _ => LOGIN.to_owned(),
+        };
+        assert_eq!(r.location, Some(want), "{ui}");
+    }
+}
+
+#[tokio::test]
+async fn signed_out_page_links_back() {
+    let Some(h) = start().await else { return };
+    let (t, _) = h.admin().await;
+    let b = Browser::new(&h, &[&t]);
+    let r = sign_in(&b, &format!("ann-{t}"), PW).await;
+    hand_over(&b, &r, &site(&t)).await;
+    let url = format!("{}/auth/logout", site(&t));
+    let p = b.send(Method::POST, &url, None).await;
+    assert_eq!(p.status, 200);
+    let back = b.follow(&link(&p, "Sign in again")).await;
+    assert_eq!((back.status, back.url.path()), (200, "/login"));
+    assert_eq!(me(&b, &site(&t)).await.0, 401);
 }

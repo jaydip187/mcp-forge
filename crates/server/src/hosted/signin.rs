@@ -402,6 +402,8 @@ struct LoginQuery {
     /// `oidc` starts a sign-in at the identity provider; otherwise the
     /// sign-in page is shown.
     via: Option<String>,
+    /// Shows this site's own page even when the tenant uses the shared one.
+    here: Option<String>,
     /// Set when a sign-in started on a custom domain (which can't set the
     /// base domain's login cookie) moved to the subdomain to begin.
     domain: Option<String>,
@@ -415,8 +417,9 @@ pub(crate) fn landing(site: &Site, next: Option<&str>) -> Option<String> {
         .then(|| next.to_owned())
 }
 
-/// The sign-in page (password form, plus the identity provider when there
-/// is one), or with `via=oidc` the start of a sign-in at the provider.
+/// Goes to the shared sign-in page, or for a tenant that keeps its own,
+/// shows it (password form, plus the identity provider when there is one);
+/// with `via=oidc` the start of a sign-in at the provider.
 async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQuery>) -> Response {
     // `domain` is only set on the hop from a custom domain to the subdomain,
     // which is always a provider sign-in.
@@ -425,6 +428,10 @@ async fn login(State(s): State<HostedState>, site: Site, Query(q): Query<LoginQu
         Some(o) if to_provider => o,
         _ => {
             let next = landing(&site, q.next.as_deref());
+            let own = to_provider || q.here.as_deref() == Some("1");
+            if !own && !super::login::keeps_own_page(&s, &site).await {
+                return see_other(&super::login::address(&s, &site, next.as_deref()));
+            }
             return sign_in_page(&s, &site, StatusCode::OK, next.as_deref(), "", None).await;
         }
     };

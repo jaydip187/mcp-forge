@@ -290,7 +290,7 @@ impl Browser {
         let page = self.follow(url).await;
         let pat = "class=\"oidc\" href=\"";
         match page.body.find(pat) {
-            Some(i) if page.status == 200 && page.url.path().ends_with("/auth/login") => {
+            Some(i) if page.status == 200 && page.url.path().ends_with("/login") => {
                 let rest = &page.body[i + pat.len()..];
                 let href = rest[..rest.find('"').unwrap()].replace("&amp;", "&");
                 let next = page.url.join(&href).unwrap();

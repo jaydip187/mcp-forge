@@ -933,7 +933,7 @@ async fn oidc_email_equal_to_user_login_does_not_sign_in() {
     // With a provider, the sign-in page offers both.
     let b = Browser::new(&h, &[&t]);
     let page = b
-        .get(&format!("{}/auth/login?next=/auth/me", site(&t)))
+        .get(&format!("{}/auth/login?here=1&next=/auth/me", site(&t)))
         .await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(
@@ -1095,11 +1095,12 @@ async fn oauth_consent_accepts_password_sign_in() {
         .append_pair("code_challenge_method", "S256")
         .append_pair("resource", &format!("{}/mcp/crm", site(&t)));
 
-    // Not signed in: authorize sends the browser to the sign-in page.
+    // Not signed in: authorize sends the browser to the shared sign-in
+    // page. (The tenant's own form still takes the same `next`.)
     let b = Browser::new(&h, &[&t]);
     let login = b.follow(u.as_str()).await;
     assert_eq!(login.status, 200, "{}", login.body);
-    assert_eq!(login.url.path(), "/auth/login");
+    assert_eq!(login.url.path(), "/login");
     let next = hidden(&login, "next");
     assert!(next.starts_with("/oauth/consent/"), "{next}");
     let r = b
@@ -1804,7 +1805,7 @@ async fn switch_off_subdomain_404_path_works() {
     let (b, _) = signed_admin(&h, &t).await;
     assert_eq!(session(&b, &site(&t)).await.0, 200);
     let host = format!("{t}.{BASE}");
-    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
 
     // Switching it off takes effect at once (nothing is cached).
     h.ok(
@@ -1829,7 +1830,9 @@ async fn switch_off_subdomain_404_path_works() {
     // The path form works: sign-in page, MCP (401, not 404), and sign-in.
     let origin = format!("https://{BASE}/t/{t}");
     assert_eq!(
-        raw_get(&h, BASE, &format!("/t/{t}/auth/login")).await.0,
+        raw_get(&h, BASE, &format!("/t/{t}/auth/login?here=1"))
+            .await
+            .0,
         200
     );
     assert_eq!(raw_get(&h, BASE, &format!("/t/{t}/mcp/shop")).await.0, 401);
@@ -1847,7 +1850,7 @@ async fn switch_off_subdomain_404_path_works() {
         json!({ "subdomain_enabled": true }),
     )
     .await;
-    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
     assert_eq!(session(&b, &site(&t)).await.0, 200);
 }
 
@@ -1950,11 +1953,13 @@ async fn existing_tenants_default_on() {
         .await;
     assert_eq!(got["subdomain_enabled"], true, "{got}");
     let host = format!("{t}.{BASE}");
-    assert_eq!(raw_get(&h, &host, "/auth/login").await.0, 200);
+    assert_eq!(raw_get(&h, &host, "/auth/login?here=1").await.0, 200);
     assert_eq!(raw_get(&h, &host, "/mcp/shop").await.0, 401);
     // Both forms work for a tenant with the switch on.
     assert_eq!(
-        raw_get(&h, BASE, &format!("/t/{t}/auth/login")).await.0,
+        raw_get(&h, BASE, &format!("/t/{t}/auth/login?here=1"))
+            .await
+            .0,
         200
     );
 }

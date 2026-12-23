@@ -95,13 +95,13 @@ fn redirect(location: &str) -> Response {
 async fn root(State(s): State<HostedState>, headers: HeaderMap) -> Response {
     match super::resolve::resolve_host(&s, host(&headers), "/").await {
         Resolved::Base if s.cfg.console => page("index.html", "", OPERATOR_MARKER),
-        _ if !s.cfg.portal => not_found(),
         // Portal-only upgrades retain their old landing page. The built-in
         // home is for operators and has no portal to redirect to.
-        Resolved::Base if !s.cfg.home_builtin => match &s.cfg.default_tenant {
-            Some(t) => redirect(&format!("/t/{t}/")),
-            None => not_found(),
+        Resolved::Base => match &s.cfg.default_tenant {
+            Some(t) if s.cfg.portal && !s.cfg.home_builtin => redirect(&format!("/t/{t}/")),
+            _ => redirect("/login"),
         },
+        _ if !s.cfg.portal => not_found(),
         r @ (Resolved::Subdomain(_) | Resolved::Custom { .. }) => {
             let (slug, on_subdomain) = match r {
                 Resolved::Subdomain(slug) => (slug, true),
