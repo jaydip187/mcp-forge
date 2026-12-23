@@ -37,6 +37,13 @@ pub struct Browser {
     pub set_cookies: Mutex<Vec<String>>,
 }
 
+/// Whether a cookie for `path` goes with a request to `at` (RFC 6265 5.1.4):
+/// `/t/acme` covers `/t/acme/x` but not `/t/acme-2`.
+fn in_path(at: &str, path: &str) -> bool {
+    at.strip_prefix(path)
+        .is_some_and(|rest| rest.is_empty() || path.ends_with('/') || rest.starts_with('/'))
+}
+
 impl Browser {
     /// Reaches `BASE` and `{tenant}.BASE` for each of `tenants`.
     pub fn new(h: &Hosted, tenants: &[&str]) -> Self {
@@ -84,7 +91,7 @@ impl Browser {
             .iter()
             .filter(|c| {
                 (c.host == host || (c.domain && host.ends_with(&format!(".{}", c.host))))
-                    && u.path().starts_with(&c.path)
+                    && in_path(u.path(), &c.path)
             })
             .map(|c| format!("{}={}", c.name, c.value))
             .collect();
@@ -145,6 +152,12 @@ impl Browser {
             name: name.into(),
             value: value.into(),
         });
+    }
+
+    /// Whether this browser would send the cookie `name` with a request to `url`.
+    pub fn sends_cookie(&self, url: &str, name: &str) -> bool {
+        self.cookie_header(&url.parse().unwrap())
+            .is_some_and(|h| h.split("; ").any(|c| c.starts_with(&format!("{name}="))))
     }
 
     /// The value of the cookie `name` this browser holds for `host`.

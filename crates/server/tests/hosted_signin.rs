@@ -245,6 +245,32 @@ async fn return_to_only_same_host_paths() {
     }
 }
 
+/// `/t/acme` is not a place inside `/t/acme-2`.
+#[tokio::test]
+async fn session_of_a_similar_slug_is_not_sent() {
+    let Some((h, idp)) = setup().await else {
+        return;
+    };
+    let x = tenant(&h).await;
+    let x2 = format!("{x}-2");
+    h.ok(Method::POST, "/tenants", json!({ "slug": x2, "name": x2 }))
+        .await;
+    let email = format!("{}@acme.test", uniq("a"));
+    member(&h, &x, json!({ "email": email, "role": "admin" })).await;
+    idp.sign_in_as(&uniq("sub"), Some(&email), true);
+    let b = Browser::new(&h, &[&x, &x2]);
+    let me = |t: &str| format!("https://{BASE}/t/{t}/auth/me");
+    let page = b
+        .follow(&format!(
+            "https://{BASE}/t/{x}/auth/login?via=oidc&next=/t/{x}/auth/me"
+        ))
+        .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(b.sends_cookie(&me(&x), "forge_session"));
+    assert_eq!(b.get(&me(&x2)).await.status, 401);
+    assert!(!b.sends_cookie(&me(&x2), "forge_session"));
+}
+
 #[tokio::test]
 async fn path_routing_session_is_tenant_bound() {
     let Some((h, idp)) = setup().await else {
