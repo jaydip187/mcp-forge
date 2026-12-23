@@ -1145,7 +1145,11 @@ async fn set_from_link(
             return pages::internal(&site.tenant.name);
         }
     };
-    if let Err(errs) = check_password(&pw, &account.login) {
+    // Not the login, nor the name in it before the tenant.
+    let suffix = format!("-{}", site.tenant.slug);
+    let name = account.login.strip_suffix(&suffix).unwrap_or_default();
+    if let Err(errs) = check_password(&pw, &account.login).and_then(|()| check_password(&pw, name))
+    {
         if json {
             return super::operator_api::OpError::from(errs).into_response();
         }

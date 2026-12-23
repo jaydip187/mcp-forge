@@ -2,13 +2,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
+import { UsernameField } from "@/components/UsernameField";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmButton, projectsValue } from "../confirm";
-import { client, message, useLoad } from "../context";
+import { client, message, useLoad, useSession } from "../context";
 import { href } from "../routes";
 import type { PortalUser, ProjectSummary } from "../types";
 import { Loaded } from "./common";
@@ -28,6 +29,7 @@ function UserForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { slug } = useSession().tenant;
   const [login, setLogin] = useState("");
   const [name, setName] = useState(user?.display_name ?? "");
   const [all, setAll] = useState(user ? user.projects === null : true);
@@ -42,8 +44,8 @@ function UserForm({
         await client.send("PATCH", `/users/${user.id}`, { display_name: name, projects });
         toast.success(`${user.login} saved`);
       } else {
-        await client.send("POST", "/users", { login: login.trim(), display_name: name, projects });
-        toast.success(`${login.trim()} added; give them a key on Access keys`);
+        const made = await client.send<PortalUser>("POST", "/users", { login: login.trim(), display_name: name, projects });
+        toast.success(`${made.login} added; give them a key on Access keys`);
       }
       onSaved();
       onClose();
@@ -63,8 +65,8 @@ function UserForm({
           </DialogHeader>
           {!user && (
             <div className="space-y-2">
-              <Label htmlFor="user-login">Login</Label>
-              <Input id="user-login" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="a username or email" maxLength={254} required />
+              <Label htmlFor="user-login">Username</Label>
+              <UsernameField id="user-login" value={login} slug={slug} onChange={setLogin} required />
               <p className="text-xs text-muted-foreground">Can't be changed later. Upstreams see it as the login claim.</p>
             </div>
           )}

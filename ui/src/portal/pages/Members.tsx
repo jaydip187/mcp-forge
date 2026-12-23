@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
+import { UsernameField } from "@/components/UsernameField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -132,14 +133,15 @@ export function linkOnce(kind: "invite" | "reset", who: string, l: OneTimeLink):
 
 /** A new administrator who signs in with a password they set from a link. */
 function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () => void; onIssued: (o: Once) => void }) {
+  const { slug } = useSession().tenant;
   const [login, setLogin] = useState("");
   const [busy, setBusy] = useState(false);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const l = await client.send<OneTimeLink>("POST", "/members/invite-admin", { login: login.trim() });
-      onIssued(linkOnce("invite", login.trim(), l));
+      const l = await client.send<OneTimeLink & { login: string }>("POST", "/members/invite-admin", { login: login.trim() });
+      onIssued(linkOnce("invite", l.login, l));
       setLogin("");
       onClose();
     } catch (err) {
@@ -154,11 +156,11 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
             <DialogTitle>Invite an administrator</DialogTitle>
-            <DialogDescription>They open the link, choose a password and sign in with this login. The link works once, for 24 hours.</DialogDescription>
+            <DialogDescription>They open the link, choose a password and sign in with this username. The link works once, for 24 hours.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="admin-login">Login</Label>
-            <Input id="admin-login" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="a username or email" maxLength={254} required />
+            <Label htmlFor="admin-login">Username</Label>
+            <UsernameField id="admin-login" value={login} slug={slug} onChange={setLogin} required />
           </div>
           <DialogFooter>
             <Button type="submit" disabled={!login.trim() || busy}>

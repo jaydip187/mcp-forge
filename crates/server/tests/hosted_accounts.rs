@@ -36,6 +36,11 @@ fn fields(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `login` as saved in tenant `t`.
+fn full(login: &str, t: &str) -> String {
+    format!("{login}-{t}")
+}
+
 /// The token in a link URL, after checking its shape.
 fn token_of(url: &str, origin: &str) -> String {
     let prefix = format!("{origin}/auth/link?token=");
@@ -104,7 +109,8 @@ async fn create_with_admin_login_returns_invite_once() {
         .await;
     let list = members.as_array().unwrap();
     assert_eq!(list.len(), 1, "{members}");
-    assert_eq!(list[0]["login"], "ann@x.io");
+    assert_eq!(list[0]["login"], full("ann@x.io", &t));
+    assert_eq!(v["invite"]["login"], full("ann@x.io", &t));
     assert_eq!(list[0]["role"], "admin");
     assert_eq!(list[0]["email"], Value::Null);
     let stored = h.state.store.tenant(tid(&v)).list_members().await.unwrap();
@@ -189,14 +195,14 @@ async fn bad_admin_login_is_422_naming_field() {
             .await;
         assert_eq!(status, 404);
     }
-    // 254 characters, not an address, is fine.
+    // 254 characters with the tenant, not an address, is fine.
     let t = uniq("t");
     let (status, v) = h
         .api(
             Method::POST,
             "/tenants",
             BOOT,
-            json!({ "slug": t, "name": t, "admin_login": "y".repeat(254) }),
+            json!({ "slug": t, "name": t, "admin_login": "y".repeat(253 - t.len()) }),
         )
         .await;
     assert_eq!(status, 201, "{v}");
@@ -408,7 +414,7 @@ async fn fail_login_boom() {
          $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$",
         "DROP TRIGGER IF EXISTS test_fail_boom ON local_accounts",
         "CREATE TRIGGER test_fail_boom BEFORE INSERT ON local_accounts FOR EACH ROW \
-         WHEN (NEW.login = 'boom-admin') EXECUTE FUNCTION test_fail_boom()",
+         WHEN (NEW.login LIKE 'boom-admin-%') EXECUTE FUNCTION test_fail_boom()",
     ] {
         sqlx::query(sql).execute(&mut c).await.unwrap();
     }
@@ -573,7 +579,13 @@ async fn invite_link_sets_password_and_signs_in() {
 
     // The password now signs in from another browser.
     let other = Browser::new(&h, &[&t]);
-    let r = sign_in(&other, &site(&t), "  ANN@x.io ", PW).await;
+    let r = sign_in(
+        &other,
+        &site(&t),
+        &format!("  {} ", full("ANN@x.io", &t)),
+        PW,
+    )
+    .await;
     assert_eq!(r.status, 303, "{}", r.body);
     assert_eq!(session(&other, &site(&t)).await.0, 200);
 
@@ -594,7 +606,12 @@ async fn invite_link_sets_password_and_signs_in() {
     assert_eq!(r.location.as_deref(), Some(format!("{origin}/").as_str()));
     assert_eq!(session(&b, &origin).await.0, 200);
     let fresh = Browser::new(&h, &[]);
-    assert_eq!(sign_in(&fresh, &origin, "root", PW).await.status, 303);
+    assert_eq!(
+        sign_in(&fresh, &origin, &full("root", &t2), PW)
+            .await
+            .status,
+        303
+    );
     assert_eq!(session(&fresh, &origin).await.0, 200);
 }
 
@@ -621,12 +638,17 @@ async fn link_second_use_refused() {
         .await;
     assert_eq!(page.status, 410, "{}", page.body);
     // The first password still stands.
-    assert_eq!(sign_in(&again, &site(&t), "ann", PW).await.status, 303);
+    assert_eq!(
+        sign_in(&again, &site(&t), &full("ann", &t), PW)
+            .await
+            .status,
+        303
+    );
     assert_eq!(
         sign_in(
             &Browser::new(&h, &[&t]),
             &site(&t),
-            "ann",
+            &full("ann", &t),
             "another long passphrase"
         )
         .await
@@ -641,7 +663,9 @@ async fn weak_password_is_422() {
     let t = uniq("t");
     let (_, token) = invited(&h, &t, "administrator1").await;
     let b = Browser::new(&h, &[&t]);
-    for pw in ["too short", "administrator1", "ADMINISTRATOR1"] {
+    // The username, with or without the tenant.
+    let whole = full("administrator1", &t);
+    for pw in ["too short", "administrator1", "ADMINISTRATOR1", &whole] {
         let r = set_password(&b, &site(&t), &token, pw).await;
         assert_eq!(r.status, 422, "{pw}: {}", r.body);
         assert!(r.body.contains("name=\"password\""), "{}", r.body);
@@ -667,8 +691,8 @@ async fn unknown_login_and_wrong_password_identical() {
     let t = uniq("t");
     signed_admin(&h, &t).await;
     let b = Browser::new(&h, &[&t]);
-    let unknown = sign_in(&b, &site(&t), "nobody", PW).await;
-    let wrong = sign_in(&b, &site(&t), "ann", "not the password at all").await;
+    let unknown = sign_in(&b, &site(&t), &full("nobody", &t), PW).await;
+    let wrong = sign_in(&b, &site(&t), &full("ann", &t), "not the password at all").await;
     assert_eq!(unknown.status, 401, "{}", unknown.body);
     assert_eq!(wrong.status, 401, "{}", wrong.body);
     assert_eq!(unknown.body, wrong.body);
@@ -678,11 +702,11 @@ async fn unknown_login_and_wrong_password_identical() {
 
     let failed = json!({ "error": "sign_in_failed" });
     assert_eq!(
-        sign_in_json(&h, &t, "nobody", PW).await,
+        sign_in_json(&h, &t, &full("nobody", &t), PW).await,
         (401, failed.clone())
     );
     assert_eq!(
-        sign_in_json(&h, &t, "ann", "not the password at all").await,
+        sign_in_json(&h, &t, &full("ann", &t), "not the password at all").await,
         (401, failed.clone())
     );
     // An admin who hasn't set a password yet, and a key user, get the same.
@@ -708,7 +732,7 @@ async fn unknown_login_and_wrong_password_identical() {
         .await
         .unwrap();
     assert_eq!(
-        sign_in_json(&h, &t, "bob@x.io", PW).await,
+        sign_in_json(&h, &t, &full("bob@x.io", &t), PW).await,
         (401, failed.clone())
     );
     let t2 = uniq("t");
@@ -721,7 +745,7 @@ async fn unknown_login_and_wrong_password_identical() {
         .post(h.url(&host, "/auth/password"))
         .header("origin", "https://evil.example")
         .header("content-type", "application/x-www-form-urlencoded")
-        .body(enc(&[("login", "ann"), ("password", PW)]))
+        .body(enc(&[("login", &full("ann", &t)), ("password", PW)]))
         .send()
         .await
         .unwrap();
@@ -731,7 +755,7 @@ async fn unknown_login_and_wrong_password_identical() {
         .post(h.url(&host, "/auth/password"))
         .header("origin", site(&t))
         .header("content-type", "application/x-www-form-urlencoded")
-        .body(enc(&[("login", "ann"), ("password", PW)]))
+        .body(enc(&[("login", &full("ann", &t)), ("password", PW)]))
         .send()
         .await
         .unwrap();
@@ -745,13 +769,13 @@ async fn lockout_after_five_failures() {
     let t = uniq("t");
     signed_admin(&h, &t).await;
     let b = Browser::new(&h, &[&t]);
-    let failed = sign_in(&b, &site(&t), "nobody", PW).await.body;
+    let failed = sign_in(&b, &site(&t), &full("nobody", &t), PW).await.body;
     for i in 0..5 {
-        let r = sign_in(&b, &site(&t), "ann", "wrong password here").await;
+        let r = sign_in(&b, &site(&t), &full("ann", &t), "wrong password here").await;
         assert_eq!(r.status, 401, "{i}");
     }
     // Locked: the right password is refused, the same way.
-    let r = sign_in(&b, &site(&t), "ann", PW).await;
+    let r = sign_in(&b, &site(&t), &full("ann", &t), PW).await;
     assert_eq!(r.status, 401, "{}", r.body);
     assert_eq!(r.body, failed);
     assert!(b
@@ -769,7 +793,7 @@ async fn lockout_after_five_failures() {
         .state
         .store
         .tenant(tid)
-        .account_for_login("ann")
+        .account_for_login(&full("ann", &t))
         .await
         .unwrap()
         .unwrap();
@@ -778,12 +802,18 @@ async fn lockout_after_five_failures() {
     assert!(until <= chrono::Utc::now() + chrono::Duration::minutes(15));
     // Ten attempts a minute from one address (and for one login), then 429.
     for _ in 0..3 {
-        assert_eq!(sign_in(&b, &site(&t), "ann", PW).await.status, 401);
+        assert_eq!(
+            sign_in(&b, &site(&t), &full("ann", &t), PW).await.status,
+            401
+        );
     }
-    let r = sign_in(&b, &site(&t), "ann", PW).await;
+    let r = sign_in(&b, &site(&t), &full("ann", &t), PW).await;
     assert_eq!(r.status, 429, "{}", r.body);
     assert!(r.headers.contains_key("retry-after"));
-    assert_eq!(sign_in_json(&h, &t, "someone-else", PW).await.0, 429);
+    assert_eq!(
+        sign_in_json(&h, &t, &full("someone-else", &t), PW).await.0,
+        429
+    );
 }
 
 #[tokio::test]
@@ -960,7 +990,12 @@ async fn reset_notice_shown_once() {
     assert!(v.get("notice").is_none_or(Value::is_null), "{v}");
 
     let b = Browser::new(&h, &[&t]);
-    assert!(sign_in(&b, &site(&t), "ann", new_pw).await.status < 400);
+    assert!(
+        sign_in(&b, &site(&t), &full("ann", &t), new_pw)
+            .await
+            .status
+            < 400
+    );
     let (s, v) = session(&b, &site(&t)).await;
     assert_eq!(s, 200, "{v}");
     assert!(
@@ -975,8 +1010,8 @@ async fn reset_notice_shown_once() {
     let (_, again) = session(&b, &site(&t)).await;
     assert!(again.get("notice").is_none_or(Value::is_null), "{again}");
     // The old password is gone.
-    assert_eq!(sign_in_json(&h, &t, "ann", PW).await.0, 401);
-    assert_eq!(sign_in_json(&h, &t, "ann", new_pw).await.0, 200);
+    assert_eq!(sign_in_json(&h, &t, &full("ann", &t), PW).await.0, 401);
+    assert_eq!(sign_in_json(&h, &t, &full("ann", &t), new_pw).await.0, 200);
 }
 
 #[tokio::test]
@@ -985,7 +1020,10 @@ async fn sign_out_everywhere_ends_all_sessions() {
     let t = uniq("t");
     let (one, _) = signed_admin(&h, &t).await;
     let two = Browser::new(&h, &[&t]);
-    assert_eq!(sign_in(&two, &site(&t), "ann", PW).await.status, 303);
+    assert_eq!(
+        sign_in(&two, &site(&t), &full("ann", &t), PW).await.status,
+        303
+    );
     let url = format!("{}/auth/sign-out-everywhere", site(&t));
 
     let (s, _) = one.api(Method::POST, &url, None, None).await;
@@ -1061,7 +1099,11 @@ async fn oauth_consent_accepts_password_sign_in() {
         .send(
             Method::POST,
             &format!("{}/auth/password", site(&t)),
-            Some(&[("login", "ann"), ("password", PW), ("next", &next)]),
+            Some(&[
+                ("login", &full("ann", &t)),
+                ("password", PW),
+                ("next", &next),
+            ]),
         )
         .await;
     assert_eq!(r.status, 303, "{}", r.body);
@@ -1109,7 +1151,7 @@ async fn oauth_consent_accepts_password_sign_in() {
             Method::POST,
             &format!("{}/auth/password", site(&t)),
             Some(&[
-                ("login", "ann"),
+                ("login", &full("ann", &t)),
                 ("password", PW),
                 ("next", "//evil.example/x"),
             ]),
@@ -1191,7 +1233,7 @@ async fn admin_invites_admin() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["login"] == "bob@x.io")
+        .find(|m| m["login"] == full("bob@x.io", &t))
         .unwrap_or_else(|| panic!("{members}"))
         .clone();
     assert_eq!(bob["role"], "admin");
@@ -1231,7 +1273,7 @@ async fn admin_invites_admin() {
         )
         .add_user(
             &forge_store::NewTenantUser {
-                login: "dana".into(),
+                login: full("dana", &t),
                 display_name: "Dana".into(),
                 projects: None,
             },
@@ -1281,7 +1323,7 @@ async fn admin_resets_other_admin_not_self() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["login"] == "bob")
+        .find(|m| m["login"] == full("bob", &t))
         .unwrap()["id"]
         .as_str()
         .unwrap()
@@ -1325,7 +1367,7 @@ async fn admin_resets_other_admin_not_self() {
     );
     let bb = Browser::new(&h, &[&t]);
     assert_eq!(set_password(&bb, &site(&t), &token, PW).await.status, 303);
-    assert_eq!(sign_in_json(&h, &t, "bob", PW).await.0, 200);
+    assert_eq!(sign_in_json(&h, &t, &full("bob", &t), PW).await.0, 200);
     let log = Value::from(audit(&h, &t).await).to_string();
     assert!(log.contains("member.reset_link_issued"), "{log}");
     assert!(log.contains("person:"), "{log}");
@@ -1422,7 +1464,7 @@ async fn last_admin_cannot_be_removed() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["login"] == "bob")
+        .find(|m| m["login"] == full("bob", &t))
         .unwrap()["id"]
         .as_str()
         .unwrap()
@@ -1546,7 +1588,7 @@ async fn user_crud_and_cross_tenant_403() {
         )
         .await;
     assert_eq!(s, 201, "{v}");
-    assert_eq!(v["login"], "dana");
+    assert_eq!(v["login"], full("dana", &t));
     assert_eq!(v["display_name"], "Dana");
     assert_eq!(v["projects"], json!(["shop"]));
     let id = v["id"].as_str().unwrap().to_owned();
@@ -1560,7 +1602,7 @@ async fn user_crud_and_cross_tenant_403() {
         )
         .await;
     assert_eq!(s, 201, "{v}");
-    assert_eq!(v["display_name"], "erin");
+    assert_eq!(v["display_name"], full("erin", &t));
     assert_eq!(v["projects"], Value::Null);
     let erin = v["id"].as_str().unwrap().to_owned();
 
@@ -1572,7 +1614,7 @@ async fn user_crud_and_cross_tenant_403() {
         .iter()
         .map(|u| u["login"].as_str().unwrap())
         .collect();
-    assert_eq!(logins, ["dana", "erin"]);
+    assert_eq!(logins, [full("dana", &t), full("erin", &t)]);
 
     let one = papi(&t, &format!("/users/{id}"));
     let (s, v) = b
@@ -1698,7 +1740,7 @@ async fn user_login_taken_is_409() {
         .await;
     assert_eq!(s, 201, "{v}");
     // Another user, an admin's login or a member's email: all taken.
-    let email = "carol@acme.test".to_owned();
+    let email = full("carol@acme.test", &t);
     h.ok(
         Method::POST,
         &format!("/tenants/{t}/members"),
@@ -1785,7 +1827,10 @@ async fn switch_off_subdomain_404_path_works() {
     );
     assert_eq!(raw_get(&h, BASE, &format!("/t/{t}/mcp/shop")).await.0, 401);
     let fresh = Browser::new(&h, &[]);
-    assert_eq!(sign_in(&fresh, &origin, "ann", PW).await.status, 303);
+    assert_eq!(
+        sign_in(&fresh, &origin, &full("ann", &t), PW).await.status,
+        303
+    );
     assert_eq!(session(&fresh, &origin).await.0, 200);
 
     // Turning it back on restores the subdomain.
@@ -1952,7 +1997,7 @@ async fn link_form_with_origin_null_and_same_origin_fetch_site_works() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &browser,
     )
     .await;
@@ -1962,7 +2007,7 @@ async fn link_form_with_origin_null_and_same_origin_fetch_site_works() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &[("sec-fetch-site", "none")],
     )
     .await;
@@ -1988,7 +2033,7 @@ async fn origin_null_without_fetch_site_refused() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &null,
     )
     .await;
@@ -2027,7 +2072,7 @@ async fn same_site_fetch_site_refused() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &sibling,
     )
     .await;
@@ -2038,7 +2083,7 @@ async fn same_site_fetch_site_refused() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &[("origin", ours.as_str()), ("sec-fetch-site", "same-site")],
     )
     .await;
@@ -2047,9 +2092,132 @@ async fn same_site_fetch_site_refused() {
         &h,
         &t,
         "/auth/password",
-        &[("login", "ann"), ("password", PW)],
+        &[("login", &full("ann", &t)), ("password", PW)],
         &[("sec-fetch-site", "cross-site")],
     )
     .await;
     assert_eq!(s, 403);
+}
+
+#[tokio::test]
+async fn new_logins_end_with_the_tenant() {
+    let Some(h) = start().await else { return };
+    let (t, t2) = (uniq("t"), uniq("t"));
+    let (b, _) = signed_admin(&h, &t).await;
+    let c = csrf(&b, &t).await;
+    let users = papi(&t, "/users");
+    let long = "x".repeat(254 - t.len());
+    let typed = [
+        ("ravi".to_owned(), 201, full("ravi", &t)),
+        // Typed in full already, in any case: not doubled.
+        (full("mira", &t), 201, full("mira", &t)),
+        (format!("Zoe-{}", t.to_uppercase()), 201, format!("Zoe-{t}")),
+        // The same name again, however it is typed.
+        (full("RAVI", &t), 409, String::new()),
+        // Nothing but the tenant, or too long with it.
+        (format!("-{t}"), 422, String::new()),
+        (long, 422, String::new()),
+    ];
+    for (login, status, saved) in typed {
+        let body = json!({ "login": login });
+        let (s, v) = b.api(Method::POST, &users, Some(body), Some(&c)).await;
+        assert_eq!(s, status, "{login}: {v}");
+        if s == 201 {
+            assert_eq!(v["login"], saved);
+        } else if s == 422 {
+            assert_eq!(fields(&v), ["login"], "{v}");
+        }
+    }
+    let (s, v) = b
+        .api(
+            Method::POST,
+            &papi(&t, "/members/invite-admin"),
+            Some(json!({ "login": "bob" })),
+            Some(&c),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["login"], full("bob", &t));
+
+    // The same person elsewhere has another login.
+    let (b2, _) = signed_admin(&h, &t2).await;
+    let c2 = csrf(&b2, &t2).await;
+    let (s, v) = b2
+        .api(
+            Method::POST,
+            &papi(&t2, "/users"),
+            Some(json!({ "login": "ravi" })),
+            Some(&c2),
+        )
+        .await;
+    assert_eq!(s, 201, "{v}");
+    assert_eq!(v["login"], full("ravi", &t2));
+
+    // Signing in takes the full login.
+    let fresh = Browser::new(&h, &[&t]);
+    assert_eq!(sign_in(&fresh, &site(&t), "ann", PW).await.status, 401);
+    let r = sign_in(&fresh, &site(&t), &full("ann", &t), PW).await;
+    assert_eq!(r.status, 303);
+}
+
+/// Logins from before they carried the tenant keep working as they are.
+#[tokio::test]
+async fn older_logins_still_sign_in() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    let (_, id) = signed_admin(&h, &t).await;
+    let tenant = h.state.store.operator().tenant_by_slug(&t).await.unwrap();
+    let ts = h.state.store.tenant(tenant.id);
+    let phc = {
+        let a = ts.account_for_login(&full("ann", &t)).await.unwrap();
+        a.unwrap().1.unwrap()
+    };
+    let identity = h
+        .state
+        .store
+        .operator()
+        .upsert_identity(
+            "local",
+            &format!("{}:{}", tenant.id.0, Uuid::new_v4()),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let old = Uuid::new_v4();
+    ts.add_local_member(old, identity.id, "old-timer", MemberRole::Admin, "test")
+        .await
+        .unwrap();
+    ts.set_password_hash(old, &phc).await.unwrap();
+    assert_ne!(old, id);
+    let b = Browser::new(&h, &[&t]);
+    let r = sign_in(&b, &site(&t), "old-timer", PW).await;
+    assert_eq!(r.status, 303, "{}", r.body);
+}
+
+#[tokio::test]
+async fn slug_cant_be_changed() {
+    let Some(h) = start().await else { return };
+    let t = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({ "slug": t, "name": t }))
+        .await;
+    let path = format!("/tenants/{t}");
+    for slug in [json!("other"), json!(null), json!(7)] {
+        let body = json!({ "slug": slug, "name": "Renamed" });
+        let (s, v) = h.api(Method::PATCH, &path, BOOT, body).await;
+        assert_eq!(s, 422, "{v}");
+        assert_eq!(fields(&v), ["slug"], "{v}");
+        assert!(v.to_string().contains("can't be changed"), "{v}");
+    }
+    let v = h.ok(Method::GET, &path, Value::Null).await;
+    assert_eq!(v["name"], t, "nothing was changed");
+    // Sending the whole tenant back is fine.
+    let v = h
+        .ok(
+            Method::PATCH,
+            &path,
+            json!({ "slug": t, "name": "Renamed" }),
+        )
+        .await;
+    assert_eq!(v["name"], "Renamed");
 }

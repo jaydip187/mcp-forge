@@ -724,8 +724,8 @@ async fn invite_admin(
 ) -> PortalResult<(StatusCode, Json<Value>)> {
     p.write()?;
     p.admin()?;
-    super::people_api::check_login(&b.login).into_result()?;
-    let login = b.login.trim();
+    let login = super::people_api::tenant_login(&b.login, &p.site.tenant.slug)?;
+    let login = login.as_str();
     let ts = p.store(&s);
     // Checked first so a taken login makes no identity; adding the member
     // checks again under the login lock.
@@ -761,7 +761,7 @@ async fn invite_admin(
     .await;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "url": url, "expires_at": expires_at })),
+        Json(json!({ "login": login, "url": url, "expires_at": expires_at })),
     ))
 }
 
@@ -861,7 +861,7 @@ async fn add_user(
 ) -> PortalResult<(StatusCode, Json<Value>)> {
     p.write()?;
     p.admin()?;
-    super::people_api::check_login(&b.login).into_result()?;
+    let login = super::people_api::tenant_login(&b.login, &p.site.tenant.slug)?;
     let ts = p.store(&s);
     let projects = match &b.projects {
         Some(keys) => Some(super::people_api::project_ids(&ts, keys).await?),
@@ -870,7 +870,7 @@ async fn add_user(
     let u = ts
         .add_user(
             &NewTenantUser {
-                login: b.login.trim().to_owned(),
+                login,
                 display_name: b.display_name.unwrap_or_default(),
                 projects,
             },

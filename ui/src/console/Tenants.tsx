@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { consoleHref } from "@/lib/nav";
@@ -6,6 +7,8 @@ import { useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
+import { UsernameField } from "@/components/UsernameField";
+import { slugWarning } from "@/lib/username";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -622,11 +625,11 @@ export function Tenants({ client }: { client: ConsoleClient }) {
     setBusy(true);
     try {
       const t = await client.send<
-        Tenant & { invite?: { url: string; expires_at: string } }
+        Tenant & { invite?: { login: string; url: string; expires_at: string } }
       >("POST", "/tenants", tenantBody(f));
       if (t?.invite)
         setInvite({
-          title: `Invite link for ${f.adminLogin.trim()}`,
+          title: `Invite link for ${t.invite.login}`,
           label: "Invite link (works once)",
           value: t.invite.url,
           expires_at: t.invite.expires_at,
@@ -754,25 +757,29 @@ export function Tenants({ client }: { client: ConsoleClient }) {
               />
               {msg("slug") ?? (
                 <p className="text-xs text-muted-foreground">
-                  Lower-case letters, digits and dashes. Part of the tenant's
-                  address.
+                  Lower-case letters, digits and dashes.
                 </p>
               )}
+              <p className="flex gap-1.5 text-xs text-foreground">
+                <TriangleAlert
+                  className="mt-px size-3.5 shrink-0"
+                  aria-hidden
+                />
+                <span className="min-w-0 break-words">{slugWarning(f.slug)}</span>
+              </p>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="t-admin">First admin's login</Label>
-              <Input
+              <Label htmlFor="t-admin">First admin's username</Label>
+              <UsernameField
                 id="t-admin"
                 value={f.adminLogin}
-                autoComplete="off"
-                onChange={(e) =>
-                  set({ adminLogin: e.target.value }, "admin_login")
-                }
-                aria-invalid={bad("admin_login")}
+                slug={f.slug}
+                onChange={(v) => set({ adminLogin: v }, "admin_login")}
+                invalid={bad("admin_login")}
               />
               {msg("admin_login") ?? (
                 <p className="text-xs text-muted-foreground">
-                  Any username or email. They get a one-time invite link to set
+                  They sign in with this, and get a one-time invite link to set
                   a password; you send it to them.
                 </p>
               )}
@@ -1677,7 +1684,7 @@ export function TenantPage({
           <PageHeader
             title={tenant.name}
             back={{ href: consoleHref.tenants(), label: "Tenants" }}
-            description={`${tenant.slug} · ${tenant.status}`}
+            description={`Slug ${tenant.slug} (can't be changed) · ${tenant.status}`}
             actions={
               <>
                 {/* The tenant's projects in the full builder. */}

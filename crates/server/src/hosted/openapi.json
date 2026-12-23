@@ -487,7 +487,7 @@
                     "suspended_at": {"description":"Can be null"},
                     "invite": {
                       "type": "object",
-                      "properties": {"url":{"type":"string"},"expires_at":{"type":"string","format":"date-time"}}
+                      "properties": {"login":{"type":"string"},"url":{"type":"string"},"expires_at":{"type":"string","format":"date-time"}}
                     }
                   }
                 },
@@ -514,7 +514,7 @@
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
                   "suspended_at": null,
-                  "invite": {"url":"https://acme.mcp.example.com/auth/link?token=…","expires_at":"2026-12-23T13:13:22Z"}
+                  "invite": {"login":"alex@acme.example-acme","url":"https://acme.mcp.example.com/auth/link?token=…","expires_at":"2026-12-23T13:13:22Z"}
                 }
               }
             }
@@ -588,7 +588,7 @@
       "patch": {
         "operationId": "update-tenant",
         "summary": "Change a tenant",
-        "description": "Changes the name, your own reference, the policy or the subdomain. `policy` is a merge patch: send only the parts that change. A slug cannot change.",
+        "description": "Changes the name, your own reference, the policy or the subdomain. `policy` is a merge patch: send only the parts that change. The slug can’t be changed: sending a different one answers 422.",
         "tags": ["Tenants"],
         "x-level": "tenant",
         "x-scope": "tenants:write",
@@ -9304,7 +9304,7 @@
           "slug": {
             "type": "string",
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-            "description": "Not one of the reserved names admin, api, auth, console, mcp, oauth, operator, static, t, www"
+            "description": "Part of the tenant’s address and of its usernames; it can’t be changed later. Not one of the reserved names admin, api, auth, console, mcp, oauth, operator, static, t, www"
           },
           "name": {"type":"string"},
           "external_ref": {"type":"string","description":"Your own id for this tenant, such as a customer number"},
@@ -9316,7 +9316,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 254,
-            "description": "The first admin's login: any username or email, trimmed, no control characters. Creates an admin with a password account and returns a one-time invite link (24 h)"
+            "description": "The first admin's login: any username or email, trimmed, no control characters. Saved with `-` and the slug at the end, such as `ravi-acme`; the answer’s `invite.login` has it in full. Creates an admin with a password account and returns a one-time invite link (24 h)"
           },
           "subdomain_enabled": {
             "type": "boolean",

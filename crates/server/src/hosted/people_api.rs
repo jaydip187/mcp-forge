@@ -60,6 +60,28 @@ pub(crate) fn check_login(s: &str) -> ValidationErrors {
     errs
 }
 
+/// The login to save for `typed` in the tenant `slug`: always ends with
+/// `-{slug}`, so it is unique across the install. Typed in full it isn't
+/// doubled. Logins from before this rule stay as they are.
+pub(crate) fn tenant_login(typed: &str, slug: &str) -> Result<String, ValidationErrors> {
+    let typed = typed.trim();
+    let suffix = format!("-{slug}");
+    let at = typed.len().saturating_sub(suffix.len());
+    let name = match typed.get(at..) {
+        Some(end) if end.eq_ignore_ascii_case(&suffix) => typed[..at].trim_end(),
+        _ => typed,
+    };
+    check_login(name).into_result()?;
+    let full = format!("{name}{suffix}");
+    if full.chars().count() > MAX_LOGIN {
+        return Err(ValidationErrors::single(
+            "login",
+            format!("at most {MAX_LOGIN} characters, with `{suffix}` at the end"),
+        ));
+    }
+    Ok(full)
+}
+
 /// Project slugs (or ids) to ids in this tenant.
 pub(crate) async fn project_ids(ts: &TenantStore, keys: &[String]) -> OpResult<Vec<Uuid>> {
     let mut out = Vec::with_capacity(keys.len());

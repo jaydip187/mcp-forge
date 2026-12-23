@@ -417,7 +417,8 @@ struct CreateTenant {
     external_ref: Option<String>,
     #[serde(default)]
     policy: Option<TenantPolicy>,
-    /// The first admin's login; they get a one-time invite link.
+    /// The first admin's login, saved with `-{slug}` at the end; they get
+    /// a one-time invite link.
     #[serde(default)]
     admin_login: Option<String>,
     #[serde(default)]
@@ -433,11 +434,18 @@ async fn create_tenant(
     let mut errs = forge_core::validate_new_tenant_slug(&b.slug)
         .err()
         .unwrap_or_default();
-    if let Some(login) = &b.admin_login {
-        for e in super::people_api::check_login(login).errors {
-            errs.push("admin_login", e.message);
-        }
-    }
+    let admin_login = match b.admin_login.as_deref() {
+        Some(typed) => match super::people_api::tenant_login(typed, &b.slug) {
+            Ok(login) => Some(login),
+            Err(bad) => {
+                for e in bad.errors {
+                    errs.push("admin_login", e.message);
+                }
+                None
+            }
+        },
+        None => None,
+    };
     errs.into_result()?;
     let new = NewTenant {
         slug: b.slug,
@@ -448,7 +456,7 @@ async fn create_tenant(
         inbound_choice: forge_core::InboundChoice::default(),
     };
     let op_store = s.store.operator();
-    let Some(login) = b.admin_login.as_deref().map(str::trim) else {
+    let Some(login) = admin_login.as_deref() else {
         let t = new_tenant(&s.deks, &op_store, &new).await?;
         tracing::info!(tenant = %t.slug, by = %op.name, "tenant created");
         return Ok((StatusCode::CREATED, Json(json!(t))));
@@ -480,7 +488,7 @@ async fn create_tenant(
     )
     .await;
     let mut out = json!(t);
-    out["invite"] = json!({ "url": url, "expires_at": expires_at });
+    out["invite"] = json!({ "login": login, "url": url, "expires_at": expires_at });
     Ok((StatusCode::CREATED, Json(out)))
 }
 
@@ -636,6 +644,14 @@ async fn patch_tenant(
     let obj = b
         .as_object()
         .ok_or_else(|| OpError::BadRequest("the body must be a JSON object".into()))?;
+    // The slug is in the tenant's address and its users' logins.
+    if obj.get("slug").is_some_and(|v| *v != json!(t.slug)) {
+        return Err(ValidationErrors::single(
+            "slug",
+            "can't be changed after the tenant is created",
+        )
+        .into());
+    }
     let mut patch = TenantPatch::default();
     if let Some(n) = obj.get("name") {
         patch.name = Some(

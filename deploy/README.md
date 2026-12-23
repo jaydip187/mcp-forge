@@ -376,8 +376,13 @@ password and run the tenant. **Users** never sign in anywhere: they only use the
 admin gives them, and their calls act as them. Nothing is ever emailed, so every credential
 reaches a person as a one-time link or a key handed over by you or an admin.
 
+**Usernames and slugs.** New users and password admins get the tenant's slug at the end of their
+login, such as `ravi-acme`: forms show it, the API adds it, and a name sent in full isn't doubled.
+Existing logins stay as they are. A tenant's slug can't be changed after it is created (422 `slug`);
+for a wrong one, create a new tenant and delete the old one.
+
 **The first admin.** Create the tenant with `"admin_login"` (any username or email; it is never
-checked as an address). The answer carries `invite.url`, a one-time link valid for 24 hours;
+checked as an address). The answer carries `invite.login`, what they sign in with, and `invite.url`, a one-time link valid for 24 hours;
 the admin opens it and chooses a password. Passwords are at least 12 characters, not a common
 password and not the login; they are stored with Argon2id. Five wrong passwords lock the login
 for 15 minutes, never for good. Sign-in failures look the same for an unknown login and a
