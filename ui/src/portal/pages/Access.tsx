@@ -12,7 +12,7 @@ const METHODS: { id: keyof Methods; label: string; about: string }[] = [
   {
     id: "oauth",
     label: "Sign-in (OAuth)",
-    about: "Apps such as Claude ask the person to sign in to this workspace. For admins and members who sign in.",
+    about: "Apps such as Claude ask the person to sign in to this workspace. For admins, and users who can sign in.",
   },
   {
     id: "external_jwt",
