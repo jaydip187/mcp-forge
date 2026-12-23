@@ -903,8 +903,11 @@ Tenants used to be reachable at `acme.mcp.example.com` as well. That address now
 
 1. **Tenants' own domains first.** If a domain's CNAME points at `{tenant}.{base domain}`, change it to
    the base domain before you remove the wildcard DNS record, or it stops resolving.
-2. Update every server together. Older versions can't run against the updated database; going back
-   needs a backup.
+2. **Back up the database, then stop every server before you update.** Older versions can't run
+   against the updated database: every page and MCP request on them answers 500. With Helm, a plain
+   `helm upgrade` changes the database while the old pods still serve, so
+   [stop them first](helm/mcp-forge/README.md#upgrading-from-a-version-with-tenant-subdomains).
+   To go back, restore the backup as well; the old version alone (or `helm rollback`) won't work.
 3. Reconnect the apps that were connected at a subdomain, at `https://{base domain}/t/{tenant}/mcp/{project}`.
    Access keys keep working at the new address.
 4. Send new invite and reset links in place of unused ones. People signed in at a subdomain sign in again.
@@ -912,6 +915,8 @@ Tenants used to be reachable at `acme.mcp.example.com` as well. That address now
    audience is the new address.
 6. For an API that people connect their own account to, register the new callback address,
    `https://{base domain}/t/{tenant}/portal/oauth/callback`.
+7. In the audit log, a change made in a tenant's portal now has its full path as the target
+   (`/t/acme/portal/api/…`, not `/portal/api/…`). Adjust anything that searches for the old form.
 
 You can then remove the wildcard DNS record and certificate.
 

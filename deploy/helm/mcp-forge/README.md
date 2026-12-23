@@ -34,6 +34,26 @@ helm install forge deploy/helm/mcp-forge \
 
 Migrations run in a `pre-install,pre-upgrade` hook Job before any node starts.
 
+## Upgrading from a version with tenant subdomains
+
+The migration that removes them runs while the old pods still serve, and they can't use the changed
+database: every page and MCP request answers 500 until the new pods take over. Stop them first. For a
+release called `forge`:
+
+```sh
+# 1. Back up the database.
+# 2. Stop the old pods. The autoscaler pauses while the api is at zero.
+kubectl scale deployment forge-mcp-forge-api forge-mcp-forge-worker --replicas=0
+kubectl wait --for=delete pod -l 'app.kubernetes.io/instance=forge,app.kubernetes.io/component in (api,worker)' --timeout=2m
+# 3. Upgrade with your usual values, then start the pods: the chart leaves the api's count to the autoscaler.
+helm upgrade forge deploy/helm/mcp-forge -f values.yaml
+kubectl scale deployment forge-mcp-forge-api --replicas=3
+kubectl scale deployment forge-mcp-forge-worker --replicas=2
+```
+
+`helm rollback` alone doesn't undo this: the old version needs the database backup too. The rest of
+what changes is in [Tenant subdomains are gone](../../README.md#tenant-subdomains-are-gone).
+
 ## What it sets up
 
 - Custom domains: `customDomains.dohUrl` (the TXT check's resolver) and `customDomains.catchAll`
