@@ -168,13 +168,10 @@ pub(crate) async fn scope(
         KeyScope {
             name: "external-as".into(),
             tools: None,
-            person: Some(super::mcp::identity_person(
-                state,
-                tenant,
-                project_slug,
-                identity,
-                member.email,
-            )),
+            person: Some(
+                super::mcp::person_for_member(state, tenant, project_slug, &member, identity)
+                    .await?,
+            ),
         },
     )))
 }

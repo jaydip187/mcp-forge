@@ -19,7 +19,9 @@ use forge_core::{
     method_allowed, InboundChoice, MemberRole, Project, TenantId, TokenKind, ToolDef,
     ValidationErrors,
 };
-use forge_store::{LinkKind, NewTenantUser, StoreError, TenantStore, TenantUser, TenantUserPatch};
+use forge_store::{
+    KeyOwner, LinkKind, NewTenantUser, StoreError, TenantStore, TenantUser, TenantUserPatch,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -239,6 +241,7 @@ pub fn router() -> Router<HostedState> {
                 get(list_keys).post(create_key),
             )
             .route(&format!("{p}/keys/{{id}}"), delete(delete_key))
+            .route(&format!("{p}/my-keys"), get(my_keys))
             .route(&format!("{p}/members"), get(list_members).post(add_member))
             .route(&format!("{p}/members/invite-admin"), post(invite_admin))
             .route(
@@ -276,6 +279,11 @@ fn param(params: &RawPathParams, name: &str) -> String {
 async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
     let admin = p.admin().is_ok();
     let account = p.store(&s).account_for_member(p.who.member.id).await?;
+    let is_user = p
+        .store(&s)
+        .user_for_member(p.who.member.id)
+        .await?
+        .is_some();
     // Shown once: who reset this admin's password, and when. Not to the
     // session the reset link itself started: the notice is for whoever
     // signs in next.
@@ -307,9 +315,11 @@ async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<V
         "base": p.site.prefix(),
         "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
         "pages": if admin {
-            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "domains", "branding"])
+            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "my-keys", "domains", "branding"])
+        } else if is_user {
+            json!(["overview", "servers", "connections", "apps", "approvals", "my-keys"])
         } else {
-            json!(["overview", "servers", "connections", "apps", "approvals", "calls"])
+            json!(["overview", "servers", "connections", "apps", "approvals", "calls", "my-keys"])
         },
     })))
 }
@@ -576,6 +586,35 @@ async fn list_keys(
     p.admin()?;
     let pr = p.project(&s, &param(&params, "project")).await?;
     Ok(Json(json!(p.store(&s).list_api_keys(pr.id).await?)))
+}
+
+/// The signed-in person's own access keys, to look at: a user's are the
+/// ones given to that user, anyone else's the ones given to them as a member.
+async fn my_keys(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
+    let ts = p.store(&s);
+    let me = match ts.user_for_member(p.who.member.id).await? {
+        Some(u) => KeyOwner::User(u.id),
+        None => KeyOwner::Member(p.who.member.id),
+    };
+    let mut out = Vec::new();
+    for pr in ts.list_projects().await? {
+        if !p.who.member.can_use(pr.id) {
+            continue;
+        }
+        for k in ts.list_api_keys(pr.id).await? {
+            if k.owner == Some(me) {
+                out.push(json!({
+                    "name": k.name,
+                    "project": pr.slug,
+                    "prefix": k.prefix,
+                    "created_at": k.created_at,
+                    "last_used_at": k.last_used_at,
+                    "expires_at": k.expires_at,
+                }));
+            }
+        }
+    }
+    Ok(Json(json!(out)))
 }
 
 async fn create_key(
@@ -1187,6 +1226,14 @@ async fn list_calls(
     p: Portal,
     axum::extract::Query(q): axum::extract::Query<CallsQuery>,
 ) -> PortalResult<Json<Value>> {
+    // It shows everyone's calls with their arguments, so not for users.
+    if p.store(&s)
+        .user_for_member(p.who.member.id)
+        .await?
+        .is_some()
+    {
+        return Err(PortalError::Forbidden);
+    }
     let Some(slug) = q.project.filter(|v| !v.is_empty()) else {
         return Err(OpError::BadRequest("name a project: ?project=…".into()).into());
     };

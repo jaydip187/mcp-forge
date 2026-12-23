@@ -268,8 +268,8 @@ async fn asked_by(store: &TenantStore, caller: &Caller) -> String {
         PersonKind::KeyUser { login, .. } => return format!("{login} (access key)"),
         PersonKind::Identity(id) => *id,
     };
-    if let Some(email) = &person.email {
-        return email.clone();
+    if let Some(name) = person.login().or(person.email.as_deref()) {
+        return name.to_owned();
     }
     // A password account without an email: its login.
     let login = async {

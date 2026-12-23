@@ -3,6 +3,7 @@
 
 mod hosted_common;
 
+use base64::Engine as _;
 use forge_core::TenantId;
 use hosted_common::accounts::{me, post, sign_in, site, uniq, PW};
 use hosted_common::browser::Browser;
@@ -50,7 +51,8 @@ impl Web {
 }
 
 /// A tenant with projects `shop` (its tool `list_orders` tells `upstream`
-/// who calls) and `crm`, and its admin signed in.
+/// who calls, `refund` needs approval, `repos` needs a personal connection)
+/// and `crm`, and its admin signed in.
 struct World {
     h: Hosted,
     t: String,
@@ -67,11 +69,12 @@ async fn world() -> Option<World> {
         .mount(&upstream)
         .await;
     let (t, _) = h.admin().await;
-    let tool = |name: &str| {
+    let tool = |name: &str, auth: &str| {
         json!({
             "name": name, "description": "List my orders", "enabled": true,
-            "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": "/orders" },
-            "auth": "who"
+            "require_approval": name == "refund",
+            "kind": { "type": "http", "method": "GET", "base_url": upstream.uri(), "path_template": format!("/{name}") },
+            "auth": auth
         })
     };
     let bundle = json!({
@@ -80,8 +83,20 @@ async fn world() -> Option<World> {
             "name": "who",
             "kind": { "type": "identity_assertion", "audience": "https://api.example.com" },
             "secret_ref": "env:SVC_KEY"
+        }, {
+            "name": "gh",
+            "kind": {
+                "type": "oauth2_authorization_code",
+                "auth_url": format!("{}/authorize", upstream.uri()),
+                "token_url": format!("{}/token", upstream.uri()),
+                "client_id": "forge"
+            },
+            "secret_ref": "env:SVC_KEY"
         }],
-        "tools": [tool("list_orders"), tool("list_more")]
+        "tools": [
+            tool("list_orders", "who"), tool("list_more", "who"),
+            tool("refund", "who"), tool("repos", "gh")
+        ]
     });
     for (slug, bundle) in [("shop", bundle), ("crm", json!({ "version": 1 }))] {
         h.ok(
@@ -97,7 +112,7 @@ async fn world() -> Option<World> {
         json!({ "value": "svc-secret-1" }),
     )
     .await;
-    for tool in ["list_orders", "list_more"] {
+    for tool in ["list_orders", "list_more", "refund", "repos"] {
         h.ok(
             Method::PATCH,
             &format!("/tenants/{t}/projects/shop/tools/{tool}"),
@@ -192,8 +207,12 @@ impl World {
     }
 
     async fn call_tool(&self, token: &str) -> (bool, String) {
+        self.call_named(token, "list_orders").await
+    }
+
+    async fn call_named(&self, token: &str, tool: &str) -> (bool, String) {
         let c = self.h.connect(&self.t, "shop", token).await;
-        let r = call(&c, "list_orders").await;
+        let r = call(&c, tool).await;
         c.cancel().await.unwrap();
         r
     }
@@ -409,4 +428,344 @@ async fn removing_the_user_ends_it() {
     let b = Browser::new(&w.h, &[&w.t]);
     assert_eq!(sign_in(&b, &login, PW).await.status, 401);
     assert_eq!(me(&web.b, &site(&w.t)).await.0, 401);
+}
+
+// ---- one person by key and by app ------------------------------------------------
+
+impl World {
+    /// The person the upstream was told about in its last request.
+    async fn told(&self) -> Value {
+        let all = self.upstream.received_requests().await.unwrap();
+        let jwt = all.last().unwrap().headers["x-forge-identity"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let body = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(jwt.split('.').nth(1).unwrap())
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    /// The identity of a user's sign-in.
+    async fn identity(&self, user: &str) -> Uuid {
+        let ts = self.h.state.store.tenant(self.tid);
+        let u = ts.get_user(user.parse().unwrap()).await.unwrap();
+        let m = ts.get_member(u.member_id.unwrap()).await.unwrap();
+        m.identity_id.unwrap()
+    }
+
+    /// An app's access token for `shop`, allowed by `identity`.
+    async fn app(&self, identity: Uuid) -> String {
+        let ts = self.h.state.store.tenant(self.tid);
+        let shop = ts.get_project_by_slug("shop").await.unwrap();
+        let (client, _) = ts
+            .register_oauth_client("Claude", &["https://claude.ai/cb".into()], "none")
+            .await
+            .unwrap();
+        ts.create_oauth_grant(
+            &client.client_id,
+            shop.id,
+            None,
+            Some(identity),
+            chrono::Duration::hours(1),
+            chrono::Duration::days(30),
+        )
+        .await
+        .unwrap()
+        .access_token
+    }
+
+    /// An ordinary member (not a user), signed in.
+    async fn member(&self) -> Web {
+        let link = self
+            .h
+            .ok(
+                Method::POST,
+                &format!("/tenants/{}/embed-sessions", self.t),
+                json!({ "subject": uniq("sub"), "role": "member" }),
+            )
+            .await;
+        let b = Browser::new(&self.h, &[&self.t]);
+        b.follow(link["url"].as_str().unwrap()).await;
+        Web::open(b, &self.t).await
+    }
+}
+
+#[tokio::test]
+async fn same_subject_and_login_by_key_and_by_app() {
+    let Some(w) = world().await else { return };
+    let (id, login, _) = w.signed_user("ravi", Value::Null).await;
+    let key = w.key(&id, "shop").await;
+    let app = w.app(w.identity(&id).await).await;
+    for token in [key, app] {
+        let (is_error, text) = w.call_tool(&token).await;
+        assert!(!is_error, "{text}");
+        let who = w.told().await;
+        assert_eq!(who["sub"], format!("user|{id}"));
+        assert_eq!(who["login"], login.as_str());
+        assert!(who.get("email").is_none(), "{who}");
+    }
+}
+
+#[tokio::test]
+async fn user_without_sign_in_is_unchanged() {
+    let Some(w) = world().await else { return };
+    let (id, login) = w.user("ravi", Value::Null).await;
+    let key = w.key(&id, "shop").await;
+    let (is_error, text) = w.call_tool(&key).await;
+    assert!(!is_error, "{text}");
+    let who = w.told().await;
+    assert_eq!(who["sub"], format!("user|{id}"));
+    assert_eq!(who["login"], login.as_str());
+    let (is_error, text) = w.call_named(&key, "repos").await;
+    assert!(is_error);
+    assert!(text.contains("needs a person who signs in"), "{text}");
+}
+
+#[tokio::test]
+async fn own_key_call_waits_for_its_user() {
+    let Some(w) = world().await else { return };
+    let (id, login, ravi) = w.signed_user("ravi", Value::Null).await;
+    let (_, _, sam) = w.signed_user("sam", Value::Null).await;
+    let key = w.key(&id, "shop").await;
+    let c = w.h.connect(&w.t, "shop", &key).await;
+    let asked = tokio::spawn(async move { call(&c, "refund").await });
+    let mut mine = json!([]);
+    for _ in 0..100 {
+        mine = ravi.get("/approvals").await.1;
+        if mine != json!([]) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let wait = &mine[0];
+    assert_eq!(wait["asked_by"], login.as_str(), "{mine}");
+    assert_eq!(sam.get("/approvals").await.1, json!([]));
+    let path = format!("/approvals/{}/approve", wait["id"].as_str().unwrap());
+    let (s, _) = sam.call(Method::POST, &path, Value::Null).await;
+    assert_eq!(s, 404);
+    let (s, _) = ravi.call(Method::POST, &path, Value::Null).await;
+    assert_eq!(s, 204);
+    let (is_error, text) = asked.await.unwrap();
+    assert!(!is_error, "{text}");
+}
+
+#[tokio::test]
+async fn linked_key_uses_their_connection() {
+    let Some(w) = world().await else { return };
+    let (id, _, _) = w.signed_user("ravi", Value::Null).await;
+    let key = w.key(&id, "shop").await;
+    let (is_error, text) = w.call_named(&key, "repos").await;
+    assert!(is_error);
+    assert!(text.contains("isn't connected yet"), "{text}");
+
+    let ts = w.h.state.store.tenant(w.tid);
+    let shop = ts.get_project_by_slug("shop").await.unwrap();
+    let auths = ts.list_auth_configs(shop.id).await.unwrap();
+    let gh = auths.iter().find(|a| a.name == "gh").unwrap().id;
+    let token = forge_store::OAuthToken {
+        access_token: "ravi-gh-token".into(),
+        refresh_token: None,
+        expires_at: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+        scope: None,
+        connected_at: chrono::Utc::now(),
+        connected_by: None,
+    };
+    let who = Some(w.identity(&id).await);
+    let tokens = &w.h.state.exec.tokens;
+    tokens.put(&ts, gh, who, &token).await.unwrap();
+    let (is_error, text) = w.call_named(&key, "repos").await;
+    assert!(!is_error, "{text}");
+    let sent = w.upstream.received_requests().await.unwrap();
+    assert_eq!(
+        sent.last().unwrap().headers["authorization"],
+        "Bearer ravi-gh-token"
+    );
+}
+
+#[tokio::test]
+async fn turning_off_returns_the_key_to_before() {
+    let Some(w) = world().await else { return };
+    let (id, login, _) = w.signed_user("ravi", Value::Null).await;
+    let key = w.key(&id, "shop").await;
+    let app = w.app(w.identity(&id).await).await;
+    let off = format!("/users/{id}/sign-in");
+    w.admin.ok(Method::DELETE, &off, Value::Null).await;
+    let (is_error, text) = w.call_tool(&key).await;
+    assert!(!is_error, "{text}");
+    let who = w.told().await;
+    assert_eq!(who["sub"], format!("user|{id}"));
+    assert_eq!(who["login"], login.as_str());
+    let (is_error, text) = w.call_named(&key, "repos").await;
+    assert!(is_error);
+    assert!(text.contains("needs a person who signs in"), "{text}");
+    // The app they allowed is cut off with the sign-in.
+    let r =
+        w.h.http(&format!("{}.{}", w.t, hosted_common::BASE))
+            .post(w.h.url(&format!("{}.{}", w.t, hosted_common::BASE), "/mcp/shop"))
+            .bearer_auth(app)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 401);
+}
+
+#[tokio::test]
+async fn key_limits_still_apply() {
+    let Some(w) = world().await else { return };
+    let (id, _, _) = w.signed_user("ravi", json!(["shop"])).await;
+    let body = json!({ "name": "one", "tools": ["list_orders"], "owner": { "user": id } });
+    let key = w.admin.ok(Method::POST, "/projects/shop/keys", body).await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = w.h.connect(&w.t, "shop", &key).await;
+    let tools = c.list_all_tools().await.unwrap();
+    assert_eq!(tools.len(), 1, "{tools:?}");
+    c.cancel().await.unwrap();
+    let body = json!({ "name": "no", "owner": { "user": id } });
+    let (s, _) = w.admin.call(Method::POST, "/projects/crm/keys", body).await;
+    assert_eq!(s, 422);
+    // Taking the project away stops the key.
+    let to_crm = json!({ "projects": ["crm"] });
+    w.admin
+        .ok(Method::PATCH, &format!("/users/{id}"), to_crm)
+        .await;
+    let host = format!("{}.{}", w.t, hosted_common::BASE);
+    let r =
+        w.h.http(&host)
+            .post(w.h.url(&host, "/mcp/shop"))
+            .bearer_auth(key)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status(), 401);
+}
+
+// ---- what they see ---------------------------------------------------------------
+
+#[tokio::test]
+async fn users_get_no_call_log() {
+    let Some(w) = world().await else { return };
+    let (_, _, ravi) = w.signed_user("ravi", Value::Null).await;
+    let (_, s) = ravi.get("/session").await;
+    assert_eq!(
+        s["pages"],
+        json!([
+            "overview",
+            "servers",
+            "connections",
+            "apps",
+            "approvals",
+            "my-keys"
+        ])
+    );
+    assert_eq!(ravi.get("/calls?project=shop").await.0, 403);
+    for web in [&w.member().await, &w.admin] {
+        let (_, s) = web.get("/session").await;
+        let pages = s["pages"].as_array().unwrap();
+        assert!(pages.contains(&json!("calls")) && pages.contains(&json!("my-keys")));
+        assert_eq!(web.get("/calls?project=shop").await.0, 200);
+    }
+}
+
+#[tokio::test]
+async fn my_keys_lists_only_mine() {
+    let Some(w) = world().await else { return };
+    let (id, _, ravi) = w.signed_user("ravi", Value::Null).await;
+    let (other, _, sam) = w.signed_user("sam", Value::Null).await;
+    let (key, _) = (w.key(&id, "shop").await, w.key(&other, "crm").await);
+    let (s, mine) = ravi.get("/my-keys").await;
+    assert_eq!(s, 200, "{mine}");
+    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+    let mut fields: Vec<&String> = mine[0].as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        [
+            "created_at",
+            "expires_at",
+            "last_used_at",
+            "name",
+            "prefix",
+            "project"
+        ]
+    );
+    assert_eq!(
+        (&mine[0]["name"], &mine[0]["project"]),
+        (&json!("agent"), &json!("shop"))
+    );
+    assert!(!mine.to_string().contains(&key));
+    assert_eq!(sam.get("/my-keys").await.1[0]["project"], "crm");
+    // Someone who isn't a user sees the keys given to them as a member.
+    assert_eq!(w.member().await.get("/my-keys").await.1, json!([]));
+    assert_eq!(w.admin.get("/my-keys").await.1, json!([]));
+    let me = w.admin.get("/session").await.1["member_id"].clone();
+    let body = json!({ "name": "mine", "owner": { "member": me } });
+    w.admin.ok(Method::POST, "/projects/shop/keys", body).await;
+    assert_eq!(w.admin.get("/my-keys").await.1[0]["name"], "mine");
+}
+
+#[tokio::test]
+async fn user_cannot_reach_admin_routes_or_other_projects() {
+    let Some(w) = world().await else { return };
+    let (_, _, ravi) = w.signed_user("ravi", json!(["crm"])).await;
+    let id = Uuid::new_v4();
+    let user = json!({ "login": "x", "display_name": "x" });
+    let routes = [
+        ("PATCH", "/projects/crm/tools/x".to_owned(), json!({})),
+        (
+            "POST",
+            "/projects".into(),
+            json!({ "slug": "x", "name": "x" }),
+        ),
+        ("DELETE", "/projects/crm".into(), Value::Null),
+        ("GET", "/secrets".into(), Value::Null),
+        ("PUT", "/secrets/A".into(), json!({ "value": "x" })),
+        ("DELETE", "/secrets/A".into(), Value::Null),
+        ("GET", "/secrets/A/versions".into(), Value::Null),
+        ("POST", "/secrets/A/restore".into(), json!({ "version": 1 })),
+        ("GET", "/projects/crm/keys".into(), Value::Null),
+        ("POST", "/projects/crm/keys".into(), json!({ "name": "x" })),
+        ("DELETE", format!("/keys/{id}"), Value::Null),
+        ("GET", "/members".into(), Value::Null),
+        ("POST", "/members".into(), json!({ "role": "admin" })),
+        (
+            "POST",
+            "/members/invite-admin".into(),
+            json!({ "login": "x" }),
+        ),
+        (
+            "PATCH",
+            format!("/members/{id}"),
+            json!({ "role": "admin" }),
+        ),
+        ("DELETE", format!("/members/{id}"), Value::Null),
+        ("POST", format!("/members/{id}/reset-link"), Value::Null),
+        ("GET", "/users".into(), Value::Null),
+        ("POST", "/users".into(), user),
+        ("PATCH", format!("/users/{id}"), json!({})),
+        ("DELETE", format!("/users/{id}"), Value::Null),
+        ("GET", "/inbound".into(), Value::Null),
+        ("PATCH", "/inbound".into(), json!({ "api_key": true })),
+        ("GET", "/projects/crm/verify".into(), Value::Null),
+        (
+            "POST",
+            "/projects/crm/tools/x/sample-assertion".into(),
+            Value::Null,
+        ),
+        ("GET", "/branding".into(), Value::Null),
+        ("GET", "/domains".into(), Value::Null),
+        ("POST", "/domains".into(), json!({ "domain": "a.example" })),
+    ];
+    for (m, path, body) in routes {
+        let (s, v) = ravi.call(m.parse().unwrap(), &path, body).await;
+        assert_eq!(s, 403, "{m} {path}: {v}");
+    }
+    let (_, servers) = ravi.get("/projects").await;
+    assert_eq!(servers.as_array().unwrap().len(), 1);
+    assert_eq!(ravi.get("/projects/shop").await.0, 404);
+    assert_eq!(ravi.get("/projects/crm").await.0, 200);
 }

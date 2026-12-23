@@ -931,6 +931,9 @@ pub struct Person {
     /// The subject named upstream (identity assertions, token exchange).
     pub subject: String,
     pub email: Option<String>,
+    /// The login of a tenant user who also signs in; `None` for everyone
+    /// else (a [`PersonKind::KeyUser`] carries its own).
+    pub user_login: Option<String>,
     pub tenant_id: Uuid,
     pub tenant: String,
     pub project: String,
@@ -942,8 +945,8 @@ pub enum PersonKind {
     /// Someone who signs in: the identity's id in mcp-forge (stable per
     /// issuer and subject).
     Identity(Uuid),
-    /// A tenant user calling with their own access key. Users never sign
-    /// in, so they have no identity and no per-person upstream tokens.
+    /// A tenant user without a sign-in, calling with their own access key:
+    /// no identity, so no per-person upstream tokens.
     KeyUser { user_id: Uuid, login: String },
 }
 
@@ -961,6 +964,7 @@ impl Person {
             subject: format!("user|{user_id}"),
             kind: PersonKind::KeyUser { user_id, login },
             email: None,
+            user_login: None,
             tenant_id,
             tenant,
             project,
@@ -975,11 +979,11 @@ impl Person {
         }
     }
 
-    /// The user's login, for a key user.
+    /// The login of a tenant user, whether they signed in or not.
     pub fn login(&self) -> Option<&str> {
         match &self.kind {
             PersonKind::KeyUser { login, .. } => Some(login),
-            PersonKind::Identity(_) => None,
+            PersonKind::Identity(_) => self.user_login.as_deref(),
         }
     }
 }

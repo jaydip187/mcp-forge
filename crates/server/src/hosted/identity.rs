@@ -177,19 +177,20 @@ async fn sample(
         )
         .into());
     }
-    let person = super::mcp::identity_person(
+    let person = super::mcp::person_for_member(
         &s,
         &p.site.tenant,
         &pr.slug,
+        &p.who.member,
         p.who.identity.clone(),
-        p.who.member.email.clone(),
-    );
+    )
+    .await?;
     let claims = AssertionClaims {
         audience,
         ttl_secs,
+        login: person.login().map(str::to_owned),
         subject: person.subject,
         email: person.email,
-        login: None,
         tenant: person.tenant,
         tenant_id: person.tenant_id,
         project: person.project,

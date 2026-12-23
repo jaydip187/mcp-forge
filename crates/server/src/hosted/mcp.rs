@@ -483,7 +483,7 @@ async fn oauth_scope(
                 KeyScope {
                     name: format!("oauth:{}", g.client_name),
                     tools: None,
-                    person: Some(member_person(state, tenant, project_slug, &m, subject).await?),
+                    person: Some(signed_in_person(state, tenant, project_slug, &m, subject).await?),
                 },
             ),
         ))),
@@ -524,13 +524,28 @@ async fn key_scope(
                     .as_ref()
                     .is_none_or(|p| p.contains(&k.project_id)) =>
             {
-                Some(Person::key_user(
-                    u.id,
-                    u.login,
-                    tenant.id.0,
-                    tenant.slug.clone(),
-                    project_slug.to_owned(),
-                ))
+                // With a sign-in, the key and the sign-in are one person.
+                let signs_in = match u.member_id {
+                    Some(id) => match ts.get_member(id).await {
+                        Ok(m) => m.identity_id.map(|identity| (m, identity)),
+                        // Taken away just now.
+                        Err(StoreError::NotFound(_)) => None,
+                        Err(e) => return Err(e),
+                    },
+                    None => None,
+                };
+                Some(match signs_in {
+                    Some((m, identity)) => {
+                        signed_in_person(state, tenant, project_slug, &m, identity).await?
+                    }
+                    None => Person::key_user(
+                        u.id,
+                        u.login,
+                        tenant.id.0,
+                        tenant.slug.clone(),
+                        project_slug.to_owned(),
+                    ),
+                })
             }
             Ok(_) | Err(StoreError::NotFound(_)) => return Ok(None),
             Err(e) => return Err(e),
@@ -538,7 +553,7 @@ async fn key_scope(
         Some(KeyOwner::Member(id)) => match ts.get_member(id).await {
             Ok(m) if m.can_use(k.project_id) => match m.identity_id {
                 Some(identity) => {
-                    Some(member_person(state, tenant, project_slug, &m, identity).await?)
+                    Some(signed_in_person(state, tenant, project_slug, &m, identity).await?)
                 }
                 None => None,
             },
@@ -557,7 +572,7 @@ async fn key_scope(
 }
 
 /// The person a member with `identity` acts as.
-async fn member_person(
+async fn signed_in_person(
     state: &HostedState,
     tenant: &Tenant,
     project_slug: &str,
@@ -565,39 +580,43 @@ async fn member_person(
     identity: Uuid,
 ) -> Result<Person, StoreError> {
     let identity = state.store.operator().get_identity(identity).await?;
-    Ok(identity_person(
-        state,
-        tenant,
-        project_slug,
-        identity,
-        m.email.clone(),
-    ))
+    person_for_member(state, tenant, project_slug, m, identity).await
 }
 
-/// The person a signed-in `identity` acts as; `member_email` when the
-/// identity has none.
-pub(crate) fn identity_person(
+/// The person `member`, signed in as `identity`, acts as. A tenant user is
+/// named to upstreams the same way by their sign-in and by their keys:
+/// `user|{user_id}` with their login.
+pub(crate) async fn person_for_member(
     state: &HostedState,
     tenant: &Tenant,
     project_slug: &str,
+    member: &Member,
     identity: Identity,
-    member_email: Option<String>,
-) -> Person {
-    Person {
+) -> Result<Person, StoreError> {
+    let ts = state.store.tenant(tenant.id);
+    let (subject, user_login) = match ts.user_for_member(member.id).await? {
+        Some(u) => (format!("user|{}", u.id), Some(u.login)),
+        None => (
+            upstream_subject(state, &identity.issuer, &identity.subject),
+            None,
+        ),
+    };
+    Ok(Person {
         kind: PersonKind::Identity(identity.id),
-        subject: upstream_subject(state, &identity.issuer, &identity.subject),
-        email: identity.email.or(member_email),
+        subject,
+        email: identity.email.or_else(|| member.email.clone()),
+        user_login,
         tenant_id: tenant.id.0,
         tenant: tenant.slug.clone(),
         project: project_slug.to_owned(),
-    }
+    })
 }
 
 /// The subject named to upstreams (assertions, token exchange). Only people
 /// from the operator's own IdP keep the bare `sub`; anyone else (embed
 /// sign-ins, whose subject a tenant chooses) is `{issuer}|{sub}`, so they
 /// can never pass for someone at the real IdP.
-pub(crate) fn upstream_subject(state: &HostedState, issuer: &str, subject: &str) -> String {
+fn upstream_subject(state: &HostedState, issuer: &str, subject: &str) -> String {
     let trusted = state.oidc.as_ref().is_some_and(|o| o.issuer == issuer)
         || state
             .external_as

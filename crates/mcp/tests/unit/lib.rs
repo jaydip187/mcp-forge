@@ -42,6 +42,7 @@ fn person(kind: PersonKind) -> Person {
         kind,
         subject: "idp|ann".into(),
         email: Some("ann@acme.test".into()),
+        user_login: None,
         tenant_id: Uuid::nil(),
         tenant: "acme".into(),
         project: "shop".into(),
@@ -54,6 +55,9 @@ fn only_signed_in_people_have_an_identity() {
     let ann = person(PersonKind::Identity(id));
     assert_eq!(ann.identity_id(), Some(id));
     assert_eq!(ann.login(), None);
+    let mut ravi = person(PersonKind::Identity(id));
+    ravi.user_login = Some("ravi".into());
+    assert_eq!(ravi.login(), Some("ravi"));
     let user = Uuid::new_v4();
     let dana = Person::key_user(
         user,
