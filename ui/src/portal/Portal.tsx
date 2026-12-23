@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps } from "react";
-import { LogOutIcon, MonitorOffIcon, XIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, MonitorOffIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -8,6 +8,7 @@ import { Centered, Shell } from "@/shell/Shell";
 import { StatePage } from "@/components/StatePage";
 import { client, message, SessionProvider } from "./context";
 import { siteBase } from "./client";
+import { passwordChanged } from "./signIn";
 import { href, parseHash, visiblePages, type Route } from "./routes";
 import type { Session } from "./types";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
@@ -16,6 +17,7 @@ import { Overview } from "./pages/Overview";
 import { ServerPage, Servers } from "./pages/Servers";
 import { Secrets } from "./pages/Secrets";
 import { Members } from "./pages/Members";
+import { MyKeys } from "./pages/MyKeys";
 import { Keys } from "./pages/Keys";
 import { Apps } from "./pages/Apps";
 import { Connections } from "./pages/Connections";
@@ -66,6 +68,8 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Members />;
     case "keys":
       return <Keys />;
+    case "my-keys":
+      return <MyKeys />;
     case "apps":
       return <Apps />;
     case "connections":
@@ -191,6 +195,14 @@ export function Portal() {
   useEffect(() => {
     document.title = pageTitle(brand, session?.tenant.name ?? null);
   }, [brand, session]);
+  // Back from the change-password page. Waits for the session, as the frame shows the message.
+  useEffect(() => {
+    if (!session) return;
+    const { changed, address } = passwordChanged(window.location.pathname, window.location.search, window.location.hash);
+    if (!changed) return;
+    window.history.replaceState(null, "", address);
+    toast.success("Password changed. You're signed out everywhere else.");
+  }, [session]);
   if (error) return <Centered>{error}</Centered>;
   if (!session) return <Centered>Loading…</Centered>;
   const nav = visiblePages(session.pages).map((n) => ({
@@ -204,11 +216,18 @@ export function Portal() {
         <PortalShell
           title={brand?.product_name ?? session.tenant.name}
           logo={brand?.logo_url ?? undefined}
-          subtitle={session.person.email ?? session.person.name ?? undefined}
+          subtitle={session.login ?? session.person.email ?? session.person.name ?? undefined}
           nav={nav}
           active={session.pages.includes(active) ? active : "overview"}
           footer={
             <>
+              {session.can_change_password && (
+                <Button asChild variant="ghost" size="sm" className="w-full justify-start">
+                  <a href={`${siteBase()}/auth/change-password`}>
+                    <KeyRoundIcon /> Change password
+                  </a>
+                </Button>
+              )}
               <SignOut />
               <SignOutEverywhere csrf={session.csrf} />
               {brand && !brand.hide_powered_by && <p className="px-2 text-xs text-muted-foreground">Powered by mcp-forge</p>}

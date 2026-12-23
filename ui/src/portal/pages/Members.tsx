@@ -48,7 +48,7 @@ export function ServerPicker({
               {s.name}
             </label>
           ))}
-          {chosen.length === 0 && <p className="text-xs text-muted-foreground">With none chosen they can sign in but use no server.</p>}
+          {chosen.length === 0 && <p className="text-xs text-muted-foreground">With none chosen they can't use any server.</p>}
         </div>
       )}
     </fieldset>

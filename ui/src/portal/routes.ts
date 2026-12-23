@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { ActivityIcon, AppWindowIcon, BadgeCheckIcon, CableIcon, GlobeIcon, HomeIcon, PaletteIcon, KeyRoundIcon, LockIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserRoundIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, AppWindowIcon, BadgeCheckIcon, CableIcon, GlobeIcon, HomeIcon, PaletteIcon, KeyRoundIcon, KeySquareIcon, LockIcon, PlugIcon, ServerIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserRoundIcon, UsersIcon } from "lucide-react";
 
 export type Route =
   | { page: "overview" }
@@ -11,6 +11,7 @@ export type Route =
   | { page: "secrets" }
   | { page: "members" }
   | { page: "keys" }
+  | { page: "my-keys" }
   | { page: "users" }
   | { page: "access" }
   | { page: "connect" }
@@ -19,7 +20,7 @@ export type Route =
   | { page: "calls" }
   | { page: "approvals" };
 
-const SIMPLE = ["overview", "servers", "connections", "secrets", "members", "keys", "apps", "calls", "domains", "branding", "users", "access", "connect", "verify", "approvals"] as const;
+const SIMPLE = ["overview", "servers", "connections", "secrets", "members", "keys", "my-keys", "apps", "calls", "domains", "branding", "users", "access", "connect", "verify", "approvals"] as const;
 
 /** `#/servers/crm` → the server page for `crm`; anything unknown → the overview. */
 export function parseHash(hash: string): Route {
@@ -48,6 +49,7 @@ const NAV: NavItem[] = [
   { id: "members", label: "Members", icon: UsersIcon },
   { id: "users", label: "Users", icon: UserRoundIcon },
   { id: "keys", label: "Access keys", icon: KeyRoundIcon },
+  { id: "my-keys", label: "My keys", icon: KeySquareIcon },
   { id: "access", label: "Access", icon: SlidersHorizontalIcon },
   { id: "connect", label: "Connect", icon: CableIcon },
   { id: "verify", label: "Verify", icon: ShieldCheckIcon },

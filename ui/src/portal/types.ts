@@ -1,6 +1,11 @@
+import type { SignIn } from "./signIn";
+
 export interface Session {
   tenant: { slug: string; name: string };
   person: { email: string | null; name: string | null };
+  /** The username, for people who sign in with a password. */
+  login: string | null;
+  can_change_password: boolean;
   /** The signed-in member's id (an admin's own keys are owned by it). */
   member_id: string;
   role: "admin" | "member";
@@ -72,14 +77,18 @@ export interface AccessKey {
   owner: KeyOwner | null;
 }
 
+/** A key that acts for the signed-in person. */
+export type MyKey = Pick<AccessKey, "name" | "prefix" | "created_at" | "last_used_at" | "expires_at"> & { project: string };
+
 export type KeyOwner = { user: string } | { member: string };
 
-/** Someone who only holds access keys; users never sign in. */
+/** Someone who uses the servers with access keys, and may have a sign-in. */
 export interface PortalUser {
   id: string;
   login: string;
   display_name: string;
   projects: string[] | null;
+  sign_in: SignIn;
   created_at: string;
   created_by: string | null;
 }
