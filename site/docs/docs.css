@@ -25,9 +25,8 @@ body.docs { font-size: 15px; }
 .dside a:hover { color: var(--ink); }
 .dside a[aria-current="page"] { background: var(--brand-tint); color: var(--brand); font-weight: 500; border-left: 2px solid var(--brand); padding-left: 11px; }
 
-.darticle { width: 100%; max-width: 1500px; min-width: 0; margin: 0 auto; padding: 40px 32px 64px; box-sizing: border-box; }
-.darticle p, .darticle ul:not(.dcards), .darticle ol { max-width: 1080px; }
-.darticle li p, .darticle figure p { max-width: none; }
+.darticle { width: 100%; max-width: 964px; min-width: 0; margin: 0; padding: 40px 32px 64px; box-sizing: border-box; }
+.darticle p, .darticle ul, .darticle ol { max-width: none; }
 .darticle .crumb { margin: 0 0 10px; font-size: 13px; color: var(--faint); }
 .darticle h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; margin: 0 0 14px; max-width: none; }
 .darticle p, .darticle li { color: color-mix(in srgb, var(--ink) 82%, transparent); line-height: 1.7; }
