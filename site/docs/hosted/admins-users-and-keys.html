@@ -96,7 +96,7 @@
   -H 'content-type: application/json' \
   -d '{"slug":"acme","name":"Acme Corp","admin_login":"alice@acme.com"}'
 # ... "invite": {"login": "alice@acme.com-acme",
-#                "url": "https://acme.mcp.example.com/auth/link?token=...",
+#                "url": "https://mcp.example.com/t/acme/auth/link?token=...",
 #                "expires_at": ...}</code></pre>
   <p><code>$OP</code> is an operator API token, which you make under <a href="../hosted/api-access.html#first-request">Settings</a>. The dashboard’s Tenants page does the same without code.</p>
   <ul>
@@ -108,7 +108,6 @@
     <li><strong>Users who sign in</strong>: turn on <strong>Let them sign in</strong> when you add a user, or choose <strong>Send set-password link</strong> later. You get a link to pass on (24 hours, works once). A signed-in user can connect apps such as Claude, answer their own approvals and see their keys, but not create keys or read the call log, which shows everyone's calls. <strong>Turn off sign-in</strong> signs them out and disconnects what they connected; their keys keep working.</li>
     <li><strong>Access keys</strong>: every new key belongs to a user or an admin, for one server and optionally some tools. Each call checks the key, its owner and the owner's access. You can cap key lifetime per tenant and renew a key, with the old one working for a grace period.</li>
     <li><strong>Sign-in methods</strong>: OAuth, tokens from your own authorization server, and access keys. The tenant's policy sets which are allowed; its admins switch them on within that on the <strong>Access</strong> page. New tenants start with keys off.</li>
-    <li><strong>Subdomain</strong>: turn <code>acme.mcp.example.com</code> off per tenant; <code>/t/acme/</code> keeps working.</li>
   </ul>
   <p>The portal's <strong>Connect</strong> page gives admins copyable setup for Claude, Claude Desktop and curl for each method that is on, and <strong>Verify</strong> shows a backend how to check the identity assertion, with code in five languages.</p>
 

@@ -21,7 +21,7 @@ call-log partitions). All nodes share one Postgres and one Redis.
 | `secrets.bootstrapToken` | `mcp-forge-operator` / `bootstrap-token` | operator API token (32+ chars) |
 | `secrets.oidcClientSecret` | unset | with `oidc.issuer`, to sign people in |
 
-5. A wildcard certificate for `*.<baseDomain>` and `<baseDomain>` in `ingress.tls.secretName`.
+5. A certificate for `<baseDomain>` in `ingress.tls.secretName`.
 
 ## Install
 
@@ -44,7 +44,7 @@ Migrations run in a `pre-install,pre-upgrade` hook Job before any node starts.
 - api Deployment (3 replicas, HPA 3–12 on CPU) and worker Deployment (2 replicas); non-root
   (uid 10001), read-only root filesystem, all capabilities dropped; `/healthz` readiness and
   `/livez` liveness.
-- Service and Ingress for `<baseDomain>` and `*.<baseDomain>`, with proxy buffering off and
+- Service and Ingress for `<baseDomain>`, with proxy buffering off and
   hour-long streams allowed (annotations in `ingress.annotations` are merged over these). Requests
   are not pinned to a node: MCP sessions restore from Redis wherever they land. To keep a session on
   one node anyway (saving the restore), hash on a value that is never empty — for ingress-nginx, add

@@ -4,7 +4,7 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
-# Tenants are <tenant>.<baseDomain>; the operator console is on the base domain.
+# Tenants are at <baseDomain>/t/<tenant>/; the operator console is at <baseDomain>.
 baseDomain: mcp.example.com
 publicScheme: https
 # portal | console+portal | none
@@ -103,7 +103,7 @@ ingress:
   annotations: {}
   tls:
     enabled: true
-    # A wildcard certificate for *.<baseDomain> and <baseDomain>.
+    # A certificate for <baseDomain>.
     secretName: mcp-forge-tls
 
 # Egress for tool calls: everything public, except the cluster, the VPC

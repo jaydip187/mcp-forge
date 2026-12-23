@@ -264,7 +264,7 @@
   "headings": [
    "Preview a tenant brand"
   ],
-  "text": "A tenant can be served on its own host name, such as mcp.acme.com. An admin adds it on the portal's Domains page and publishes the two DNS records shown; Check now looks the TXT record up over DNS-over-HTTPS, and unverified domains are checked again every hour for 7 days. Once one tenant verifies a "
+  "text": "Every tenant is at https://mcp.example.com/t/acme/, under your base domain. It can also be served on its own host name, such as mcp.acme.com. An admin adds it on the portal's Domains page and publishes the two DNS records shown (a CNAME to your base domain and a TXT); Check now looks the TXT record "
  },
  {
   "path": "hosted/running-hosted-mode.html",

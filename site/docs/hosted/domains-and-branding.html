@@ -91,7 +91,7 @@
     <p class="crumb">Hosted</p>
     <h1>Domains and branding</h1>
 <!-- body -->
-<section id="hosted-whitelabel">  <p>A tenant can be served on its own host name, such as <code>mcp.acme.com</code>. An admin adds it on the portal's <strong>Domains</strong> page and publishes the two DNS records shown; <strong>Check now</strong> looks the TXT record up over DNS-over-HTTPS, and unverified domains are checked again every hour for 7 days. Once one tenant verifies a name, nobody else can claim it.</p>
+<section id="hosted-whitelabel">  <p>Every tenant is at <code>https://mcp.example.com/t/acme/</code>, under your base domain. It can also be served on its own host name, such as <code>mcp.acme.com</code>. An admin adds it on the portal's <strong>Domains</strong> page and publishes the two DNS records shown (a CNAME to your base domain and a TXT); <strong>Check now</strong> looks the TXT record up over DNS-over-HTTPS, and unverified domains are checked again every hour for 7 days. Once one tenant verifies a name, nobody else can claim it.</p>
   <figure class="shot"><a href="../img/examples/portal-domains.webp"><img src="../img/examples/portal-domains.webp" width="1440" height="920" alt="Pending mcp.acme.example domain with the DNS records to publish." loading="lazy" decoding="async"></a><figcaption>Copy the DNS records from your own tenant, then choose Check now after publishing them.</figcaption></figure>
 
   <p>mcp-forge doesn't issue certificates: put an on-demand-TLS proxy such as Caddy in front and point its <code>ask</code> hook at <code>/internal/domains/allowed</code>.</p>

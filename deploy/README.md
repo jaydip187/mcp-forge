@@ -14,8 +14,9 @@ tenant's administrators and members use the tenant portal on their own site.
   `--build-arg FEATURES=hosted` are still accepted and change nothing.)
 - A key-encryption key (KEK) that wraps each tenant's data key: an AWS KMS key, or a local key
   file for trying it out.
-- A base domain whose subdomains point at the server (`acme.mcp.example.com`), or path routing
-  (`https://mcp.example.com/t/acme/mcp/crm`).
+- A base domain that points at the server, such as `mcp.example.com`: one DNS record and one
+  certificate. Each tenant is at `https://mcp.example.com/t/{tenant}/`, and can add
+  [its own domain](#custom-domains).
 
 ## Upgrade an existing install
 
@@ -123,7 +124,7 @@ self-hosted. Settings from flags and environment variables win over `hosted.json
 |---|---|
 | `MCP_FORGE_DATABASE_URL` | Postgres URL as `forge_app` |
 | `MCP_FORGE_OPERATOR_DATABASE_URL` | Postgres URL as `forge_operator` |
-| `MCP_FORGE_BASE_DOMAIN` | `mcp.example.com`: tenants are `<tenant>.mcp.example.com`, or `/t/<tenant>/…` on the base domain itself |
+| `MCP_FORGE_BASE_DOMAIN` | `mcp.example.com`: each tenant is at `https://mcp.example.com/t/<tenant>/` |
 | `MCP_FORGE_KMS` | `local:<path>`, `aws-kms:<key arn>`, `vault-transit:…`, `gcp-kms:…` or `azure-kv:…` (see [Keys](#keys)) |
 | `MCP_FORGE_KMS_PREVIOUS` | KEKs replaced by `MCP_FORGE_KMS`, comma-separated, kept until every workspace key is rewrapped |
 | `MCP_FORGE_PUBLIC_SCHEME` | `https` (default) or `http`, for the URLs mcp-forge shows |
@@ -198,7 +199,7 @@ curl -s -X POST $API/tenants/acme/projects/crm/keys -H "Authorization: Bearer $T
 curl -s $API/tenants/acme/mcp-endpoints -H "Authorization: Bearer $TOKEN"
 ```
 
-The agent connects to `https://acme.mcp.example.com/mcp/crm` with `Authorization: Bearer mcpf_…`.
+The agent connects to `https://mcp.example.com/t/acme/mcp/crm` with `Authorization: Bearer mcpf_…`.
 A key works only on its own tenant.
 
 ### Operator tokens
@@ -429,11 +430,6 @@ only when both allow it; anything else gets the same 401 as a wrong key. New ten
 OAuth and external tokens on and keys off; tenants from before this change kept every method on.
 Lowering the ceiling stops keys or tokens at once, and every change is audited.
 
-**Subdomain.** `"subdomain_enabled": false` (at creation or with `PATCH /tenants/{tenant}`)
-turns off `acme.mcp.example.com` for that tenant; `https://mcp.example.com/t/acme/` keeps
-working, and invite, reset and sign-in links use whichever address is on. Keys and tokens are
-unaffected.
-
 **Connect and Verify.** The portal's **Connect** page gives admins, per MCP server, the URL and
 ready-to-copy snippets (curl, Claude Desktop, JSON) for each method that is on, with the real key
 right after it is made. **Verify** shows how a backend checks the
@@ -459,16 +455,16 @@ fits more than one of them, `/login` shows the usual error, and the person signs
 
 People connect MCP clients such as Claude to their tenant with OAuth instead of an access key.
 Each tenant's site is its own OAuth authorization server: a client that gets a 401 from
-`https://acme.mcp.example.com/mcp/crm` finds the tenant's metadata from the
+`https://mcp.example.com/t/acme/mcp/crm` finds the tenant's metadata from the
 `WWW-Authenticate` header, registers itself, and sends the person to sign in and approve it.
-With path routing the issuer is `https://mcp.example.com/t/acme`.
+The issuer is `https://mcp.example.com/t/acme`.
 
 **Your identity provider.** Register one OIDC client (authorization code with PKCE, a client
 secret) with a single redirect URI, `https://mcp.example.com/auth/oidc/callback` on the base
 domain, and set the three `MCP_FORGE_OIDC_*` variables. mcp-forge accepts ID tokens signed
 with RS256 or ES256. After sign-in the browser is handed to the tenant's site with a one-time
-code; the session cookie belongs to that site only (`__Host-forge_session`, or
-`forge_session` scoped to `/t/acme` with path routing). Sessions end after 12 hours idle or
+code; the session cookie belongs to that site only (`forge_session`
+scoped to `/t/acme`, or `__Host-forge_session` on the tenant's own domain). Sessions end after 12 hours idle or
 7 days.
 
 **Members.** Only members of a tenant can sign in to it. Add them by email (linked the first
@@ -490,7 +486,7 @@ create or update their membership) returns a one-time `url` that signs them in, 
 `ttl_secs` (default 120, at most 300). `return_to` is a path on the tenant's site to land on.
 
 **What people do.** In Claude, add a custom connector with the MCP URL
-(`https://acme.mcp.example.com/mcp/crm`). Claude opens the sign-in page; after signing in
+(`https://mcp.example.com/t/acme/mcp/crm`). Claude opens the sign-in page; after signing in
 they see which app wants access, where it sends them back, the MCP server and who they are
 signed in as, and choose Allow or Deny. The app then calls tools as them, while they remain a
 member who may use that MCP server. Access tokens last an hour and refresh for 30 days.
@@ -511,7 +507,7 @@ New operator scopes: `members:write`, `grants:write`, `audit:read`.
 ## Tenant portal and operator console
 
 The **tenant portal** is the web page at the root of each tenant's site
-(`https://acme.mcp.example.com/`, or `https://mcp.example.com/t/acme/` with path routing).
+(`https://mcp.example.com/t/acme/`).
 People land there after signing in. Members see the MCP servers they may use, how to add each
 one to Claude, Claude Code, VS Code and other clients, and the apps they've connected, which they
 can disconnect. Administrators also set and replace secrets (values are write-only: never shown
@@ -597,8 +593,8 @@ bearer token. Both use the same scope checks.
   [Approvals](#approvals)), not in a tenant's builder.
 
 Both are served with a strict content security policy (`default-src 'self'`,
-`frame-ancestors 'none'`) and `no-store`. The console is never served on tenant hosts.
-On the base domain the portal is available under `/t/{tenant}/`.
+`frame-ancestors 'none'`) and `no-store`. The portal is at `/t/{tenant}/` on the base
+domain, and at the root of a tenant's own domain, where the console is never served.
 `MCP_FORGE_UI=none` disables both pages.
 
 ## Running several nodes
@@ -823,8 +819,8 @@ within 5 minutes.
 **Each person's own account** (GitHub, Google, …). Auth kind `oauth2_authorization_code` works in
 hosted mode with tokens kept per person: each member opens **Connections** in the portal and
 clicks Connect, signs in at the provider, and from then on their calls carry their own token
-(refreshed when it expires). Register `https://{tenant}.{base domain}/portal/oauth/callback`
-(with path routing, `https://{base domain}/t/{tenant}/portal/oauth/callback`) as the redirect URI
+(refreshed when it expires). Register `https://{base domain}/t/{tenant}/portal/oauth/callback`
+(on a tenant's own domain, `https://{domain}/portal/oauth/callback`) as the redirect URI
 at the provider. A started connection is valid for 10 minutes, once, for the person who started
 it. Disconnecting forgets the token. Tokens are sealed with the workspace key; after the
 workspace key is rotated twice, people connect again. `auth_url` and `token_url` must pass the
@@ -856,12 +852,12 @@ The person kinds aren't available self-hosted (there are no people there).
 
 ## Custom domains
 
-A tenant can be served on its own host name, such as `mcp.acme.com`, as well as its subdomain.
+A tenant can be served on its own host name, such as `mcp.acme.com`, as well as at `/t/{tenant}/`.
 Add one through the portal (**Domains**, administrators) or `POST /tenants/{tenant}/domains`
 `{ "domain": "mcp.acme.com" }` (`tenants:write`). Each tenant can have 5. The answer gives two DNS
 records to publish:
 
-- `CNAME mcp.acme.com → {tenant}.{base domain}` (or whatever reaches your ingress);
+- `CNAME mcp.acme.com → {base domain}` (or whatever reaches your ingress);
 - `TXT _mcp-forge.mcp.acme.com = "mcp-forge-verify={token}"`.
 
 `POST …/domains/{domain}/verify` (or **Check now**) looks the TXT record up through
@@ -870,14 +866,14 @@ again every hour, and dropped after 7 days. Several tenants may claim a name, bu
 it, nobody else can. An unverified domain is never served. Once verified, a domain stays verified: a later check that
 fails only records why. Delete it to stop serving it.
 
-A verified domain serves everything the subdomain does: MCP, the portal, OAuth (its metadata names
-the domain) and sign-in. Sign-in starts on the tenant's subdomain, because only that can set the
-sign-in cookie, and comes back to the domain. Embed links and the MCP URLs the operator API lists
+A verified domain serves everything the `/t/{tenant}/` address does: MCP, the portal, OAuth (its
+metadata names the domain) and sign-in. Sign-in through your identity provider starts on the base
+domain, because only that can set the sign-in cookie, and comes back to the domain. Embed links and the MCP URLs the operator API lists
 use the first verified domain. Removing a domain stops it within a minute on every node.
 
 **Certificates.** mcp-forge doesn't issue them. Point an on-demand-TLS proxy at it and let it ask
-`GET /internal/domains/allowed?domain={name}`: 200 for verified domains, the base domain and active
-tenant subdomains, 404 otherwise. With Caddy:
+`GET /internal/domains/allowed?domain={name}`: 200 for verified domains and the base domain, 404
+otherwise. With Caddy:
 
 ```
 {
@@ -894,6 +890,30 @@ https:// {
 Traefik's equivalent is an HTTP provider plus its ACME TLS challenge. On Kubernetes, ingress-nginx
 can't issue certificates on demand: put Caddy in front, or issue per-domain certificates yourself.
 `customDomains.catchAll` in the Helm chart routes any host to the api.
+
+**One address for many tenants.** Tenants without a domain of their own share the base domain, so
+the browser sees them as one site. mcp-forge keeps them apart itself: a session cookie is sent only
+under its tenant's path, and the server refuses it anywhere else. Give a tenant its own domain if you
+need the browser to separate them too.
+
+### Tenant subdomains are gone
+
+Tenants used to be reachable at `acme.mcp.example.com` as well. That address now answers 404, and
+`subdomain_enabled` is ignored. When you update an install that used it:
+
+1. **Tenants' own domains first.** If a domain's CNAME points at `{tenant}.{base domain}`, change it to
+   the base domain before you remove the wildcard DNS record, or it stops resolving.
+2. Update every server together. Older versions can't run against the updated database; going back
+   needs a backup.
+3. Reconnect the apps that were connected at a subdomain, at `https://{base domain}/t/{tenant}/mcp/{project}`.
+   Access keys keep working at the new address.
+4. Send new invite and reset links in place of unused ones. People signed in at a subdomain sign in again.
+5. If tenants use [your authorization server](#external-authorization-server), issue tokens whose
+   audience is the new address.
+6. For an API that people connect their own account to, register the new callback address,
+   `https://{base domain}/t/{tenant}/portal/oauth/callback`.
+
+You can then remove the wildcard DNS record and certificate.
 
 ## Branding
 
