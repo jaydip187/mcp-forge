@@ -337,10 +337,10 @@ async fn refused_from_another_site() {
     let b = Browser::new(&h);
     let login = format!("ann-{t}");
     let f = [("login", login.as_str()), ("password", PW)];
-    let tenant = site(&t);
     for headers in [
         ("origin", "https://evil.test"),
-        ("origin", tenant.as_str()),
+        // A sibling name of the base domain is another site too.
+        ("origin", "https://other.mcp.test"),
         ("sec-fetch-site", "cross-site"),
         ("sec-fetch-site", "same-site"),
     ] {

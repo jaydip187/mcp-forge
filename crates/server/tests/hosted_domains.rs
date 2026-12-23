@@ -493,6 +493,28 @@ async fn sign_in_returns_to_the_custom_domain() {
     assert_eq!(page.url.path(), "/auth/me");
     let set = b.set_cookies.lock().unwrap().clone();
     assert!(!set.iter().any(|c| c.contains("Domain=")), "{set:?}");
+    // Browsers drop a `__Host-` cookie without exactly these.
+    let value = b.cookie(&d, "__Host-forge_session").unwrap();
+    let whole = format!("__Host-forge_session={value}; Path=/; HttpOnly; Secure; SameSite=Lax");
+    assert!(set.contains(&whole), "{set:?}");
+    // The same person is in another tenant too, on its own domain: this
+    // session is worth nothing there.
+    let t2 = uniq("t");
+    w.h.ok(Method::POST, "/tenants", json!({ "slug": t2, "name": t2 }))
+        .await;
+    w.h.ok(
+        Method::POST,
+        &format!("/tenants/{t2}/members"),
+        json!({ "email": email, "role": "admin" }),
+    )
+    .await;
+    let d2 = w.h.domain(&t2).await;
+    let x = Browser::with_hosts(&w.h, &[&d, &d2]);
+    for (host, want) in [(&d, 200), (&d2, 401)] {
+        x.plant(host, "/", "__Host-forge_session", &value);
+        let got = x.get(&format!("https://{host}/auth/me")).await;
+        assert_eq!(got.status, want, "{host}: {}", got.body);
+    }
     let me: Value = serde_json::from_str(&page.body).unwrap();
     assert_eq!(me["email"], json!(email));
     let (s, _) = b
