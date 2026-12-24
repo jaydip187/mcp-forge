@@ -138,10 +138,11 @@ impl Brand {
         has_logo: bool,
         prefix: &str,
     ) -> Look {
-        // Hiding the last line alone isn't a look once there is one to
-        // inherit.
+        // Hiding the last line alone isn't a look once there is a name to
+        // inherit. Without one it still keeps mcp-forge's mark away.
+        let inherits = self.settings.product_name.is_some() || self.unknown;
         let only_hides = Branding {
-            hide_powered_by: b.hide_powered_by && (self.is_set() || self.unknown),
+            hide_powered_by: b.hide_powered_by && inherits,
             ..Branding::default()
         };
         let own = has_logo || b != only_hides;
@@ -194,8 +195,9 @@ impl Brand {
         json!({
             "name": look.name,
             "tenant": look.tenant,
-            // With a brand set, a missing logo is drawn as a letter.
-            "branded": self.unknown || (self.is_set() && look.mark == Mark::Letter),
+            // With a brand set, a missing logo is drawn as a letter, or not
+            // at all when it can't be told whose page this is.
+            "branded": (self.is_set() || self.unknown) && look.mark != Mark::Forge,
             "logo": look.logo,
             "icon": look.icon,
             "picture": match &look.picture {
@@ -221,13 +223,13 @@ impl Brand {
             None => look.name.clone(),
         };
         replace_between(html, "<title>", "</title>", &escape(&title));
-        if let Some(icon) = &look.icon {
-            replace_between(html, "<link rel=\"icon\" href=\"", "\"", &escape(icon));
-        }
+        // Never the built page's own "M" beside someone else's name.
+        let icon = look.icon.as_deref().unwrap_or("data:,");
+        replace_between(html, "<link rel=\"icon\" href=\"", "\"", &escape(icon));
         let head = format!(
             "<meta name=\"forge-brand\" content=\"{}\">{}",
             escape(&self.look_json(look).to_string()),
-            self.style(look.own)
+            self.style(look)
         );
         if let Some(at) = html.find("</head>") {
             html.insert_str(at, &head);
@@ -236,12 +238,15 @@ impl Brand {
 
     /// The operator's colours, and the page's ground under a fixed theme, so
     /// the first paint is right. `brand.ts` writes the same rules after a
-    /// save.
-    fn style(&self, own: bool) -> String {
-        let colors: String = self
-            .settings
-            .primary_color
-            .iter()
+    /// save. A tenant's own colour is worked out by the portal instead.
+    fn style(&self, look: &Look) -> String {
+        let own = look.own;
+        let ours = match &look.color {
+            Color::Operator(c) => Some(c),
+            Color::Tenant(_) | Color::Standard => None,
+        };
+        let colors: String = ours
+            .into_iter()
             .flat_map(|c| {
                 [(":root", false), (".dark", true)].map(|(at, dark)| (at, palette(c, dark)))
             })
@@ -319,12 +324,15 @@ struct Memory {
     saves: u64,
 }
 
+/// A tenant's own name (`None`: it uses the operator's), and when it was read.
+type OwnName = (Option<Arc<str>>, Instant);
+
 /// This server's memory of the operator's brand.
 pub struct Brands {
     ttl: Duration,
     memory: Mutex<Memory>,
     /// Tenants' own names, for AI apps; `None` for one that inherits.
-    names: Mutex<HashMap<TenantId, (Option<Arc<str>>, Instant)>>,
+    names: Mutex<HashMap<TenantId, OwnName>>,
 }
 
 impl Default for Brands {

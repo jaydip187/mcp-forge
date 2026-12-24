@@ -21,10 +21,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::pages;
 use super::portal_api::{Portal, PortalResult};
 use super::signin::{signed_in, Site};
 use super::HostedState;
-use crate::oauth::problem;
 
 const PENDING_KIND: &str = "upstream_oauth";
 const FLOW_MINUTES: i64 = 10;
@@ -151,15 +151,23 @@ struct CallbackQuery {
     error_description: Option<String>,
 }
 
-fn internal(e: impl std::fmt::Display, back: &str) -> Response {
+/// Why an account wasn't connected.
+struct Problem(StatusCode, String);
+
+fn problem(status: StatusCode, message: impl Into<String>) -> Problem {
+    Problem(status, message.into())
+}
+
+fn internal(e: impl std::fmt::Display) -> Problem {
     tracing::error!(error = %e, "upstream OAuth callback");
     problem(
         StatusCode::INTERNAL_SERVER_ERROR,
         "Internal error; see the server log.",
-        back,
     )
 }
 
+/// Where the provider sends the browser back: on to Connections, or a page
+/// in the tenant's look saying what went wrong.
 async fn callback(
     State(s): State<HostedState>,
     site: Site,
@@ -167,43 +175,58 @@ async fn callback(
     Query(q): Query<CallbackQuery>,
 ) -> Response {
     let back = format!("{}/#/connections", site.prefix());
-    let Some(who) = signed_in(&s, &site, &headers).await else {
-        return problem(
+    match finish(&s, &site, &headers, q).await {
+        Ok(()) => (StatusCode::SEE_OTHER, [(LOCATION, back)]).into_response(),
+        Err(Problem(status, why)) => pages::message(
+            status,
+            super::branding::look(&s, &site).await,
+            "Couldn't connect",
+            &why,
+            Some(("Back to Connections", &back)),
+        ),
+    }
+}
+
+async fn finish(
+    s: &HostedState,
+    site: &Site,
+    headers: &HeaderMap,
+    q: CallbackQuery,
+) -> Result<(), Problem> {
+    let Some(who) = signed_in(s, site, headers).await else {
+        return Err(problem(
             StatusCode::UNAUTHORIZED,
             "Sign in to this workspace first, then start again from Connections.",
-            &back,
-        );
+        ));
     };
     let ts = s.store.tenant(site.tenant.id);
     let gone = || {
         problem(
             StatusCode::BAD_REQUEST,
             "This sign-in link is unknown, already used or older than 10 minutes. Start again from Connections.",
-            &back,
         )
     };
     let Some(state) = q.state.as_deref().filter(|v| !v.is_empty()) else {
-        return gone();
+        return Err(gone());
     };
     // Checked before it's taken, so another person's browser can't use
     // up someone's flow.
     let data = match ts.peek_pending(PENDING_KIND, state).await {
         Ok(Some(d)) => d,
-        Ok(None) => return gone(),
-        Err(e) => return internal(e, &back),
+        Ok(None) => return Err(gone()),
+        Err(e) => return Err(internal(e)),
     };
     let field = |k: &str| data[k].as_str().unwrap_or_default().to_owned();
     if field("identity") != who.identity.id.to_string() {
-        return problem(
+        return Err(problem(
             StatusCode::FORBIDDEN,
             "This connection was started by someone else. Start your own from Connections.",
-            &back,
-        );
+        ));
     }
     let data = match ts.take_pending(PENDING_KIND, state).await {
         Ok(Some(d)) => d,
-        Ok(None) => return gone(),
-        Err(e) => return internal(e, &back),
+        Ok(None) => return Err(gone()),
+        Err(e) => return Err(internal(e)),
     };
     let field = |k: &str| data[k].as_str().unwrap_or_default().to_owned();
     if let Some(err) = q.error {
@@ -211,39 +234,39 @@ async fn callback(
             .error_description
             .map(|d| format!(" ({d})"))
             .unwrap_or_default();
-        return problem(
+        return Err(problem(
             StatusCode::BAD_REQUEST,
-            &format!("The provider didn't grant access: {err}{detail}."),
-            &back,
-        );
+            format!("The provider didn't grant access: {err}{detail}."),
+        ));
     }
     let Some(code) = q.code.filter(|c| !c.is_empty()) else {
-        return problem(StatusCode::BAD_REQUEST, "The provider sent no code.", &back);
+        return Err(problem(
+            StatusCode::BAD_REQUEST,
+            "The provider sent no code.",
+        ));
     };
     let (Ok(project), Ok(auth)) = (
         field("project").parse::<Uuid>(),
         field("auth").parse::<Uuid>(),
     ) else {
-        return internal("malformed pending connection", &back);
+        return Err(internal("malformed pending connection"));
     };
     let cfg = match ts.get_auth_config(project, auth).await {
         Ok(c) => c,
         Err(StoreError::NotFound(_)) => {
-            return problem(
+            return Err(problem(
                 StatusCode::NOT_FOUND,
                 "The auth config was deleted meanwhile.",
-                &back,
-            )
+            ))
         }
-        Err(e) => return internal(e, &back),
+        Err(e) => return Err(internal(e)),
     };
     // Reach may have changed since the flow started.
     if !who.member.can_use(project) {
-        return problem(
+        return Err(problem(
             StatusCode::FORBIDDEN,
             "You no longer have access to this MCP server.",
-            &back,
-        );
+        ));
     }
     let tokens = match s
         .exec
@@ -252,7 +275,7 @@ async fn callback(
         .await
     {
         Ok(t) => t,
-        Err(e) => return problem(StatusCode::BAD_GATEWAY, &e.to_string(), &back),
+        Err(e) => return Err(problem(StatusCode::BAD_GATEWAY, e.to_string())),
     };
     let token = OAuthToken {
         access_token: tokens.access_token,
@@ -264,7 +287,7 @@ async fn callback(
     };
     let me = who.identity.id;
     if let Err(e) = s.exec.tokens.put(&ts, cfg.id, Some(me), &token).await {
-        return internal(e, &back);
+        return Err(internal(e));
     }
     s.exec.http.tokens().forget_person(cfg.id, me);
     if let Err(e) = s
@@ -282,5 +305,5 @@ async fn callback(
         tracing::error!(error = %e, "could not record an admin audit entry");
     }
     tracing::info!(auth = %cfg.name, refresh = token.refresh_token.is_some(), "upstream account connected");
-    (StatusCode::SEE_OTHER, [(LOCATION, back)]).into_response()
+    Ok(())
 }

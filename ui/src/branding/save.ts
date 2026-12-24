@@ -1,6 +1,6 @@
 import { ConsoleError } from "@/console/client";
 import { palette } from "@/lib/brandPalette";
-import { IMAGE_KINDS, type BrandApi, type ImageKind, type Settings, type TextSettings } from "./client";
+import { IMAGE_KINDS, MAX_KIB, type BrandApi, type ImageKind, type Settings, type TextSettings } from "./client";
 
 /** The page's fields. An image is a new file, `null` to remove the saved
  * one, or left out when it stays. */
@@ -35,6 +35,21 @@ export function isChanged(before: Settings, d: Draft): boolean {
   return changedImages(before, d).length > 0 || textChanged(before, textOf(d));
 }
 
+const TOO_BIG: Record<ImageKind, string> = {
+  logo: "The logo must be at most 256 KiB.",
+  icon: "The browser icon must be at most 64 KiB.",
+  picture: "The sign-in picture must be at most 1 MiB.",
+};
+
+/** What a save with these refusals left out. The name, colour and theme are
+ * sent together, so one refusal among them keeps all three back. */
+export function unsaved(before: Settings, d: Draft, errors: Errors): Exclude<Field, "page">[] {
+  const t = textOf(d);
+  const text = (["product_name", "primary_color", "theme"] as const).filter((k) => t[k] !== before[k]);
+  const refused = text.some((k) => errors[k]) ? text : [];
+  return [...refused, ...IMAGE_KINDS.filter((k) => errors[k])];
+}
+
 /** Sends what changed, images first. What is refused is reported by field;
  * the rest stays saved. Anything but a refusal ends it. */
 export async function save(before: Settings, after: Draft, api: BrandApi): Promise<{ saved: Settings; errors: Errors }> {
@@ -42,11 +57,15 @@ export async function save(before: Settings, after: Draft, api: BrandApi): Promi
   const errors: Errors = {};
   const steps: { field: Field; send: () => Promise<Settings> }[] = changedImages(before, after).map((kind) => {
     const file = after.images[kind];
+    // Not sent at all: a server that stops reading a big file cuts the
+    // connection, and its answer may never arrive.
+    if (file && file.size > MAX_KIB[kind] * 1024) errors[kind] = TOO_BIG[kind];
     return { field: kind, send: () => (file ? api.putImage(kind, file) : api.removeImage(kind)) };
   });
   const text = textOf(after);
   if (textChanged(before, text)) steps.push({ field: "product_name", send: () => api.saveSettings(text) });
   for (const { field, send } of steps) {
+    if (errors[field]) continue;
     try {
       saved = await send();
     } catch (e) {

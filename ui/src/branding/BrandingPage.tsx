@@ -17,7 +17,7 @@ import { useLeaveGuard } from "@/lib/leaveGuard";
 import { brandApi, lookOf, type BrandApi, type ImageKind, type Settings } from "./client";
 import { ImageField, useShown } from "./ImageField";
 import { Preview } from "./Preview";
-import { colorNote, draftOf, HEX, isChanged, save, type Draft, type Errors, type Field } from "./save";
+import { colorNote, draftOf, HEX, isChanged, save, unsaved, type Draft, type Errors, type Field } from "./save";
 
 const THEMES: { value: Settings["theme"]; label: string }[] = [
   { value: "light", label: "Light" },
@@ -124,7 +124,7 @@ function Editor({ api, saved, onSaved }: { api: BrandApi; saved: Settings; onSav
       }
       return { ...(textFailed ? d : draftOf(now)), images: kept };
     });
-    const parts = (Object.keys(NAMES) as (keyof typeof NAMES)[]).filter((k) => failed[k]).map((k) => NAMES[k]);
+    const parts = unsaved(saved, draft, failed).map((k) => NAMES[k]);
     if (failed.page) toast.error(now === saved ? "Nothing was saved." : "Only part of it was saved.");
     else if (parts.length > 0) toast.error(`${now === saved ? "Not saved" : "Saved, except"}: ${parts.join(", ")}.`);
     else toast.success("Saved. Other servers follow within a minute.");

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ConsoleError, makeConsoleClient } from "@/console/client";
 import { brandApi, lookOf, type BrandApi, type ImageKind, type Settings } from "./client";
-import { colorNote, draftOf, isChanged, save, type Draft } from "./save";
+import { colorNote, draftOf, isChanged, save, unsaved, type Draft } from "./save";
 
 const image = (kind: ImageKind, version: string, width = 64, height = 64) => ({
   url: `/brand/${kind}?v=${version}`,
@@ -71,6 +71,27 @@ describe("save", () => {
     expect(sent).toEqual(["PUT logo l.png", "PUT icon i.png", "PUT settings"]);
     expect(r.errors).toEqual({ icon: "The browser icon must be square. This one is 640 by 200." });
     expect(r.saved).toMatchObject({ product_name: "Lightship", images: { logo: { version: "2" }, icon: null } });
+  });
+
+  it("doesn't send an image that is too big", async () => {
+    const { api, sent } = server();
+    const big = (kib: number) => new File([new Uint8Array(kib * 1024 + 1)], "big.png", { type: "image/png" });
+    const r = await save(before, draft({ product_name: "Harbor" }, { logo: big(256), icon: big(64), picture: big(1024) }), api);
+    expect(sent).toEqual(["PUT settings"]);
+    expect(r.saved.product_name).toBe("Harbor");
+    expect(r.errors).toEqual({
+      logo: "The logo must be at most 256 KiB.",
+      icon: "The browser icon must be at most 64 KiB.",
+      picture: "The sign-in picture must be at most 1 MiB.",
+    });
+  });
+
+  it("names everything that wasn't saved", () => {
+    const d = draft({ product_name: "Harbor", primary_color: "green" }, { logo: file("a.png") });
+    // Name and colour are sent together, so one refusal keeps both back.
+    expect(unsaved(before, d, { primary_color: "no" })).toEqual(["product_name", "primary_color"]);
+    expect(unsaved(before, d, { logo: "no" })).toEqual(["logo"]);
+    expect(unsaved(before, d, {})).toEqual([]);
   });
 
   it("removes an image", async () => {

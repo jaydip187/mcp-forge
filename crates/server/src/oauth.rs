@@ -178,8 +178,8 @@ fn escape(s: &str) -> String {
 pub(crate) fn problem(status: StatusCode, message: &str, back: &str) -> Response {
     let page = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-         <title>Couldn't connect · mcp-forge</title>{}\
-         <h1>Couldn't connect</h1><p>{}</p><p><a href=\"{}\">Back to mcp-forge</a></p>",
+         <title>Couldn't connect</title>{}\
+         <h1>Couldn't connect</h1><p>{}</p><p><a href=\"{}\">Go back</a></p>",
         crate::assets::PAGE_CSS,
         escape(message),
         escape(back)

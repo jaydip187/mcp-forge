@@ -119,7 +119,6 @@ const SELF_HOSTED: &[&str] = &[
     "server/src/login/",
     "server/src/upgrade/",
     "server/src/authz.rs",
-    "server/src/oauth.rs",
     "server/src/users_api.rs",
 ];
 

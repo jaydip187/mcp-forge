@@ -243,6 +243,11 @@ async fn only_a_colour_keeps_the_name() {
         assert!(letter(&s.top, "N"), "{s:?}");
         assert_eq!(s.powered.as_deref(), Some("Powered by mcp-forge"));
     }
+    // One that only hid the last line keeps its letter, and gets no picture.
+    for (_, s) in both(&h, &tenant(&h, HiddenLine).await).await {
+        assert!(letter(&s.top, "A"), "{s:?}");
+        assert_eq!((&s.picture, &s.powered), (&None, &None), "{s:?}");
+    }
     // A name without a logo: its letter.
     set(&h, json!({ "product_name": "Harborline" })).await;
     let s = base(&h, "/login").await;
@@ -506,6 +511,39 @@ async fn database_failure_never_shows_the_old_name() {
     assert_eq!((s.top.as_str(), s.picture, s.icon), ("", None, None));
     assert!(!s.title.contains('·') && !s.title.is_empty(), "{}", s.title);
     assert!(!p.body.contains("mcp-forge"), "{}", p.body);
+    // Nor in the built pages: no name, no icon, no "M".
+    let b = Browser::new(&h);
+    for p in [
+        b.get(&format!("https://{BASE}/operator/login")).await,
+        missing(&b).await,
+    ] {
+        let icon = between(&p.body, "<link rel=\"icon\" href=\"", "\"").unwrap();
+        assert_eq!(icon, "data:,");
+        let v = tag(&p);
+        assert_eq!((&v["name"], &v["branded"]), (&json!(""), &json!(true)));
+    }
+}
+
+/// Only the tenant's branding can't be read: its name, and nobody's mark.
+#[tokio::test]
+async fn unreadable_tenant_branding_shows_no_mark() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    harborline(&h).await;
+    let (t, _) = tenant(&h, Name).await;
+    sqlx::query("UPDATE tenant_branding SET settings = '[1]' WHERE tenant_id = $1")
+        .bind(h.tenant_id(&t).await.0.to_string())
+        .execute(forge_store::pg_test::operator_pool(&h.state.store))
+        .await
+        .unwrap();
+    let p = Browser::new(&h).get(&format!("{}/", site(&t))).await;
+    let icon = between(&p.body, "<link rel=\"icon\" href=\"", "\"").unwrap();
+    assert_eq!(icon, "data:,");
+    let v = tag(&p);
+    assert_eq!(
+        (&v["name"], &v["branded"]),
+        (&json!("Acme Logistics"), &json!(true))
+    );
 }
 
 // ---- the dashboard and portal, built by Vite and dressed by the server ----------
@@ -639,6 +677,19 @@ async fn portal_page_carries_the_brand() {
             assert_eq!(r["effective"], v);
             assert_eq!(r["name"], "Acme Logistics");
         }
+    }
+}
+
+/// A tenant's own colour is never mixed with shades of the operator's.
+#[tokio::test]
+async fn a_tenants_colour_isnt_mixed_with_the_operators() {
+    let Some(h) = start().await else { return };
+    let _one = alone(&h).await;
+    harborline(&h).await;
+    for (own, ours) in [(Color, false), (Name, true), (Nothing, true)] {
+        let (t, _) = tenant(&h, own).await;
+        let p = Browser::new(&h).get(&format!("{}/", site(&t))).await;
+        assert_eq!(p.body.contains("--brand-tint:"), ours, "{own:?}");
     }
 }
 

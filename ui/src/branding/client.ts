@@ -5,6 +5,9 @@ import { authHeaders, NOT_JSON_MESSAGE } from "@/lib/target";
 export const IMAGE_KINDS = ["logo", "icon", "picture"] as const;
 export type ImageKind = (typeof IMAGE_KINDS)[number];
 
+/** The largest files the server takes, in KiB (`BrandImage::max_bytes`). */
+export const MAX_KIB: Record<ImageKind, number> = { logo: 256, icon: 64, picture: 1024 };
+
 export interface SavedImage {
   url: string;
   content_type: string;

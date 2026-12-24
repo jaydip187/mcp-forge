@@ -5,9 +5,9 @@ mod hosted_common;
 
 use std::sync::{Arc, Mutex};
 
-use forge_core::{BrandImage, ProjectInput, ToolInput};
+use forge_core::{ProjectInput, ToolInput};
 use hosted_common::accounts::uniq;
-use hosted_common::brand::{alone, harborline, png, set, upload};
+use hosted_common::brand::{alone, harborline, set};
 use hosted_common::browser::Browser;
 use hosted_common::{Hosted, BASE, BOOT};
 use reqwest::Method;
@@ -206,6 +206,7 @@ async fn branded_install_never_says_mcp_forge() {
             "/auth/link?token=wrong",
             "/oauth/authorize?client_id=unknown&redirect_uri=https://app.example/cb",
             "/oauth/token",
+            "/portal/oauth/callback?state=nope&code=x",
             "/portal/api/session",
             "/api/branding",
             "/branding/icon",

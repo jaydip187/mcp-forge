@@ -10,7 +10,7 @@ use axum::extract::{DefaultBodyLimit, FromRequestParts};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use forge_core::ValidationErrors;
-use forge_exec_http::egress::{self, EgressPolicy};
+use forge_exec_http::egress;
 use forge_importers::openapi3::{self, BuiltOperation, Imported};
 use forge_importers::{import_text, unique_name, ImportError};
 use forge_store::{NewSpec, SpecRecord, StoreError};

@@ -346,6 +346,13 @@ async fn callback_is_single_use_and_bound() {
         ))
         .await;
     assert_eq!(bogus.status, 400);
+    // The problem pages are the tenant's own, and lead back to the portal.
+    for p in [&stolen, &signed_out, &again, &bogus] {
+        assert!(p.body.contains("<p class=\"t\">"), "{}", p.body);
+        assert!(!p.body.contains("Back to mcp-forge"), "{}", p.body);
+        let back = format!("href=\"/t/{}/#/connections\"", w.t);
+        assert!(p.body.contains(&back), "{}", p.body);
+    }
 }
 
 #[tokio::test]
