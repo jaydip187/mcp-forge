@@ -27,12 +27,12 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// Attempts before a delivery is given up.
 pub const MAX_ATTEMPTS: i32 = 20;
 const MAX_EVENTS: usize = 20;
-const MAX_URL: usize = 2048;
+pub(super) const MAX_URL: usize = 2048;
 
 /// Sends webhook requests under an egress policy.
 pub struct WebhookSender {
-    client: reqwest::Client,
-    policy: EgressPolicy,
+    pub(super) client: reqwest::Client,
+    pub(super) policy: EgressPolicy,
 }
 
 impl WebhookSender {
@@ -52,7 +52,7 @@ impl WebhookSender {
         })
     }
 
-    fn check(&self, url: &str) -> Result<reqwest::Url, String> {
+    pub(super) fn check(&self, url: &str) -> Result<reqwest::Url, String> {
         let u = reqwest::Url::parse(url).map_err(|e| format!("not a URL: {e}"))?;
         if !matches!(u.scheme(), "http" | "https") {
             return Err("must be an http or https URL".into());
@@ -96,7 +96,7 @@ fn valid_event(e: &str) -> bool {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_'))
 }
 
-fn new_secret() -> String {
+pub(super) fn new_secret() -> String {
     format!("whsec_{}", hex::encode(&forge_hosted::random_key()[..]))
 }
 

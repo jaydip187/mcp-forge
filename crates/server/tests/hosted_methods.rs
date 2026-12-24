@@ -389,6 +389,7 @@ async fn user_key_outside_users_projects_is_401() {
         .update_user(
             here.id,
             &forge_store::TenantUserPatch {
+                contact_email: None,
                 display_name: None,
                 projects: Some(Some(vec![other])),
             },
@@ -908,6 +909,7 @@ async fn refused_key_keeps_last_used_at() {
         .update_user(
             user.id,
             &forge_store::TenantUserPatch {
+                contact_email: None,
                 display_name: None,
                 projects: Some(Some(vec![other])),
             },
@@ -921,6 +923,7 @@ async fn refused_key_keeps_last_used_at() {
         .update_user(
             user.id,
             &forge_store::TenantUserPatch {
+                contact_email: None,
                 display_name: None,
                 projects: Some(None),
             },

@@ -919,6 +919,7 @@ async fn no_access_and_expired_pages() {
     let crm = ts.get_project_by_slug("crm").await.unwrap().id;
     let user = &ts.list_users().await.unwrap()[0];
     let only_crm = forge_store::TenantUserPatch {
+        contact_email: None,
         display_name: None,
         projects: Some(Some(vec![crm])),
     };

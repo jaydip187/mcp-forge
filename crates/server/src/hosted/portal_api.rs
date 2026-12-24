@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use super::operator_api::OpError;
 use super::signin::{signed_in_for, Signed, Site};
 use super::templates::doc::{parse_template, tool_overridable};
+use super::user_check::{self, valid_email};
 use super::{error, HostedState};
 use crate::security::constant_time_eq;
 
@@ -279,6 +280,7 @@ fn param(params: &RawPathParams, name: &str) -> String {
 async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
     let admin = p.admin().is_ok();
     let account = p.store(&s).account_for_member(p.who.member.id).await?;
+    let user_check_missing = admin && p.store(&s).user_check().await?.is_none();
     let is_user = p
         .store(&s)
         .user_for_member(p.who.member.id)
@@ -314,8 +316,9 @@ async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<V
         "csrf": p.who.csrf,
         "base": p.site.prefix(),
         "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
+        "user_check_missing": user_check_missing,
         "pages": if admin {
-            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "my-keys", "domains", "branding"])
+            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "my-keys", "domains", "branding", "user-check"])
         } else if is_user {
             json!(["overview", "servers", "connections", "apps", "approvals", "my-keys"])
         } else {
@@ -687,7 +690,7 @@ async fn add_member(
 ) -> PortalResult<(StatusCode, Json<Value>)> {
     p.write()?;
     p.admin()?;
-    let v = super::people_api::add_member_core(&s, &p.store(&s), b, &p.actor()).await?;
+    let v = super::people_api::add_member_core(&s, &p.site.tenant, b, &p.actor()).await?;
     Ok((StatusCode::CREATED, Json(v)))
 }
 
@@ -780,6 +783,7 @@ async fn local_identity(
 #[derive(Deserialize)]
 struct InviteAdmin {
     login: String,
+    email: Option<String>,
 }
 
 /// Adds an administrator who signs in with a password: a member bound to
@@ -794,14 +798,14 @@ async fn invite_admin(
     p.admin()?;
     let login = super::people_api::tenant_login(&b.login, &p.site.tenant.slug)?;
     let login = login.as_str();
+    let email = valid_email("email", b.email.as_deref())?;
     let ts = p.store(&s);
     // Checked first so a taken login makes no identity; adding the member
     // checks again under the login lock.
     if ts.login_taken(login).await? {
-        return Err(
-            StoreError::Conflict("that login is already in use in this tenant".into()).into(),
-        );
+        return Err(StoreError::Conflict(super::people_api::LOGIN_TAKEN.into()).into());
     }
+    user_check::require(&s, &p.site.tenant, &email).await?;
     let member_id = uuid::Uuid::new_v4();
     let identity = local_identity(&s, &p, member_id).await?;
     ts.add_local_member(
@@ -810,7 +814,7 @@ async fn invite_admin(
         login,
         MemberRole::Admin,
         &p.actor(),
-        None,
+        Some(&email),
     )
     .await?;
     let (secret, expires_at) = ts
@@ -895,6 +899,7 @@ pub(crate) fn user_json(all: &[Project], u: &TenantUser) -> Value {
         "projects": projects,
         "created_at": u.created_at,
         "created_by": u.created_by,
+        "email": u.contact_email,
         "sign_in": u.sign_in,
     })
 }
@@ -915,6 +920,7 @@ async fn list_users(State(s): State<HostedState>, p: Portal) -> PortalResult<Jso
 #[derive(Deserialize)]
 struct AddUser {
     login: String,
+    email: Option<String>,
     #[serde(default)]
     display_name: Option<String>,
     /// Project slugs; absent or `null` for every project.
@@ -935,10 +941,16 @@ async fn add_user(
         Some(keys) => Some(super::people_api::project_ids(&ts, keys).await?),
         None => None,
     };
+    let email = valid_email("email", b.email.as_deref())?;
+    // Before asking; adding them checks again.
+    if ts.login_taken(&login).await? {
+        return Err(StoreError::Conflict(super::people_api::LOGIN_TAKEN.into()).into());
+    }
+    user_check::require(&s, &p.site.tenant, &email).await?;
     let u = ts
         .add_user(
             &NewTenantUser {
-                contact_email: None,
+                contact_email: Some(email),
                 login,
                 display_name: b.display_name.unwrap_or_default(),
                 projects,
@@ -952,6 +964,8 @@ async fn add_user(
 
 #[derive(Deserialize)]
 struct UpdateUser {
+    /// Absent: unchanged.
+    email: Option<String>,
     display_name: Option<String>,
     /// Absent: unchanged. `null`: every project.
     #[serde(
@@ -976,13 +990,22 @@ async fn update_user(
         Some(None) => Some(None),
         Some(Some(keys)) => Some(Some(super::people_api::project_ids(&ts, &keys).await?)),
     };
+    let email = match b.email.as_deref() {
+        None => None,
+        typed => Some(valid_email("email", typed)?),
+    };
+    if let Some(e) = &email {
+        if ts.get_user(id).await?.contact_email.as_ref() != Some(e) {
+            user_check::require(&s, &p.site.tenant, e).await?;
+        }
+    }
     let u = ts
         .update_user(
             id,
             &TenantUserPatch {
                 display_name: b.display_name,
                 projects,
-                contact_email: None,
+                contact_email: email,
             },
         )
         .await?;

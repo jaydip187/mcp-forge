@@ -65,7 +65,7 @@ async fn with_admin(h: &Hosted, t: &str, login: &str) -> (Value, Uuid) {
         .ok(
             Method::POST,
             "/tenants",
-            json!({ "slug": t, "name": t, "admin_login": login }),
+            json!({ "slug": t, "name": t, "admin_login": login, "admin_email": "a@x.io" }),
         )
         .await;
     let members = h
@@ -84,7 +84,7 @@ async fn create_with_admin_login_returns_invite_once() {
             Method::POST,
             "/tenants",
             BOOT,
-            json!({ "slug": t, "name": "Acme", "admin_login": "  ann@x.io " }),
+            json!({ "slug": t, "name": "Acme", "admin_login": "  ann@x.io ", "admin_email": "a@x.io" }),
         )
         .await;
     assert_eq!(status, 201, "{v}");
@@ -168,7 +168,7 @@ async fn bad_admin_login_is_422_naming_field() {
                 Method::POST,
                 "/tenants",
                 BOOT,
-                json!({ "slug": t, "name": t, "admin_login": login }),
+                json!({ "slug": t, "name": t, "admin_login": login, "admin_email": "a@x.io" }),
             )
             .await;
         assert_eq!(status, 422, "{login:?}: {v}");
@@ -186,7 +186,7 @@ async fn bad_admin_login_is_422_naming_field() {
             Method::POST,
             "/tenants",
             BOOT,
-            json!({ "slug": t, "name": t, "admin_login": "y".repeat(253 - t.len()) }),
+            json!({ "slug": t, "name": t, "admin_login": "y".repeat(253 - t.len()), "admin_email": "a@x.io" }),
         )
         .await;
     assert_eq!(status, 201, "{v}");
@@ -409,7 +409,7 @@ async fn failed_admin_step_leaves_slug_free() {
             Method::POST,
             "/tenants",
             BOOT,
-            json!({ "slug": t, "name": t, "admin_login": "boom-admin" }),
+            json!({ "slug": t, "name": t, "admin_login": "boom-admin", "admin_email": "a@x.io" }),
         )
         .await;
     assert_eq!(status, 500, "{v}");
@@ -432,7 +432,7 @@ async fn failed_admin_step_leaves_slug_free() {
             Method::POST,
             "/tenants",
             BOOT,
-            json!({ "slug": t, "name": t, "admin_login": "ann" }),
+            json!({ "slug": t, "name": t, "admin_login": "ann", "admin_email": "a@x.io" }),
         )
         .await;
     assert_eq!(status, 201, "{v}");
@@ -1169,14 +1169,19 @@ async fn admin_invites_admin() {
     let url = papi(&t, "/members/invite-admin");
     // CSRF first.
     let (s, _) = b
-        .api(Method::POST, &url, Some(json!({ "login": "bob" })), None)
+        .api(
+            Method::POST,
+            &url,
+            Some(json!({ "login": "bob", "email": "a@x.io" })),
+            None,
+        )
         .await;
     assert_eq!(s, 403);
     let (s, v) = b
         .api(
             Method::POST,
             &url,
-            Some(json!({ "login": "  bob@x.io " })),
+            Some(json!({ "login": "  bob@x.io ", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1218,7 +1223,7 @@ async fn admin_invites_admin() {
             .api(
                 Method::POST,
                 &url,
-                Some(json!({ "login": taken })),
+                Some(json!({ "login": taken, "email": "a@x.io" })),
                 Some(&c),
             )
             .await;
@@ -1250,7 +1255,7 @@ async fn admin_invites_admin() {
         .api(
             Method::POST,
             &url,
-            Some(json!({ "login": "Dana" })),
+            Some(json!({ "login": "Dana", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1259,7 +1264,7 @@ async fn admin_invites_admin() {
         .api(
             Method::POST,
             &url,
-            Some(json!({ "login": "a\u{7}b" })),
+            Some(json!({ "login": "a\u{7}b", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1277,7 +1282,7 @@ async fn admin_resets_other_admin_not_self() {
         .api(
             Method::POST,
             &papi(&t, "/members/invite-admin"),
-            Some(json!({ "login": "bob" })),
+            Some(json!({ "login": "bob", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1419,7 +1424,7 @@ async fn last_admin_cannot_be_removed() {
         .api(
             Method::POST,
             &papi(&t, "/members/invite-admin"),
-            Some(json!({ "login": "bob" })),
+            Some(json!({ "login": "bob", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1469,14 +1474,14 @@ async fn member_role_gets_403_on_admin_routes() {
         (
             Method::POST,
             "/members/invite-admin".into(),
-            Some(json!({ "login": "eve" })),
+            Some(json!({ "login": "eve", "email": "a@x.io" })),
         ),
         (Method::POST, format!("/members/{id}/reset-link"), None),
         (Method::GET, "/users".into(), None),
         (
             Method::POST,
             "/users".into(),
-            Some(json!({ "login": "eve" })),
+            Some(json!({ "login": "eve", "email": "a@x.io" })),
         ),
         (
             Method::PATCH,
@@ -1548,7 +1553,7 @@ async fn user_crud_and_cross_tenant_403() {
         .api(
             Method::POST,
             &users,
-            Some(json!({ "login": " dana ", "display_name": "Dana", "projects": ["shop"] })),
+            Some(json!({ "login": " dana ", "email": "a@x.io", "display_name": "Dana", "projects": ["shop"] })),
             Some(&c),
         )
         .await;
@@ -1562,7 +1567,7 @@ async fn user_crud_and_cross_tenant_403() {
         .api(
             Method::POST,
             &users,
-            Some(json!({ "login": "erin" })),
+            Some(json!({ "login": "erin", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1620,7 +1625,7 @@ async fn user_crud_and_cross_tenant_403() {
         .api(
             Method::POST,
             &users,
-            Some(json!({ "login": "fay", "projects": ["theirs"] })),
+            Some(json!({ "login": "fay", "email": "a@x.io", "projects": ["theirs"] })),
             Some(&c),
         )
         .await;
@@ -1700,7 +1705,7 @@ async fn user_login_taken_is_409() {
         .api(
             Method::POST,
             &users,
-            Some(json!({ "login": "dana" })),
+            Some(json!({ "login": "dana", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1727,7 +1732,7 @@ async fn user_login_taken_is_409() {
             .api(
                 Method::POST,
                 &users,
-                Some(json!({ "login": taken })),
+                Some(json!({ "login": taken, "email": "a@x.io" })),
                 Some(&c),
             )
             .await;
@@ -1738,7 +1743,7 @@ async fn user_login_taken_is_409() {
         .api(
             Method::POST,
             &users,
-            Some(json!({ "login": "  " })),
+            Some(json!({ "login": "  ", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -1991,7 +1996,7 @@ async fn new_logins_end_with_the_tenant() {
         (long, 422, String::new()),
     ];
     for (login, status, saved) in typed {
-        let body = json!({ "login": login });
+        let body = json!({ "login": login, "email": "a@x.io" });
         let (s, v) = b.api(Method::POST, &users, Some(body), Some(&c)).await;
         assert_eq!(s, status, "{login}: {v}");
         if s == 201 {
@@ -2004,7 +2009,7 @@ async fn new_logins_end_with_the_tenant() {
         .api(
             Method::POST,
             &papi(&t, "/members/invite-admin"),
-            Some(json!({ "login": "bob" })),
+            Some(json!({ "login": "bob", "email": "a@x.io" })),
             Some(&c),
         )
         .await;
@@ -2018,7 +2023,7 @@ async fn new_logins_end_with_the_tenant() {
         .api(
             Method::POST,
             &papi(&t2, "/users"),
-            Some(json!({ "login": "ravi" })),
+            Some(json!({ "login": "ravi", "email": "a@x.io" })),
             Some(&c2),
         )
         .await;

@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::operator_api::{tenant, OpError, OpResult, Operator};
+use super::user_check::{self, valid_email};
 use super::{safe_path, HostedState};
 
 /// Longest an embed link may live, and its default.
@@ -41,6 +42,8 @@ pub fn router() -> Router<HostedState> {
 }
 
 // ---- members ----------------------------------------------------------------
+
+pub(crate) const LOGIN_TAKEN: &str = "that login is already in use in this tenant";
 
 /// Longest login, in characters.
 pub(crate) const MAX_LOGIN: usize = 254;
@@ -140,6 +143,7 @@ async fn member_json(s: &HostedState, ts: &TenantStore, m: &Member) -> OpResult<
     Ok(json!({
         "id": m.id,
         "email": email,
+        "contact_email": m.contact_email,
         "subject": subject,
         "login": login,
         "role": m.role,
@@ -183,28 +187,35 @@ async fn add_member(
     Json(b): Json<AddMember>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("members:write")?;
-    let ts = s.store.tenant(tenant(&s, &t).await?.id);
+    let t = tenant(&s, &t).await?;
     Ok((
         StatusCode::CREATED,
-        Json(add_member_core(&s, &ts, b, &op.creator()).await?),
+        Json(add_member_core(&s, &t, b, &op.creator()).await?),
     ))
 }
 
 /// Adds a member (operator API and portal).
 pub(crate) async fn add_member_core(
     s: &HostedState,
-    ts: &TenantStore,
+    t: &Tenant,
     b: AddMember,
     by: &str,
 ) -> OpResult<Value> {
+    let ts = &s.store.tenant(t.id);
+    let email = valid_email("email", b.email.as_deref())?;
     let projects = match &b.projects {
         Some(keys) => Some(project_ids(ts, keys).await?),
         None => None,
     };
+    // Before asking; adding them checks again.
+    if ts.login_taken(&email).await? {
+        return Err(StoreError::Conflict(LOGIN_TAKEN.into()).into());
+    }
+    user_check::require(s, t, &email).await?;
     let m = ts
         .add_member(
             &NewMember {
-                email: b.email,
+                email: Some(email),
                 subject: b.subject,
                 role: b.role,
                 projects,
@@ -370,20 +381,8 @@ fn check_embed(b: &EmbedBody) -> ValidationErrors {
         errs.push("subject", "no control characters");
     }
     if let Some(email) = b.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
-        let one_at = email.matches('@').count() == 1;
-        let (local, domain) = email.split_once('@').unwrap_or(("", ""));
-        if email.len() > 254
-            || !one_at
-            || local.is_empty()
-            || !domain.contains('.')
-            || domain.starts_with('.')
-            || domain.ends_with('.')
-            || email.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            errs.push(
-                "email",
-                "an email address such as ana@example.com, at most 254 characters",
-            );
+        if let Err(bad) = valid_email("email", Some(email)) {
+            errs.errors.extend(bad.errors);
         }
     }
     if let Some(name) = b.name.as_deref().map(str::trim) {

@@ -102,6 +102,8 @@ pub enum OpError {
     /// The bundle breaks the tenant's policy.
     Policy(Vec<forge_hosted::policy::PolicyError>),
     Store(StoreError),
+    /// The tenant's own system didn't say whether a person exists.
+    NoAnswer,
     Internal(String),
 }
 
@@ -152,6 +154,7 @@ pub(crate) fn op_error_text(e: &OpError) -> String {
         OpError::Inactive => INACTIVE.into(),
         OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
         OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
+        OpError::NoAnswer => "the user check had no answer".into(),
         OpError::Store(e) => e.to_string(),
     }
 }
@@ -193,6 +196,11 @@ impl IntoResponse for OpError {
             ),
             Self::Inactive => error(StatusCode::FORBIDDEN, "tenant_not_active", INACTIVE),
             Self::Linked => error(StatusCode::FORBIDDEN, "linked_project", LINKED),
+            Self::NoAnswer => error(
+                StatusCode::BAD_GATEWAY,
+                "user_check_failed",
+                "Your system couldn't be asked. Try again.",
+            ),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
             Self::Policy(errs) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -424,6 +432,9 @@ struct CreateTenant {
     /// a one-time invite link.
     #[serde(default)]
     admin_login: Option<String>,
+    /// The first admin's email; required with `admin_login`.
+    #[serde(default)]
+    admin_email: Option<String>,
 }
 
 async fn create_tenant(
@@ -447,6 +458,15 @@ async fn create_tenant(
         },
         None => None,
     };
+    let mut admin_email = None;
+    if b.admin_login.is_some() {
+        match super::user_check::valid_email("admin_email", b.admin_email.as_deref()) {
+            Ok(e) => admin_email = Some(e),
+            Err(bad) => errs.errors.extend(bad.errors),
+        }
+    } else if b.admin_email.is_some() {
+        errs.push("admin_login", "give the first admin's username too");
+    }
     errs.into_result()?;
     let new = NewTenant {
         slug: b.slug,
@@ -472,7 +492,7 @@ async fn create_tenant(
             &wrapped,
             &kek,
             login,
-            None,
+            admin_email.as_deref(),
             super::signin::LOCAL_ISSUER,
             &op.creator(),
         )
@@ -607,6 +627,15 @@ async fn list_tenants(
         .operator()
         .list_tenants(q.after.as_deref().filter(|a| !a.is_empty()), limit)
         .await?;
+    let checked = s.store.operator().tenants_with_user_check().await?;
+    let items: Vec<Value> = items
+        .iter()
+        .map(|t| {
+            let mut v = json!(t);
+            v["user_check"] = json!(checked.contains(&t.id));
+            v
+        })
+        .collect();
     Ok(Json(json!({ "items": items, "next": next })))
 }
 
@@ -614,9 +643,12 @@ async fn get_tenant(
     op: Operator,
     State(s): State<HostedState>,
     Path(t): Path<String>,
-) -> OpResult<Json<Tenant>> {
+) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
-    Ok(Json(tenant(&s, &t).await?))
+    let t = tenant(&s, &t).await?;
+    let mut v = json!(t);
+    v["user_check"] = json!(s.store.tenant(t.id).user_check().await?.is_some());
+    Ok(Json(v))
 }
 
 /// Recursive JSON merge patch (RFC 7386).

@@ -31,7 +31,7 @@ async fn tenant(h: &Hosted, name: &str) -> (String, String) {
         .ok(
             Method::POST,
             "/tenants",
-            json!({ "slug": t, "name": name, "admin_login": "ann" }),
+            json!({ "slug": t, "name": name, "admin_login": "ann", "admin_email": "a@x.io" }),
         )
         .await;
     (t, v["invite"]["url"].as_str().unwrap().to_owned())

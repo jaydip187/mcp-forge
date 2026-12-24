@@ -80,7 +80,7 @@ async fn members_crud_and_validation() {
             Method::POST,
             &path,
             hosted_common::BOOT,
-            json!({ "subject": "s1", "role": "member", "projects": ["nope"] }),
+            json!({ "subject": "s1", "email": "s1@acme.test", "role": "member", "projects": ["nope"] }),
         )
         .await;
     assert_eq!(s, 422);
@@ -88,7 +88,7 @@ async fn members_crud_and_validation() {
         .ok(
             Method::POST,
             &path,
-            json!({ "subject": "bob-sub", "role": "member", "projects": ["crm"] }),
+            json!({ "subject": "bob-sub", "email": "bob@acme.test", "role": "member", "projects": ["crm"] }),
         )
         .await;
     assert_eq!(bob["projects"], json!(["crm"]));

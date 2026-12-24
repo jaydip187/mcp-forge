@@ -38,6 +38,7 @@ pub mod templates;
 mod tokens_api;
 mod ui;
 mod usage_api;
+pub mod user_check;
 pub mod webhooks;
 
 use std::sync::Arc;
@@ -309,6 +310,7 @@ pub fn router(state: HostedState) -> Router {
                 .merge(branding::portal_router())
                 .merge(self_service::router())
                 .merge(identity::portal_router())
+                .merge(user_check::router())
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))

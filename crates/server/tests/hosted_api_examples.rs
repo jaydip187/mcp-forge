@@ -54,7 +54,7 @@ async fn setup(h: &Hosted) -> (String, String) {
     h.ok(
         Method::POST,
         "/tenants",
-        json!({ "slug": slug, "name": "Acme", "admin_login": "alex" }),
+        json!({ "slug": slug, "name": "Acme", "admin_login": "alex", "admin_email": "a@x.io" }),
     )
     .await;
     let p = h

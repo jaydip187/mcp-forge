@@ -144,7 +144,8 @@ async fn signed(b: Browser, t: &str, login: &str, pw: &str) -> Web {
 impl World {
     /// A user named `name`: (id, full login).
     async fn user(&self, name: &str, projects: Value) -> (String, String) {
-        let body = json!({ "login": name, "display_name": name, "projects": projects });
+        let body =
+            json!({ "login": name, "email": "a@x.io", "display_name": name, "projects": projects });
         let u = self.admin.ok(Method::POST, "/users", body).await;
         (
             u["id"].as_str().unwrap().to_owned(),

@@ -368,7 +368,8 @@
                       },
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
-                      "suspended_at": null
+                      "suspended_at": null,
+                      "user_check": true
                     },
                     {
                       "id": "d8e352e3-58f4-441f-9e63-a58954449e62",
@@ -391,7 +392,8 @@
                       },
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
-                      "suspended_at": null
+                      "suspended_at": null,
+                      "user_check": false
                     }
                   ],
                   "next": null
@@ -409,7 +411,7 @@
       "post": {
         "operationId": "create-tenant",
         "summary": "Create a tenant",
-        "description": "Makes a tenant. With `admin_login` it also makes its first administrator, and `invite` in the answer holds their one-time link, shown only now. Policy fields you leave out get the defaults, which allow no HTTP tools or databases for tenant admins.",
+        "description": "Makes a tenant. With `admin_login` and `admin_email` it also makes its first administrator, and `invite` in the answer holds their one-time link, shown only now. Policy fields you leave out get the defaults, which allow no HTTP tools or databases for tenant admins.",
         "tags": ["Tenants"],
         "x-level": "install",
         "x-scope": "tenants:write",
@@ -424,6 +426,7 @@
                 "name": "Acme",
                 "external_ref": "customer-1042",
                 "admin_login": "alex@acme.example",
+                "admin_email": "alex@acme.example",
                 "policy": {"inbound":{"api_key":true}}
               }
             }
@@ -569,7 +572,8 @@
                   },
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
-                  "suspended_at": null
+                  "suspended_at": null,
+                  "user_check": true
                 }
               }
             }
@@ -1169,6 +1173,7 @@
                     "properties": {
                       "id": {"type":"string","format":"uuid"},
                       "email": {"type":["string","null"]},
+                      "contact_email": {"type":["string","null"],"description":"The email given when an administrator with a password was invited"},
                       "subject": {"description":"Can be null"},
                       "login": {"type":["string","null"]},
                       "role": {"type":"string"},
@@ -1182,6 +1187,7 @@
                   {
                     "id": "49f9fd93-3668-405c-aa84-e30d4261531e",
                     "email": null,
+                    "contact_email": "alex@acme.example",
                     "subject": null,
                     "login": "alex@acme.example",
                     "role": "admin",
@@ -1192,6 +1198,7 @@
                   {
                     "id": "96d29996-7c6e-431d-a793-2b4db94c97c5",
                     "email": "sam@acme.example",
+                    "contact_email": null,
                     "subject": null,
                     "login": null,
                     "role": "member",
@@ -1213,7 +1220,7 @@
       "post": {
         "operationId": "add-member",
         "summary": "Add a member",
-        "description": "Lets a person sign in to the tenant through your identity provider, matched by `email` or `subject`. Admins manage the tenant’s portal; members only use its servers.",
+        "description": "Lets a person sign in to the tenant through your identity provider, matched by `email`, and by `subject` when given. Admins manage the tenant’s portal; members only use its servers. When the tenant has set up a user check, its own system is asked first: someone it doesn’t have is refused with 422, and with no answer the request fails with 502 `user_check_failed`; send it again later.",
         "tags": ["Members and users"],
         "x-level": "tenant",
         "x-scope": "members:write",
@@ -1233,10 +1240,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["role"],
+                "required": ["email","role"],
                 "properties": {
                   "email": {"type":"string","description":"The email they sign in with"},
-                  "subject": {"type":"string","description":"Their id at your identity provider, instead of an email"},
+                  "subject": {"type":"string","description":"Their id at your identity provider, as well as the email"},
                   "role": {"type":"string","enum":["admin","member"]},
                   "projects": {
                     "type": ["array","null"],
@@ -1259,6 +1266,7 @@
                   "properties": {
                     "id": {"type":"string","format":"uuid"},
                     "email": {"type":"string"},
+                    "contact_email": {"type":["string","null"],"description":"The email given when an administrator with a password was invited"},
                     "subject": {"description":"Can be null"},
                     "login": {"description":"Can be null"},
                     "role": {"type":"string"},
@@ -1270,6 +1278,7 @@
                 "example": {
                   "id": "96d29996-7c6e-431d-a793-2b4db94c97c5",
                   "email": "sam@acme.example",
+                  "contact_email": null,
                   "subject": null,
                   "login": null,
                   "role": "member",
@@ -1284,7 +1293,8 @@
           "403": {"$ref":"#/components/responses/Error"},
           "404": {"$ref":"#/components/responses/Error"},
           "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "422": {"$ref":"#/components/responses/Error"},
+          "502": {"$ref":"#/components/responses/Error"}
         }
       }
     },
@@ -1342,6 +1352,7 @@
                   "properties": {
                     "id": {"type":"string","format":"uuid"},
                     "email": {"type":"string"},
+                    "contact_email": {"type":["string","null"],"description":"The email given when an administrator with a password was invited"},
                     "subject": {"description":"Can be null"},
                     "login": {"description":"Can be null"},
                     "role": {"type":"string"},
@@ -1353,6 +1364,7 @@
                 "example": {
                   "id": "96d29996-7c6e-431d-a793-2b4db94c97c5",
                   "email": "sam@acme.example",
+                  "contact_email": null,
                   "subject": null,
                   "login": null,
                   "role": "member",
@@ -1481,6 +1493,7 @@
                       "projects": {"type":["array","null"],"items":{"type":"string"}},
                       "created_at": {"type":"string","format":"date-time"},
                       "created_by": {"type":"string"},
+                      "email": {"type":["string","null"],"description":"Null for users added before emails were asked for"},
                       "sign_in": {"type":"string","enum":["none","invited","active"],"description":"Whether the user can sign in: `none`, `invited` (a password link was made but not used yet) or `active`"}
                     }
                   }
@@ -1493,6 +1506,7 @@
                     "projects": ["orders"],
                     "created_at": "2026-12-20T09:30:00Z",
                     "created_by": "alex@acme.example",
+                    "email": "warehouse@acme.example",
                     "sign_in": "none"
                   }
                 ]
@@ -9719,6 +9733,11 @@
             "$ref": "#/components/schemas/TenantPolicy",
             "description": "What the tenant may do: `egress` (which hosts tools may call), `capabilities` (databases, own tools), `limits` (rates and sizes), `inbound` (ways to sign in to MCP servers, such as `api_key`) and `oauth`. See “Get a tenant” for every field"
           },
+          "admin_email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "The first admin’s email address, required with `admin_login`. Kept as a contact: they don’t sign in with it, and it isn’t checked with the tenant’s own system"
+          },
           "admin_login": {
             "type": "string",
             "minLength": 1,
@@ -9841,7 +9860,8 @@
           },
           "created_at": {"type":"string","format":"date-time"},
           "updated_at": {"type":"string","format":"date-time"},
-          "suspended_at": {"type":["string","null"]}
+          "suspended_at": {"type":["string","null"]},
+          "user_check": {"type":"boolean","description":"Whether the tenant’s own system is asked before someone is added"}
         }
       },
       "Template": {
