@@ -61,12 +61,19 @@ export function apiUrl(target: Exclude<Target, NoTarget>, path: string): string 
   return `/operator/v1/tenants/${encodeURIComponent(target.tenant)}/api${path}`;
 }
 
-export function authHeaders(_kind: "self" | "operator"): {
+/** Skip the browser warning page on tunneled operator requests. */
+export const TUNNEL_HEADERS: Record<string, string> = { "ngrok-skip-browser-warning": "1" };
+
+/** The message for a successful answer that isn't JSON: something in front of the server answered. */
+export const NOT_JSON_MESSAGE =
+  "The answer wasn't from this server: something in front of it (a proxy or tunnel page) answered instead.";
+
+export function authHeaders(kind: "self" | "operator"): {
   headers: Record<string, string>;
   credentials: RequestCredentials;
 } {
   return {
-    headers: { [CSRF_HEADER]: "1" },
+    headers: { ...(kind === "operator" ? TUNNEL_HEADERS : {}), [CSRF_HEADER]: "1" },
     credentials: "same-origin",
   };
 }

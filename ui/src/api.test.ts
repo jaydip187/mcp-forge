@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, onSaved, operator, operatorSession, setUnauthorizedHandler } from "./api";
-import { setTarget } from "./lib/target";
+import { authHeaders, setTarget } from "./lib/target";
 
 function expectCookies(options: RequestInit) {
   expect(options.credentials).toBe("same-origin");
@@ -171,5 +171,21 @@ describe("builder requests and the target", () => {
     vi.stubGlobal("fetch", async () => new Response("[]", { status: 200 }));
     await api.deleteTool("p1", "t1");
     expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it("operator_calls_ask_tunnels_to_skip_their_warning_page", () => {
+    const a = authHeaders("operator");
+    expect(a.headers["ngrok-skip-browser-warning"]).toBe("1");
+  });
+
+  it("operator_whoami_refuses_a_page_that_is_not_json", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("You are about to visit … ERR_NGROK_6024", { status: 200 })));
+    await expect(operator.whoami()).rejects.toMatchObject({ status: 200, code: "not_json" });
+  });
+
+  it("builder_call_refuses_a_page_that_is_not_json", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>proxy</html>", { status: 200 })));
+    setTarget({ kind: "operator", tenant: "acme" });
+    await expect(api.listProjects()).rejects.toMatchObject({ status: 200, code: "not_json" });
   });
 });

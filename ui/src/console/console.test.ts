@@ -54,6 +54,19 @@ describe("console client", () => {
     expect(init?.body).toBe(JSON.stringify({ name: "Acme" }));
     expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
   });
+
+  it("asks tunnels to skip their browser warning page", async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response("{}", { status: 200 }));
+    const c = makeConsoleClient({ fetch: f, onSignedOut: () => {} });
+    await c.get("/whoami");
+    expect(new Headers(f.mock.calls[0]![1]?.headers).get("ngrok-skip-browser-warning")).toBe("1");
+  });
+
+  it("refuses a successful answer that is not json", async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response("You are about to visit … ERR_NGROK_6024", { status: 200 }));
+    const c = makeConsoleClient({ fetch: f, onSignedOut: () => {} });
+    await expect(c.get("/whoami")).rejects.toMatchObject({ status: 200, code: "not_json" });
+  });
 });
 
 import { embedBody, embedErrors, type EmbedForm } from "./embed";

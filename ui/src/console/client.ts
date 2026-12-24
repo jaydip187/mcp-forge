@@ -1,4 +1,4 @@
-import { authHeaders, targetGeneration } from "@/lib/target";
+import { authHeaders, NOT_JSON_MESSAGE, targetGeneration } from "@/lib/target";
 
 /** A failed operator API call. */
 export class ConsoleError extends Error {
@@ -31,7 +31,13 @@ export function makeConsoleClient(opts: {
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: auth.credentials,
     });
-    const data = await r.json().catch(() => null);
+    const text = await r.text().catch(() => "");
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      if (r.ok) throw new ConsoleError(r.status, "not_json", NOT_JSON_MESSAGE);
+    }
     if (gen !== targetGeneration()) {
       throw new ConsoleError(0, "target_changed", "The dashboard context changed before this finished.");
     }

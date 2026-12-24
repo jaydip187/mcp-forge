@@ -44,7 +44,7 @@ import type {
   ToolInput,
   User,
 } from "./types";
-import { apiUrl, authHeaders, getTarget, targetGeneration, type Target } from "./lib/target";
+import { apiUrl, authHeaders, getTarget, NOT_JSON_MESSAGE, targetGeneration, type Target } from "./lib/target";
 import type { Changes, OverrideValues } from "./console/shared";
 import type { UpgradeRequest, UpgradeStatus } from "./lib/upgrade";
 
@@ -118,11 +118,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const text = await resp.text();
   stillOn(gen);
   let data: unknown = null;
+  let notJson = false;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = null;
+    notJson = true;
   }
+  if (resp.ok && notJson) throw new ApiError(resp.status, "not_json", NOT_JSON_MESSAGE);
   if (!resp.ok) {
     const err = (
       data as { error?: { code?: string; message?: string; fields?: FieldError[]; retry_after_secs?: number } } | null
@@ -209,7 +211,13 @@ async function operatorRequest<T>(method: "GET" | "POST" | "PATCH", path: string
     throw new ApiError(resp.status, "logout_unconfirmed", "The server did not confirm sign-out.");
   }
   if (resp.status === 204) return undefined as T;
-  const data = await resp.json().catch(() => null);
+  const text = await resp.text().catch(() => "");
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    if (resp.ok) throw new ApiError(resp.status, "not_json", NOT_JSON_MESSAGE);
+  }
   stillOn(gen);
   if (!resp.ok) {
     const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
