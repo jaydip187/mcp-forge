@@ -79,6 +79,7 @@ async fn ensure_owner(state: &HostedState, slug: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     let new = NewTenantUser {
+        contact_email: None,
         login: OWNER_LOGIN.into(),
         display_name: "Operator".into(),
         projects: None,

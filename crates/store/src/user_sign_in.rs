@@ -60,6 +60,7 @@ impl TenantStore {
             &user.login,
             MemberRole::Member,
             by,
+            None,
         )
         .await?;
         set_member_projects(&mut tx, member_id, &user.projects).await?;

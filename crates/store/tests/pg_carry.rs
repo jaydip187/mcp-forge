@@ -80,9 +80,16 @@ async fn password_hash_carried_as_is() {
         .await
         .unwrap();
     let login = uniq("admin");
-    ts.add_local_member(member_id, ident.id, &login, MemberRole::Admin, "upgrade")
-        .await
-        .unwrap();
+    ts.add_local_member(
+        member_id,
+        ident.id,
+        &login,
+        MemberRole::Admin,
+        "upgrade",
+        None,
+    )
+    .await
+    .unwrap();
     let phc = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA";
     ts.set_password_hash(member_id, phc).await.unwrap();
     let (acct, hash) = ts.account_for_login(&login).await.unwrap().unwrap();

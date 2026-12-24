@@ -180,6 +180,7 @@ impl World {
         self.ts()
             .add_user(
                 &NewTenantUser {
+                    contact_email: None,
                     login: uniq("dana-"),
                     display_name: "Dana".into(),
                     projects,
@@ -699,6 +700,7 @@ async fn owner_from_other_tenant_is_422() {
             .tenant(oid)
             .add_user(
                 &NewTenantUser {
+                    contact_email: None,
                     login: uniq("eve-"),
                     display_name: "Eve".into(),
                     projects: None,

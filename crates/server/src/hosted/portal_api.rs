@@ -804,8 +804,15 @@ async fn invite_admin(
     }
     let member_id = uuid::Uuid::new_v4();
     let identity = local_identity(&s, &p, member_id).await?;
-    ts.add_local_member(member_id, identity, login, MemberRole::Admin, &p.actor())
-        .await?;
+    ts.add_local_member(
+        member_id,
+        identity,
+        login,
+        MemberRole::Admin,
+        &p.actor(),
+        None,
+    )
+    .await?;
     let (secret, expires_at) = ts
         .issue_link(member_id, LinkKind::Invite, &p.actor())
         .await?;
@@ -931,6 +938,7 @@ async fn add_user(
     let u = ts
         .add_user(
             &NewTenantUser {
+                contact_email: None,
                 login,
                 display_name: b.display_name.unwrap_or_default(),
                 projects,
@@ -974,6 +982,7 @@ async fn update_user(
             &TenantUserPatch {
                 display_name: b.display_name,
                 projects,
+                contact_email: None,
             },
         )
         .await?;

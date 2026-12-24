@@ -55,7 +55,7 @@ impl Hosted {
             .ok(
                 Method::POST,
                 "/tenants",
-                json!({ "slug": t, "name": format!("Name {t}"), "admin_login": "ann" }),
+                json!({ "slug": t, "name": format!("Name {t}"), "admin_login": "ann", "admin_email": "ann@acme.example" }),
             )
             .await;
         let url = v["invite"]["url"].as_str().unwrap();
@@ -74,6 +74,7 @@ impl Hosted {
         let tenant = self.tenant_id(t).await;
         let ts = self.state.store.tenant(tenant);
         let user = NewTenantUser {
+            contact_email: None,
             login: login.into(),
             display_name: String::new(),
             projects: None,

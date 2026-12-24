@@ -345,9 +345,16 @@ pub(super) async fn copy(
                 )
                 .await
                 .map_err(|e| format!("admin {}: {e}", a.username))?;
-            ts.add_local_member(member_id, identity.id, &a.username, MemberRole::Admin, BY)
-                .await
-                .map_err(|e| format!("admin {}: {e}", a.username))?;
+            ts.add_local_member(
+                member_id,
+                identity.id,
+                &a.username,
+                MemberRole::Admin,
+                BY,
+                None,
+            )
+            .await
+            .map_err(|e| format!("admin {}: {e}", a.username))?;
             if let Some(h) = &a.password_hash {
                 ts.set_password_hash(member_id, h)
                     .await
@@ -361,6 +368,7 @@ pub(super) async fn copy(
                 .collect();
             ts.add_user(
                 &NewTenantUser {
+                    contact_email: None,
                     login: a.username.clone(),
                     display_name: a.username.clone(),
                     projects: Some(projects),

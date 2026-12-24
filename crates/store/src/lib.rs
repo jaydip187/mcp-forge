@@ -175,6 +175,8 @@ mod tools;
 #[cfg(feature = "pg")]
 mod usage;
 #[cfg(feature = "pg")]
+mod user_check;
+#[cfg(feature = "pg")]
 mod user_sign_in;
 mod users;
 #[cfg(feature = "pg")]
@@ -232,6 +234,8 @@ pub use token_vault::{LocalTokens, SealedToken, TokenVault, VaultFuture};
 pub use usage::{
     Granularity, UsageCursor, UsageQuery, UsageRow, LATENCY_BOUNDS_MS, MAX_USAGE_PAGE,
 };
+#[cfg(feature = "pg")]
+pub use user_check::UserCheck;
 #[cfg(feature = "pg")]
 pub use user_sign_in::{LoginMatch, SignIn};
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};

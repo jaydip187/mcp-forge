@@ -191,6 +191,7 @@ impl Hosted {
             .tenant(t.id)
             .add_user(
                 &forge_store::NewTenantUser {
+                    contact_email: None,
                     login: format!("key-owner-{}", uuid::Uuid::new_v4().simple()),
                     display_name: "Key owner".into(),
                     projects: None,

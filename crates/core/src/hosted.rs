@@ -484,6 +484,9 @@ pub struct Member {
     /// For `member`: the projects they may connect apps to (`None` = all).
     pub projects: Option<Vec<uuid::Uuid>>,
     pub created_at: DateTime<Utc>,
+    /// The email given when an administrator with a password was invited.
+    /// Nobody signs in with it, and upstreams never see it.
+    pub contact_email: Option<String>,
 }
 
 impl Member {

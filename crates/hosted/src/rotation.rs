@@ -7,8 +7,8 @@ use forge_store::{OperatorStore, StoreError};
 use crate::dek::DekCache;
 use crate::sealing::{open, seal};
 
-/// Rewraps every tenant key (current and previous), identity signing key
-/// and webhook signing secret not wrapped by the current KEK:
+/// Rewraps every tenant key (current and previous), identity signing key,
+/// and webhook and user check signing secret not wrapped by the current KEK:
 /// (rewrapped, failed).
 pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usize, usize), String> {
     let provider = deks.provider();
@@ -93,6 +93,31 @@ pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usiz
             Ok(false) => {}
             Err(e) => {
                 tracing::error!(webhook = %id, error = %e, "could not rewrap a webhook secret");
+                failed += 1;
+            }
+        }
+    }
+    for (id, wrapped, kek) in store
+        .user_check_secrets()
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        if kek == current {
+            continue;
+        }
+        let result = async {
+            let (w, k) = rewrap(provider.as_ref(), &current, (wrapped.clone(), kek)).await?;
+            store
+                .set_user_check_secret(&id, &wrapped, &w, &k)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        match result {
+            Ok(true) => done += 1,
+            Ok(false) => {}
+            Err(e) => {
+                tracing::error!(tenant = %id, error = %e, "could not rewrap a user check secret");
                 failed += 1;
             }
         }

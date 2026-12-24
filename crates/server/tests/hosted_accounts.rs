@@ -680,6 +680,7 @@ async fn unknown_login_and_wrong_password_identical() {
         .tenant(tid)
         .add_user(
             &forge_store::NewTenantUser {
+                contact_email: None,
                 login: "bob@x.io".into(),
                 display_name: "Bob".into(),
                 projects: None,
@@ -865,6 +866,7 @@ async fn oidc_email_equal_to_user_login_does_not_sign_in() {
         .tenant(tid)
         .add_user(
             &forge_store::NewTenantUser {
+                contact_email: None,
                 login: "ann@x.io".into(),
                 display_name: "Ann".into(),
                 projects: None,
@@ -1235,6 +1237,7 @@ async fn admin_invites_admin() {
         )
         .add_user(
             &forge_store::NewTenantUser {
+                contact_email: None,
                 login: full("dana", &t),
                 display_name: "Dana".into(),
                 projects: None,
@@ -1628,6 +1631,7 @@ async fn user_crud_and_cross_tenant_403() {
     let theirs = os
         .add_user(
             &forge_store::NewTenantUser {
+                contact_email: None,
                 login: "gus".into(),
                 display_name: "Gus".into(),
                 projects: None,
@@ -2053,9 +2057,16 @@ async fn older_logins_still_sign_in() {
         .await
         .unwrap();
     let old = Uuid::new_v4();
-    ts.add_local_member(old, identity.id, "old-timer", MemberRole::Admin, "test")
-        .await
-        .unwrap();
+    ts.add_local_member(
+        old,
+        identity.id,
+        "old-timer",
+        MemberRole::Admin,
+        "test",
+        None,
+    )
+    .await
+    .unwrap();
     ts.set_password_hash(old, &phc).await.unwrap();
     assert_ne!(old, id);
     let b = Browser::new(&h);

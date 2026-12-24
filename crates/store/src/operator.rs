@@ -213,6 +213,7 @@ impl OperatorStore {
         data_key: &[u8],
         data_key_kek: &str,
         login: &str,
+        contact_email: Option<&str>,
         issuer: &str,
         by: &str,
     ) -> Result<(Tenant, Uuid, (String, DateTime<Utc>)), StoreError> {
@@ -241,6 +242,7 @@ impl OperatorStore {
             &login,
             forge_core::MemberRole::Admin,
             by,
+            contact_email,
         )
         .await?;
         let link =

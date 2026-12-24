@@ -16,6 +16,7 @@ fn uniq(p: &str) -> String {
 
 fn new_user(login: &str) -> NewTenantUser {
     NewTenantUser {
+        contact_email: None,
         login: login.into(),
         display_name: "Some One".into(),
         projects: None,
@@ -73,6 +74,7 @@ async fn add_list_update_remove_user() {
         .update_user(
             u.id,
             &TenantUserPatch {
+                contact_email: None,
                 display_name: Some("Bob B".into()),
                 projects: Some(Some(vec![p])),
             },
@@ -86,6 +88,7 @@ async fn add_list_update_remove_user() {
         .update_user(
             u.id,
             &TenantUserPatch {
+                contact_email: None,
                 display_name: None,
                 projects: Some(None),
             },
@@ -99,6 +102,7 @@ async fn add_list_update_remove_user() {
         .update_user(
             u.id,
             &TenantUserPatch {
+                contact_email: None,
                 display_name: None,
                 projects: Some(Some(vec![Uuid::new_v4()])),
             },

@@ -25,6 +25,8 @@ pub struct TenantUser {
     pub sign_in: SignIn,
     /// The member they sign in as, when they have a sign-in.
     pub member_id: Option<Uuid>,
+    /// Empty for people added before one was asked for.
+    pub contact_email: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +34,7 @@ pub struct NewTenantUser {
     pub login: String,
     pub display_name: String,
     pub projects: Option<Vec<Uuid>>,
+    pub contact_email: Option<String>,
 }
 
 /// Changes to a user. `projects: Some(None)` means all projects.
@@ -39,6 +42,8 @@ pub struct NewTenantUser {
 pub struct TenantUserPatch {
     pub display_name: Option<String>,
     pub projects: Option<Option<Vec<Uuid>>>,
+    /// `None` keeps the one there is.
+    pub contact_email: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -51,6 +56,7 @@ struct UserRow {
     created_by: Option<String>,
     member_id: Option<String>,
     has_password: Option<bool>,
+    contact_email: Option<String>,
 }
 
 impl TryFrom<UserRow> for TenantUser {
@@ -73,11 +79,13 @@ impl TryFrom<UserRow> for TenantUser {
                 (Some(_), _) => SignIn::Invited,
             },
             member_id: r.member_id.as_deref().map(parse_id).transpose()?,
+            contact_email: r.contact_email,
         })
     }
 }
 
-const USER_COLUMNS: &str = "id, login, display_name, projects, created_at, created_by, member_id, \
+const USER_COLUMNS: &str =
+    "id, login, display_name, projects, created_at, created_by, member_id, contact_email, \
      (SELECT a.password_hash IS NOT NULL FROM local_accounts a \
       WHERE a.member_id = tenant_users.member_id) AS has_password";
 
@@ -185,8 +193,8 @@ impl TenantStore {
         let mut tx = self.pg_tx().await?;
         self.claim_login(&mut tx, &login).await?;
         let row = sqlx::query_as::<_, UserRow>(&format!(
-            "INSERT INTO tenant_users (id, login, display_name, projects, created_at, created_by) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING {USER_COLUMNS}"
+            "INSERT INTO tenant_users (id, login, display_name, projects, created_at, created_by, contact_email) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING {USER_COLUMNS}"
         ))
         .bind(Uuid::new_v4().to_string())
         .bind(&login)
@@ -194,6 +202,7 @@ impl TenantStore {
         .bind(u.projects.as_ref().map(to_json))
         .bind(now())
         .bind(by)
+        .bind(&u.contact_email)
         .fetch_one(&mut *tx)
         .await
         .map_err(|e| on_unique(e, login_conflict))?;
@@ -247,10 +256,14 @@ impl TenantStore {
         if let Some(projects) = &p.projects {
             u.projects = projects.clone();
         }
-        sqlx::query("UPDATE tenant_users SET display_name = $1, projects = $2 WHERE id = $3")
+        if let Some(e) = &p.contact_email {
+            u.contact_email = Some(e.clone());
+        }
+        sqlx::query("UPDATE tenant_users SET display_name = $1, projects = $2, contact_email = $4 WHERE id = $3")
             .bind(&u.display_name)
             .bind(u.projects.as_ref().map(to_json))
             .bind(id.to_string())
+            .bind(&u.contact_email)
             .execute(&mut *tx)
             .await?;
         // Their sign-in reaches the same projects.

@@ -72,6 +72,7 @@ struct MemberRow {
     role: String,
     projects: Option<String>,
     created_at: DateTime<Utc>,
+    contact_email: Option<String>,
 }
 
 impl TryFrom<MemberRow> for Member {
@@ -90,12 +91,13 @@ impl TryFrom<MemberRow> for Member {
                 .map(|p| from_json(p, "member projects"))
                 .transpose()?,
             created_at: r.created_at,
+            contact_email: r.contact_email,
         })
     }
 }
 
 const MEMBER_COLUMNS: &str =
-    "tenant_id, id, identity_id, email, subject, role, projects, created_at";
+    "tenant_id, id, identity_id, email, subject, role, projects, created_at, contact_email";
 
 fn clean(s: &Option<String>) -> Option<String> {
     s.as_deref()
@@ -132,16 +134,18 @@ pub(crate) async fn insert_local_member(
     login: &str,
     role: MemberRole,
     by: &str,
+    contact_email: Option<&str>,
 ) -> Result<Member, StoreError> {
     let row = sqlx::query_as::<_, MemberRow>(&format!(
-        "INSERT INTO tenant_members (id, identity_id, role, created_at, created_by) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING {MEMBER_COLUMNS}"
+        "INSERT INTO tenant_members (id, identity_id, role, created_at, created_by, contact_email) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING {MEMBER_COLUMNS}"
     ))
     .bind(member_id.to_string())
     .bind(identity.to_string())
     .bind(role.as_str())
     .bind(now())
     .bind(by)
+    .bind(contact_email)
     .fetch_one(&mut **tx)
     .await
     .map_err(|e| on_unique(e, member_conflict))?;
@@ -458,11 +462,21 @@ impl TenantStore {
         login: &str,
         role: MemberRole,
         by: &str,
+        contact_email: Option<&str>,
     ) -> Result<Member, StoreError> {
         let login = crate::tenant_users::validate_login(login)?;
         let mut tx = self.pg_tx().await?;
         self.claim_login(&mut tx, &login).await?;
-        let m = insert_local_member(&mut tx, member_id, identity, &login, role, by).await?;
+        let m = insert_local_member(
+            &mut tx,
+            member_id,
+            identity,
+            &login,
+            role,
+            by,
+            contact_email,
+        )
+        .await?;
         tx.commit().await?;
         Ok(m)
     }

@@ -229,6 +229,7 @@ async fn account_login_unique_against_users_and_members() {
     let u = ts
         .add_user(
             &NewTenantUser {
+                contact_email: None,
                 login: login.to_uppercase(),
                 display_name: String::new(),
                 projects: None,
@@ -263,6 +264,7 @@ async fn account_login_unique_against_users_and_members() {
     let ulogin = uniq("usr");
     ts.add_user(
         &NewTenantUser {
+            contact_email: None,
             login: ulogin.clone(),
             display_name: String::new(),
             projects: None,

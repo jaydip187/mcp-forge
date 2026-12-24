@@ -731,6 +731,7 @@ async fn admin_answers_key_user_calls() {
     let user =
         f.ts.add_user(
             &forge_store::NewTenantUser {
+                contact_email: None,
                 login: "ravi".into(),
                 display_name: "Ravi".into(),
                 projects: None,

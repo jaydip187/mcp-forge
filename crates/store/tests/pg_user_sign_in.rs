@@ -29,6 +29,7 @@ async fn project(store: &Store, t: TenantId) -> Uuid {
 
 async fn user(store: &Store, t: TenantId, projects: Option<Vec<Uuid>>) -> TenantUser {
     let u = NewTenantUser {
+        contact_email: None,
         login: uniq("ravi"),
         display_name: "Ravi".into(),
         projects,
@@ -144,6 +145,7 @@ async fn project_change_follows_and_drops_grants() {
     grant(&s, t, identity, p).await;
     grant(&s, t, identity, q).await;
     let patch = TenantUserPatch {
+        contact_email: None,
         display_name: None,
         projects: Some(Some(vec![p])),
     };
@@ -237,6 +239,7 @@ async fn accounts_for_login_spans_tenants() {
     for _ in 0..3 {
         let t = pg_test::new_tenant(&s).await;
         let u = NewTenantUser {
+            contact_email: None,
             login: login.clone(),
             display_name: String::new(),
             projects: None,

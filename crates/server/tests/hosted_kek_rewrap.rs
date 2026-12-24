@@ -45,6 +45,12 @@ async fn kek_change_rewraps_tenants() {
         )
         .await;
     let hook_secret = hook["secret"].as_str().unwrap().to_owned();
+    // A tenant's user check: the same.
+    let (wrapped, kek_id) = old.state.deks.provider().wrap(b"check").await.unwrap();
+    let ts = old.state.store.tenant(tid);
+    ts.put_user_check("https://a.example", Some((&wrapped, &kek_id)))
+        .await
+        .unwrap();
     // An identity signing key, made on first use.
     let jwks_before = old.state.signer.jwks().await.unwrap();
 
@@ -61,8 +67,8 @@ async fn kek_change_rewraps_tenants() {
         .unwrap();
     assert_eq!(
         (rewrapped, failed),
-        (3, 0),
-        "the tenant key, the signing key and the webhook secret"
+        (4, 0),
+        "the tenant key, the signing key, the webhook and the user check secret"
     );
     let (_, kek_id) = new
         .state
@@ -107,6 +113,14 @@ async fn kek_change_rewraps_tenants() {
         .await
         .expect("the webhook secret opens with the new KEK alone");
     assert_eq!(&plain[..], hook_secret.as_bytes());
+    let check = only_new.state.store.tenant(tid).user_check().await;
+    let check = check.unwrap().unwrap();
+    let provider = only_new.state.deks.provider();
+    let plain = provider
+        .unwrap(&check.secret_wrapped, &check.secret_kek)
+        .await
+        .expect("the user check secret opens with the new KEK alone");
+    assert_eq!(&plain[..], b"check");
     // The new node signs with the same key.
     assert_eq!(only_new.state.signer.jwks().await.unwrap(), jwks_before);
     let claims = forge_core::AssertionClaims {

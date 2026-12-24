@@ -130,6 +130,7 @@ impl Harness {
             .tenant(t.id)
             .add_user(
                 &forge_store::NewTenantUser {
+                    contact_email: None,
                     login: format!("key-owner-{}", Uuid::new_v4().simple()),
                     display_name: "Key owner".into(),
                     projects: None,
