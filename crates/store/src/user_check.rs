@@ -1,10 +1,13 @@
-//! A tenant's user check (hosted): the address of its own system that says
-//! whether a person exists, and the wrapped secret requests are signed with.
+//! A project's user check (hosted): the address of the product behind it that
+//! says whether a person exists, and the wrapped secret requests are signed
+//! with. It is set on the operator's own project and reaches every tenant
+//! the project is shared with.
 
 use chrono::{DateTime, Utc};
 use forge_core::TenantId;
+use uuid::Uuid;
 
-use crate::{now, parse_id, OperatorStore, StoreError, TenantStore};
+use crate::{now, parse_id, OperatorStore, StoreError};
 
 #[derive(Clone, sqlx::FromRow)]
 pub struct UserCheck {
@@ -23,79 +26,141 @@ impl std::fmt::Debug for UserCheck {
     }
 }
 
-impl TenantStore {
-    pub async fn user_check(&self) -> Result<Option<UserCheck>, StoreError> {
-        let mut tx = self.pg_tx().await?;
-        let c = sqlx::query_as(
-            "SELECT url, secret_wrapped, secret_kek, updated_at FROM tenant_user_check",
+/// A tenant's project whose source has a check.
+#[derive(Debug, Clone)]
+pub struct ProjectCheck {
+    /// The tenant's project, and what the tenant calls it.
+    pub project_id: Uuid,
+    pub project_name: String,
+    /// The operator's project it comes from.
+    pub source_slug: String,
+    pub check: UserCheck,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProjectCheckRow {
+    project_id: String,
+    project_name: String,
+    source_slug: String,
+    #[sqlx(flatten)]
+    check: UserCheck,
+}
+
+impl OperatorStore {
+    pub async fn user_check(
+        &self,
+        home: TenantId,
+        project: Uuid,
+    ) -> Result<Option<UserCheck>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT url, secret_wrapped, secret_kek, updated_at FROM project_user_check \
+             WHERE tenant_id = $1 AND project_id = $2",
         )
-        .fetch_optional(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(c)
+        .bind(home.0.to_string())
+        .bind(project.to_string())
+        .fetch_optional(self.pool())
+        .await?)
     }
 
-    /// Saves the address, with a new wrapped secret and its KEK id or, with
-    /// `None`, keeping the one there is (not found without one).
-    pub async fn put_user_check(
+    /// Saves the address. `first_secret` (wrapped, with its KEK id) is used
+    /// only when there was no check: whether it was.
+    pub async fn save_user_check(
         &self,
+        home: TenantId,
+        project: Uuid,
         url: &str,
-        new_secret: Option<(&[u8], &str)>,
+        first_secret: (&[u8], &str),
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "INSERT INTO project_user_check \
+               (tenant_id, project_id, url, secret_wrapped, secret_kek, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (project_id) DO UPDATE SET url = $3, updated_at = $6 \
+             RETURNING xmax = 0",
+        )
+        .bind(home.0.to_string())
+        .bind(project.to_string())
+        .bind(url)
+        .bind(first_secret.0)
+        .bind(first_secret.1)
+        .bind(now())
+        .fetch_one(self.pool())
+        .await?)
+    }
+
+    /// Replaces the wrapped secret and nothing else.
+    pub async fn replace_user_check_secret(
+        &self,
+        home: TenantId,
+        project: Uuid,
+        wrapped: &[u8],
+        kek: &str,
     ) -> Result<(), StoreError> {
-        let mut tx = self.pg_tx().await?;
-        let done =
-            match new_secret {
-                Some((wrapped, kek)) => sqlx::query(
-                    "INSERT INTO tenant_user_check (url, secret_wrapped, secret_kek, updated_at) \
-                     VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id) DO UPDATE \
-                     SET url = $1, secret_wrapped = $2, secret_kek = $3, updated_at = $4",
-                )
-                .bind(url)
-                .bind(wrapped)
-                .bind(kek)
-                .bind(now())
-                .execute(&mut *tx)
-                .await?,
-                None => {
-                    sqlx::query("UPDATE tenant_user_check SET url = $1, updated_at = $2")
-                        .bind(url)
-                        .bind(now())
-                        .execute(&mut *tx)
-                        .await?
-                }
-            }
-            .rows_affected();
+        let done = sqlx::query(
+            "UPDATE project_user_check SET secret_wrapped = $3, secret_kek = $4, updated_at = $5 \
+             WHERE tenant_id = $1 AND project_id = $2",
+        )
+        .bind(home.0.to_string())
+        .bind(project.to_string())
+        .bind(wrapped)
+        .bind(kek)
+        .bind(now())
+        .execute(self.pool())
+        .await?
+        .rows_affected();
         if done == 0 {
             return Err(StoreError::NotFound("user check"));
         }
-        tx.commit().await?;
         Ok(())
     }
 
     /// Whether there was one to delete.
-    pub async fn delete_user_check(&self) -> Result<bool, StoreError> {
-        let mut tx = self.pg_tx().await?;
-        let done = sqlx::query("DELETE FROM tenant_user_check")
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
+    pub async fn delete_user_check(
+        &self,
+        home: TenantId,
+        project: Uuid,
+    ) -> Result<bool, StoreError> {
+        let done =
+            sqlx::query("DELETE FROM project_user_check WHERE tenant_id = $1 AND project_id = $2")
+                .bind(home.0.to_string())
+                .bind(project.to_string())
+                .execute(self.pool())
+                .await?
+                .rows_affected();
         Ok(done > 0)
     }
-}
 
-impl OperatorStore {
-    pub async fn tenants_with_user_check(&self) -> Result<Vec<TenantId>, StoreError> {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT tenant_id FROM tenant_user_check")
-            .fetch_all(self.pool())
-            .await?;
-        ids.iter().map(|id| Ok(TenantId(parse_id(id)?))).collect()
+    /// The checks on what is shared with `tenant`, by its project names. One
+    /// source is shared with a tenant at most once.
+    pub async fn checks_for(&self, tenant: TenantId) -> Result<Vec<ProjectCheck>, StoreError> {
+        let rows: Vec<ProjectCheckRow> = sqlx::query_as(
+            "SELECT p.id AS project_id, p.name AS project_name, s.slug AS source_slug, \
+               c.url, c.secret_wrapped, c.secret_kek, c.updated_at \
+             FROM template_instances i \
+             JOIN projects p ON p.tenant_id = i.tenant_id AND p.id = i.project_id \
+             JOIN project_user_check c ON c.project_id = i.managed_source_id \
+             JOIN projects s ON s.tenant_id = c.tenant_id AND s.id = c.project_id \
+             WHERE i.tenant_id = $1 ORDER BY lower(p.name), p.id",
+        )
+        .bind(tenant.0.to_string())
+        .fetch_all(self.pool())
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(ProjectCheck {
+                    project_id: parse_id(&r.project_id)?,
+                    project_name: r.project_name,
+                    source_slug: r.source_slug,
+                    check: r.check,
+                })
+            })
+            .collect()
     }
 
-    /// Every wrapped signing secret: (tenant id, wrapped, KEK id).
+    /// Every wrapped signing secret: (project id, wrapped, KEK id).
     pub async fn user_check_secrets(&self) -> Result<Vec<(String, Vec<u8>, String)>, StoreError> {
         Ok(
-            sqlx::query_as("SELECT tenant_id, secret_wrapped, secret_kek FROM tenant_user_check")
+            sqlx::query_as("SELECT project_id, secret_wrapped, secret_kek FROM project_user_check")
                 .fetch_all(self.pool())
                 .await?,
         )
@@ -105,16 +170,16 @@ impl OperatorStore {
     /// meanwhile.
     pub async fn set_user_check_secret(
         &self,
-        tenant: &str,
+        project: &str,
         was: &[u8],
         wrapped: &[u8],
         kek: &str,
     ) -> Result<bool, StoreError> {
         Ok(sqlx::query(
-            "UPDATE tenant_user_check SET secret_wrapped = $3, secret_kek = $4 \
-             WHERE tenant_id = $1 AND secret_wrapped = $2",
+            "UPDATE project_user_check SET secret_wrapped = $3, secret_kek = $4 \
+             WHERE project_id = $1 AND secret_wrapped = $2",
         )
-        .bind(tenant)
+        .bind(project)
         .bind(was)
         .bind(wrapped)
         .bind(kek)

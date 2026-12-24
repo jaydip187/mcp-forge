@@ -103,6 +103,7 @@ fn served() -> BTreeSet<(String, String)> {
         "templates/api",
         "my_projects",
         "managed_projects",
+        "user_check",
         "people_api",
         "usage_api",
         "webhooks",

@@ -117,7 +117,7 @@ pub async fn rewrap_keys(store: &OperatorStore, deks: &DekCache) -> Result<(usiz
             Ok(true) => done += 1,
             Ok(false) => {}
             Err(e) => {
-                tracing::error!(tenant = %id, error = %e, "could not rewrap a user check secret");
+                tracing::error!(project = %id, error = %e, "could not rewrap a user check secret");
                 failed += 1;
             }
         }

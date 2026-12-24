@@ -310,7 +310,6 @@ pub fn router(state: HostedState) -> Router {
                 .merge(branding::portal_router())
                 .merge(self_service::router())
                 .merge(identity::portal_router())
-                .merge(user_check::router())
                 .route_layer(audit_portal),
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))

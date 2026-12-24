@@ -20,7 +20,8 @@ use forge_core::{
     ValidationErrors,
 };
 use forge_store::{
-    KeyOwner, LinkKind, NewTenantUser, StoreError, TenantStore, TenantUser, TenantUserPatch,
+    valid_display_name, KeyOwner, LinkKind, NewTenantUser, StoreError, TenantStore, TenantUser,
+    TenantUserPatch,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -280,7 +281,6 @@ fn param(params: &RawPathParams, name: &str) -> String {
 async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<Value>> {
     let admin = p.admin().is_ok();
     let account = p.store(&s).account_for_member(p.who.member.id).await?;
-    let user_check_missing = admin && p.store(&s).user_check().await?.is_none();
     let is_user = p
         .store(&s)
         .user_for_member(p.who.member.id)
@@ -316,9 +316,8 @@ async fn session(State(s): State<HostedState>, p: Portal) -> PortalResult<Json<V
         "csrf": p.who.csrf,
         "base": p.site.prefix(),
         "self_service": admin.then(|| super::self_service::offered(&p.site.tenant.policy.capabilities)),
-        "user_check_missing": user_check_missing,
         "pages": if admin {
-            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "my-keys", "domains", "branding", "user-check"])
+            json!(["overview", "servers", "connections", "secrets", "members", "users", "keys", "access", "connect", "verify", "apps", "approvals", "calls", "my-keys", "domains", "branding"])
         } else if is_user {
             json!(["overview", "servers", "connections", "apps", "approvals", "my-keys"])
         } else {
@@ -708,7 +707,7 @@ async fn update_member(
         not_self(&p, id, "demote")?;
     }
     Ok(Json(
-        super::people_api::update_member_core(&s, &p.store(&s), id, b).await?,
+        super::people_api::update_member_core(&s, &p.site.tenant, id, b).await?,
     ))
 }
 
@@ -805,7 +804,8 @@ async fn invite_admin(
     if ts.login_taken(login).await? {
         return Err(StoreError::Conflict(super::people_api::LOGIN_TAKEN.into()).into());
     }
-    user_check::require(&s, &p.site.tenant, &email).await?;
+    let reach = (MemberRole::Admin, &None);
+    user_check::require(&s, &p.site.tenant, Some(&email), None, reach).await?;
     let member_id = uuid::Uuid::new_v4();
     let identity = local_identity(&s, &p, member_id).await?;
     ts.add_local_member(
@@ -943,16 +943,18 @@ async fn add_user(
     };
     let email = valid_email("email", b.email.as_deref())?;
     // Before asking; adding them checks again.
+    let display_name = valid_display_name(b.display_name.as_deref().unwrap_or_default())?;
     if ts.login_taken(&login).await? {
         return Err(StoreError::Conflict(super::people_api::LOGIN_TAKEN.into()).into());
     }
-    user_check::require(&s, &p.site.tenant, &email).await?;
+    let reach = (MemberRole::Member, &projects);
+    user_check::require(&s, &p.site.tenant, Some(&email), None, reach).await?;
     let u = ts
         .add_user(
             &NewTenantUser {
                 contact_email: Some(email),
                 login,
-                display_name: b.display_name.unwrap_or_default(),
+                display_name,
                 projects,
             },
             &p.actor(),
@@ -994,11 +996,16 @@ async fn update_user(
         None => None,
         typed => Some(valid_email("email", typed)?),
     };
-    if let Some(e) = &email {
-        if ts.get_user(id).await?.contact_email.as_ref() != Some(e) {
-            user_check::require(&s, &p.site.tenant, e).await?;
-        }
+    if let Some(name) = &b.display_name {
+        valid_display_name(name)?;
     }
+    let u = ts.get_user(id).await?;
+    // A new address is a new person to the products: all of theirs are asked.
+    let same = email.is_none() || email == u.contact_email;
+    let before = same.then_some((MemberRole::Member, &u.projects));
+    let after = (MemberRole::Member, projects.as_ref().unwrap_or(&u.projects));
+    let asked = email.as_deref().or(u.contact_email.as_deref());
+    user_check::require(&s, &p.site.tenant, asked, before, after).await?;
     let u = ts
         .update_user(
             id,

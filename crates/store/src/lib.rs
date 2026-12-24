@@ -228,14 +228,14 @@ pub use sync::{SyncCounts, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 pub use templates::NewTemplate;
 pub use tenant::TenantStore;
 #[cfg(feature = "pg")]
-pub use tenant_users::{NewTenantUser, TenantUser, TenantUserPatch};
+pub use tenant_users::{valid_display_name, NewTenantUser, TenantUser, TenantUserPatch};
 pub use token_vault::{LocalTokens, SealedToken, TokenVault, VaultFuture};
 #[cfg(feature = "pg")]
 pub use usage::{
     Granularity, UsageCursor, UsageQuery, UsageRow, LATENCY_BOUNDS_MS, MAX_USAGE_PAGE,
 };
 #[cfg(feature = "pg")]
-pub use user_check::UserCheck;
+pub use user_check::{ProjectCheck, UserCheck};
 #[cfg(feature = "pg")]
 pub use user_sign_in::{LoginMatch, SignIn};
 pub use users::{Access, Backoff, ProjectPerson, Role, Session, User};

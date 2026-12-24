@@ -45,10 +45,16 @@ async fn kek_change_rewraps_tenants() {
         )
         .await;
     let hook_secret = hook["secret"].as_str().unwrap().to_owned();
-    // A tenant's user check: the same.
+    // A project's user check: the same.
     let (wrapped, kek_id) = old.state.deks.provider().wrap(b"check").await.unwrap();
+    let input = forge_core::ProjectInput {
+        name: "Checked".into(),
+        slug: None,
+    };
     let ts = old.state.store.tenant(tid);
-    ts.put_user_check("https://a.example", Some((&wrapped, &kek_id)))
+    let checked = ts.create_project(&input).await.unwrap().id;
+    let op = old.state.store.operator();
+    op.save_user_check(tid, checked, "https://a.example", (&wrapped, &kek_id))
         .await
         .unwrap();
     // An identity signing key, made on first use.
@@ -113,7 +119,12 @@ async fn kek_change_rewraps_tenants() {
         .await
         .expect("the webhook secret opens with the new KEK alone");
     assert_eq!(&plain[..], hook_secret.as_bytes());
-    let check = only_new.state.store.tenant(tid).user_check().await;
+    let check = only_new
+        .state
+        .store
+        .operator()
+        .user_check(tid, checked)
+        .await;
     let check = check.unwrap().unwrap();
     let provider = only_new.state.deks.provider();
     let plain = provider

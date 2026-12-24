@@ -368,8 +368,7 @@
                       },
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
-                      "suspended_at": null,
-                      "user_check": true
+                      "suspended_at": null
                     },
                     {
                       "id": "d8e352e3-58f4-441f-9e63-a58954449e62",
@@ -392,8 +391,7 @@
                       },
                       "created_at": "2026-12-22T13:13:22Z",
                       "updated_at": "2026-12-22T13:13:22Z",
-                      "suspended_at": null,
-                      "user_check": false
+                      "suspended_at": null
                     }
                   ],
                   "next": null
@@ -572,8 +570,7 @@
                   },
                   "created_at": "2026-12-22T13:13:22Z",
                   "updated_at": "2026-12-22T13:13:22Z",
-                  "suspended_at": null,
-                  "user_check": true
+                  "suspended_at": null
                 }
               }
             }
@@ -1220,7 +1217,7 @@
       "post": {
         "operationId": "add-member",
         "summary": "Add a member",
-        "description": "Lets a person sign in to the tenant through your identity provider, matched by `email`, and by `subject` when given. Admins manage the tenant’s portal; members only use its servers. When the tenant has set up a user check, its own system is asked first: someone it doesn’t have is refused with 422, and with no answer the request fails with 502 `user_check_failed`; send it again later.",
+        "description": "Lets a person sign in to the tenant through your identity provider, matched by `email`, and by `subject` when given. Admins manage the tenant’s portal; members only use its servers. When a project they get has a user check, the product behind it is asked first: someone it doesn’t have is refused with 422, and with no answer the request fails with 502 `user_check_failed`; send it again later.",
         "tags": ["Members and users"],
         "x-level": "tenant",
         "x-scope": "members:write",
@@ -1302,7 +1299,7 @@
       "patch": {
         "operationId": "update-member",
         "summary": "Change a member",
-        "description": "Changes the role or the projects. A field you leave out stays as it is.",
+        "description": "Changes the role or the projects. A field you leave out stays as it is. When a project they gain has a user check, the product behind it is asked first, as when adding a member.",
         "tags": ["Members and users"],
         "x-level": "tenant",
         "x-scope": "members:write",
@@ -1379,7 +1376,8 @@
           "403": {"$ref":"#/components/responses/Error"},
           "404": {"$ref":"#/components/responses/Error"},
           "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "422": {"$ref":"#/components/responses/Error"},
+          "502": {"$ref":"#/components/responses/Error"}
         }
       },
       "delete": {
@@ -8979,6 +8977,223 @@
         }
       }
     },
+    "/operator/v1/shared-projects/{id}/user-check": {
+      "get": {
+        "operationId": "get-user-check",
+        "summary": "Read the user check",
+        "description": "The address of the product behind the project that says whether a person exists, asked before anyone in a tenant is given the project. Never the signing secret.",
+        "tags": ["Publishing and updates"],
+        "x-level": "project",
+        "x-scope": "tenants:read",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a project in your home tenant",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {"type":["string","null"],"description":"The address; null when it isn’t set up"},
+                    "project": {"type":"string","description":"The project’s slug, sent in every request"},
+                    "shared_with": {"type":"integer","description":"How many tenants have the project"}
+                  }
+                },
+                "example": {"url":"https://crm.example.com/user-exists","project":"orders","shared_with":2}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "set-user-check",
+        "summary": "Set the user check",
+        "description": "Saves the address, for every tenant the project is shared with, at once. The first time, the answer has the signing secret, shown only then. The address must be https.",
+        "tags": ["Publishing and updates"],
+        "x-level": "project",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a project in your home tenant",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": {"type":"string","description":"The https address to ask"}
+                }
+              },
+              "example": {"url":"https://crm.example.com/user-exists"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {"type":["string","null"],"description":"The address; null when it isn’t set up"},
+                    "project": {"type":"string","description":"The project’s slug, sent in every request"},
+                    "shared_with": {"type":"integer","description":"How many tenants have the project"},
+                    "secret": {"type":"string","description":"The new signing secret, shown only now; missing when the address was already set up"}
+                  }
+                },
+                "example": {"url":"https://crm.example.com/user-exists","project":"orders","shared_with":2,"secret":"whsec_800c18…"}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "delete-user-check",
+        "summary": "Turn off the user check",
+        "description": "People given the project are no longer checked. Its signing secret is deleted.",
+        "tags": ["Publishing and updates"],
+        "x-level": "project",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a project in your home tenant",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "responses": {
+          "204": {"description":"Done; the answer has no body"},
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/shared-projects/{id}/user-check/secret": {
+      "post": {
+        "operationId": "replace-user-check-secret",
+        "summary": "Make a new user check secret",
+        "description": "Replaces the signing secret. The old one stops at once.",
+        "tags": ["Publishing and updates"],
+        "x-level": "project",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a project in your home tenant",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secret": {"type":"string","description":"Shown only now"}
+                  }
+                },
+                "example": {"secret":"whsec_800c18…"}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/shared-projects/{id}/user-check/test": {
+      "post": {
+        "operationId": "test-user-check",
+        "summary": "Test the user check",
+        "description": "Asks whether a person exists for a tenant, without adding anyone. With no usable answer, `exists` is null and `reason` says why.",
+        "tags": ["Publishing and updates"],
+        "x-level": "project",
+        "x-scope": "projects:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of a project in your home tenant",
+            "schema": {"type":"string","format":"uuid"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["tenant","email"],
+                "properties": {
+                  "tenant": {"type":"string","description":"The tenant’s slug or id"},
+                  "email": {"type":"string","description":"The email to ask about"}
+                }
+              },
+              "example": {"tenant":"acme","email":"ana@acme.example"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "exists": {"type":["boolean","null"]},
+                    "reason": {"type":"string","description":"Only when there was no usable answer"}
+                  }
+                },
+                "example": {"exists":true}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
     "/operator/v1/shared-projects/{id}/assignments": {
       "get": {
         "operationId": "list-assignments",
@@ -9860,8 +10075,7 @@
           },
           "created_at": {"type":"string","format":"date-time"},
           "updated_at": {"type":"string","format":"date-time"},
-          "suspended_at": {"type":["string","null"]},
-          "user_check": {"type":"boolean","description":"Whether the tenant’s own system is asked before someone is added"}
+          "suspended_at": {"type":["string","null"]}
         }
       },
       "Template": {

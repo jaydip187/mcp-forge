@@ -79,6 +79,7 @@ pub fn router() -> Router<HostedState> {
         .merge(super::templates::api::router())
         .merge(super::my_projects::router())
         .merge(super::managed_projects::router())
+        .merge(super::user_check::router())
         .merge(super::people_api::router())
         .merge(super::usage_api::router())
         .merge(super::webhooks::router())
@@ -102,8 +103,8 @@ pub enum OpError {
     /// The bundle breaks the tenant's policy.
     Policy(Vec<forge_hosted::policy::PolicyError>),
     Store(StoreError),
-    /// The tenant's own system didn't say whether a person exists.
-    NoAnswer,
+    /// The products behind these projects didn't say whether a person exists.
+    NoAnswer(String),
     Internal(String),
 }
 
@@ -154,7 +155,7 @@ pub(crate) fn op_error_text(e: &OpError) -> String {
         OpError::Inactive => INACTIVE.into(),
         OpError::BadRequest(m) | OpError::Internal(m) => m.clone(),
         OpError::Policy(errs) => format!("{} policy error(s)", errs.len()),
-        OpError::NoAnswer => "the user check had no answer".into(),
+        OpError::NoAnswer(who) => format!("no answer about a person from {who}"),
         OpError::Store(e) => e.to_string(),
     }
 }
@@ -196,10 +197,10 @@ impl IntoResponse for OpError {
             ),
             Self::Inactive => error(StatusCode::FORBIDDEN, "tenant_not_active", INACTIVE),
             Self::Linked => error(StatusCode::FORBIDDEN, "linked_project", LINKED),
-            Self::NoAnswer => error(
+            Self::NoAnswer(who) => error(
                 StatusCode::BAD_GATEWAY,
                 "user_check_failed",
-                "Your system couldn't be asked. Try again.",
+                format!("{who} couldn't be asked. Try again."),
             ),
             Self::BadRequest(m) => error(StatusCode::BAD_REQUEST, "bad_request", m),
             Self::Policy(errs) => (
@@ -627,15 +628,6 @@ async fn list_tenants(
         .operator()
         .list_tenants(q.after.as_deref().filter(|a| !a.is_empty()), limit)
         .await?;
-    let checked = s.store.operator().tenants_with_user_check().await?;
-    let items: Vec<Value> = items
-        .iter()
-        .map(|t| {
-            let mut v = json!(t);
-            v["user_check"] = json!(checked.contains(&t.id));
-            v
-        })
-        .collect();
     Ok(Json(json!({ "items": items, "next": next })))
 }
 
@@ -645,10 +637,7 @@ async fn get_tenant(
     Path(t): Path<String>,
 ) -> OpResult<Json<Value>> {
     op.need("tenants:read")?;
-    let t = tenant(&s, &t).await?;
-    let mut v = json!(t);
-    v["user_check"] = json!(s.store.tenant(t.id).user_check().await?.is_some());
-    Ok(Json(v))
+    Ok(Json(json!(tenant(&s, &t).await?)))
 }
 
 /// Recursive JSON merge patch (RFC 7386).

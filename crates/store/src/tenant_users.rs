@@ -141,7 +141,8 @@ pub(crate) fn validate_login(login: &str) -> Result<String, ValidationErrors> {
     Ok(l.to_owned())
 }
 
-fn validate_display_name(name: &str) -> Result<String, ValidationErrors> {
+/// A display name, trimmed, or what is wrong with it.
+pub fn valid_display_name(name: &str) -> Result<String, ValidationErrors> {
     let n = name.trim();
     if n.chars().count() > MAX_DISPLAY_NAME || n.chars().any(char::is_control) {
         return Err(ValidationErrors::single(
@@ -185,7 +186,7 @@ impl TenantStore {
 
     pub async fn add_user(&self, u: &NewTenantUser, by: &str) -> Result<TenantUser, StoreError> {
         let login = validate_login(&u.login)?;
-        let mut display_name = validate_display_name(&u.display_name)?;
+        let mut display_name = valid_display_name(&u.display_name)?;
         if display_name.is_empty() {
             display_name.clone_from(&login);
         }
@@ -244,7 +245,7 @@ impl TenantStore {
         let display_name = p
             .display_name
             .as_deref()
-            .map(validate_display_name)
+            .map(valid_display_name)
             .transpose()?;
         let mut tx = self.pg_tx().await?;
         let mut u = user_where(&mut tx, "id = $1", id)

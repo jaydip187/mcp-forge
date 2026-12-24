@@ -207,22 +207,17 @@ pub(crate) async fn add_member_core(
         Some(keys) => Some(project_ids(ts, keys).await?),
         None => None,
     };
+    let new = NewMember {
+        email: Some(email),
+        subject: b.subject,
+        role: b.role,
+        projects,
+    };
     // Before asking; adding them checks again.
-    if ts.login_taken(&email).await? {
-        return Err(StoreError::Conflict(LOGIN_TAKEN.into()).into());
-    }
-    user_check::require(s, t, &email).await?;
-    let m = ts
-        .add_member(
-            &NewMember {
-                email: Some(email),
-                subject: b.subject,
-                role: b.role,
-                projects,
-            },
-            by,
-        )
-        .await?;
+    ts.check_member(&new).await?;
+    let reach = (new.role, &new.projects);
+    user_check::require(s, t, new.email.as_deref(), None, reach).await?;
+    let m = ts.add_member(&new, by).await?;
     member_json(s, ts, &m).await
 }
 
@@ -253,23 +248,32 @@ async fn update_member(
     Json(b): Json<UpdateMember>,
 ) -> OpResult<Json<Value>> {
     op.need("members:write")?;
-    let ts = s.store.tenant(tenant(&s, &t).await?.id);
-    Ok(Json(update_member_core(&s, &ts, id, b).await?))
+    let t = tenant(&s, &t).await?;
+    Ok(Json(update_member_core(&s, &t, id, b).await?))
 }
 
 /// Changes a member's role or projects (operator API and portal).
 pub(crate) async fn update_member_core(
     s: &HostedState,
-    ts: &TenantStore,
+    t: &Tenant,
     id: Uuid,
     b: UpdateMember,
 ) -> OpResult<Value> {
+    let ts = &s.store.tenant(t.id);
     not_a_users(ts, id).await?;
     let projects = match b.projects {
         None => None,
         Some(None) => Some(None),
         Some(Some(keys)) => Some(Some(project_ids(ts, &keys).await?)),
     };
+    let was = ts.get_member(id).await?;
+    let before = Some((was.role, &was.projects));
+    let after = (
+        b.role.unwrap_or(was.role),
+        projects.as_ref().unwrap_or(&was.projects),
+    );
+    let email = known_email(s, &was).await?;
+    user_check::require(s, t, email.as_deref(), before, after).await?;
     let m = ts
         .update_member(
             id,
@@ -280,6 +284,18 @@ pub(crate) async fn update_member_core(
         )
         .await?;
     member_json(s, ts, &m).await
+}
+
+/// The email to ask the products about: the one given when they were added,
+/// else the one they sign in with.
+async fn known_email(s: &HostedState, m: &Member) -> OpResult<Option<String>> {
+    if let Some(e) = m.contact_email.as_ref().or(m.email.as_ref()) {
+        return Ok(Some(e.clone()));
+    }
+    Ok(match m.identity_id {
+        Some(id) => s.store.operator().get_identity(id).await?.email,
+        None => None,
+    })
 }
 
 async fn remove_member(

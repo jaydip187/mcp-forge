@@ -1,8 +1,10 @@
-//! Contact emails and a tenant's user check on Postgres.
+//! Contact emails and a project's user check on Postgres.
 #![cfg(feature = "pg")]
 
-use forge_core::MemberRole;
-use forge_store::{pg_test, NewMember, NewTenantUser, StoreError, TenantUserPatch};
+use forge_core::{MemberRole, ProjectInput, Rollout, TenantId};
+use forge_store::{
+    pg_test, NewMember, NewTemplate, NewTenantUser, Store, StoreError, TenantUserPatch,
+};
 use uuid::Uuid;
 
 const NAME: &str = env!("CARGO_CRATE_NAME");
@@ -20,40 +22,166 @@ fn user(login: &str, email: Option<&str>) -> NewTenantUser {
     }
 }
 
+/// The operator's own tenant with a project `orders`.
+async fn source(s: &Store) -> (TenantId, Uuid) {
+    let home = pg_test::new_tenant(s).await;
+    let p = s.tenant(home).create_project(&input("Orders")).await;
+    (home, p.unwrap().id)
+}
+
+fn input(name: &str) -> ProjectInput {
+    ProjectInput {
+        name: name.into(),
+        slug: None,
+    }
+}
+
+/// A new tenant with the source shared to it as `name`: tenant, its project.
+async fn linked(s: &Store, (home, src): (TenantId, Uuid), name: &str) -> (TenantId, Uuid) {
+    let t = pg_test::new_tenant(s).await;
+    let lock = s.operator().lock_source(home, src).await.unwrap();
+    let rev = Uuid::new_v4().to_string();
+    let (template, _) = lock.publish(&rev, "{}").await.unwrap();
+    let ts = s.tenant(t);
+    let p = ts.create_linked_project(&input(name), template, src).await;
+    (t, p.unwrap().id)
+}
+
 #[tokio::test]
-async fn another_tenant_sees_nothing() {
+async fn check_reaches_only_tenants_linked_to_the_project() {
     let Some(s) = pg_test::store(NAME).await else {
         return;
     };
-    let (a, b) = (pg_test::new_tenant(&s).await, pg_test::new_tenant(&s).await);
-    let (ta, tb) = (s.tenant(a), s.tenant(b));
-    assert!(ta.user_check().await.unwrap().is_none());
-    // Without a check there is no secret to keep.
+    let (op, src) = (s.operator(), source(&s).await);
+    let (a, pa) = linked(&s, src, "Zeta desk").await;
+    let (b, pb) = linked(&s, src, "Order desk").await;
+    let other = source(&s).await;
+    let (c, _) = linked(&s, other, "Other").await;
+    // A project of their own doesn't get it.
+    s.tenant(a).create_project(&input("Mine")).await.unwrap();
+    assert!(op.user_check(src.0, src.1).await.unwrap().is_none());
+    assert!(op.checks_for(a).await.unwrap().is_empty());
+    let made = op
+        .save_user_check(src.0, src.1, "https://a.example/1", (b"sealed", "k1"))
+        .await
+        .unwrap();
+    assert!(made);
+    for (t, p, name) in [(a, pa, "Zeta desk"), (b, pb, "Order desk")] {
+        let got = op.checks_for(t).await.unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (
+                got[0].project_id,
+                &*got[0].project_name,
+                &*got[0].source_slug
+            ),
+            (p, name, "orders")
+        );
+        assert_eq!(got[0].check.url, "https://a.example/1");
+        assert_eq!(got[0].check.secret_wrapped, b"sealed");
+        // The secret isn't in what a log would print.
+        let printed = format!("{got:?}");
+        assert!(!printed.contains(&format!("{:?}", b"sealed")), "{printed}");
+    }
+    assert!(op.checks_for(c).await.unwrap().is_empty());
+    // Asked for under the wrong tenant, there is none.
+    assert!(op.user_check(a, src.1).await.unwrap().is_none());
+    assert!(!op.delete_user_check(a, src.1).await.unwrap());
+    assert!(op.delete_user_check(src.0, src.1).await.unwrap());
+    assert!(op.checks_for(a).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn copies_have_no_check() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (op, (home, src)) = (s.operator(), source(&s).await);
+    op.save_user_check(home, src, "https://a.example/1", (b"one", "k1"))
+        .await
+        .unwrap();
+    // Made from a template, not linked to the project.
+    let template = op
+        .create_template(&NewTemplate {
+            slug: uniq("tpl"),
+            name: "Orders".into(),
+            description: None,
+            rollout: Rollout::Manual,
+            stage: None,
+        })
+        .await
+        .unwrap();
+    op.add_version(template.id, "{}", None, None).await.unwrap();
+    let t = pg_test::new_tenant(&s).await;
+    let ts = s.tenant(t);
+    let copy = ts.create_project(&input("Orders")).await.unwrap().id;
+    ts.create_instance(copy, template.id, 1, &Default::default(), None, false)
+        .await
+        .unwrap();
+    assert!(op.checks_for(t).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn second_first_save_keeps_the_secret() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (op, (home, p)) = (s.operator(), source(&s).await);
+    let save = |url: &'static str, secret: &'static [u8]| {
+        let op = s.operator();
+        async move {
+            op.save_user_check(home, p, url, (secret, "k"))
+                .await
+                .unwrap()
+        }
+    };
+    let (one, two) = tokio::join!(
+        save("https://a.example/1", b"one"),
+        save("https://a.example/1", b"two")
+    );
+    assert!(one != two, "one of them made it");
+    let c = op.user_check(home, p).await.unwrap().unwrap();
+    assert_eq!(c.secret_wrapped, if one { b"one" } else { b"two" });
+    assert!(!save("https://a.example/2", b"three").await);
+    let after = op.user_check(home, p).await.unwrap().unwrap();
+    assert_eq!(after.url, "https://a.example/2");
+    assert_eq!(after.secret_wrapped, c.secret_wrapped);
+}
+
+#[tokio::test]
+async fn new_secret_keeps_the_address() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (op, (home, p)) = (s.operator(), source(&s).await);
     assert!(matches!(
-        ta.put_user_check("https://a.example/1", None).await,
+        op.replace_user_check_secret(home, p, b"x", "k").await,
         Err(StoreError::NotFound(_))
     ));
-    ta.put_user_check("https://a.example/1", Some((b"sealed", "k1")))
+    op.save_user_check(home, p, "https://a.example/1", (b"one", "k1"))
         .await
         .unwrap();
-    // A new address keeps the secret.
-    ta.put_user_check("https://a.example/2", None)
+    op.replace_user_check_secret(home, p, b"two", "k2")
         .await
         .unwrap();
-    let c = ta.user_check().await.unwrap().unwrap();
+    let c = op.user_check(home, p).await.unwrap().unwrap();
     assert_eq!(
         (&*c.url, &*c.secret_wrapped, &*c.secret_kek),
-        ("https://a.example/2", &b"sealed"[..], "k1")
+        ("https://a.example/1", &b"two"[..], "k2")
     );
-    // The secret isn't in what a log would print.
-    assert!(!format!("{c:?}").contains(&format!("{:?}", c.secret_wrapped)));
-    assert!(tb.user_check().await.unwrap().is_none());
-    assert!(!tb.delete_user_check().await.unwrap());
-    assert!(ta.user_check().await.unwrap().is_some());
-    let with = s.operator().tenants_with_user_check().await.unwrap();
-    assert!(with.contains(&a) && !with.contains(&b));
-    assert!(ta.delete_user_check().await.unwrap());
-    assert!(ta.user_check().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn deleting_the_project_deletes_its_check() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (op, (home, p)) = (s.operator(), source(&s).await);
+    op.save_user_check(home, p, "https://a.example/1", (b"one", "k1"))
+        .await
+        .unwrap();
+    s.tenant(home).delete_project(p).await.unwrap();
+    assert!(op.user_check(home, p).await.unwrap().is_none());
 }
 
 #[tokio::test]

@@ -4,22 +4,24 @@
 ALTER TABLE tenant_users ADD COLUMN contact_email text;
 ALTER TABLE tenant_members ADD COLUMN contact_email text;
 
--- The address of the tenant's own system that says whether a person exists,
--- asked before someone is added, and the secret its requests are signed with
--- (wrapped by the KEK provider, like webhook secrets).
-CREATE TABLE tenant_user_check (
-    tenant_id       text PRIMARY KEY DEFAULT current_setting('app.tenant_id', true)
-                    REFERENCES tenants (id) ON DELETE CASCADE,
+-- The address of the product behind an operator's project that says whether a
+-- person exists, asked before someone in a tenant is given that project, and
+-- the secret its requests are signed with (wrapped by the KEK provider, like
+-- webhook secrets).
+CREATE TABLE project_user_check (
+    project_id      text PRIMARY KEY,
+    tenant_id       text NOT NULL DEFAULT current_setting('app.tenant_id', true),
     url             text NOT NULL,
     secret_wrapped  bytea NOT NULL,
     secret_kek      text NOT NULL,
-    updated_at      timestamptz NOT NULL
+    updated_at      timestamptz NOT NULL,
+    FOREIGN KEY (tenant_id, project_id) REFERENCES projects (tenant_id, id) ON DELETE CASCADE
 );
 
-ALTER TABLE tenant_user_check ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tenant_user_check FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON tenant_user_check
+ALTER TABLE project_user_check ENABLE ROW LEVEL SECURITY;
+ALTER TABLE project_user_check FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON project_user_check
     USING (tenant_id = current_setting('app.tenant_id', true))
     WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
-GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_user_check TO forge_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_user_check TO forge_operator;
+GRANT SELECT, INSERT, UPDATE, DELETE ON project_user_check TO forge_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON project_user_check TO forge_operator;

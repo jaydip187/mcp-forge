@@ -590,7 +590,7 @@ async fn retry(
     Ok(Json(row(&l)))
 }
 
-async fn home(s: &HostedState) -> OpResult<forge_core::Tenant> {
+pub(super) async fn home(s: &HostedState) -> OpResult<forge_core::Tenant> {
     let slug = s
         .cfg
         .default_tenant

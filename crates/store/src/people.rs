@@ -251,6 +251,26 @@ async fn revoke_out_of_reach(
     Ok(())
 }
 
+/// The email and subject `m` is added with.
+fn valid_member(m: &NewMember) -> Result<(Option<String>, Option<String>), ValidationErrors> {
+    let (email, subject) = (clean(&m.email), clean(&m.subject));
+    let mut errs = ValidationErrors::default();
+    if email.is_none() && subject.is_none() {
+        errs.push("email", "give an email or a subject");
+    }
+    if email
+        .as_deref()
+        .is_some_and(|e| !e.contains('@') || e.len() > 320)
+    {
+        errs.push("email", "not an email address");
+    }
+    if subject.as_deref().is_some_and(|s| s.len() > 255) {
+        errs.push("subject", "at most 255 characters");
+    }
+    errs.into_result()?;
+    Ok((email, subject))
+}
+
 impl TenantStore {
     pub(crate) async fn check_projects(
         &self,
@@ -268,23 +288,29 @@ impl TenantStore {
         Ok(())
     }
 
+    /// What [`add_member`](Self::add_member) would refuse, adding nobody.
+    pub async fn check_member(&self, m: &NewMember) -> Result<(), StoreError> {
+        let (email, subject) = valid_member(m)?;
+        self.check_projects(&m.projects).await?;
+        if let Some(login) = email.as_deref().or(subject.as_deref()) {
+            if self.login_taken(login).await? {
+                return Err(StoreError::Conflict(crate::tenant_users::login_conflict()));
+            }
+        }
+        if let Some(subject) = &subject {
+            let mut tx = self.pg_tx().await?;
+            let taken = member_where(&mut tx, "subject = $1", subject).await?;
+            tx.commit().await?;
+            if taken.is_some() {
+                return Err(StoreError::Conflict(member_conflict()));
+            }
+        }
+        Ok(())
+    }
+
     /// Adds a member, identified by email and/or IdP subject.
     pub async fn add_member(&self, m: &NewMember, by: &str) -> Result<Member, StoreError> {
-        let (email, subject) = (clean(&m.email), clean(&m.subject));
-        let mut errs = ValidationErrors::default();
-        if email.is_none() && subject.is_none() {
-            errs.push("email", "give an email or a subject");
-        }
-        if email
-            .as_deref()
-            .is_some_and(|e| !e.contains('@') || e.len() > 320)
-        {
-            errs.push("email", "not an email address");
-        }
-        if subject.as_deref().is_some_and(|s| s.len() > 255) {
-            errs.push("subject", "at most 255 characters");
-        }
-        errs.into_result()?;
+        let (email, subject) = valid_member(m)?;
         self.check_projects(&m.projects).await?;
         let mut tx = self.pg_tx().await?;
         // A member's login is their email, else their subject.
