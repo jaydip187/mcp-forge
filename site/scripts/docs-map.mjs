@@ -36,6 +36,7 @@ const RAW = [
     ["Overview", ["hosted"]],
     ["Tenants", ["hosted-tenants"]],
     ["Admins, users and keys", ["hosted-people"]],
+    ["User check", []],
     ["My projects", ["hosted-my-projects"]],
     ["Templates", ["hosted-templates"]],
     ["Sign-in", ["hosted-signin"]],

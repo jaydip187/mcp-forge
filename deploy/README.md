@@ -172,7 +172,7 @@ TOKEN=mcpop_…
 #    one-time invite link (24 hours): send it to them by hand; they set their own password.
 curl -s -X POST $API/tenants -H "Authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
-  -d '{"slug":"acme","name":"Acme","admin_login":"alice@acme.com","policy":{"capabilities":{"http_tools":true},"inbound":{"oauth":true,"external_jwt":true,"api_key":true}}}'
+  -d '{"slug":"acme","name":"Acme","admin_login":"alice","admin_email":"alice@acme.com","policy":{"capabilities":{"http_tools":true},"inbound":{"oauth":true,"external_jwt":true,"api_key":true}}}'
 
 # 2. A project from a bundle (`mcp-forge export` writes one). Dry run first, then for real.
 BUNDLE=$(jq -Rs . < crm.yaml)
@@ -382,8 +382,8 @@ login, such as `ravi-acme`: forms show it, the API adds it, and a name sent in f
 Existing logins stay as they are. A tenant's slug can't be changed after it is created (422 `slug`);
 for a wrong one, create a new tenant and delete the old one.
 
-**The first admin.** Create the tenant with `"admin_login"` (any username or email; it is never
-checked as an address). The answer carries `invite.login`, what they sign in with, and `invite.url`, a one-time link valid for 24 hours;
+**The first admin.** Create the tenant with `"admin_login"` (any username) and `"admin_email"`
+(required with it, kept as a contact, never used to sign in). The answer carries `invite.login`, what they sign in with, and `invite.url`, a one-time link valid for 24 hours;
 the admin opens it and chooses a password. Passwords are at least 12 characters, not a common
 password and not the login; they are stored with Argon2id. Five wrong passwords lock the login
 for 15 minutes, never for good. Sign-in failures look the same for an unknown login and a
@@ -396,7 +396,7 @@ who is asking, `POST /operator/v1/tenants/{tenant}/members/{id}/reset-link` (sco
 `credentials:write`) returns a link for them. The next sign-in shows who reset the password and
 when, and the audit log records it. Nobody else ever sees or picks a password.
 
-**Users.** Admins add users in the portal (**Users**): a login, a display name and the MCP
+**Users.** Admins add users in the portal (**Users**): a login, an email, a display name and the MCP
 servers they may use (all, or a list). A login names one person per tenant, across admins and
 users. Removing a user deletes their keys at once, and their sign-in.
 
@@ -437,6 +437,32 @@ right after it is made. **Verify** shows how a backend checks the
 code in Node, Python, Go, Rust and Java, and a sample assertion (marked `sample: true`, which
 backends must refuse).
 
+### User check
+
+Adding a user, an administrator or a member needs their email. A tenant's administrators can also
+have their own system confirm that the person exists: they save an https address on the portal's
+**User check** page, and every request to it is signed with a secret shown once.
+
+```
+POST <address>        X-Forge-Signature: t=<unix seconds>,v1=<hex>
+{"tenant_id": "7d0c…", "tenant": "acme", "email": "ana@acme.example"}
+
+200 {"exists": true}   or   200 {"exists": false}
+```
+
+`tenant_id` is always sent. The receiver must refuse a request without it and look only inside
+that tenant. The signature is made like a [webhook's](#webhooks). `false`, any other answer, or
+none in 5 seconds means nobody is added: the operator API answers 422 on `email`, or 502
+`user_check_failed`. Private addresses are refused and redirects aren't followed. The first
+administrator, people added earlier and people arriving by an embed link aren't checked.
+
+Until an address is saved, administrators see a warning on every portal page, and
+`GET /operator/v1/tenants` shows `"user_check": false`.
+
+**When you update:** `POST /tenants` with `admin_login` now needs `admin_email`, and
+`POST /tenants/{tenant}/members` now needs `email` even with a `subject`. Change scripts that call
+them. Run `mcp-forge migrate` first, as with every update.
+
 ## Sign-in and OAuth
 
 **Addresses.** Everyone in every tenant signs in at `https://{base}/login` with their username
@@ -469,7 +495,7 @@ scoped to `/t/acme`, or `__Host-forge_session` on the tenant's own domain). Sess
 
 **Members.** Only members of a tenant can sign in to it. Add them by email (linked the first
 time they sign in with that email, verified by the provider; case doesn't matter) or by the
-provider's subject:
+provider's subject. Send their `email` either way:
 
 ```sh
 curl -X POST "$API/tenants/acme/members" -H "Authorization: Bearer $OP"   -H 'content-type: application/json'   -d '{"email": "alice@acme.com", "role": "member", "projects": ["crm"]}'

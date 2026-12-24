@@ -76,6 +76,7 @@
       <li><a href="../hosted/overview.html">Overview</a></li>
       <li><a href="../hosted/tenants.html">Tenants</a></li>
       <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
+      <li><a href="../hosted/user-check.html">User check</a></li>
       <li><a href="../hosted/my-projects.html">My projects</a></li>
       <li><a href="../hosted/templates.html">Templates</a></li>
       <li><a href="../hosted/sign-in.html">Sign-in</a></li>
@@ -373,7 +374,8 @@ JSON="Content-Type: application/json"
 <span class="c"># 1. The tenant and its first administrator.</span>
 <span class="c">#    Send them the link in invite.url; it is shown only now.</span>
 curl -s -X POST "$API/tenants" -H "$AUTH" -H "$JSON" \
-  -d '{"slug": "acme", "name": "Acme", "admin_login": "alex@acme.example",
+  -d '{"slug": "acme", "name": "Acme",
+       "admin_login": "alex", "admin_email": "alex@acme.example",
        "policy": {"inbound": {"api_key": true}}}'
 
 <span class="c"># 2. The project. Without dry_run=false this only reports what would happen.</span>

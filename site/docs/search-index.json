@@ -211,6 +211,17 @@
   "text": "Admins sign in to the portal with a username and password and run the tenant. Users use its MCP servers with access keys an admin gives them, by signing in, or both, and their calls act as them. Members sign in through your identity provider or an embed link; members with the admin role can run the "
  },
  {
+  "path": "hosted/user-check.html",
+  "title": "User check",
+  "headings": [
+   "Set it up",
+   "The request and the answer",
+   "Who is checked",
+   "An example receiver"
+  ],
+  "text": "Before someone is added to a tenant, mcp-forge can ask that tenant's own system whether the person exists. If it says no, or doesn't answer, nobody is added. Each tenant sets this up for itself on the User check page of its portal. It isn't part of self-hosted mode. The page shows the exact request "
+ },
+ {
   "path": "hosted/my-projects.html",
   "title": "My projects",
   "headings": [

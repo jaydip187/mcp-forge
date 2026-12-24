@@ -357,6 +357,7 @@ async fn authorization(h: &Hosted, t: &str, origin: &str, hosts: &[&str]) -> [Pa
     let ts = h.tenant_store(t).await;
     let id = ts.get_project_by_slug("shipments").await.unwrap().id;
     let only = forge_store::TenantUserPatch {
+        contact_email: None,
         display_name: None,
         projects: Some(Some(vec![id])),
     };

@@ -76,6 +76,7 @@
       <li><a href="../hosted/overview.html">Overview</a></li>
       <li><a href="../hosted/tenants.html" aria-current="page">Tenants</a></li>
       <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
+      <li><a href="../hosted/user-check.html">User check</a></li>
       <li><a href="../hosted/my-projects.html">My projects</a></li>
       <li><a href="../hosted/templates.html">Templates</a></li>
       <li><a href="../hosted/sign-in.html">Sign-in</a></li>
@@ -95,7 +96,9 @@
 <section id="hosted-tenants">  <p>A tenant is a workspace: its projects (MCP servers), sealed secrets, access keys, members and call log. Every row carries the tenant's id and Postgres row-level security keeps each request inside one tenant, so a bug in a query can't read another tenant's data. Secrets are encrypted with the tenant's own data key, which your KMS wraps.</p>
 <pre class="code"><code>curl -X POST https://mcp.example.com/operator/v1/tenants -H "Authorization: Bearer $OP" \
   -H 'content-type: application/json' \
-  -d '{"slug":"acme","name":"Acme Corp","policy":{"capabilities":{"http_tools":true}}}'</code></pre>
+  -d '{"slug":"acme","name":"Acme Corp",
+       "admin_login":"alice","admin_email":"alice@acme.com",
+       "policy":{"capabilities":{"http_tools":true}}}'</code></pre>
   <p>The policy is what the tenant may do:</p>
   <ul>
     <li><strong>Egress</strong>: <code>public</code> (any public host) or an <code>allowlist</code> such as <code>*.acme.com</code>. Private, loopback and link-local addresses are always refused, including after redirects.</li>
@@ -110,6 +113,7 @@
 
 
 
+<p>The dashboard asks for the first administrator's username and email. In the API, <code>admin_email</code> is required with <code>admin_login</code>. A tenant marked <strong>No user check</strong> in the list adds people without asking its own system; its administrators can set up the <a href="../hosted/user-check.html">user check</a>.</p>
 <h3 id="adding-a-project">Adding a project</h3>
 <p>On the tenant's page, <strong>Add project</strong> starts from one of four things: an empty project, an existing project of yours, a bundle you paste, or a template. An existing project stays linked: the tenant has its own name, slug and secrets for it, and gets your changes when you <a href="../hosted/my-projects.html#share-one-project">publish them</a>.</p>
 <h3 id="worked-example">Open a customer workspace</h3>
