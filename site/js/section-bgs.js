@@ -1,5 +1,5 @@
 // Interactive backgrounds for the home page's sections, one per section, each
-// tied to what mcp-forge does (sources wired in, tools filtered, tenants...).
+// tied to what mcp-forge does (sources wired in, fields picked, tenants...).
 // Colours come from the site's --dot (ink) and --dot-hi-1 / --dot-hi-2 (indigo,
 // pink) tokens, so they follow the theme. Paused off screen; one still frame
 // under reduced motion and on touch screens (no pointer to follow).
@@ -14,6 +14,46 @@ const near = (s, x, y, r) => {
   const d = Math.hypot(x - s.p.x, y - s.p.y);
   return d < r ? 1 - d / r : 0;
 };
+
+/** Up to three of `dots`, each more than `apart` from the others. */
+export function pickThree(dots, apart, rand = Math.random) {
+  const got = [];
+  for (let k = 0; k < 200 && got.length < 3 && dots.length; k++) {
+    const d = dots[Math.floor(rand() * dots.length)];
+    if (got.every((g) => Math.hypot(g.x - d.x, g.y - d.y) > apart)) got.push(d);
+  }
+  return got;
+}
+
+const newCall = (x, y, rand) => {
+  const a = rand() * TAU, v = 0.25 + rand() * 0.35;
+  return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v };
+};
+
+/** Hosted background: walled rooms of different heights in columns that fill `w` by `h`, with a few calls in each. */
+export function layRooms(w, h, rand = Math.random) {
+  const gap = 18, cols = Math.max(1, Math.round(w / 200)), cw = (w - gap * (cols + 1)) / cols, rooms = [];
+  for (let i = 0; i < cols; i++)
+    for (let y = -rand() * 110; y < h; ) {
+      const room = { x: gap + i * (cw + gap), y, w: cw, h: 90 + rand() * 110, lit: 0, beat: rand() * TAU };
+      room.calls = Array.from({ length: 2 + Math.floor(rand() * 3) }, () => newCall(room.x + 10 + rand() * (room.w - 20), y + 10 + rand() * (room.h - 20), rand));
+      rooms.push(room);
+      y += room.h + gap;
+    }
+  return rooms;
+}
+
+/** Move one call a frame on, towards `to` if given; it turns back at its room's walls. */
+export function stepCall(call, room, to) {
+  if (to) { call.x += (to.x - call.x) * 0.012; call.y += (to.y - call.y) * 0.012; }
+  call.x += call.vx;
+  call.y += call.vy;
+  const pad = 6;
+  for (const [p, v, from, size] of [["x", "vx", room.x, room.w], ["y", "vy", room.y, room.h]]) {
+    if (call[p] < from + pad) { call[p] = from + pad; call[v] = Math.abs(call[v]); }
+    if (call[p] > from + size - pad) { call[p] = from + size - pad; call[v] = -Math.abs(call[v]); }
+  }
+}
 
 const FX = {
   // Works with: sources as a constellation; lines reach out to the pointer.
@@ -65,7 +105,7 @@ const FX = {
       ctx.strokeStyle = rgba(c.a, 0.45);
       ctx.beginPath(); ctx.moveTo(s.p.x, 0); ctx.lineTo(s.p.x, s.h); ctx.moveTo(0, s.p.y); ctx.lineTo(s.w, s.p.y); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.font = '500 10.5px "JetBrains Mono", monospace';
+      ctx.font = '500 10.5px "IBM Plex Mono", monospace';
       ctx.fillStyle = rgba(c.a, 0.8);
       ctx.fillText(`x ${Math.round(s.p.x)}  y ${Math.round(s.p.y)}`, s.p.x + 8, s.p.y - 8);
     },
@@ -96,30 +136,65 @@ const FX = {
     },
   },
 
-  // Curate: particles fall through a filter line (it follows the pointer); the bad ones are dropped.
-  filter: {
-    setup(s) { s.parts = []; s.pops = []; s.fy = s.h * 0.55; },
+  // Curate: a field of dots, like the fields of an API answer. Every few seconds three
+  // light up and join; the three nearest the pointer reach out to it.
+  trio: {
+    setup(s) {
+      const top = s.host.querySelector("canvas").getBoundingClientRect();
+      const boxes = (sel) => [...s.host.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()).filter((r) => r.width).map((r) => ({ x: r.left - top.left, y: r.top - top.top, w: r.width, h: r.height }));
+      const text = boxes(".curate > div > *, .forge-switch, .forge-caption"), taken = [...text, ...boxes(".pane, .trimmer")];
+      s.dots = [];
+      for (let gy = 14; gy < s.h; gy += 24)
+        for (let gx = 14; gx < s.w; gx += 24) {
+          const x = gx + rnd(-7, 7), y = gy + rnd(-7, 7);
+          if (!taken.some((r) => x > r.x - 10 && x < r.x + r.w + 10 && y > r.y - 10 && y < r.y + r.h + 10)) s.dots.push({ x, y, g: 0 });
+        }
+      // Lines fade out behind text. The blur is slow to draw, so it is drawn once here.
+      s.hush = document.createElement("canvas");
+      s.hush.width = s.w;
+      s.hush.height = s.h;
+      const m = s.hush.getContext("2d");
+      m.shadowColor = "#000";
+      m.shadowBlur = 24;
+      for (const r of text) m.fillRect(r.x - 6, r.y - 4, r.w + 12, r.h + 8);
+      s.turn = null;
+    },
     draw(ctx, s, c) {
-      s.fy += ((s.p.in ? s.p.y : s.h * 0.55) - s.fy) * 0.08;
-      if (Math.random() < 0.5) s.parts.push({ x: rnd(0, s.w), y: -6, v: rnd(0.6, 1.3), bad: Math.random() < 0.35 });
-      ctx.strokeStyle = rgba(c.a, 0.35);
-      ctx.setLineDash([2, 6]);
-      ctx.beginPath(); ctx.moveTo(0, s.fy); ctx.lineTo(s.w, s.fy); ctx.stroke();
-      ctx.setLineDash([]);
-      s.parts = s.parts.filter((p) => {
-        const was = p.y;
-        p.y += p.v;
-        if (p.bad && was < s.fy && p.y >= s.fy) { s.pops.push({ x: p.x, y: s.fy, t: 0 }); return false; }
-        ctx.fillStyle = p.y > s.fy ? rgba(c.a, 0.55) : rgba(c.ink, p.bad ? 0.22 : 0.16);
-        ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
-        return p.y < s.h + 6;
-      });
-      s.pops = s.pops.filter((q) => {
-        q.t += 0.04;
-        ctx.strokeStyle = rgba(c.b, 0.5 * (1 - q.t));
-        ctx.beginPath(); ctx.arc(q.x, q.y, 2 + 10 * q.t, 0, TAU); ctx.stroke();
-        return q.t < 1;
-      });
+      const turn = Math.floor(s.t / 5), u = s.t / 5 - turn, ease = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+      if (turn !== s.turn) {
+        s.turn = turn;
+        s.trios = [];
+        // One trio for each 650px of the section, so there is always one on screen.
+        for (let y = 0; y < s.h; y += 650) s.trios.push(pickThree(s.dots.filter((d) => d.y >= y && d.y < y + 650), 120));
+        s.lit = new Set(s.trios.flat());
+      }
+      for (const trio of s.trios)
+        if (trio.length === 3)
+          for (const [i, a] of trio.entries()) {
+            const b = trio[(i + 1) % 3], k = ease((u - 0.15 - i * 0.13) / 0.13);
+            if (!k) continue;
+            ctx.strokeStyle = rgba(c.a, 0.6 * (1 - ease((u - 0.88) / 0.12)));
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k); ctx.stroke();
+          }
+      ctx.globalCompositeOperation = "destination-out";
+      if (s.hush.width && s.hush.height) ctx.drawImage(s.hush, 0, 0, s.w, s.h);
+      ctx.globalCompositeOperation = "source-over";
+      const mine = [];
+      if (s.p.in)
+        for (const d of s.dots) {
+          const far = Math.hypot(d.x - s.p.x, d.y - s.p.y);
+          if (far > 90) continue;
+          mine.push({ d, far });
+          mine.sort((a, b) => a.far - b.far);
+          mine.length = Math.min(3, mine.length);
+        }
+      for (const { d } of mine) { ctx.strokeStyle = rgba(c.b, 0.6); ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(s.p.x, s.p.y); ctx.stroke(); }
+      for (const d of s.dots) {
+        const on = (u > 0.05 && u < 0.9 && s.lit.has(d)) || mine.some((q) => q.d === d);
+        d.g += ((on ? 1 : 0) - d.g) * 0.12;
+        ctx.fillStyle = d.g > 0.02 ? rgba(c.a, 0.35 + 0.65 * d.g) : rgba(c.ink, 0.6);
+        ctx.beginPath(); ctx.arc(d.x, d.y, 1.5 + 3 * d.g, 0, TAU); ctx.fill();
+      }
     },
   },
 
@@ -202,7 +277,7 @@ const FX = {
       s.cols = Array.from({ length: Math.ceil(s.w / 18) }, (_, i) => ({ x: i * 18 + 6, y: rnd(-s.h, s.h), v: rnd(0.4, 1.1) }));
     },
     draw(ctx, s, c) {
-      ctx.font = '500 12px "JetBrains Mono", monospace';
+      ctx.font = '500 12px "IBM Plex Mono", monospace';
       for (const col of s.cols) {
         col.y += col.v;
         if (col.y > s.h + 200) col.y = rnd(-200, 0);
@@ -242,26 +317,47 @@ const FX = {
     },
   },
 
-  // Hosted: rings pulse out of tenant points; a click sends one of your own.
-  rings: {
-    setup(s) { s.centres = [[s.w * 0.86, s.h * 0.2], [s.w * 0.94, s.h * 0.72], [s.w * 0.06, s.h * 0.85]]; s.rings = []; s.next = 0; },
-    draw(ctx, s, c) {
-      if (s.t > s.next) {
-        const [x, y] = s.centres[Math.floor(rnd(0, 3))];
-        s.rings.push({ x, y, r: 0, own: false });
-        s.next = s.t + 1.4;
+  // Hosted: every tenant is a room, and its calls stay inside it. The room under
+  // the pointer lights up and its calls gather there; a click sends that room a call.
+  rooms: {
+    setup(s) {
+      s.rooms = layRooms(s.w, s.h);
+      // No rooms behind text: walls read as underlines there, and dots as full stops.
+      const top = s.host.querySelector("canvas").getBoundingClientRect();
+      for (const el of s.host.querySelectorAll(":scope > :is(p, h2), .shot-strip span")) {
+        const r = el.getBoundingClientRect(), x = r.left - top.left, y = r.top - top.top;
+        s.rooms = s.rooms.filter((m) => m.x > x + r.width || m.x + m.w < x || m.y > y + r.height || m.y + m.h < y);
       }
-      for (const k of s.clicks) s.rings.push({ x: k.x, y: k.y, r: 0, own: true });
-      for (const [x, y] of s.centres) { ctx.fillStyle = rgba(c.a, 0.5); ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill(); }
-      const max = Math.max(s.w, s.h) * 0.6;
-      s.rings = s.rings.filter((g) => {
-        g.r += g.own ? 3 : 1.4;
-        ctx.strokeStyle = rgba(g.own ? c.b : c.a, 0.35 * (1 - g.r / max));
-        ctx.lineWidth = g.own ? 1.5 : 1;
-        ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, TAU); ctx.stroke();
-        return g.r < max;
-      });
-      ctx.lineWidth = 1;
+    },
+    draw(ctx, s, c) {
+      for (const m of s.rooms) {
+        const inside = (q) => q.x >= m.x && q.x <= m.x + m.w && q.y >= m.y && q.y <= m.y + m.h;
+        const here = s.p.in && inside(s.p);
+        m.lit += ((here ? 1 : 0) - m.lit) * 0.1;
+        for (const q of s.clicks) if (inside(q)) {
+          m.calls.push(newCall(q.x, q.y, Math.random));
+          if (m.calls.length > 9) m.calls.shift();
+          m.lit = 1.6;
+        }
+        const lit = Math.min(1, m.lit), beat = Math.max(0, Math.sin(s.t * 0.5 + m.beat)) ** 12;
+        ctx.beginPath(); ctx.roundRect(m.x + 0.5, m.y + 0.5, m.w, m.h, 10);
+        ctx.fillStyle = lit > 0.01 ? rgba(c.a, 0.07 * lit) : rgba(c.a, 0.02);
+        ctx.fill();
+        ctx.strokeStyle = lit > 0.01 ? rgba(c.a, 0.22 + 0.5 * lit) : rgba(c.a, 0.2 + 0.2 * beat);
+        ctx.stroke();
+        // Calls close to each other in one room join up: they share its projects and secrets.
+        for (const [i, a] of m.calls.entries()) {
+          stepCall(a, m, here ? s.p : null);
+          for (const b of m.calls.slice(i + 1)) {
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (d > 80) continue;
+            ctx.strokeStyle = rgba(c.a, (0.25 + 0.3 * lit) * (1 - d / 80));
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          }
+          ctx.fillStyle = rgba(c.a, 0.6 + 0.4 * lit);
+          ctx.beginPath(); ctx.arc(a.x, a.y, 2 + lit, 0, TAU); ctx.fill();
+        }
+      }
     },
   },
 
@@ -398,7 +494,7 @@ export function mountSectionBg(canvas, kind) {
   const host = canvas.parentElement;
   const ctx = canvas.getContext("2d");
   const still = matchMedia("(prefers-reduced-motion: reduce), (pointer: coarse)").matches;
-  const s = { w: 0, h: 0, p: { x: 0, y: 0, in: false }, clicks: [], t: 0 };
+  const s = { host, w: 0, h: 0, p: { x: 0, y: 0, in: false }, clicks: [], t: 0 };
   let raf = 0;
   let on = false;
   let colours = null;

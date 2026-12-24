@@ -3,40 +3,6 @@
 // static and complete.
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Track the copper light in the illustration's own coordinates.
-const trackCardLight = matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)");
-for (const art of document.querySelectorAll(".story-art")) {
-  let frame = 0;
-  let pointerX, pointerY;
-  const moveLight = (event) => {
-    if (event.pointerType === "touch" || !trackCardLight.matches) return;
-    pointerX = event.clientX;
-    pointerY = event.clientY;
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      const box = art.getBoundingClientRect();
-      art.style.setProperty("--light-x", (pointerX - box.left) + "px");
-      art.style.setProperty("--light-y", (pointerY - box.top) + "px");
-    });
-  };
-  art.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "touch") return;
-    art.classList.add("is-lit");
-    moveLight(event);
-  });
-  art.addEventListener("pointermove", moveLight, { passive: true });
-  const resetLight = () => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    art.classList.remove("is-lit");
-    art.style.removeProperty("--light-x");
-    art.style.removeProperty("--light-y");
-  };
-  art.addEventListener("pointerleave", resetLight);
-  art.addEventListener("pointercancel", resetLight);
-}
-
 // Hero and feature tour: replay one example's timeline. The pressed button's
 // progress bar (a CSS animation) ends after a few seconds and moves on to the
 // next one, so hover and focus pause both together.

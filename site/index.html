@@ -82,7 +82,7 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="cards.css">
 <script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
@@ -269,16 +269,16 @@ WHERE id = :id</code></pre></dd></div>
     <article class="story-receipt" style="--width:7">
       <div class="story-art"><div class="story-slip"><small>ORDER RECEIPT</small><strong>#1042</strong><hr><div>Customer <b>42</b></div><div>Status <b>Shipped</b></div><div>Total <b>$59.90</b></div></div></div>
       <div class="story-body">
-        <h3>Look up a customer’s latest order</h3>
-        <p>Give Support a read-only query with a typed customer ID. The answer includes the order, its status, and its total.</p>
+        <h3>Answer “Where’s my order?”</h3>
+        <p>Your agent takes a customer number and returns the latest order, its status and total. It can read the data, but not change it.</p>
         <a href="docs/sources/sql.html">Build an order lookup →</a>
       </div>
     </article>
     <article class="story-gate" style="--width:5">
       <div class="story-art"><div class="story-routes"><span>GET</span><b>Look up issue</b><span>POST</span><b>Create issue <em>Review first</em></b></div></div>
       <div class="story-body">
-        <h3>Review writes to an internal API</h3>
-        <p>Choose which operations to import, then require a person’s approval for calls that change data.</p>
+        <h3>Let agents write, with your OK</h3>
+        <p>Import only the operations you want. Lookups run at once. Mark the ones that change data, and they wait for a person.</p>
         <a href="docs/operating/approvals.html">Set up approvals →</a>
       </div>
     </article>
@@ -289,40 +289,40 @@ WHERE id = :id</code></pre></dd></div>
 └── products
     └── sku</pre></div>
       <div class="story-body">
-        <h3>Let analysts explore selected tables</h3>
-        <p>Give an agent list, describe, and read-only query tools for the tables you allow.</p>
-        <a href="docs/sources/let-agents-explore-a-database.html">Limit database exploration →</a>
+        <h3>Open some tables, not all of them</h3>
+        <p>Let an agent write its own read-only queries, but only on the tables you choose.</p>
+        <a href="docs/sources/let-agents-explore-a-database.html">Choose the tables →</a>
       </div>
     </article>
     <article class="story-template" style="--width:7">
       <div class="story-art"><div class="story-fan"><b>Support API template</b><div><span>Acme instance</span><span>Globex instance</span></div></div></div>
       <div class="story-body">
-        <h3>Give each customer a server</h3>
-        <p>Publish your API as a template. Each customer gets an instance with its own people, credentials, and call log.</p>
+        <h3>Give each customer their own server</h3>
+        <p>Build your tools once and publish them as a template. Each customer gets a copy with its own people, credentials and call log.</p>
         <a href="docs/hosted/templates.html">Publish a template →</a>
       </div>
     </article>
     <article class="story-directory" style="--width:6">
       <div class="story-art"><ul class="story-directory-list"><li><i>S</i> Support <small>Ticket lookup</small></li><li><i>F</i> Finance <small>Invoice search</small></li></ul></div>
       <div class="story-body">
-        <h3>Run several teams on one service</h3>
-        <p>Give Support and Finance separate workspaces. Their admins build servers within the policies you set.</p>
+        <h3>Give every team its own workspace</h3>
+        <p>Support and Finance each build the servers they need. You set the limits they work within.</p>
         <a href="docs/hosted/tenants.html">Create team workspaces →</a>
       </div>
     </article>
     <article class="story-address" style="--width:6">
       <div class="story-art"><div class="story-browser"><small>mcp.acme.com</small><strong>Acme Support</strong><span>Connect your account</span></div></div>
       <div class="story-body">
-        <h3>Bring customers to your sign-in page</h3>
-        <p>Host the portal and consent page on a verified domain. Customers see your name when they connect their agent.</p>
-        <a href="docs/hosted/domains-and-branding.html">Configure a branded domain →</a>
+        <h3>Connect customers on your own domain</h3>
+        <p>When they connect an agent, they sign in and give permission on your address, under your name.</p>
+        <a href="docs/hosted/domains-and-branding.html">Set up your domain →</a>
       </div>
     </article>
   </div>
 </section>
 
 <section class="band has-bg" aria-labelledby="curate">
-  <canvas data-bg="filter" aria-hidden="true"></canvas>
+  <canvas data-bg="trio" aria-hidden="true"></canvas>
   <div class="wrap split curate">
     <div>
       <p class="kicker">Curate, don't dump</p>
@@ -615,16 +615,16 @@ WHERE id = :id</code></pre></dd></div>
     <article class="story-wizard" style="--width:7">
       <div class="story-art"><div class="story-field"><span>Tool name</span><code>get_repo</code><em>This name is already in use.</em></div></div>
       <div class="story-body">
-        <h3>Catch setup errors as you go</h3>
-        <p>The editor checks each step with the server. A duplicate tool name takes you straight to the field to fix.</p>
+        <h3>Catch mistakes before you save</h3>
+        <p>Every step is checked as you go. If a tool name is already taken, you see which field to fix.</p>
         <a href="docs/introduction/working-in-the-web-ui.html">See the setup flow →</a>
       </div>
     </article>
     <article class="story-console" style="--width:5">
       <div class="story-art"><img loading="lazy" decoding="async" src="docs/img/examples/http-result.webp" alt="GitHub tool test console showing sample inputs and a shaped response."></div>
       <div class="story-body">
-        <h3>Try a tool with sample arguments</h3>
-        <p>Run a lookup in the test console to inspect the response an agent will receive.</p>
+        <h3>Try a tool before your agent does</h3>
+        <p>Fill in sample values and run it for real. You see the same response your agent will get.</p>
         <a href="docs/sources/example-github-tool.html">Test a GitHub lookup →</a>
       </div>
     </article>
@@ -634,57 +634,57 @@ WHERE id = :id</code></pre></dd></div>
   <b>"language"</b>: "Rust"
 }</pre></div>
       <div class="story-body">
-        <h3>Choose the fields your agent sees</h3>
-        <p>Trim a GitHub repository response to the name and language your agent needs.</p>
+        <h3>Send back only what matters</h3>
+        <p>GitHub returns about a hundred fields for a repository. Keep the two your agent needs.</p>
         <a href="docs/sources/example-github-tool.html#shape-the-response">Shape a response →</a>
       </div>
     </article>
     <article class="story-chain" style="--width:4">
       <div class="story-art"><ol><li>get_user</li><li>list_repos</li><li>user summary</li></ol></div>
       <div class="story-body">
-        <h3>Combine two lookups in one tool</h3>
-        <p>Fetch a GitHub user and pass their login to a repository search. The agent gets one summary.</p>
+        <h3>Turn two lookups into one tool</h3>
+        <p>Find a GitHub user, then search their repositories. Your agent makes one call and gets one summary.</p>
         <a href="docs/building-tools/chained-tools.html">Build a chain →</a>
       </div>
     </article>
     <article class="story-prompt" style="--width:4">
       <div class="story-art"><blockquote>“Summarize the repositories for <mark>{{login}}</mark>.”</blockquote></div>
       <div class="story-body">
-        <h3>Share a runbook and a reusable prompt</h3>
-        <p>Publish project instructions as resources. Add prompt arguments when the same task needs different inputs.</p>
-        <a href="docs/building-tools/resources-and-prompts.html">Add project context →</a>
+        <h3>Write a prompt once, reuse it</h3>
+        <p>Leave blanks for what changes, such as a login. Share runbooks alongside your tools too.</p>
+        <a href="docs/building-tools/resources-and-prompts.html">Add a prompt →</a>
       </div>
     </article>
     <article class="story-edit" style="--width:5">
       <div class="story-art"><div class="story-revision"><small>Tool name</small><del>get</del><ins>get_customer_order</ins></div></div>
       <div class="story-body">
-        <h3>Make tool names easier to choose</h3>
-        <p>The Quality tab flags vague names and missing argument descriptions. Start with the weakest tool.</p>
-        <a href="docs/building-tools/description-quality.html">Review descriptions →</a>
+        <h3>Help agents pick the right tool</h3>
+        <p>The Quality tab scores every tool, worst first, and tells you which names and descriptions to fix.</p>
+        <a href="docs/building-tools/description-quality.html">Improve your descriptions →</a>
       </div>
     </article>
     <article class="story-approval" style="--width:7">
       <div class="story-art"><div class="story-decision"><small>Awaiting review</small><strong>Create GitHub issue?</strong><code>repo: acme/support</code><hr><span>Reviewer decision pending</span></div></div>
       <div class="story-body">
-        <h3>Decide whether a call should run</h3>
-        <p>Review the proposed change in the client or on the Approvals page. The caller receives your decision.</p>
+        <h3>Say yes before it happens</h3>
+        <p>See the tool and its values, then approve or deny the call in your agent’s app or on the Approvals page.</p>
         <a href="docs/operating/approvals.html">Review a request →</a>
       </div>
     </article>
     <article class="story-log" style="--width:6">
       <div class="story-art"><table><caption>Example call history</caption><thead><tr><th>Tool</th><th>Result</th><th>Time</th></tr></thead><tbody><tr><td>get_repo</td><td>OK</td><td>81 ms</td></tr><tr><td>get_issue</td><td>Error</td><td>54 ms</td></tr></tbody></table></div>
       <div class="story-body">
-        <h3>Trace a failed call</h3>
-        <p>Find the caller, timing, and error in the Calls tab. Sensitive arguments appear redacted.</p>
-        <a href="docs/operating/call-log-and-audit.html">Inspect call history →</a>
+        <h3>Find out why a call failed</h3>
+        <p>The Calls tab shows who made it, how long it took and what went wrong. Passwords and tokens stay hidden.</p>
+        <a href="docs/operating/call-log-and-audit.html">Look through your calls →</a>
       </div>
     </article>
     <article class="story-pass" style="--width:6">
       <div class="story-art"><div class="story-pass-face"><small>PROJECT ACCESS</small><strong>Support client</strong><code>recent_orders</code><hr><span>Expires 31 Dec</span></div></div>
       <div class="story-body">
-        <h3>Issue a key for just the lookup</h3>
-        <p>Restrict a client’s key to selected project tools and give it an expiry. Revoke it when access ends.</p>
-        <a href="docs/introduction/connect-clients.html#access-keys">Scope an access key →</a>
+        <h3>Give a key only what it needs</h3>
+        <p>Choose which tools a key can use and when it expires. Revoke it whenever you want.</p>
+        <a href="docs/introduction/connect-clients.html#access-keys">Create an access key →</a>
       </div>
     </article>
   </div>
@@ -775,7 +775,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
 </section>
 
 <section id="hosted" class="wrap section has-bg" aria-labelledby="hosted-title">
-  <canvas data-bg="rings" aria-hidden="true"></canvas>
+  <canvas data-bg="rooms" aria-hidden="true"></canvas>
   <p class="kicker">Hosted mode · preview</p>
   <h2 id="hosted-title">Run it as a service. <span>For many teams.</span></h2>
   <p class="measure">The same binary runs multi-tenant on Postgres: give <code>mcp-forge serve</code> a database and it starts hosted, or upgrade a running install from its own UI with <strong>Upgrade to hosted</strong>, keeping its projects. Each team gets its own MCP servers, people, secrets and branding, and you keep the policy. Build your own servers in <strong>My projects</strong>, served at <code>/mcp/&lt;project&gt;</code>, then copy them to a team or publish them as a template. Put your own name and logo on all of it. Self-hosted mode is unchanged. Hosted mode is a preview.</p>
@@ -829,96 +829,96 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
     <article class="story-vaults" style="--width:6">
       <div class="story-art"><div class="story-vault-row"><div><b>Acme</b><small>Projects · Secrets</small></div><div><b>Globex</b><small>Projects · Secrets</small></div></div></div>
       <div class="story-body">
-        <h3>Keep each team’s data in its workspace</h3>
-        <p>PostgreSQL row-level security separates projects, members, secrets, and call history by tenant.</p>
-        <a href="docs/hosted/tenants.html">Explore tenant isolation →</a>
+        <h3>Keep every tenant’s data apart</h3>
+        <p>PostgreSQL itself keeps projects, members, secrets and call history separate, using row-level security.</p>
+        <a href="docs/hosted/tenants.html">See how tenants are separated →</a>
       </div>
     </article>
     <article class="story-policy" style="--width:6">
       <div class="story-art"><dl><div><dt>Hosts</dt><dd>*.acme.com</dd></div><div><dt>HTTP tools</dt><dd>Enabled</dd></div><div><dt>Database connections</dt><dd>Disabled</dd></div></dl></div>
       <div class="story-body">
         <h3>Set limits for each tenant</h3>
-        <p>Choose allowed hosts and capabilities. Cap request rates, concurrency, timeouts, and response sizes.</p>
-        <a href="docs/hosted/tenants.html">Configure a tenant policy →</a>
+        <p>Choose the hosts and features each one may use. Cap how often they call, how long calls run and how much comes back.</p>
+        <a href="docs/hosted/tenants.html">Set a tenant’s limits →</a>
       </div>
     </article>
     <article class="story-timeline" style="--width:7">
       <div class="story-art"><ol><li><b>Publish v3</b><small>Version ready</small></li><li><b>Acme on v3</b><small>Canary tenant</small></li><li><b>Promote</b><small>Other tenants follow</small></li></ol></div>
       <div class="story-body">
-        <h3>Try an update with one tenant first</h3>
-        <p>Send a new template version to Acme. Check its calls, then promote the release to the other tenants.</p>
-        <a href="docs/hosted/templates.html">Set up a staged rollout →</a>
+        <h3>Try an update on one tenant first</h3>
+        <p>Send the new version to Acme and check its calls. When they look good, promote it to everyone else.</p>
+        <a href="docs/hosted/templates.html">Roll out in stages →</a>
       </div>
     </article>
     <article class="story-consent" style="--width:5">
       <div class="story-art"><img loading="lazy" decoding="async" src="docs/img/examples/portal-consent.webp" alt="Acme Studio consent screen for connecting Claude to the Order desk tools."></div>
       <div class="story-body">
-        <h3>Connect Claude with a user’s consent</h3>
-        <p>Users sign in with a username and password, through your identity provider, or with a link from your app, then review which server Claude can access.</p>
-        <a href="docs/hosted/sign-in.html">Configure sign-in →</a>
+        <h3>Let people connect Claude themselves</h3>
+        <p>They sign in with a password, your identity provider or a link from your app. Then they approve the server Claude may use.</p>
+        <a href="docs/hosted/sign-in.html">Set up sign-in →</a>
       </div>
     </article>
     <article class="story-issuer" style="--width:4">
       <div class="story-art"><div class="story-stamp"><small>ACCESS TOKEN</small><strong>Issuer</strong><span>Company IdP</span></div></div>
       <div class="story-body">
-        <h3>Accept your identity provider’s tokens</h3>
-        <p>Configure an external authorization server so MCP clients can use access tokens from your existing provider.</p>
-        <a href="docs/hosted/passing-the-person-upstream.html#your-own-authorization-server">Connect an authorization server →</a>
+        <h3>Use the sign-in you already have</h3>
+        <p>Connect your own authorization server, and agents can use the access tokens it issues.</p>
+        <a href="docs/hosted/passing-the-person-upstream.html#your-own-authorization-server">Connect your server →</a>
       </div>
     </article>
     <article class="story-identity" style="--width:4">
       <div class="story-art"><div class="story-handoff"><span>User</span><b>↓</b><span>MCP tool</span><b>↓</b><span>Support API</span></div></div>
       <div class="story-body">
-        <h3>Tell your API who made the call</h3>
-        <p>Pass identity upstream with a signed assertion, connected account, or token exchange.</p>
-        <a href="docs/hosted/passing-the-person-upstream.html">Forward user identity →</a>
+        <h3>Tell your API who’s asking</h3>
+        <p>Each call can carry the person’s identity: a signed assertion, their connected account or an exchanged token.</p>
+        <a href="docs/hosted/passing-the-person-upstream.html">Pass on the person’s identity →</a>
       </div>
     </article>
     <article class="story-portal" style="--width:4">
       <div class="story-art"><div class="story-launcher"><span>Members</span><span>Keys</span><span>Servers</span><span>Apps</span></div></div>
       <div class="story-body">
-        <h3>Give tenant admins a place to work</h3>
-        <p>Admins manage members, access keys, and servers in the portal. Users can review their connected apps.</p>
+        <h3>Let tenants look after themselves</h3>
+        <p>Admins manage their own members, keys and servers in the portal. Everyone can disconnect the apps they approved.</p>
         <a href="docs/hosted/portal.html">Explore the tenant portal →</a>
       </div>
     </article>
     <article class="story-dns" style="--width:5">
       <div class="story-art"><div class="story-dns-record"><small>DNS RECORD</small><code>TXT</code><strong>mcp.acme.com</strong><span>✓ Ownership verified</span></div></div>
       <div class="story-body">
-        <h3>Verify a customer’s hostname</h3>
-        <p>Prove control with a DNS TXT record, then serve MCP, sign-in, and the portal on the customer’s domain.</p>
-        <a href="docs/hosted/domains-and-branding.html">Verify a custom domain →</a>
+        <h3>Use a customer’s own domain</h3>
+        <p>They add two DNS records to prove it’s theirs. MCP, sign-in and the portal can then run on it.</p>
+        <a href="docs/hosted/domains-and-branding.html">Add a custom domain →</a>
       </div>
     </article>
     <article class="story-branding" style="--width:7">
       <div class="story-art"><div class="story-swatches"><b>Harborline</b><div><i></i><i></i></div><small>Your brand</small></div></div>
       <div class="story-body">
         <h3>Put your brand on every page</h3>
-        <p>Set your product name, logo, sign-in picture and colour once. Every tenant gets them, and a tenant with its own branding keeps it.</p>
-        <a href="docs/hosted/your-own-brand.html">Set your own brand →</a>
+        <p>Set your name, logo, picture and colour once, and tenants’ pages follow. A tenant with its own brand keeps it.</p>
+        <a href="docs/hosted/your-own-brand.html">Set your brand →</a>
       </div>
     </article>
     <article class="story-usage" style="--width:4">
       <div class="story-art"><div class="story-metric"><strong>128</strong><span>calls this hour</span><small>Acme / recent_orders · sample</small></div></div>
       <div class="story-body">
-        <h3>See usage by tenant and tool</h3>
-        <p>Export hourly totals, receive signed webhook events, and review changes in the audit log.</p>
-        <a href="docs/hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">Read usage records →</a>
+        <h3>See what each tenant uses</h3>
+        <p>Get hourly totals for every tenant and tool. Export them as CSV or JSON, or get a webhook when each hour closes.</p>
+        <a href="docs/hosted/running-hosted-mode.html#usage-webhooks-and-the-audit-log">Read usage totals →</a>
       </div>
     </article>
     <article class="story-nodes" style="--width:4">
       <div class="story-art"><div class="story-topology"><div><b>API</b><b>Worker</b></div><span>PostgreSQL + Redis</span></div></div>
       <div class="story-body">
-        <h3>Scale API and worker roles separately</h3>
-        <p>Run API nodes and workers against shared PostgreSQL and Redis. Follow service health with metrics and traces.</p>
-        <a href="docs/hosted/running-hosted-mode.html#several-nodes">Deploy multiple nodes →</a>
+        <h3>Add servers as you grow</h3>
+        <p>Run more API nodes or workers when you need them. They share one PostgreSQL and one Redis.</p>
+        <a href="docs/hosted/running-hosted-mode.html#several-nodes">Run several nodes →</a>
       </div>
     </article>
     <article class="story-keys" style="--width:4">
       <div class="story-art"><div class="story-nested">KMS key<div>Tenant data key<div>Sealed secret</div></div></div></div>
       <div class="story-body">
-        <h3>Wrap tenant keys with your KMS</h3>
-        <p>Use your KMS to protect tenant data keys. Rotating a tenant’s key reseals its secrets.</p>
+        <h3>Protect secrets with your own KMS</h3>
+        <p>Your KMS locks each tenant’s data key. Give a tenant a new key, and its secrets are sealed again.</p>
         <a href="docs/hosted/running-hosted-mode.html#keys">Manage encryption keys →</a>
       </div>
     </article>
@@ -930,7 +930,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   </ul>
   <div class="actions">
     <a class="btn" href="docs/hosted/overview.html">Take the hosted mode tour</a>
-    <a class="btn" href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">Deployment guide</a>
+    <a class="btn outline" href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">Deployment guide</a>
   </div>
 </section>
 
@@ -1058,7 +1058,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
 <section class="cta" aria-labelledby="ready">
   <svg class="flow" data-flow="cta" aria-hidden="true"></svg>
   <div class="wrap">
-    <h2 id="ready" class="serif">Ready to put an agent on your API?</h2>
+    <h2 id="ready">Ready to put an agent on your API?</h2>
     <p>Install it, start <code>mcp-forge serve</code>, and point it at an API or database you already use.</p>
     <div class="actions">
       <a class="btn primary" href="#install">Install mcp-forge ›</a>
@@ -1110,9 +1110,11 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
 
 <script src="site.js" defer></script>
 <script type="module">
+import { mountCardAnimations } from "./js/card-anim.js";
 import { mountFlowLines } from "./js/flow-lines.js";
 import { mountSectionDots } from "./js/section-dots.js";
 import { mountSectionBg } from "./js/section-bgs.js";
+mountCardAnimations();
 for (const el of document.querySelectorAll("svg[data-flow]")) mountFlowLines(el, { kind: el.dataset.flow || "hero" });
 for (const el of document.querySelectorAll("canvas[data-dots]")) mountSectionDots(el);
 for (const el of document.querySelectorAll("canvas[data-bg]")) mountSectionBg(el, el.dataset.bg);
