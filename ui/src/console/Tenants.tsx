@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { consoleHref } from "@/lib/nav";
 import { useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { NotFoundPage } from "@/components/NotFoundPage";
+import { EmailField } from "@/components/EmailField";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
+import { emailError } from "@/lib/email";
 import { UsernameField } from "@/components/UsernameField";
 import { slugWarning } from "@/lib/username";
 import { Badge } from "@/components/ui/badge";
@@ -79,6 +81,8 @@ interface Tenant {
   external_ref: string | null;
   policy: unknown;
   created_at: string;
+  /** Whether its own system is asked before someone is added. */
+  user_check?: boolean;
 }
 
 interface Member {
@@ -601,7 +605,9 @@ export function Tenants({ client }: { client: ConsoleClient }) {
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<Record<string, string>>({});
   const [invite, setInvite] = useState<Once | null>(null);
-  const errs = tenantErrors(f);
+  const [adminEmail, setAdminEmail] = useState("");
+  const noEmail = emailError(adminEmail);
+  const errs: Record<string, string> = { ...tenantErrors(f), ...(noEmail ? { admin_email: noEmail } : {}) };
   const set = (p: Partial<TenantForm>, field?: string) => {
     setF((x) => ({ ...x, ...p }));
     if (field) setServer(({ [field]: _, ...rest }) => rest);
@@ -609,6 +615,7 @@ export function Tenants({ client }: { client: ConsoleClient }) {
   function close() {
     setOpen(false);
     setF(blank);
+    setAdminEmail("");
     setSlugEdited(false);
     setShown(false);
     setServer({});
@@ -621,7 +628,7 @@ export function Tenants({ client }: { client: ConsoleClient }) {
     try {
       const t = await client.send<
         Tenant & { invite?: { login: string; url: string; expires_at: string } }
-      >("POST", "/tenants", tenantBody(f));
+      >("POST", "/tenants", { ...tenantBody(f), admin_email: adminEmail.trim() });
       if (t?.invite)
         setInvite({
           title: `Invite link for ${t.invite.login}`,
@@ -674,6 +681,11 @@ export function Tenants({ client }: { client: ConsoleClient }) {
                       >
                         {t.name}
                       </a>
+                      {t.user_check === false && (
+                        <Badge variant="outline" className="ml-2">
+                          No user check
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell className="font-mono">{t.slug}</TableCell>
                     <TableCell>
@@ -779,6 +791,18 @@ export function Tenants({ client }: { client: ConsoleClient }) {
                 </p>
               )}
             </div>
+            <EmailField
+              id="t-admin-email"
+              label="First admin's email"
+              value={adminEmail}
+              onChange={(v) => {
+                setAdminEmail(v);
+                setServer(({ admin_email: _, ...rest }) => rest);
+              }}
+              required={false}
+              error={server.admin_email ?? (shown ? errs.admin_email : undefined)}
+              hint="Kept as their contact. Not checked with the tenant's system."
+            />
             <div className="space-y-1">
               <Label htmlFor="t-ref">Tenant ID (optional)</Label>
               <Input

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { connectSnippets } from "./snippets";
 import { makeClient, PortalError } from "./client";
 import { href, parseHash, visiblePages } from "./routes";
+import { needsUserCheck, testResult } from "./userCheck";
 import { brandStyle, pageTitle } from "./branding";
 
 function fakeFetch(status: number, body: unknown) {
@@ -305,5 +306,29 @@ describe("tenant-auth routes", () => {
   it("routes the new admin pages", () => {
     for (const p of ["users", "access", "connect", "verify"]) expect(parseHash(`#/${p}`)).toEqual({ page: p });
     expect(visiblePages(["overview", "servers", "apps", "calls"]).some((p) => ["users", "access", "connect", "verify"].includes(p.id))).toBe(false);
+  });
+});
+
+describe("user check", () => {
+  it("has its own page for administrators", () => {
+    expect(parseHash("#/user-check")).toEqual({ page: "user-check" });
+    expect(href({ page: "user-check" })).toBe("#/user-check");
+    expect(visiblePages(["users", "user-check"]).map((n) => n.label)).toEqual(["Users", "User check"]);
+    expect(visiblePages(["servers"]).map((n) => n.id)).not.toContain("user-check");
+  });
+
+  it("warns until an address is saved, and only those who can save one", () => {
+    expect(needsUserCheck({ user_check_missing: true }, null)).toBe(true);
+    expect(needsUserCheck({ user_check_missing: false }, null)).toBe(false);
+    expect(needsUserCheck({}, null)).toBe(false);
+    // Saved or turned off since the page was opened.
+    expect(needsUserCheck({ user_check_missing: true }, true)).toBe(false);
+    expect(needsUserCheck({ user_check_missing: false }, false)).toBe(true);
+  });
+
+  it("says what a test found", () => {
+    expect(testResult("ana@x.io", { exists: true })).toEqual({ ok: true, text: "ana@x.io exists in your system." });
+    expect(testResult("ana@x.io", { exists: false })).toEqual({ ok: true, text: "ana@x.io isn't in your system." });
+    expect(testResult("ana@x.io", { exists: null, reason: "could not connect" })).toEqual({ ok: false, text: "No answer: could not connect." });
   });
 });

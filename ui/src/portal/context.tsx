@@ -37,6 +37,13 @@ export function useLoad<T>(path: string | null) {
   return { data, error, reload };
 }
 
+/** What to show under an Email field: the server refused the address, or the tenant's system didn't answer. */
+export function emailProblem(e: unknown): string | undefined {
+  if (!(e instanceof PortalError)) return undefined;
+  if (e.code === "user_check_failed") return e.message;
+  return e.code === "validation" && e.message.startsWith("email: ") ? e.message.slice(7) : undefined;
+}
+
 export function message(e: unknown): string {
   return e instanceof PortalError ? e.message : String(e);
 }

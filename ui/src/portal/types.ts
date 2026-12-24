@@ -14,6 +14,8 @@ export interface Session {
   csrf: string;
   base: string;
   pages: string[];
+  /** True for administrators while no user check is set up. */
+  user_check_missing?: boolean;
   /** What the provider lets admins build themselves (admins only). */
   self_service?: { http_tools: boolean; db_connections: boolean } | null;
 }
@@ -55,6 +57,8 @@ export interface SecretList {
 export interface PortalMember {
   id: string;
   email: string | null;
+  /** Given when a password administrator was invited; not for signing in. */
+  contact_email: string | null;
   subject: string | null;
   /** Set for admins who sign in with a password. */
   login: string | null;
@@ -87,6 +91,8 @@ export interface PortalUser {
   id: string;
   login: string;
   display_name: string;
+  /** Null for users added before emails were asked for. */
+  email: string | null;
   projects: string[] | null;
   sign_in: SignIn;
   created_at: string;

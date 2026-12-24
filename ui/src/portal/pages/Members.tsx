@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { EmailField } from "@/components/EmailField";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { UsernameField } from "@/components/UsernameField";
@@ -9,12 +10,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmButton, projectsValue, removalWarning } from "../confirm";
-import { client, message, useLoad, useSession } from "../context";
+import { client, emailProblem, message, useLoad, useSession } from "../context";
 import type { OneTimeLink, PortalMember, ProjectSummary } from "../types";
 import { Loaded } from "./common";
 
@@ -60,8 +60,11 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
   const [role, setRole] = useState<"member" | "admin">("member");
   const [all, setAll] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string>();
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    setBusy(true);
     try {
       await client.send("POST", "/members", { email, role, projects: projectsValue(all, chosen) });
       toast.success(`${email} can now sign in`);
@@ -71,7 +74,11 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(message(err));
+      const m = emailProblem(err);
+      if (m) setRefused(m);
+      else toast.error(message(err));
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -82,10 +89,15 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
             <DialogTitle>Add a member</DialogTitle>
             <DialogDescription>They sign in with this email address through your sign-in provider.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="member-email">Email</Label>
-            <Input id="member-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          </div>
+          <EmailField
+            id="member-email"
+            value={email}
+            onChange={(v) => {
+              setEmail(v);
+              setRefused(undefined);
+            }}
+            error={refused}
+          />
           <div className="space-y-2">
             <Label htmlFor="member-role">Role</Label>
             <Select value={role} onValueChange={(v) => setRole(v as "member" | "admin")}>
@@ -108,7 +120,7 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
             }}
           />
           <DialogFooter>
-            <Button type="submit" disabled={!email}>
+            <Button type="submit" disabled={!email.trim() || busy}>
               Add
             </Button>
           </DialogFooter>
@@ -135,17 +147,22 @@ export function linkOnce(kind: "invite" | "reset", who: string, l: OneTimeLink):
 function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () => void; onIssued: (o: Once) => void }) {
   const { slug } = useSession().tenant;
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
+  const [refused, setRefused] = useState<string>();
   const [busy, setBusy] = useState(false);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const l = await client.send<OneTimeLink & { login: string }>("POST", "/members/invite-admin", { login: login.trim() });
+      const l = await client.send<OneTimeLink & { login: string }>("POST", "/members/invite-admin", { login: login.trim(), email: email.trim() });
       onIssued(linkOnce("invite", l.login, l));
       setLogin("");
+      setEmail("");
       onClose();
     } catch (err) {
-      toast.error(message(err));
+      const m = emailProblem(err);
+      if (m) setRefused(m);
+      else toast.error(message(err));
     } finally {
       setBusy(false);
     }
@@ -162,8 +179,18 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
             <Label htmlFor="admin-login">Username</Label>
             <UsernameField id="admin-login" value={login} slug={slug} onChange={setLogin} required />
           </div>
+          <EmailField
+            id="admin-email"
+            value={email}
+            onChange={(v) => {
+              setEmail(v);
+              setRefused(undefined);
+            }}
+            error={refused}
+            hint="Kept as their contact. They sign in with the username."
+          />
           <DialogFooter>
-            <Button type="submit" disabled={!login.trim() || busy}>
+            <Button type="submit" disabled={!login.trim() || !email.trim() || busy}>
               Create invite link
             </Button>
           </DialogFooter>
@@ -269,6 +296,7 @@ export function Members() {
                   <TableRow key={m.id}>
                     <TableCell>
                       {who}
+                      {m.login && <span className="block text-xs text-muted-foreground">{m.contact_email ?? "No email"}</span>}
                       {self && <span className="text-muted-foreground"> (you)</span>}
                       {!m.signed_in && (
                         <Badge variant="outline" className="ml-2">
@@ -304,7 +332,7 @@ export function Members() {
         )}
       </Loaded>
       <Invite open={inviting} servers={servers} onClose={() => setInviting(false)} onSaved={reload} />
-      <InviteAdmin open={invitingAdmin} onClose={() => setInvitingAdmin(false)} onIssued={setOnce} />
+      <InviteAdmin open={invitingAdmin} onClose={() => setInvitingAdmin(false)} onIssued={(o) => { setOnce(o); reload(); }} />
       <ShownOnce once={once} onClose={() => setOnce(null)} />
       <EditServers key={editing?.id ?? "none"} member={editing} servers={servers} onClose={() => setEditing(null)} onSaved={reload} />
     </>

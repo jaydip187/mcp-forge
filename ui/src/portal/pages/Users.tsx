@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { EmailField } from "@/components/EmailField";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { UsernameField } from "@/components/UsernameField";
@@ -12,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmButton, projectsValue } from "../confirm";
-import { client, message, useLoad, useSession } from "../context";
+import { client, emailProblem, message, useLoad, useSession } from "../context";
 import { href } from "../routes";
 import { linkAction, signInLabel } from "../signIn";
 import type { OneTimeLink, PortalUser, ProjectSummary } from "../types";
@@ -44,6 +45,8 @@ function UserForm({
 }) {
   const { slug } = useSession().tenant;
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState(user?.email ?? "");
+  const [refused, setRefused] = useState<string>();
   const [name, setName] = useState(user?.display_name ?? "");
   const [all, setAll] = useState(user ? user.projects === null : true);
   const [chosen, setChosen] = useState<string[]>(user?.projects ?? []);
@@ -55,10 +58,15 @@ function UserForm({
     try {
       const projects = projectsValue(all, chosen);
       if (user) {
-        await client.send("PATCH", `/users/${user.id}`, { display_name: name, projects });
+        await client.send("PATCH", `/users/${user.id}`, {
+          display_name: name,
+          projects,
+          // Left out when there never was one, so an older user can still be edited.
+          ...(email.trim() || user.email ? { email: email.trim() } : {}),
+        });
         toast.success(`${user.login} saved`);
       } else {
-        const made = await client.send<PortalUser>("POST", "/users", { login: login.trim(), display_name: name, projects });
+        const made = await client.send<PortalUser>("POST", "/users", { login: login.trim(), email: email.trim(), display_name: name, projects });
         if (signsIn) {
           // The user exists by now: a failed link leaves them in the list, to try again there.
           await makeLink(made).then(onIssued, (err) => toast.error(`${made.login} was added, but not the link: ${message(err)}`));
@@ -67,7 +75,9 @@ function UserForm({
       onSaved();
       onClose();
     } catch (err) {
-      toast.error(message(err));
+      const m = emailProblem(err);
+      if (m) setRefused(m);
+      else toast.error(message(err));
     } finally {
       setBusy(false);
     }
@@ -78,7 +88,7 @@ function UserForm({
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{user ? `Edit ${user.login}` : "Add a user"}</DialogTitle>
-            <DialogDescription>{user ? "Their name, and the servers they can use." : "They use your MCP servers with access keys you give them, by signing in, or both."}</DialogDescription>
+            <DialogDescription>{user ? "Their email, name, and the servers they can use." : "They use your MCP servers with access keys you give them, by signing in, or both."}</DialogDescription>
           </DialogHeader>
           {!user && (
             <div className="space-y-2">
@@ -87,6 +97,17 @@ function UserForm({
               <p className="text-xs text-muted-foreground">Can't be changed later. Upstreams see it as the login claim.</p>
             </div>
           )}
+          <EmailField
+            id="user-email"
+            value={email}
+            onChange={(v) => {
+              setEmail(v);
+              setRefused(undefined);
+            }}
+            error={refused}
+            required={!user || !!user.email}
+            hint="For a program, use its owner's."
+          />
           <div className="space-y-2">
             <Label htmlFor="user-name">Display name</Label>
             <Input id="user-name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -110,7 +131,7 @@ function UserForm({
             </div>
           )}
           <DialogFooter>
-            <Button type="submit" disabled={busy || (!user && !login.trim())}>
+            <Button type="submit" disabled={busy || (!user && (!login.trim() || !email.trim()))}>
               {user ? "Save" : "Add"}
             </Button>
           </DialogFooter>
@@ -176,6 +197,7 @@ export function Users() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Username</TableHead>
+                  <TableHead>Email</TableHead>
                   <TableHead>Display name</TableHead>
                   <TableHead>Servers</TableHead>
                   <TableHead>Sign-in</TableHead>
@@ -186,6 +208,7 @@ export function Users() {
                 {users.map((u) => (
                   <TableRow key={u.id}>
                     <TableCell className="font-medium">{u.login}</TableCell>
+                    <TableCell>{u.email ?? <span className="text-muted-foreground">No email</span>}</TableCell>
                     <TableCell>{u.display_name || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="whitespace-normal">{u.projects === null ? "All" : u.projects.join(", ") || "None"}</TableCell>
                     <TableCell>
