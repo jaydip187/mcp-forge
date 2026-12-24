@@ -83,7 +83,7 @@ function UserForm({
     }
   }
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
@@ -132,7 +132,7 @@ function UserForm({
           )}
           <DialogFooter>
             <Button type="submit" disabled={busy || (!user && (!login.trim() || !email.trim()))}>
-              {user ? "Save" : "Add"}
+              {busy ? "Checking…" : user ? "Save" : "Add"}
             </Button>
           </DialogFooter>
         </form>

@@ -5,7 +5,10 @@ import { api } from "@/api";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { useMissingBuilderPage, useRememberPage } from "@/lib/missingPage";
 import { ProjectShare } from "@/console/ProjectShare";
+import { ProjectUserCheck, UserCheckWarning } from "@/console/ProjectUserCheck";
 import { SharedProject } from "@/console/SharedProject";
+import { useOp } from "@/console/useOp";
+import { checkPath, client, needsUserCheck, type ProjectCheck } from "@/console/userCheck";
 import { McpAddress } from "@/components/McpAddress";
 import { PageHeader } from "@/components/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -45,6 +48,9 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
   // Operator mode: only home projects can be shared with tenants.
   const { who } = usePermissions();
   const home = who?.home_tenant;
+  const isHome = !!home && info.tenant?.slug === home;
+  const shares = isHome && !!who?.scopes.includes("tenants:read");
+  const check = useOp<ProjectCheck>(client, shares ? checkPath(projectId) : null);
   const [project, setProject] = useState<Project | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -86,7 +92,6 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
     );
 
   const managed = project.managed;
-  const isHome = !!home && info.tenant?.slug === home;
   const notice = managed && (
     <Alert>
       <LinkIcon />
@@ -136,12 +141,13 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
         </div>
       </PageHeader>
 
-      {isHome && who?.scopes.includes("tenants:read") && (
+      {needsUserCheck(check.data) && <UserCheckWarning projectId={project.id} />}
+      {shares && (
         <SharedProject
           key={tab}
           projectId={project.id}
-          canPublish={canWrite && who.scopes.includes("templates:write")}
-          canRetry={who.scopes.includes("projects:write")}
+          canPublish={canWrite && !!who?.scopes.includes("templates:write")}
+          canRetry={!!who?.scopes.includes("projects:write")}
         />
       )}
       {notice}
@@ -193,7 +199,14 @@ export function ProjectPage({ projectId, tab, info, children }: { projectId: str
           {tab === "databases" && <DatabasesTab projectId={project.id} />}
           {tab === "context" && <ContextTab project={project} onSaved={saved} />}
           {tab === "quality" && <QualityTab project={project} onSaved={saved} />}
-          {tab === "settings" && <SettingsTab project={project} tenant={info.tenant?.slug} onSaved={saved} />}
+          {tab === "settings" && (
+            <SettingsTab
+              project={project}
+              tenant={info.tenant?.slug}
+              userCheck={shares && <ProjectUserCheck projectId={project.id} check={check.data} error={check.error} onChanged={check.reload} />}
+              onSaved={saved}
+            />
+          )}
         </WriteGuard>
         {tab === "calls" && <CallsTab projectId={project.id} />}
         {tab === "audit" && <AuditTab projectId={project.id} />}

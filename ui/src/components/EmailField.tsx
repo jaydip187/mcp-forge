@@ -34,7 +34,7 @@ export function EmailField({
         aria-describedby={note ? `${id}-note` : undefined}
       />
       {note && (
-        <p id={`${id}-note`} className={error ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+        <p key={error ? "error" : "hint"} id={`${id}-note`} role={error ? "alert" : undefined} className={error ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
           {note}
         </p>
       )}

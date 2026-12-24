@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { DownloadIcon, UploadIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -18,7 +18,18 @@ import { fieldError, useProjects } from "@/lib/projects";
 import { href, navigate } from "@/lib/router";
 import type { Project, ProjectPerson, ProjectSettings } from "@/types";
 
-export function SettingsTab({ project, tenant, onSaved }: { project: Project; tenant?: string; onSaved: (p: Project) => void }) {
+export function SettingsTab({
+  project,
+  tenant,
+  userCheck,
+  onSaved,
+}: {
+  project: Project;
+  tenant?: string;
+  /** Only on the operator's own projects. */
+  userCheck?: ReactNode;
+  onSaved: (p: Project) => void;
+}) {
   const linked = !!project.managed;
   const { reload } = useProjects();
   const { isAdmin } = usePermissions();
@@ -80,6 +91,8 @@ export function SettingsTab({ project, tenant, onSaved }: { project: Project; te
           </form>
         </CardContent>
       </Card>
+
+      {userCheck}
 
       <CurationCard project={project} onSaved={onSaved} />
 

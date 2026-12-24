@@ -81,8 +81,6 @@ interface Tenant {
   external_ref: string | null;
   policy: unknown;
   created_at: string;
-  /** Whether its own system is asked before someone is added. */
-  user_check?: boolean;
 }
 
 interface Member {
@@ -681,11 +679,6 @@ export function Tenants({ client }: { client: ConsoleClient }) {
                       >
                         {t.name}
                       </a>
-                      {t.user_check === false && (
-                        <Badge variant="outline" className="ml-2">
-                          No user check
-                        </Badge>
-                      )}
                     </TableCell>
                     <TableCell className="font-mono">{t.slug}</TableCell>
                     <TableCell>

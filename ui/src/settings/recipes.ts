@@ -40,7 +40,7 @@ export const RECIPES: Recipe[] = [
       {
         opId: "create-tenant",
         note: "Make the tenant and its first administrator. Send them the link in `invite.url`; it is shown only now.",
-        body: { slug: "acme", name: "Acme", admin_login: "alex@acme.example", policy: { inbound: { api_key: true } } },
+        body: { slug: "acme", name: "Acme", admin_login: "alex", admin_email: "alex@acme.example", policy: { inbound: { api_key: true } } },
       },
       {
         opId: "import-project",

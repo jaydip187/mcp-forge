@@ -14,8 +14,6 @@ export interface Session {
   csrf: string;
   base: string;
   pages: string[];
-  /** True for administrators while no user check is set up. */
-  user_check_missing?: boolean;
   /** What the provider lets admins build themselves (admins only). */
   self_service?: { http_tools: boolean; db_connections: boolean } | null;
 }

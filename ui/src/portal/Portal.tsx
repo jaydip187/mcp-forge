@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps } from "react";
-import { KeyRoundIcon, LogOutIcon, MonitorOffIcon, XIcon , TriangleAlertIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, MonitorOffIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -11,7 +11,6 @@ import { pageBrand } from "@/lib/brand";
 import { siteBase } from "./client";
 import { passwordChanged } from "./signIn";
 import { href, parseHash, visiblePages, type Route } from "./routes";
-import { needsUserCheck, UserCheckSaved } from "./userCheck";
 import type { Session } from "./types";
 import { ApprovalsProvider, useApprovals } from "@/lib/approvals";
 import { Approvals, portalApprovals } from "./pages/Approvals";
@@ -27,7 +26,6 @@ import { Domains } from "./pages/Domains";
 import { Branding } from "./pages/Branding";
 import { brandStyle, pageTitle, type PublicBranding } from "./branding";
 import { Calls } from "./pages/Calls";
-import { UserCheck } from "./pages/UserCheck";
 import { Users } from "./pages/Users";
 import { Access } from "./pages/Access";
 import { Connect } from "./pages/Connect";
@@ -79,8 +77,6 @@ function Page({ route, session }: { route: Route; session: Session }) {
       return <Connections />;
     case "domains":
       return <Domains />;
-    case "user-check":
-      return <UserCheck />;
     case "branding":
       return <Branding />;
     case "approvals":
@@ -158,27 +154,10 @@ function ResetNotice({ notice }: { notice: NonNullable<Session["notice"]> }) {
   );
 }
 
-/** Stays until an address is saved, so it has no way to dismiss it. */
-function UserCheckWarning() {
-  return (
-    <Alert className="mb-4" role="status">
-      <TriangleAlertIcon aria-hidden />
-      <AlertDescription className="text-foreground">
-        New people aren't checked against your system.{" "}
-        <a className="font-medium underline underline-offset-4" href={href({ page: "user-check" })}>
-          Set up the user check
-        </a>
-        .
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 export function Portal() {
   const route = useRoute();
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [checkSaved, setCheckSaved] = useState<boolean | null>(null);
   const [brand, setBrand] = useState<PublicBranding | null>(null);
   useEffect(() => {
     client
@@ -265,10 +244,7 @@ export function Portal() {
           }
         >
           {session.notice && <ResetNotice notice={session.notice} />}
-          {needsUserCheck(session, checkSaved) && <UserCheckWarning />}
-          <UserCheckSaved.Provider value={setCheckSaved}>
-            <Page route={route} session={session} />
-          </UserCheckSaved.Provider>
+          <Page route={route} session={session} />
         </PortalShell>
       </ApprovalsProvider>
     </SessionProvider>

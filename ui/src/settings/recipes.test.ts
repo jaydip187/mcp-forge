@@ -47,6 +47,10 @@ describe("MCP server guides", () => {
     }
   });
 
+  it("sends the first administrator's email, which the server needs", () => {
+    expect(steps("set-up")[0]!.body).toMatchObject({ admin_login: "alex", admin_email: "alex@acme.example" });
+  });
+
   it("really imports, for the tenant it just created", () => {
     const [tenant, project] = steps("set-up");
     expect(project!.query).toEqual({ dry_run: "false" });

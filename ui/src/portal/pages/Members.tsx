@@ -82,7 +82,7 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
     }
   }
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
@@ -121,7 +121,7 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
           />
           <DialogFooter>
             <Button type="submit" disabled={!email.trim() || busy}>
-              Add
+              {busy ? "Checking…" : "Add"}
             </Button>
           </DialogFooter>
         </form>
@@ -168,7 +168,7 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
     }
   }
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <form onSubmit={save} className="space-y-4">
           <DialogHeader>
@@ -191,7 +191,7 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
           />
           <DialogFooter>
             <Button type="submit" disabled={!login.trim() || !email.trim() || busy}>
-              Create invite link
+              {busy ? "Checking…" : "Create invite link"}
             </Button>
           </DialogFooter>
         </form>
@@ -203,18 +203,24 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
 function EditServers({ member, servers, onClose, onSaved }: { member: PortalMember | null; servers: ProjectSummary[]; onClose: () => void; onSaved: () => void }) {
   const [all, setAll] = useState(member?.projects === null);
   const [chosen, setChosen] = useState<string[]>(member?.projects ?? []);
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string>();
   if (!member) return null;
   async function save() {
+    setBusy(true);
+    setRefused(undefined);
     try {
       await client.send("PATCH", `/members/${member!.id}`, { projects: projectsValue(all, chosen) });
       onSaved();
       onClose();
     } catch (e) {
-      toast.error(message(e));
+      setRefused(emailProblem(e) ?? message(e));
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Servers for {member.login ?? member.email ?? member.subject}</DialogTitle>
@@ -228,8 +234,15 @@ function EditServers({ member, servers, onClose, onSaved }: { member: PortalMemb
             setChosen(c);
           }}
         />
+        {refused && (
+          <p role="alert" className="text-sm text-destructive">
+            {refused}
+          </p>
+        )}
         <DialogFooter>
-          <Button onClick={save}>Save</Button>
+          <Button onClick={save} disabled={busy}>
+            {busy ? "Checking…" : "Save"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -253,12 +266,16 @@ export function Members() {
     }
   }
   const [editing, setEditing] = useState<PortalMember | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
   async function act(m: PortalMember, method: "PATCH" | "DELETE", body?: unknown) {
+    setActing(m.id);
     try {
       await client.send(method, `/members/${m.id}`, body);
       reload();
     } catch (e) {
-      toast.error(message(e));
+      toast.error(emailProblem(e) ?? message(e));
+    } finally {
+      setActing(null);
     }
   }
   return (
@@ -312,7 +329,7 @@ export function Members() {
                       </Button>
                       {!self && (
                         <>
-                          <Button size="sm" variant="outline" onClick={() => act(m, "PATCH", { role: m.role === "admin" ? "member" : "admin" })}>
+                          <Button size="sm" variant="outline" disabled={acting === m.id} onClick={() => act(m, "PATCH", { role: m.role === "admin" ? "member" : "admin" })}>
                             {m.role === "admin" ? "Make member" : "Make admin"}
                           </Button>
                           {m.role === "admin" && m.login && (
