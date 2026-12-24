@@ -65,6 +65,7 @@ function Invite({ open, servers, onClose, onSaved }: { open: boolean; servers: P
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setRefused(undefined);
     try {
       await client.send("POST", "/members", { email, role, projects: projectsValue(all, chosen) });
       toast.success(`${email} can now sign in`);
@@ -153,6 +154,7 @@ function InviteAdmin({ open, onClose, onIssued }: { open: boolean; onClose: () =
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setRefused(undefined);
     try {
       const l = await client.send<OneTimeLink & { login: string }>("POST", "/members/invite-admin", { login: login.trim(), email: email.trim() });
       onIssued(linkOnce("invite", l.login, l));

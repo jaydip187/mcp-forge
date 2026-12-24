@@ -9951,7 +9951,7 @@
           "admin_email": {
             "type": "string",
             "maxLength": 254,
-            "description": "The first admin’s email address, required with `admin_login`. Kept as a contact: they don’t sign in with it, and it isn’t checked with the tenant’s own system"
+            "description": "The first admin’s email address, required with `admin_login`. Kept as a contact: they don’t sign in with it, and it isn’t checked with any product"
           },
           "admin_login": {
             "type": "string",

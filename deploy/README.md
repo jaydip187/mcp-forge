@@ -467,7 +467,8 @@ It asks when someone is added, given more projects, or made an administrator (wh
 project), and when a user's email changes. All the projects they gain are asked at the same time.
 `false`, any other answer, or none in 5 seconds means nothing is saved: the operator API answers
 422 on `email`, or 502 `user_check_failed`. Not asked: a new tenant's first administrator, embed
-links, projects without an address, projects a tenant builds, copies and template projects, and
+links, people who arrive with a token from your
+[authorization server](#external-authorization-server), projects without an address, projects a tenant builds, copies and template projects, and
 people who already have every project when another is shared.
 
 While tenants have a project without an address, its pages in the dashboard show a warning.

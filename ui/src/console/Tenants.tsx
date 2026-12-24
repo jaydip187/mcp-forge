@@ -794,7 +794,7 @@ export function Tenants({ client }: { client: ConsoleClient }) {
               }}
               required={false}
               error={server.admin_email ?? (shown ? errs.admin_email : undefined)}
-              hint="Kept as their contact. Not checked with the tenant's system."
+              hint="Kept as their contact. Not checked with any product."
             />
             <div className="space-y-1">
               <Label htmlFor="t-ref">Tenant ID (optional)</Label>

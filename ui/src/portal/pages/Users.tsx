@@ -55,6 +55,7 @@ function UserForm({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setRefused(undefined);
     try {
       const projects = projectsValue(all, chosen);
       if (user) {
