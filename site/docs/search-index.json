@@ -211,17 +211,6 @@
   "text": "Admins sign in to the portal with a username and password and run the tenant. Users use its MCP servers with access keys an admin gives them, by signing in, or both, and their calls act as them. Members sign in through your identity provider or an embed link; members with the admin role can run the "
  },
  {
-  "path": "hosted/user-check.html",
-  "title": "User check",
-  "headings": [
-   "Set it up",
-   "The request and the answer",
-   "Who is checked",
-   "An example receiver"
-  ],
-  "text": "Before someone is added to a tenant, mcp-forge can ask that tenant's own system whether the person exists. If it says no, or doesn't answer, nobody is added. Each tenant sets this up for itself on the User check page of its portal. It isn't part of self-hosted mode. The page shows the exact request "
- },
- {
   "path": "hosted/my-projects.html",
   "title": "My projects",
   "headings": [
@@ -230,6 +219,17 @@
    "Build once and choose how to distribute it"
   ],
   "text": "My projects is your own workspace, under All projects in the dashboard's sidebar: your own MCP servers, built and tested in the same builder, without making a tenant first. Underneath it is an ordinary tenant (slug my-projects) that serve makes on first start and leaves out of the tenant list. Its p"
+ },
+ {
+  "path": "hosted/user-check.html",
+  "title": "User check",
+  "headings": [
+   "Set it up",
+   "When your product is asked",
+   "The request and the answer",
+   "An example receiver"
+  ],
+  "text": "Before anyone in a tenant is given one of your projects, mcp-forge can ask the product behind that project whether the person exists. If it says no, or doesn't answer, they don't get it. You set this up once on the project, for every tenant it is shared with. Tenants have nothing to set up. It isn't"
  },
  {
   "path": "hosted/templates.html",

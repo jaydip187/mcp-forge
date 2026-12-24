@@ -665,8 +665,9 @@ every copy without losing the edits it is allowed to keep. People sign in with a
 password they set from a one-time link, through the operator's OIDC provider, or with a one-time
 link from the operator's app, and connect MCP clients such as Claude or ChatGPT to their tenant
 with OAuth. Tenant admins decide which users can sign in; any user can also have access keys
-whose calls act as them, and each tenant chooses which connection methods it allows. A tenant can have its own system
-confirm that a person exists before they are added (the [user check](deploy/README.md#user-check)). Each tenant gets a web portal for its people and
+whose calls act as them, and each tenant chooses which connection methods it allows. The product behind a
+shared project can confirm that a person exists before a tenant gives them that project (the
+[user check](deploy/README.md#user-check)). Each tenant gets a web portal for its people and
 secrets. Operators with `projects:write` can edit tenant projects in the optional dashboard's
 full builder. **My projects** holds the operator's own projects,
 served at `{base}/mcp/{project}`, which can be shared with tenants, copied to one, or published as a template. Several nodes can share one Postgres and one

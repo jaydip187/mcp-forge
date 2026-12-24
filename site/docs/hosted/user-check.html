@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>User check · mcp-forge docs</title>
-<meta name="description" content="Before someone is added to a tenant, mcp-forge can ask that tenant's own system whether the person exists. If it says no, or doesn't answer, nobody is…">
+<meta name="description" content="Before anyone in a tenant is given one of your projects, mcp-forge can ask the product behind that project whether the person exists. If it says no, or…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/hosted/user-check.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -76,8 +76,8 @@
       <li><a href="../hosted/overview.html">Overview</a></li>
       <li><a href="../hosted/tenants.html">Tenants</a></li>
       <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
-      <li><a href="../hosted/user-check.html" aria-current="page">User check</a></li>
       <li><a href="../hosted/my-projects.html">My projects</a></li>
+      <li><a href="../hosted/user-check.html" aria-current="page">User check</a></li>
       <li><a href="../hosted/templates.html">Templates</a></li>
       <li><a href="../hosted/sign-in.html">Sign-in</a></li>
       <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
@@ -93,18 +93,39 @@
     <p class="crumb">Hosted</p>
     <h1>User check</h1>
 <!-- body -->
-<section>  <p>Before someone is added to a tenant, mcp-forge can ask that tenant's own system whether the person exists. If it says no, or doesn't answer, nobody is added. Each tenant sets this up for itself on the <strong>User check</strong> page of its <a href="../hosted/portal.html">portal</a>. It isn't part of self-hosted mode.</p>
-  <figure class="shot"><a href="../img/examples/portal-user-check.webp"><img src="../img/examples/portal-user-check.webp" width="1440" height="920" alt="User check page of Acme Studio with its check address, an example request and answer, the tenant ID and a test." loading="lazy" decoding="async"></a><figcaption>The page shows the exact request your system will get, with your own tenant ID.</figcaption></figure>
-<p>An email is required for everyone who is added, with or without a check. It is kept as a contact: people still sign in with their username, and nothing is sent to the address.</p>
+<section>  <p>Before anyone in a tenant is given one of your projects, mcp-forge can ask the product behind that project whether the person exists. If it says no, or doesn't answer, they don't get it. You set this up once on the project, for every tenant it is <a href="../hosted/my-projects.html#share-one-project">shared with</a>. Tenants have nothing to set up. It isn't part of self-hosted mode.</p>
+  <figure class="shot"><a href="../img/examples/project-user-check.webp"><img src="../img/examples/project-user-check.webp" width="1440" height="920" alt="User check in the settings of the Repository review project, with its check address, an example request and the example answer." loading="lazy" decoding="async"></a><figcaption>User check is in the Settings of each project under All projects.</figcaption></figure>
+<p>An email is required for everyone who is added to a tenant, with or without a check. It is kept as a contact: people still sign in with their username, and nothing is sent to the address.</p>
 
 <h3 id="set-it-up">Set it up</h3>
 <ol>
-  <li>Build an address in your system that answers the request below. It must be <code>https</code> and reachable from the internet. Private addresses are refused.</li>
-  <li>As an administrator, open <strong>User check</strong> in the portal, enter the address and save.</li>
+  <li>Build an address in your product that answers the request below. It must be <code>https</code> and reachable from the internet. Private addresses are refused.</li>
+  <li>Open the project under <strong>All projects</strong>, then <strong>Settings</strong>. Under <strong>User check</strong>, enter the address and save. You need <code>projects:write</code>.</li>
   <li>Copy the signing secret. It is shown once. <strong>New signing secret</strong> replaces it, and the old one stops at once.</li>
-  <li>Test with an email you know and one you don't. A test adds nobody.</li>
+  <li>Test: pick a tenant, then try an email you know and one you don't. A test adds nobody.</li>
 </ol>
-<p>Until an address is saved, administrators see a warning at the top of every portal page, and people are added without being checked. The operator dashboard marks those tenants <strong>No user check</strong>.</p>
+<p>It applies at once to every tenant that has the project, without publishing. While tenants have a project without an address, its pages show a warning, and people are given it unchecked. The <a href="../hosted/api-access.html">operator API</a> has the same settings under <code>/shared-projects/{id}/user-check</code>.</p>
+
+<h3 id="who-is-checked">When your product is asked</h3>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Someone in the tenant</th><th scope="col">Projects asked</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Is added as a user or member</th><td>The ones they are given, or all of them with “Every server”.</td></tr>
+      <tr><th scope="row">Is invited or made an administrator</th><td>All of them: administrators can use every project.</td></tr>
+      <tr><th scope="row">Is given more projects</th><td>Only the added ones.</td></tr>
+      <tr><th scope="row">Is a user whose email changes</th><td>All the ones they have.</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>Projects are asked at the same time. If any of them says no or doesn't answer, nothing is saved. Members added or changed through the operator API are checked in the same way.</p>
+<p>Not checked:</p>
+<ul>
+  <li>a new tenant's first administrator, and people who arrive by an embed link</li>
+  <li>projects without an address, projects a tenant builds, and projects made with Copy to tenant or from a template</li>
+  <li>people who already have “Every server” when you share another project with the tenant</li>
+</ul>
+<p>Someone added before emails were required needs one before they can be given a checked project. Edit the user to add it. For a member with no email at all, remove them and add them again. Removing a person from your product doesn't remove them here.</p>
 
 <h3 id="the-request">The request and the answer</h3>
 <pre class="code"><code>POST /user-check
@@ -114,38 +135,31 @@ X-Forge-Signature: t=1798095600,v1=&lt;hex&gt;
 {
   "tenant_id": "7d0c1f0e-52a4-4f0b-9a5e-1f7b8f4f2c11",
   "tenant": "acme",
+  "project": "orders",
   "email": "ana@acme.example"
 }</code></pre>
-<p><code>tenant_id</code> is in every request. <strong>Refuse a request without it</strong>, and look for the person only inside that tenant, so that one customer can't find out who another customer's people are. It is mcp-forge's own ID, which never changes, not the ID you may have given the tenant. <code>tenant</code> is the slug, for your logs.</p>
+<p><code>tenant_id</code> is in every request. <strong>Refuse a request without it</strong>, and look for the person only inside that tenant, so that one customer can't find out who another customer's people are. It is mcp-forge's own ID, which never changes, not the ID you may have given the tenant. <code>tenant</code> is the tenant's slug and <code>project</code> is the slug of your project.</p>
 <p>Answer with status 200 and one of these within 5 seconds:</p>
 <pre class="code"><code>{"exists": true}
 {"exists": false}</code></pre>
 <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Your system</th><th scope="col">What happens</th></tr></thead>
+    <thead><tr><th scope="col">Your product</th><th scope="col">What the tenant's administrator sees</th></tr></thead>
     <tbody>
-      <tr><th scope="row"><code>"exists": true</code></th><td>The person is added.</td></tr>
-      <tr><th scope="row"><code>"exists": false</code></th><td>Not added: “ana@acme.example isn't in your system.”</td></tr>
-      <tr><th scope="row">Anything else</th><td>Not added: “Your system couldn't be asked. Try again.” This covers any other status or answer, a redirect, more than 16 KiB, and no answer in 5 seconds. It isn't tried again by itself.</td></tr>
+      <tr><th scope="row"><code>"exists": true</code></th><td>The person is saved.</td></tr>
+      <tr><th scope="row"><code>"exists": false</code></th><td>Not saved: “ana@acme.example isn't in Order desk.”</td></tr>
+      <tr><th scope="row">Anything else</th><td>Not saved: “Order desk couldn't be asked. Try again.” This covers any other status or answer, a redirect, more than 16 KiB, and no answer in 5 seconds. It isn't tried again by itself.</td></tr>
     </tbody>
   </table>
 </div>
-<p>To see why there was no answer, run a test on the User check page. It gives the reason, such as the status your system sent.</p>
-
-<h3 id="who-is-checked">Who is checked</h3>
-<ul>
-  <li><strong>Users</strong> added in the portal, and a user whose email is changed.</li>
-  <li><strong>Administrators</strong> invited in the portal.</li>
-  <li><strong>Members</strong> added in the portal or through the <a href="../hosted/api-access.html">operator API</a>.</li>
-</ul>
-<p>Not checked: the first administrator, who is created before the tenant can set up a check; people added earlier, who may show “No email”; and people who arrive by an embed link, because your own app has just identified them. The check runs only when someone is added. Removing a person from your system doesn't remove them here.</p>
+<p>The name is the one the tenant has for the project. To see why there was no answer, run a test in the project's settings. It gives the reason, such as the status your product sent.</p>
 
 <h3 id="example-receiver">An example receiver</h3>
-<p>This needs only Python. Check the signature before you trust the request: it is the HMAC-SHA256 of the time, a dot and the raw body, keyed with your signing secret. Put it behind <code>https</code>.</p>
+<p>This needs only Python. Check the signature before you trust the request: it is the HMAC-SHA256 of the time, a dot and the raw body, keyed with the project's signing secret. Put it behind <code>https</code>.</p>
 <pre class="code"><code>import hashlib, hmac, json, os, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-SECRET = os.environ["USER_CHECK_SECRET"]   # whsec_..., from the User check page
+SECRET = os.environ["USER_CHECK_SECRET"]   # whsec_..., from the project
 PEOPLE = {                                 # yours: a database, not a dict
     "7d0c1f0e-52a4-4f0b-9a5e-1f7b8f4f2c11": {"ana@acme.example"},
 }
@@ -156,12 +170,15 @@ def is_signed(header, body):
         fresh = abs(time.time() - int(parts["t"])) &lt;= 300
         mac = hmac.new(SECRET.encode(), parts["t"].encode() + b"." + body, hashlib.sha256)
         return fresh and hmac.compare_digest(mac.hexdigest(), parts["v1"])
-    except (KeyError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return False
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("content-length", 0)))
+        size = self.headers.get("content-length", "")
+        if not size.isdigit() or int(size) &gt; 16384:
+            return self.answer(413, {"error": "at most 16 KiB"})
+        body = self.rfile.read(int(size))
         if not is_signed(self.headers.get("x-forge-signature", ""), body):
             return self.answer(401, {"error": "bad signature"})
         asked = json.loads(body)
@@ -181,9 +198,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     HTTPServer(("127.0.0.1", 8080), Handler).serve_forever()</code></pre>
+<p>Every project has its own secret. If several projects use one address, choose the secret by <code>project</code>, then check the signature with it.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/admins-users-and-keys.html"><span>← Previous</span>Admins, users and keys</a><a class="pager-next" href="../hosted/my-projects.html"><span>Next →</span>My projects</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/my-projects.html"><span>← Previous</span>My projects</a><a class="pager-next" href="../hosted/templates.html"><span>Next →</span>Templates</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.5.1. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -194,8 +212,8 @@ if __name__ == "__main__":
     <p>On this page</p>
     <ol>
       <li><a href="#set-it-up">Set it up</a></li>
+      <li><a href="#who-is-checked">When your product is asked</a></li>
       <li><a href="#the-request">The request and the answer</a></li>
-      <li><a href="#who-is-checked">Who is checked</a></li>
       <li><a href="#example-receiver">An example receiver</a></li>
     </ol>
   </nav>

@@ -439,25 +439,38 @@ backends must refuse).
 
 ### User check
 
-Adding a user, an administrator or a member needs their email. A tenant's administrators can also
-have their own system confirm that the person exists: they save an https address on the portal's
-**User check** page, and every request to it is signed with a secret shown once.
+Adding a user, an administrator or a member needs their email. The product behind one of your
+projects can also confirm that the person exists before anyone in a tenant is given that project.
+Set it on the project, for every tenant it is shared with: in its **Settings** under **All
+projects**, or with `projects:write` in the API. Tenants have nothing to set up.
+
+| Under `/operator/v1/shared-projects/{id}/user-check` | |
+|---|---|
+| `GET` | the address, the project's slug and how many tenants have it |
+| `PUT {"url": "https://…"}` | saves the address; the first time, the answer has the signing secret, shown once |
+| `POST /secret` | a new signing secret; the old one stops at once |
+| `POST /test {"tenant": "acme", "email": "…"}` | asks now, and adds nobody |
+| `DELETE` | turns it off |
 
 ```
 POST <address>        X-Forge-Signature: t=<unix seconds>,v1=<hex>
-{"tenant_id": "7d0c…", "tenant": "acme", "email": "ana@acme.example"}
+{"tenant_id": "7d0c…", "tenant": "acme", "project": "orders", "email": "ana@acme.example"}
 
 200 {"exists": true}   or   200 {"exists": false}
 ```
 
 `tenant_id` is always sent. The receiver must refuse a request without it and look only inside
-that tenant. The signature is made like a [webhook's](#webhooks). `false`, any other answer, or
-none in 5 seconds means nobody is added: the operator API answers 422 on `email`, or 502
-`user_check_failed`. Private addresses are refused and redirects aren't followed. The first
-administrator, people added earlier and people arriving by an embed link aren't checked.
+that tenant. The signature is made like a [webhook's](#webhooks), with the project's own secret.
+Private addresses are refused and redirects aren't followed.
 
-Until an address is saved, administrators see a warning on every portal page, and
-`GET /operator/v1/tenants` shows `"user_check": false`.
+It asks when someone is added, given more projects, or made an administrator (who can use every
+project), and when a user's email changes. All the projects they gain are asked at the same time.
+`false`, any other answer, or none in 5 seconds means nothing is saved: the operator API answers
+422 on `email`, or 502 `user_check_failed`. Not asked: a new tenant's first administrator, embed
+links, projects without an address, projects a tenant builds, copies and template projects, and
+people who already have every project when another is shared.
+
+While tenants have a project without an address, its pages in the dashboard show a warning.
 
 **When you update:** `POST /tenants` with `admin_login` now needs `admin_email`, and
 `POST /tenants/{tenant}/members` now needs `email` even with a `subject`. Change scripts that call
@@ -779,8 +792,8 @@ in your tracing backend.
 | `azure-kv:https://<vault>.vault.azure.net/keys/<name>` | `AZURE_ACCESS_TOKEN`, or managed identity |
 
 **Changing the KEK.** Set `MCP_FORGE_KMS` to the new KEK and `MCP_FORGE_KMS_PREVIOUS` to the old one,
-then restart. The worker rewraps every workspace key and every webhook signing secret under the
-new KEK when it starts (and checks daily); once its log says the keys were rewrapped, remove
+then restart. The worker rewraps every workspace key, and every webhook and user check signing
+secret, under the new KEK when it starts (and checks daily); once its log says the keys were rewrapped, remove
 `MCP_FORGE_KMS_PREVIOUS` and retire the old KEK. A key rotated inside Vault, Google Cloud KMS or AWS KMS needs no change here.
 
 **Rotating a workspace's key.** `POST /operator/v1/tenants/{tenant}/rotate-key` (`tenants:write`)

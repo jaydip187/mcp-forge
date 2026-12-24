@@ -76,8 +76,8 @@
       <li><a href="../hosted/overview.html">Overview</a></li>
       <li><a href="../hosted/tenants.html">Tenants</a></li>
       <li><a href="../hosted/admins-users-and-keys.html" aria-current="page">Admins, users and keys</a></li>
-      <li><a href="../hosted/user-check.html">User check</a></li>
       <li><a href="../hosted/my-projects.html">My projects</a></li>
+      <li><a href="../hosted/user-check.html">User check</a></li>
       <li><a href="../hosted/templates.html">Templates</a></li>
       <li><a href="../hosted/sign-in.html">Sign-in</a></li>
       <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
@@ -103,7 +103,7 @@
   <p><code>$OP</code> is an operator API token, which you make under <a href="../hosted/api-access.html#first-request">Settings</a>. The dashboard’s Tenants page does the same without code.</p>
   <ul>
     <li><strong>Usernames</strong>: new users and password admins get the tenant's slug at the end, such as <code>ravi-acme</code>, so the same person can have a username in several tenants. The forms show it as you type, the API adds it, and a name typed in full isn't doubled. Admins sign in with the full username. Usernames from before this rule stay as they are.</li>
-    <li><strong>Email</strong>: required for everyone you add. It is kept as a contact, not for signing in. With the <a href="../hosted/user-check.html">user check</a>, the tenant's own system is asked whether that person exists first.</li>
+    <li><strong>Email</strong>: required for everyone you add. It is kept as a contact, not for signing in. With the <a href="../hosted/user-check.html">user check</a>, the product behind each project they are given is asked first whether that person exists.</li>
     <li><strong>Slug</strong>: choose it with care. It is in the tenant's address and usernames and can't be changed later. If it is wrong, create a new tenant with the right one and delete the old one.</li>
     <li><strong>First admin</strong>: create the tenant with <code>admin_login</code> and <code>admin_email</code>, and pass on the invite link (24 hours). The admin chooses their own password: at least 12 characters, not a common one and not the login. Five wrong tries lock the login for 15 minutes.</li>
     <li><strong>More admins and lost passwords</strong>: admins invite admins and give each other reset links (1 hour) from the portal. When a tenant's only admin is locked out, you issue the reset link (<code>POST /tenants/{t}/members/{id}/reset-link</code>, scope <code>credentials:write</code>); their next sign-in shows who reset it and when.</li>
@@ -125,7 +125,7 @@
 <figure class="shot"><a href="../img/examples/set-password.webp"><img src="../img/examples/set-password.webp" width="1440" height="920" alt="Set your password page for ravi-acme in Acme Studio’s colours, with two password fields." loading="lazy" decoding="async"></a><figcaption>What a person sees when they open a set-password link. It works once, and signs them in when they finish.</figcaption></figure>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/tenants.html"><span>← Previous</span>Tenants</a><a class="pager-next" href="../hosted/user-check.html"><span>Next →</span>User check</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/tenants.html"><span>← Previous</span>Tenants</a><a class="pager-next" href="../hosted/my-projects.html"><span>Next →</span>My projects</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.5.1. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
