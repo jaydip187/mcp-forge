@@ -1423,3 +1423,125 @@ async fn tenant_id_param_pins_queries_to_the_tenant() {
         .await
         .unwrap();
 }
+
+/// Rights taken from a tenant stop its saved tools on the next call, and
+/// giving them back starts the tools again.
+#[tokio::test]
+async fn database_rights_apply_to_saved_tools() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let admin = std::env::var("MCP_FORGE_PG_ADMIN_URL").unwrap();
+    let table = uniq("rights_");
+    let mut db = <sqlx::PgConnection as sqlx::Connection>::connect(&admin)
+        .await
+        .unwrap();
+    sqlx::raw_sql(&format!(
+        "CREATE TABLE {table} (n int); INSERT INTO {table} VALUES (0);"
+    ))
+    .execute(&mut db)
+    .await
+    .unwrap();
+
+    let (t, _, pid, _) = tenant(&h).await;
+    let rights = |db: bool, write: bool, sql: bool| {
+        json!({ "capabilities": {
+            "db_connections": db, "curated_write": write, "run_sql": sql } })
+    };
+    set_policy(&h, &t, rights(true, true, true)).await;
+    h.ok(
+        Method::PUT,
+        &format!("/tenants/{t}/secrets/DB"),
+        json!({ "value": admin }),
+    )
+    .await;
+    let p = |s: &str| format!("/tenants/{t}/api/projects/{pid}{s}");
+    let conn = h
+        .ok(
+            Method::POST,
+            &p("/db-connections"),
+            json!({ "name": "db", "driver": "postgres", "dsn_ref": "sealed:DB", "access_mode": "curated_write" }),
+        )
+        .await;
+    let mut ids = Vec::new();
+    for (name, mode) in [
+        (
+            "read",
+            json!({ "type": "query", "sql": format!("SELECT n FROM {table}") }),
+        ),
+        (
+            "write",
+            json!({ "type": "query", "sql": format!("UPDATE {table} SET n = n + 1 WHERE true") }),
+        ),
+        ("free", json!({ "type": "run_sql" })),
+    ] {
+        let tool = h
+            .ok(
+                Method::POST,
+                &p("/tools"),
+                json!({ "name": name, "description": "Work with the numbers",
+                    "kind": { "type": "sql", "connection_id": conn["id"], "mode": mode } }),
+            )
+            .await;
+        ids.push(tool["id"].as_str().unwrap().to_owned());
+    }
+    // What each tool answers: read, write, free.
+    let answers = || async {
+        let mut out = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            let args = if i == 2 {
+                json!({ "sql": format!("SELECT n FROM {table}") })
+            } else {
+                json!({})
+            };
+            let path = format!("/operator/v1/tenants/{t}/api/projects/{pid}/tools/{id}/test");
+            let v: Value = h
+                .http(BASE)
+                .post(h.url(BASE, &path))
+                .bearer_auth(BOOT)
+                .json(&json!({ "arguments": args }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            out.push(v);
+        }
+        out
+    };
+    let ran = |v: &Value| v["error"].is_null();
+
+    let a = answers().await;
+    assert!(a.iter().all(ran), "{a:?}");
+
+    // No free SQL; saved tools go on.
+    set_policy(&h, &t, rights(true, true, false)).await;
+    let a = answers().await;
+    assert!(ran(&a[0]) && ran(&a[1]) && !ran(&a[2]), "{a:?}");
+    assert!(a[2].to_string().contains("run_sql"), "{}", a[2]);
+
+    // No writes; reads go on and nothing changes.
+    set_policy(&h, &t, rights(true, false, true)).await;
+    let a = answers().await;
+    assert!(ran(&a[0]) && !ran(&a[1]) && ran(&a[2]), "{a:?}");
+    assert_eq!(a[2]["response"]["rows"], json!([[2]]), "{}", a[2]);
+
+    // No databases at all.
+    set_policy(&h, &t, rights(false, true, true)).await;
+    let a = answers().await;
+    for v in &a {
+        assert!(!ran(v), "{v}");
+        assert!(v.to_string().contains("aren't enabled"), "{v}");
+    }
+
+    set_policy(&h, &t, rights(true, true, true)).await;
+    let a = answers().await;
+    assert!(a.iter().all(ran), "{a:?}");
+    assert_eq!(a[2]["response"]["rows"], json!([[3]]), "{}", a[2]);
+
+    sqlx::raw_sql(&format!("DROP TABLE {table}"))
+        .execute(&mut db)
+        .await
+        .unwrap();
+}

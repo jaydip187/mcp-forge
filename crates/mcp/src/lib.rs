@@ -1300,7 +1300,10 @@ async fn execute(
                 .get_connection(tool.project_id, spec.connection_id)
                 .await
             {
-                Ok(c) => clamped(c),
+                Ok(c) => match within_rights(c, matches!(spec.mode, SqlMode::RunSql)) {
+                    Ok(c) => c,
+                    Err(e) => return Ok(ToolRun::from_sql(Err(e), tool, settings)),
+                },
                 Err(StoreError::NotFound(_)) => {
                     let outcome = Err(SqlError::Config(format!(
                         "tool `{}` references a missing connection",
@@ -1331,7 +1334,10 @@ async fn execute(
                 .get_connection(tool.project_id, spec.connection_id)
                 .await
             {
-                Ok(c) => clamped(c),
+                Ok(c) => match within_rights(c, false) {
+                    Ok(c) => c,
+                    Err(e) => return Ok(ToolRun::from_nosql(Err(e), tool, settings)),
+                },
                 Err(StoreError::NotFound(_)) => {
                     let outcome = Err(SqlError::Config(format!(
                         "tool `{}` references a missing connection",
@@ -1494,12 +1500,25 @@ fn public_hosts_only() -> forge_core::HostCheck {
     })
 }
 
-/// The connection with its timeout lowered to the call's limit, if any.
-fn clamped(mut conn: DbConnection) -> DbConnection {
-    if let Some(l) = forge_exec_http::call_limits() {
-        conn.timeout_ms = conn.timeout_ms.min(l.max_timeout_ms);
+/// The connection as the running call may use it: its timeout lowered to
+/// the call's limit, and read-only when the tenant may not write. An error
+/// when the tenant may not use databases, or free SQL (`run_sql`), any more.
+fn within_rights(mut conn: DbConnection, run_sql: bool) -> Result<DbConnection, SqlError> {
+    let Some(l) = forge_exec_http::call_limits() else {
+        return Ok(conn);
+    };
+    let refuse = |m: &str| Err(SqlError::Config(m.to_owned()));
+    if !l.rights.db_connections {
+        return refuse("database connections aren't enabled for this workspace");
     }
-    conn
+    if run_sql && !l.rights.run_sql {
+        return refuse("the run_sql exploration tool isn't enabled for this workspace");
+    }
+    if !l.rights.curated_write {
+        conn.access_mode = forge_core::AccessMode::ReadOnly;
+    }
+    conn.timeout_ms = conn.timeout_ms.min(l.max_timeout_ms);
+    Ok(conn)
 }
 
 /// Records a database write in the audit log. The write already happened;

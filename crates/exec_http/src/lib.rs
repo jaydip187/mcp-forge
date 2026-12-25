@@ -38,6 +38,9 @@ pub struct CallLimits {
     pub max_response_bytes: usize,
     /// Hosts calls may reach, when the tenant has an allowlist.
     pub allowed_hosts: Option<forge_core::EgressRule>,
+    /// What the tenant may do with databases now, whatever was allowed when
+    /// its tools were saved.
+    pub rights: forge_core::Capabilities,
 }
 
 /// Refuses `url` when the running call has an egress allowlist without

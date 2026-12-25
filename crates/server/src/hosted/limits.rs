@@ -31,6 +31,7 @@ struct Seen {
     tenant: TenantId,
     limits: Limits,
     egress: forge_core::EgressRule,
+    rights: forge_core::Capabilities,
 }
 
 /// Admits tool calls by their tenant's limits.
@@ -81,6 +82,7 @@ impl HostedGate {
                 tenant: t.id,
                 limits: l,
                 egress: t.policy.egress.clone(),
+                rights: t.policy.capabilities.clone(),
             },
         );
         self.limits
@@ -123,6 +125,7 @@ impl CallGate for HostedGate {
                 max_timeout_ms: s.limits.max_timeout_ms,
                 max_response_bytes: s.limits.max_response_bytes as usize,
                 allowed_hosts: Some(s.egress.clone()),
+                rights: s.rights.clone(),
             })
     }
 }

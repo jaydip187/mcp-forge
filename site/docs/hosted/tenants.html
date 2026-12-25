@@ -102,7 +102,7 @@
   <p>The policy is what the tenant may do:</p>
   <ul>
     <li><strong>Egress</strong>: <code>public</code> (any public host) or an <code>allowlist</code> such as <code>*.acme.com</code>. Private, loopback and link-local addresses are always refused, including after redirects.</li>
-    <li><strong>Capabilities</strong>: <code>http_tools</code>, <code>db_connections</code>, <code>curated_write</code> and <code>run_sql</code>, all off by default. SQLite, DuckDB and <code>full_access</code> are never allowed.</li>
+    <li><strong>Capabilities</strong>: <code>http_tools</code>, <code>db_connections</code>, <code>curated_write</code> and <code>run_sql</code>, all off by default. Turning off a database one stops the tools that need it on their next call. SQLite, DuckDB and <code>full_access</code> are never allowed.</li>
     <li><strong>Limits</strong>: requests per second and burst (over it gets HTTP 429 with <code>Retry-After</code>), tool calls per minute, concurrent calls, timeout and response size.</li>
   </ul>
   <figure class="shot">
