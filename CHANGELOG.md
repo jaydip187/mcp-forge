@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 (2026-12-25)
 
 - In hosted mode, taking database rights (`db_connections`, `curated_write`, `run_sql`) from a tenant now stops its existing tools on their next call. Before, rights were only checked when a tool was saved. Without `curated_write`, tools that read keep working. If a tenant already lacks a right its tools need, those tools stop after this update until you turn the right on.
 
