@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Redis tools work again by themselves after Redis restarts or drops the connection. Before, they failed until mcp-forge was restarted.
+
 ## 0.6.0 (2026-12-25)
 
 ### New in hosted mode

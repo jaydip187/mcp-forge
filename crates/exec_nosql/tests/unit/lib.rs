@@ -353,3 +353,75 @@ async fn exploration_tools() {
     assert!(e.to_string().contains("isn't available"), "{e}");
     assert!(!tool_writes(&rq, &conn));
 }
+
+/// A Redis that hangs up after every GET or SET, as one that restarts
+/// would. Returns its port and the commands it saw.
+async fn hanging_up_redis() -> (u16, Arc<Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut s = BufReader::new(s);
+                loop {
+                    // `*2\r\n$3\r\nGET\r\n$1\r\na\r\n`
+                    let mut line = String::new();
+                    if s.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let parts: usize = line.trim()[1..].parse().unwrap();
+                    let mut name = String::new();
+                    for i in 0..parts {
+                        line.clear();
+                        s.read_line(&mut line).await.unwrap();
+                        let mut b = vec![0; line.trim()[1..].parse::<usize>().unwrap() + 2];
+                        s.read_exact(&mut b).await.unwrap();
+                        if i == 0 {
+                            name = String::from_utf8_lossy(&b).trim().to_uppercase();
+                        }
+                    }
+                    let data = name == "GET" || name == "SET";
+                    let reply = if name == "GET" {
+                        "$5\r\nhello\r\n"
+                    } else {
+                        "+OK\r\n"
+                    };
+                    log.lock().unwrap().push(name);
+                    s.write_all(reply.as_bytes()).await.unwrap();
+                    if data {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn redis_reconnects_after_the_connection_is_lost() {
+    let (port, seen) = hanging_up_redis().await;
+    let (exec, conn) = setup(
+        "redis",
+        &format!("redis://127.0.0.1:{port}/0"),
+        json!({ "access_mode": "curated_write" }),
+    );
+    let get = spec("GET", "a", Value::Null, json!([]));
+    for i in 0..3 {
+        let o = exec.run(&conn, &get, &Map::new()).await.result;
+        let o = o.unwrap_or_else(|e| panic!("read {i}: {e}"));
+        assert_eq!(o.documents, vec![json!("hello")]);
+    }
+    // A write reaches Redis once: it is never sent again.
+    let set = spec("SET", "a", json!(["x"]), json!([]));
+    let o = exec.run(&conn, &set, &Map::new()).await.result.unwrap();
+    assert!(o.write.unwrap().committed);
+    let sets = seen.lock().unwrap().iter().filter(|c| *c == "SET").count();
+    assert_eq!(sets, 1);
+    assert!(exec.test_connection(&conn).await.ok);
+}

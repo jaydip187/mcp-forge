@@ -93,6 +93,15 @@ impl Client {
         })
     }
 
+    /// Whether a kept client can be used again. Checked before a call, so
+    /// nothing is ever sent twice. The other engines reconnect themselves.
+    async fn alive(&self) -> bool {
+        match self {
+            Client::Redis(c) => c.alive().await,
+            _ => true,
+        }
+    }
+
     async fn read(
         &self,
         op: &str,
@@ -277,14 +286,16 @@ impl NosqlExecutor {
         let mut h = DefaultHasher::new();
         (conn.driver, dsn, conn.timeout_ms).hash(&mut h);
         let key = h.finish();
-        if let Some((k, c)) = self
+        let kept = self
             .clients
             .lock()
             .expect("client map poisoned")
             .get(&conn.id)
-        {
-            if *k == key {
-                return Ok(c.clone());
+            .filter(|(k, _)| *k == key)
+            .map(|(_, c)| c.clone());
+        if let Some(c) = kept {
+            if c.alive().await {
+                return Ok(c);
             }
         }
         let c = Client::connect(conn.driver, dsn, conn.timeout_ms).await?;

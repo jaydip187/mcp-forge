@@ -10,6 +10,9 @@ use serde_json::{json, Map, Value};
 
 use crate::{Docs, Limits, Written};
 
+/// How long a kept connection may take to show it is alive.
+const ALIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
 #[derive(Clone)]
 pub struct Conn {
     conn: MultiplexedConnection,
@@ -116,6 +119,16 @@ impl Conn {
             .await
             .map_err(|e| SqlError::Connect(e.to_string()))?;
         Ok(Self { conn })
+    }
+
+    /// Whether the connection still answers. It never reconnects by itself,
+    /// so one that a Redis restart or an idle timeout closed stays broken.
+    pub(crate) async fn alive(&self) -> bool {
+        match tokio::time::timeout(ALIVE_TIMEOUT, self.cmd("PING", &[])).await {
+            // "Not permitted" is an answer too.
+            Ok(Ok(_) | Err(SqlError::Database(_))) => true,
+            Ok(Err(_)) | Err(_) => false,
+        }
     }
 
     async fn cmd(&self, name: &str, args: &[String]) -> Result<Rv, SqlError> {
