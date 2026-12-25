@@ -9,6 +9,7 @@
 pub mod approvals;
 pub mod chain;
 pub mod context;
+pub mod fault;
 pub mod oauth;
 pub mod snapshot;
 

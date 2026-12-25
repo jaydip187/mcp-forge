@@ -37,6 +37,7 @@ fn main() -> anyhow::Result<()> {
 
 async fn run() -> anyhow::Result<()> {
     init_tracing();
+    forge_mcp::fault::install_hook(env!("CARGO_PKG_VERSION"));
     match Cli::parse().command {
         Command::Serve(args) => serve(args).await,
         Command::Stdio(args) => stdio(args).await,
