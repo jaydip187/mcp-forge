@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import colors from "../../../crates/core/tests/brand_colors.json";
 import type { BrandLook } from "./brand";
-import { palette } from "./brandPalette";
+import { palette, type Palette } from "./brandPalette";
+
+// Read, not imported: the Docker image builds the UI without the crates folder.
+const colors = JSON.parse(readFileSync(new URL("../../../crates/core/tests/brand_colors.json", import.meta.url), "utf8")) as (Palette & { color: string; dark: boolean })[];
 
 const look: BrandLook = {
   name: "Harborline",
