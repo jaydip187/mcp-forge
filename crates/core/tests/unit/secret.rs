@@ -21,3 +21,14 @@ fn serde_round_trip_and_rejects_raw() {
     assert_eq!(serde_json::to_string(&r).unwrap(), "\"env:X\"");
     assert!(serde_json::from_str::<SecretRef>("\"sk-live-123\"").is_err());
 }
+
+#[test]
+fn errors_name_every_scheme() {
+    for bad in ["ghp_abc123", "secret:SHOP_TOKEN"] {
+        let e = SecretRef::parse(bad).unwrap_err();
+        for s in SecretRef::SCHEMES {
+            assert!(e.contains(&format!("`{s}:")), "{bad}: {e}");
+        }
+        assert!(e.contains("hosted mode"), "{e}");
+    }
+}

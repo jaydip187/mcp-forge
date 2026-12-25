@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { notAReference } from "@/lib/secretRef";
 import { useFeatures, useLinked, usePermissions } from "@/lib/permissions";
 import { headerChoice, IDENTITY_HEADERS, identityDefaults, identityErrors, secretSent, verifyInfoFor, type IdentityKind } from "@/lib/authKinds";
 import { fieldError } from "@/lib/projects";
@@ -407,7 +408,7 @@ function AuthForm({
             <Alert variant="destructive">
               <AlertDescription>
                 {err.status === 400 && err.message.includes("secret_ref")
-                  ? "That looks like a secret, not a reference. Use env:NAME or keyring:NAME."
+                  ? notAReference("secret", operator)
                   : err.message}
               </AlertDescription>
             </Alert>

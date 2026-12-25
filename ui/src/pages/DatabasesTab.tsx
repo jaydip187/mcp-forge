@@ -13,8 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { notAReference } from "@/lib/secretRef";
 import { fieldError } from "@/lib/projects";
-import { useLinked } from "@/lib/permissions";
+import { useLinked, usePermissions } from "@/lib/permissions";
 import { href } from "@/lib/router";
 import { EXPLORATION_LABEL, splitList } from "@/lib/sqlForm";
 import {
@@ -79,19 +80,22 @@ export const MODE_LABEL: Record<AccessMode, { short: string; title: string; blur
   },
 };
 
-const EMPTY: DbConnectionInput = {
-  name: "",
-  driver: "postgres",
-  dsn_ref: "env:",
-  access_mode: "read_only",
-  row_limit: 100,
-  timeout_ms: 10000,
-  max_affected_rows: 100,
-  allow_ddl: false,
-  table_allowlist: [],
-  column_masks: [],
-  file_allowlist: [],
-};
+/** A new connection. Hosted mode only takes `sealed:` references (the tenant's secrets). */
+export function emptyDb(operator: boolean): DbConnectionInput {
+  return {
+    name: "",
+    driver: "postgres",
+    dsn_ref: operator ? "sealed:" : "env:",
+    access_mode: "read_only",
+    row_limit: 100,
+    timeout_ms: 10000,
+    max_affected_rows: 100,
+    allow_ddl: false,
+    table_allowlist: [],
+    column_masks: [],
+    file_allowlist: [],
+  };
+}
 
 export function DatabasesTab({ projectId }: { projectId: string }) {
   const [conns, setConns] = useState<DbConnection[] | null>(null);
@@ -407,7 +411,8 @@ function ConnectionForm({
   onDone: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<DbConnectionInput>(existing ?? EMPTY);
+  const { operator } = usePermissions();
+  const [draft, setDraft] = useState<DbConnectionInput>(existing ?? emptyDb(operator));
   const [masksText, setMasksText] = useState((existing?.column_masks ?? []).join("\n"));
   const [allowText, setAllowText] = useState((existing?.table_allowlist ?? []).join("\n"));
   const [filesText, setFilesText] = useState((existing?.file_allowlist ?? []).join("\n"));
@@ -494,9 +499,18 @@ function ConnectionForm({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="d-ref">Connection string reference</Label>
-            <Input id="d-ref" className="font-mono" value={draft.dsn_ref} onChange={(e) => setDraft({ ...draft, dsn_ref: e.target.value })} placeholder="env:SHOP_DATABASE_URL" spellCheck={false} autoComplete="off" />
+            <Input id="d-ref" className="font-mono" value={draft.dsn_ref} onChange={(e) => setDraft({ ...draft, dsn_ref: e.target.value })} placeholder={operator ? "sealed:SHOP_DATABASE_URL" : "env:SHOP_DATABASE_URL"} spellCheck={false} autoComplete="off" />
             <p className="text-xs text-muted-foreground">
-              <code>env:NAME</code> or <code>keyring:NAME</code> holding something like{" "}
+              {operator ? (
+                <>
+                  <code>sealed:NAME</code>, the tenant's secret <code>NAME</code>,
+                </>
+              ) : (
+                <>
+                  <code>env:NAME</code> or <code>keyring:NAME</code>
+                </>
+              )}{" "}
+              holding something like{" "}
               <code className="break-all">{DSN_EXAMPLE[draft.driver]}</code>.
             </p>
           </div>
@@ -674,7 +688,7 @@ function ConnectionForm({
                       <Alert variant="destructive">
                         <AlertDescription>
                           {err.status === 400 && err.message.includes("dsn_ref")
-                            ? "That looks like a connection string, not a reference. Put it in an environment variable or the keyring and use env:NAME or keyring:NAME."
+                            ? notAReference("connection string", operator)
                             : err.message}
                         </AlertDescription>
                       </Alert>

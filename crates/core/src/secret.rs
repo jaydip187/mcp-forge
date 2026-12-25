@@ -15,12 +15,12 @@ impl SecretRef {
     pub fn parse(s: &str) -> Result<Self, String> {
         let Some((scheme, name)) = s.split_once(':') else {
             return Err(
-                "must be a reference like `env:NAME` or `keyring:NAME`, not a raw secret".into(),
+                "must be a reference, not a raw secret: `env:NAME`, `keyring:NAME`, or `sealed:NAME` in hosted mode".into(),
             );
         };
         if !Self::SCHEMES.contains(&scheme) {
             return Err(format!(
-                "unknown secret scheme `{scheme}`; use `env:` or `keyring:`"
+                "unknown secret scheme `{scheme}`; use `env:`, `keyring:`, or `sealed:` in hosted mode"
             ));
         }
         if name.is_empty() || name.len() > 256 || name.chars().any(char::is_whitespace) {
