@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-25)
 
 - Redis tools work again by themselves after Redis restarts or drops the connection. Before, they failed until mcp-forge was restarted.
+- In hosted mode, a tenant's page keeps showing the project you chose when its list refreshes. Before, it could switch to another one, so a click could change the wrong project's tool.
+- Project pickers show the address name too when two projects have the same name.
+- In hosted mode, the sign-in and database forms suggest `sealed:` secrets, the only kind that works there.
 
 ## 0.6.0 (2026-12-25)
 

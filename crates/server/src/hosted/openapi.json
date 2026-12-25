@@ -4240,7 +4240,7 @@
                   }
                 },
                 "example": {
-                  "version": "0.6.0",
+                  "version": "0.6.1",
                   "mode": "hosted",
                   "auth_required": true,
                   "tenant": {"id":"4bc89df1-d37d-4105-9da3-05a9468cbd32","slug":"acme","status":"active"},
