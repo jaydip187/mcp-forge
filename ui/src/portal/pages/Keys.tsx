@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { projectLabel } from "@/lib/projectPick";
 import { client, message, useLoad, useSession } from "../context";
 import { expiresAt, expiryHint, inDays } from "../keyLife";
 import { href } from "../routes";
@@ -132,7 +133,7 @@ export function Keys() {
               <SelectContent>
                 {list.map((p) => (
                   <SelectItem key={p.slug} value={p.slug}>
-                    {p.name}
+                    {projectLabel(p, list)}
                   </SelectItem>
                 ))}
               </SelectContent>

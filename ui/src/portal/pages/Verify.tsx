@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { projectLabel } from "@/lib/projectPick";
 import { client, message, useLoad } from "../context";
 import { VERIFY_LANGS as LANGS, verifySnippet, type VerifyInfo } from "../snippets";
 import type { ProjectSummary, SampleAssertion } from "../types";
@@ -156,7 +157,7 @@ export function Verify() {
               <SelectContent>
                 {list.map((p) => (
                   <SelectItem key={p.slug} value={p.slug}>
-                    {p.name}
+                    {projectLabel(p, list)}
                   </SelectItem>
                 ))}
               </SelectContent>

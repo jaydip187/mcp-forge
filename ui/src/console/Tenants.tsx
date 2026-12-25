@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
+import { projectLabel, usePick } from "@/lib/projectPick";
 import { consoleHref } from "@/lib/nav";
 import { useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { NotFoundPage } from "@/components/NotFoundPage";
@@ -439,9 +440,8 @@ function ProjectTools({
   list: ProjectRow[];
   onChanged: () => void;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [project, setPicked] = usePick(list);
   const [busy, setBusy] = useState<string | null>(null);
-  const project = list.find((p) => p.slug === picked) ?? list[0];
   // Follow an update that is on its way.
   const pending = list.some((p) => p.linked?.status === "pending");
   useEffect(() => {
@@ -508,7 +508,7 @@ function ProjectTools({
           <SelectContent>
             {list.map((p) => (
               <SelectItem key={p.slug} value={p.slug}>
-                {p.name}
+                {projectLabel(p, list)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -1075,8 +1075,8 @@ function AccessKeys({
   projects: ProjectRow[];
   members: Member[];
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const project = (projects.find((p) => p.slug === picked) ?? projects[0])?.slug ?? "";
+  const [picked, setPicked] = usePick(projects);
+  const project = picked?.slug ?? "";
   const keys = useOp<KeyRow[]>(
     client,
     project ? `${base}/projects/${encodeURIComponent(project)}/keys` : null,
@@ -1192,7 +1192,7 @@ function AccessKeys({
               <SelectContent>
                 {projects.map((x) => (
                   <SelectItem key={x.slug} value={x.slug}>
-                    {x.name}
+                    {projectLabel(x, projects)}
                   </SelectItem>
                 ))}
               </SelectContent>

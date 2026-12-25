@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { projectLabel } from "@/lib/projectPick";
 import { useLoad } from "../context";
 import type { CallEntry, ProjectSummary } from "../types";
 import { Loaded, when } from "./common";
@@ -33,7 +34,7 @@ export function Calls() {
                 <SelectContent>
                   {list.map((p) => (
                     <SelectItem key={p.slug} value={p.slug}>
-                      {p.name}
+                      {projectLabel(p, list)}
                     </SelectItem>
                   ))}
                 </SelectContent>
