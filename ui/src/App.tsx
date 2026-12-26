@@ -19,8 +19,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { api, ApiError, auth, canWriteFrom, operatorCanWrite, operatorSession, setUnauthorizedHandler, type Whoami } from "@/api";
+import { api, ApiError, auth, canWriteFrom, operatorCanWrite, operatorSession, reportCrash, setUnauthorizedHandler, type Whoami } from "@/api";
 import { Button } from "@/components/ui/button";
+import { CrashBoundary } from "@/components/CrashScreen";
 import { Logo } from "@/components/Logo";
 import { filterProjects, SidebarSearch } from "@/components/SidebarSearch";
 import { StatePage } from "@/components/StatePage";
@@ -429,7 +430,11 @@ function Frame({ sidebar, crumbs, children }: { sidebar: ReactNode; crumbs: Crum
           </div>
         </header>
         {!online && <OfflineBanner onRetry={retryNow} />}
-        <main className="workspace-rail @container/workspace min-w-0 pt-6 pb-16 md:pt-8">{children}</main>
+        <main className="workspace-rail @container/workspace min-w-0 pt-6 pb-16 md:pt-8">
+          <CrashBoundary resetKey={window.location.hash} send={reportCrash}>
+            {children}
+          </CrashBoundary>
+        </main>
       </SidebarInset>
     </SidebarProvider>
   );

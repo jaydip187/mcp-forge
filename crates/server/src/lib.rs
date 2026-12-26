@@ -7,6 +7,7 @@ mod assets;
 pub mod authz;
 pub mod bundle;
 pub mod calls;
+mod client_errors;
 pub mod config;
 mod context_api;
 pub mod faults;
@@ -146,6 +147,7 @@ pub fn app(state: AppState) -> Router {
                 .merge(api_keys::router())
                 .merge(authz::api_router())
                 .merge(users_api::router())
+                .merge(client_errors::router())
                 .merge(upgrade::api::router())
                 .merge(login::router()),
         )

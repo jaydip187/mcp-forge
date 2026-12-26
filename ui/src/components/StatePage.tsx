@@ -41,6 +41,12 @@ const DEFAULTS: Record<StateKind, { code: string; icon: ComponentType<{ classNam
     title: "This isn't available right now",
     description: "It may be switched off or still starting.",
   },
+  crashed: {
+    code: "Error",
+    icon: TriangleAlertIcon,
+    title: "This page stopped working",
+    description: "Your saved work is safe. Reload to go on.",
+  },
 };
 
 /** A whole page replaced by a state: icon, code, one sentence, what to do next. */

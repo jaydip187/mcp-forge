@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { reportCrash } from "./api";
 import App from "./App";
+import { CrashBoundary } from "./components/CrashScreen";
 import "./index.css";
 import { initTheme } from "./lib/theme";
 
@@ -10,6 +12,8 @@ initTheme();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <CrashBoundary fullScreen send={reportCrash}>
+      <App />
+    </CrashBoundary>
   </StrictMode>,
 );

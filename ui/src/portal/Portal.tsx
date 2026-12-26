@@ -5,8 +5,9 @@ import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Centered, Shell } from "@/shell/Shell";
+import { CrashBoundary } from "@/components/CrashScreen";
 import { StatePage } from "@/components/StatePage";
-import { client, message, SessionProvider } from "./context";
+import { client, message, reportCrash, SessionProvider } from "./context";
 import { pageBrand } from "@/lib/brand";
 import { siteBase } from "./client";
 import { passwordChanged } from "./signIn";
@@ -244,7 +245,9 @@ export function Portal() {
           }
         >
           {session.notice && <ResetNotice notice={session.notice} />}
-          <Page route={route} session={session} />
+          <CrashBoundary resetKey={window.location.hash} send={reportCrash}>
+            <Page route={route} session={session} />
+          </CrashBoundary>
         </PortalShell>
       </ApprovalsProvider>
     </SessionProvider>

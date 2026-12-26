@@ -44,7 +44,8 @@ import type {
   ToolInput,
   User,
 } from "./types";
-import { apiUrl, authHeaders, getTarget, NOT_JSON_MESSAGE, targetGeneration, type Target } from "./lib/target";
+import { apiUrl, authHeaders, getTarget, isOperatorMode, NOT_JSON_MESSAGE, targetGeneration, type Target } from "./lib/target";
+import type { CrashReport } from "./lib/crashReport";
 import type { Changes, OverrideValues } from "./console/shared";
 import type { UpgradeRequest, UpgradeStatus } from "./lib/upgrade";
 
@@ -79,6 +80,19 @@ function retryAfter(resp: Response, fromBody: number | undefined): number | null
   if (typeof fromBody === "number") return fromBody;
   const h = Number(resp.headers.get("Retry-After"));
   return Number.isFinite(h) && h > 0 ? h : null;
+}
+
+/** Reports a page that crashed to whichever server this dashboard runs on. */
+export async function reportCrash(report: CrashReport): Promise<unknown> {
+  const operator = isOperatorMode();
+  const a = authHeaders(operator ? "operator" : "self");
+  const r = await fetch(operator ? "/operator/v1/client-errors" : "/api/client-errors", {
+    method: "POST",
+    headers: { ...a.headers, "Content-Type": "application/json", Accept: "application/json" },
+    credentials: a.credentials,
+    body: JSON.stringify(report),
+  });
+  return r.ok ? r.json() : null;
 }
 
 /** The common part of every call: the target's URL and auth. */

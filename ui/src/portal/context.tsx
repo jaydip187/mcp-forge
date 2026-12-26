@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { makeClient, PortalError, siteBase, type Client } from "./client";
+import type { CrashReport } from "@/lib/crashReport";
 import type { Session } from "./types";
 
 export const client: Client = makeClient({
   base: siteBase(),
   onSignedOut: (login) => window.location.assign(login),
 });
+
+/** Reports a page that crashed. */
+export const reportCrash = (report: CrashReport) => client.send("POST", "/client-errors", report);
 
 const SessionContext = createContext<Session | null>(null);
 export const SessionProvider = SessionContext.Provider;

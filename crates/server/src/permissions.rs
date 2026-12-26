@@ -23,7 +23,7 @@ pub fn need(method: &Method, path: &str) -> Need {
     let read = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     match parts.as_slice() {
-        ["auth", ..] | ["info"] => Need::SignedIn,
+        ["auth", ..] | ["info"] | ["client-errors"] => Need::SignedIn,
         // Filtered by the handler: only projects the user can see.
         ["projects"] if read => Need::SignedIn,
         ["projects"] => Need::Admin,

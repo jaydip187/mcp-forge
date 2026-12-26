@@ -293,6 +293,8 @@ pub fn router(state: HostedState) -> Router {
                 .nest("/tenants/{tenant}/api", builder_api::router(&state))
                 .route_layer(audit),
         )
+        // Outside the audited APIs: a report changes nothing.
+        .merge(crate::client_errors::hosted_router(state.cfg.console))
         .merge(auth_assets::router())
         .merge(login::router())
         .merge(change_password::router())

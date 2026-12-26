@@ -1,7 +1,7 @@
 import { ApiError } from "@/api";
 
 /** The full-page states the app can show instead of a page. */
-export type StateKind = "notFound" | "forbidden" | "server" | "offline" | "unauthorized" | "unavailable";
+export type StateKind = "notFound" | "forbidden" | "server" | "offline" | "unauthorized" | "unavailable" | "crashed";
 
 /** Which full-page state an error needs; `null` means show its message inline (a form error, a 422). */
 export function errorKind(e: unknown): StateKind | null {
