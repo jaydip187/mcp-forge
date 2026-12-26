@@ -284,6 +284,7 @@ impl FromRequestParts<HostedState> for Site {
             }
         };
         let tenant = super::mcp::active_tenant(s, &slug).await.map_err(|r| *r)?;
+        crate::faults::note_tenant(&tenant.slug);
         Ok(Self { tenant, domain })
     }
 }
@@ -1368,11 +1369,7 @@ async fn sign_out_everywhere(
         Ok(n) => n,
         Err(e) => {
             tracing::error!(error = %e, "signing out everywhere");
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error",
-            );
+            return super::internal_error();
         }
     };
     if let Err(e) = s

@@ -11,9 +11,10 @@ use forge_core::metrics;
 use super::HostedState;
 
 pub fn router(state: HostedState) -> Router {
-    Router::new()
+    let app = Router::new()
         .route("/metrics", get(serve_metrics))
-        .with_state(state)
+        .with_state(state);
+    crate::faults::wrap(app)
 }
 
 async fn serve_metrics(State(s): State<HostedState>) -> impl IntoResponse {

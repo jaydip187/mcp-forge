@@ -170,7 +170,7 @@ async fn protected_resource(
         Err(StoreError::NotFound(_)) => return StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
             tracing::error!(error = %e, "protected resource metadata");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            return crate::security::internal_error();
         }
     }
     let o = origin(&headers);
@@ -220,7 +220,7 @@ async fn authorize(
     let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
         Ok(c) => c,
         Err(oauth_core::Refused::Back(r)) => return *r,
-        Err(oauth_core::Refused::Page(why)) => return oauth_core::problem_page(why),
+        Err(oauth_core::Refused::Page(why)) => return oauth_core::problem_page(&why),
     };
     let project = match ts.get_project_by_slug(&c.slug).await {
         Ok(p) => p,

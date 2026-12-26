@@ -127,7 +127,7 @@ impl OpError {
                 json!({ "error": e.to_string(), "overrides": overrides_json(lost) })
             }
             Self::Inactive => json!({ "error": INACTIVE }),
-            _ => json!({ "error": "internal error; see server logs" }),
+            _ => json!({ "error": crate::faults::internal_message() }),
         }
     }
 }
@@ -259,11 +259,7 @@ impl IntoResponse for OpError {
 }
 
 fn internal() -> Response {
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal",
-        "internal error; see server logs",
-    )
+    super::internal_error()
 }
 
 pub(crate) type OpResult<T> = Result<T, OpError>;

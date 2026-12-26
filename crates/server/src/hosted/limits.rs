@@ -53,7 +53,7 @@ impl HostedGate {
 
     async fn admit(&self, project_id: Uuid) -> Result<CallPermit, Refusal> {
         let internal = || Refusal {
-            text: "internal error; see server logs".to_owned(),
+            text: crate::faults::internal_message(),
             retry_after: None,
         };
         let op = self.store.operator();

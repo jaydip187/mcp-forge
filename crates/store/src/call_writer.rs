@@ -64,7 +64,7 @@ impl CallSink {
 
 /// Writes queued calls until `stop` resolves, then writes what is still
 /// queued and returns. Each batch is what is waiting, up to [`CALL_BATCH`].
-pub async fn write_calls(op: OperatorStore, mut queue: CallQueue, stop: impl Future<Output = ()>) {
+pub async fn write_calls(op: OperatorStore, queue: &mut CallQueue, stop: impl Future<Output = ()>) {
     tokio::pin!(stop);
     let mut batch = Vec::with_capacity(CALL_BATCH);
     loop {
@@ -76,7 +76,7 @@ pub async fn write_calls(op: OperatorStore, mut queue: CallQueue, stop: impl Fut
                 None => return,
                 Some(row) => {
                     batch.push(row);
-                    fill(&mut queue, &mut batch);
+                    fill(queue, &mut batch);
                     flush(&op, &mut batch).await;
                 }
             },
@@ -86,7 +86,7 @@ pub async fn write_calls(op: OperatorStore, mut queue: CallQueue, stop: impl Fut
     queue.close();
     while let Some(row) = queue.recv().await {
         batch.push(row);
-        fill(&mut queue, &mut batch);
+        fill(queue, &mut batch);
         flush(&op, &mut batch).await;
     }
 }

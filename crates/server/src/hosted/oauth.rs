@@ -144,11 +144,7 @@ async fn resource_document(s: &HostedState, tenant: &Tenant, origin: &str, slug:
         }
         Err(e) => {
             tracing::error!(error = %e, "protected resource metadata");
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error",
-            )
+            super::internal_error()
         }
     }
 }
@@ -338,7 +334,7 @@ async fn authorize(
     let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
         Ok(c) => c,
         Err(Refused::Back(r)) => return *r,
-        Err(Refused::Page(why)) => return cant_connect(&s, &site, why).await,
+        Err(Refused::Page(why)) => return cant_connect(&s, &site, &why).await,
     };
     let project = match ts.get_project_by_slug(&c.slug).await {
         Ok(p) => p,

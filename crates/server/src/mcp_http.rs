@@ -85,7 +85,7 @@ pub async fn handle(
         }
         Err(e) => {
             tracing::error!(error = %e, "resolving MCP project");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            return crate::security::internal_error();
         }
     };
     let service = state.mcp.get_or_create(&state, project.id);

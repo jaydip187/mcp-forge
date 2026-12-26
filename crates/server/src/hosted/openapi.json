@@ -3,7 +3,7 @@
   "info": {
     "title": "Operator API",
     "version": "1",
-    "description": "Manage tenants, projects and their MCP servers from your own programs. Send an operator API token with every request: `Authorization: Bearer $MCP_FORGE_TOKEN`. Bodies are JSON unless an operation says otherwise. Errors are `{\"error\": {code, message, type, fields?}}`: 401 means the token is missing or no longer works, 403 that it lacks the permission, 422 that a value is wrong, with `fields` naming each one. Changes made by a token are recorded in the audit log."
+    "description": "Manage tenants, projects and their MCP servers from your own programs. Send an operator API token with every request: `Authorization: Bearer $MCP_FORGE_TOKEN`. Bodies are JSON unless an operation says otherwise. Errors are `{\"error\": {code, message, type, fields?, reference?}}`: 401 means the token is missing or no longer works, 403 that it lacks the permission, 422 that a value is wrong, with `fields` naming each one, 500 that something failed here, with a `reference` to look up in the server's log. Changes made by a token are recorded in the audit log."
   },
   "paths": {
     "/operator/v1/whoami": {
@@ -9877,7 +9877,8 @@
                     "code": {"type":"string"},
                     "message": {"type":"string"},
                     "type": {"type":"string","format":"uri"},
-                    "fields": {"type":"array"}
+                    "fields": {"type":"array"},
+                    "reference": {"type":"string","description":"On a 500 only: names the error in the server's log."}
                   }
                 }
               }

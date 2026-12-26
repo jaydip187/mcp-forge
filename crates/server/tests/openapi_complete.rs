@@ -176,6 +176,14 @@ fn resolve<'a>(doc: &'a Value, v: &'a Value) -> &'a Value {
 }
 
 #[test]
+fn errors_document_their_reference() {
+    let doc = doc();
+    let error = "/components/responses/Error/content/application~1json/schema/properties/error";
+    let reference = doc.pointer(&format!("{error}/properties/reference"));
+    assert_eq!(reference.unwrap()["type"], "string");
+}
+
+#[test]
 fn documents_exactly_the_served_routes() {
     let doc = doc();
     let documented: BTreeSet<_> = operations(&doc)

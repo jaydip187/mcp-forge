@@ -175,3 +175,8 @@ pub async fn store_until(binary: &str, last: i64) -> Option<(Store, String)> {
     .expect("connecting to the older schema");
     Some((s, owner))
 }
+
+/// Ends the operator connections of `store`, as if the database went away.
+pub async fn disconnect(store: &Store) {
+    store.operator().pool().close().await;
+}

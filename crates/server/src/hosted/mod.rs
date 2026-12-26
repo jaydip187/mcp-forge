@@ -57,7 +57,6 @@ use forge_store::Store;
 use serde_json::json;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tower_http::trace::TraceLayer;
 
 /// What a node does: serve requests, run background jobs, or both.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -269,11 +268,12 @@ pub struct HostedState {
 /// Everything hosted mode serves; any other path is 404.
 pub fn router(state: HostedState) -> Router {
     if state.cfg.role == Role::Worker {
-        return Router::new()
+        let app = Router::new()
             .route("/healthz", get(healthz))
             .route("/livez", get(livez))
             .fallback(not_found)
             .with_state(state);
+        return crate::faults::wrap(app);
     }
     let audit = axum::middleware::from_fn_with_state(state.clone(), people_api::audit_layer);
     let audit_portal = axum::middleware::from_fn_with_state(state.clone(), portal_api::audit_layer);
@@ -282,7 +282,8 @@ pub fn router(state: HostedState) -> Router {
     } else {
         Router::new()
     };
-    app.route("/healthz", get(healthz))
+    let app = app
+        .route("/healthz", get(healthz))
         .route("/livez", get(livez))
         .route("/mcp/{slug}", any(mcp::handle_root))
         .route("/t/{tenant}/mcp/{slug}", any(mcp::handle_path))
@@ -314,8 +315,8 @@ pub fn router(state: HostedState) -> Router {
         )
         .route_layer(axum::middleware::from_fn(metrics::count_request))
         .fallback(ui::fallback)
-        .layer(TraceLayer::new_for_http().make_span_with(request_span))
-        .with_state(state)
+        .with_state(state);
+    crate::faults::wrap(app)
 }
 
 /// How a request reached a tenant: `/t/{tenant}` on the base domain, or one
@@ -392,31 +393,22 @@ pub fn safe_path(p: &str) -> Option<&str> {
 
 /// A JSON error body in the shape the rest of the API uses.
 pub(crate) fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({ "error": {
-            "code": code,
-            "message": message.into(),
-            "type": format!("/errors/{code}"),
-        } })),
-    )
-        .into_response()
+    let mut error = json!({
+        "code": code,
+        "message": message.into(),
+        "type": format!("/errors/{code}"),
+    });
+    crate::faults::add_reference(status, &mut error);
+    (status, Json(json!({ "error": error }))).into_response()
 }
 
-/// Each request's tracing span: method and path. The query is left out:
-/// it can carry one-time link tokens (`/auth/link?token=`).
-fn request_span<B>(req: &axum::http::Request<B>) -> tracing::Span {
-    tracing::debug_span!(
-        "request",
-        method = %req.method(),
-        path = %logged_path(req.uri()),
-        version = ?req.version(),
+/// The answer to an error on our side, which the caller has logged.
+pub(crate) fn internal_error() -> Response {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        crate::faults::internal_message(),
     )
-}
-
-/// What the request span shows of `uri`.
-fn logged_path(uri: &axum::http::Uri) -> &str {
-    uri.path()
 }
 
 async fn not_found() -> Response {
@@ -484,25 +476,3 @@ pub async fn serve(
 
 /// How long shutdown waits for queued call rows to be written.
 const CALL_DRAIN: std::time::Duration = std::time::Duration::from_secs(10);
-
-#[cfg(test)]
-mod span_tests {
-    use super::logged_path;
-
-    #[test]
-    fn logged_path_leaves_out_link_tokens() {
-        for (uri, want) in [
-            ("/auth/link?token=mcpl_secret123", "/auth/link"),
-            (
-                "https://acme.example.com/auth/embed?token=emb_secret123&next=/",
-                "/auth/embed",
-            ),
-            ("/portal/api/session", "/portal/api/session"),
-        ] {
-            let uri: axum::http::Uri = uri.parse().unwrap();
-            let got = logged_path(&uri);
-            assert_eq!(got, want);
-            assert!(!got.contains("secret123"), "{got}");
-        }
-    }
-}

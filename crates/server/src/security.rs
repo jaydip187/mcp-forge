@@ -115,11 +115,7 @@ pub async fn guard(State(state): State<AppState>, mut req: Request, next: Next) 
                 ),
                 Err(e) => {
                     tracing::error!(error = %e, "permission check failed");
-                    error(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "internal",
-                        "internal error; see server logs",
-                    )
+                    internal_error()
                 }
             }
         }
@@ -130,11 +126,7 @@ pub async fn guard(State(state): State<AppState>, mut req: Request, next: Next) 
         ),
         Err(e) => {
             tracing::error!(error = %e, "session lookup failed");
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error; see server logs",
-            )
+            internal_error()
         }
     }
 }
@@ -164,11 +156,7 @@ async fn mcp_access(state: &AppState, mut req: Request, next: Next) -> Response 
         Err(forge_store::StoreError::NotFound(_)) => None,
         Err(e) => {
             tracing::error!(error = %e, "resolving MCP project");
-            return error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error; see server logs",
-            );
+            return internal_error();
         }
     };
     let www = format!(
@@ -182,13 +170,7 @@ async fn mcp_access(state: &AppState, mut req: Request, next: Next) -> Response 
         }
         resp
     };
-    let internal = || {
-        error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "internal error; see server logs",
-        )
-    };
+    let internal = internal_error;
     // Signed in through mcp-forge's OAuth server.
     if let Some(token) = bearer
         .as_deref()
@@ -260,11 +242,18 @@ fn unauthorized_token() -> Response {
 }
 
 pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(json!({ "error": { "code": code, "message": message } })),
+    let mut error = json!({ "code": code, "message": message });
+    crate::faults::add_reference(status, &mut error);
+    (status, Json(json!({ "error": error }))).into_response()
+}
+
+/// The answer to an error on our side, which the caller has logged.
+pub(crate) fn internal_error() -> Response {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        &crate::faults::internal_message(),
     )
-        .into_response()
 }
 
 /// `localhost`, `127.x.x.x` or `::1`, with or without a port.

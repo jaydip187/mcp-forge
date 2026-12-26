@@ -9,6 +9,7 @@ pub mod bundle;
 pub mod calls;
 pub mod config;
 mod context_api;
+pub mod faults;
 pub mod hosted;
 mod import;
 mod lint_api;
@@ -37,7 +38,6 @@ use forge_store::Store;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tower_http::trace::TraceLayer;
 
 pub use security::Security;
 
@@ -130,7 +130,7 @@ impl AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    Router::new()
+    let app = Router::new()
         .route("/healthz", get(healthz))
         .nest(
             "/api",
@@ -155,8 +155,8 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             security::guard,
         ))
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .with_state(state);
+    faults::wrap(app)
 }
 
 async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<Value>) {

@@ -260,16 +260,20 @@ pub fn summarize(window: Window, now: DateTime<Utc>, stats: &[CallStat]) -> Summ
 
 /// Applies call-log retention now and then every hour until `stop`.
 pub fn spawn_pruner(store: Store, stop: CancellationToken) {
-    tokio::spawn(async move {
-        loop {
-            match store.prune_call_logs(Utc::now()).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(removed = n, "pruned call log"),
-                Err(e) => tracing::error!(error = %e, "could not prune call log"),
-            }
-            tokio::select! {
-                () = stop.cancelled() => break,
-                () = tokio::time::sleep(PRUNE_EVERY) => {}
+    let done = stop.clone();
+    crate::faults::supervised("call-log-cleanup", stop, move || {
+        let (store, stop) = (store.clone(), done.clone());
+        async move {
+            loop {
+                match store.prune_call_logs(Utc::now()).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(removed = n, "pruned call log"),
+                    Err(e) => tracing::error!(error = %e, "could not prune call log"),
+                }
+                tokio::select! {
+                    () = stop.cancelled() => break,
+                    () = tokio::time::sleep(PRUNE_EVERY) => {}
+                }
             }
         }
     });

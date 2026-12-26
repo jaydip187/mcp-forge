@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
+use crate::faults::internal_message;
 use crate::login::CurrentUser;
 use crate::workspace::{Mode, Workspace, Write};
 use crate::AppState;
@@ -160,7 +161,7 @@ impl From<PathRejection> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, body) = match self {
+        let (status, mut body) = match self {
             ApiError::Limited {
                 message,
                 retry_after,
@@ -186,7 +187,7 @@ impl IntoResponse for ApiError {
                 tracing::error!(error = %msg, "internal error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({ "code": "internal", "message": "internal error; see server logs" }),
+                    json!({ "code": "internal", "message": internal_message() }),
                 )
             }
             ApiError::BadRequest(msg) => (
@@ -225,10 +226,11 @@ impl IntoResponse for ApiError {
                 tracing::error!(error = %e, "internal error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({ "code": "internal", "message": "internal error; see server logs" }),
+                    json!({ "code": "internal", "message": internal_message() }),
                 )
             }
         };
+        crate::faults::add_reference(status, &mut body);
         (status, Json(json!({ "error": body }))).into_response()
     }
 }

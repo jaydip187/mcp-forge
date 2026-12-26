@@ -1459,7 +1459,7 @@ pub(crate) async fn mint(
     };
     signer.assertion(&claims).await.map_err(|e| {
         tracing::error!(error = %e, "could not sign an identity assertion");
-        ExecError::Config("could not sign the identity assertion; see server logs".into())
+        ExecError::Config(fault::internal_message())
     })
 }
 
@@ -1809,7 +1809,7 @@ impl ToolRun {
 
 fn internal(e: StoreError) -> ErrorData {
     tracing::error!(error = %e, "store error during MCP request");
-    ErrorData::internal_error("internal error", None)
+    ErrorData::internal_error(fault::internal_message(), None)
 }
 
 /// Text for empty successes and upstream errors (shaping doesn't apply).
@@ -2194,6 +2194,27 @@ impl ForgeMcp {
     }
 }
 
+/// The reference of the HTTP request behind an MCP request, else a new one
+/// (stdio).
+fn request_ref(context: &RequestContext<RoleServer>) -> fault::ErrorRef {
+    attached(&context.extensions).unwrap_or_else(fault::ErrorRef::new)
+}
+
+/// Answers an MCP request with an error if working it out crashes; without
+/// an answer the client would wait until it gives up.
+async fn answered<T>(
+    r: fault::ErrorRef,
+    f: impl std::future::Future<Output = Result<T, ErrorData>>,
+) -> Result<T, ErrorData> {
+    let f = Box::pin(f);
+    fault::with_ref(r, async {
+        fault::catch(f).await.unwrap_or_else(|fault::Crashed| {
+            Err(ErrorData::internal_error(fault::internal_message(), None))
+        })
+    })
+    .await
+}
+
 impl ForgeMcp {
     async fn call_tool_traced(
         &self,
@@ -2261,22 +2282,30 @@ impl ServerHandler for ForgeMcp {
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
-        context.peer.set_peer_info(request.clone());
-        let mut result = self.negotiate_initialize(&request)?;
-        let branded = self.branded_info(&context).await;
-        result.server_info = branded.server_info;
-        result.instructions = branded.instructions;
-        Ok(result)
+        let r = request_ref(&context);
+        answered(r, async move {
+            context.peer.set_peer_info(request.clone());
+            let mut result = self.negotiate_initialize(&request)?;
+            let branded = self.branded_info(&context).await;
+            result.server_info = branded.server_info;
+            result.instructions = branded.instructions;
+            Ok(result)
+        })
+        .await
     }
 
     async fn discover(
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<DiscoverResult, ErrorData> {
-        Ok(DiscoverResult::from_server_info(
-            self.supported_protocol_versions().into_owned(),
-            self.branded_info(&context).await,
-        ))
+        let r = request_ref(&context);
+        answered(r, async move {
+            Ok(DiscoverResult::from_server_info(
+                self.supported_protocol_versions().into_owned(),
+                self.branded_info(&context).await,
+            ))
+        })
+        .await
     }
 
     async fn list_tools(
@@ -2284,20 +2313,24 @@ impl ServerHandler for ForgeMcp {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let key = KeyScope::of(&context.extensions);
-        let settings = self.settings().await?;
-        if settings.tool_search {
-            return Ok(ListToolsResult::with_all_items(search_tool_defs()));
-        }
-        let tools = self.exposed_tools(&settings, key.as_ref()).await?;
-        let conns = self.connections().await?;
-        let by_name = self.tools_by_name().await?;
-        Ok(ListToolsResult::with_all_items(
-            tools
-                .iter()
-                .map(|t| mcp_tool(t, &by_name, &conns))
-                .collect(),
-        ))
+        let r = request_ref(&context);
+        answered(r, async move {
+            let key = KeyScope::of(&context.extensions);
+            let settings = self.settings().await?;
+            if settings.tool_search {
+                return Ok(ListToolsResult::with_all_items(search_tool_defs()));
+            }
+            let tools = self.exposed_tools(&settings, key.as_ref()).await?;
+            let conns = self.connections().await?;
+            let by_name = self.tools_by_name().await?;
+            Ok(ListToolsResult::with_all_items(
+                tools
+                    .iter()
+                    .map(|t| mcp_tool(t, &by_name, &conns))
+                    .collect(),
+            ))
+        })
+        .await
     }
 
     async fn call_tool(
@@ -2306,90 +2339,124 @@ impl ServerHandler for ForgeMcp {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         use tracing::Instrument as _;
+        let r = request_ref(&context);
+        let person = KeyScope::of(&context.extensions).and_then(|k| k.person);
         let span = tracing::info_span!(
             "mcp.tool_call",
             "mcp.tool" = %request.name,
             "project.id" = %self.project_id,
+            reference = %r,
+            tenant = tracing::field::Empty,
+            project = tracing::field::Empty,
         );
-        self.call_tool_traced(request, context)
-            .instrument(span)
-            .await
+        if let Some(p) = &person {
+            span.record("tenant", p.tenant.as_str());
+            span.record("project", p.project.as_str());
+        }
+        let work = Box::pin(self.call_tool_traced(request, context));
+        let run = async move {
+            match fault::catch(work).await {
+                Ok(answer) => answer,
+                Err(fault::Crashed) => Ok(result(true, fault::internal_message()).into()),
+            }
+        };
+        fault::with_ref(r, run.instrument(span)).await
     }
 
     async fn list_resources(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        let settings = self.settings().await?;
-        let items = context::list_resources(&self.store, self.project_id, &settings)
-            .await
-            .map_err(internal)?;
-        Ok(ListResourcesResult::with_all_items(items))
+        let r = request_ref(&context);
+        answered(r, async move {
+            let settings = self.settings().await?;
+            let items = context::list_resources(&self.store, self.project_id, &settings)
+                .await
+                .map_err(internal)?;
+            Ok(ListResourcesResult::with_all_items(items))
+        })
+        .await
     }
 
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        let settings = self.settings().await?;
-        match context::read_resource(
-            &self.store,
-            &self.exec,
-            self.project_id,
-            &settings,
-            &request.uri,
-        )
+        let r = request_ref(&context);
+        answered(r, async move {
+            let settings = self.settings().await?;
+            match context::read_resource(
+                &self.store,
+                &self.exec,
+                self.project_id,
+                &settings,
+                &request.uri,
+            )
+            .await
+            .map_err(internal)?
+            {
+                context::Read::Found { text, mime } => {
+                    Ok(ReadResourceResult::new(vec![ResourceContents::text(
+                        text,
+                        request.uri.clone(),
+                    )
+                    .with_mime_type(mime)])
+                    .into())
+                }
+                context::Read::NotFound => Err(ErrorData::resource_not_found(
+                    format!("no resource `{}`", request.uri),
+                    None,
+                )),
+            }
+        })
         .await
-        .map_err(internal)?
-        {
-            context::Read::Found { text, mime } => Ok(ReadResourceResult::new(vec![
-                ResourceContents::text(text, request.uri.clone()).with_mime_type(mime),
-            ])
-            .into()),
-            context::Read::NotFound => Err(ErrorData::resource_not_found(
-                format!("no resource `{}`", request.uri),
-                None,
-            )),
-        }
     }
 
     async fn list_prompts(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListPromptsResult, ErrorData> {
-        let items = context::list_prompts(&self.store, self.project_id)
-            .await
-            .map_err(internal)?;
-        Ok(ListPromptsResult::with_all_items(items))
+        let r = request_ref(&context);
+        answered(r, async move {
+            let items = context::list_prompts(&self.store, self.project_id)
+                .await
+                .map_err(internal)?;
+            Ok(ListPromptsResult::with_all_items(items))
+        })
+        .await
     }
 
     async fn get_prompt(
         &self,
         request: GetPromptRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, ErrorData> {
-        let prompt = self
-            .store
-            .list_prompts(self.project_id)
-            .await
-            .map_err(internal)?
-            .into_iter()
-            .find(|p| p.name == request.name)
-            .ok_or_else(|| {
-                ErrorData::invalid_params(format!("no prompt `{}`", request.name), None)
-            })?;
-        let args = request.arguments.unwrap_or_default();
-        let text = prompt
-            .render(&args)
-            .map_err(|e| ErrorData::invalid_params(e, None))?;
-        let mut r = GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]);
-        if !prompt.description.is_empty() {
-            r = r.with_description(prompt.description.clone());
-        }
-        Ok(r.into())
+        let r = request_ref(&context);
+        answered(r, async move {
+            let prompt = self
+                .store
+                .list_prompts(self.project_id)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .find(|p| p.name == request.name)
+                .ok_or_else(|| {
+                    ErrorData::invalid_params(format!("no prompt `{}`", request.name), None)
+                })?;
+            let args = request.arguments.unwrap_or_default();
+            let text = prompt
+                .render(&args)
+                .map_err(|e| ErrorData::invalid_params(e, None))?;
+            let mut r = GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]);
+            if !prompt.description.is_empty() {
+                r = r.with_description(prompt.description.clone());
+            }
+            Ok(r.into())
+        })
+        .await
     }
 
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {

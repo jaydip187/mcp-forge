@@ -228,7 +228,7 @@ async fn callback(State(s): State<AppState>, Query(q): Query<CallbackQuery>) -> 
             tracing::error!(error = %e, "oauth callback");
             return problem(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal error; see the server log.",
+                &crate::faults::internal_message(),
                 &back,
             );
         }
@@ -254,7 +254,7 @@ async fn callback(State(s): State<AppState>, Query(q): Query<CallbackQuery>) -> 
         tracing::error!(error = %e, "storing oauth tokens");
         return problem(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Internal error; see the server log.",
+            &crate::faults::internal_message(),
             &back,
         );
     }

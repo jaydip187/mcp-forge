@@ -41,7 +41,7 @@ impl Who<'_> {
 
 fn store_error(e: forge_store::StoreError) -> ExecError {
     tracing::error!(error = %e, "store error while getting an OAuth token");
-    ExecError::Config("internal error reading OAuth tokens; see server logs".into())
+    ExecError::Config(crate::fault::internal_message())
 }
 
 /// An access token for `cfg`. With `stale` (a token the upstream rejected),

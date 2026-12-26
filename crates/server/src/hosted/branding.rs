@@ -133,11 +133,7 @@ async fn public_branding(State(s): State<HostedState>, site: Site) -> Response {
         }
         Err(e) => {
             tracing::error!(error = %e, "reading tenant branding");
-            super::error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error",
-            )
+            super::internal_error()
         }
     }
 }
@@ -181,11 +177,7 @@ fn served(content_type: String, bytes: Vec<u8>) -> Response {
 
 fn failed(e: &forge_store::StoreError) -> Response {
     tracing::error!(error = %e, "reading a tenant's logo or branding");
-    super::error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal",
-        "internal error",
-    )
+    super::internal_error()
 }
 
 // ---- operator --------------------------------------------------------------------

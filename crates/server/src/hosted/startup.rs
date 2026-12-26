@@ -210,11 +210,21 @@ pub async fn prepare(args: &HostedArgs) -> anyhow::Result<HostedState> {
     // Tool calls are logged in batches, off the request path.
     let (sink, queue) = forge_store::CallSink::new(CALL_QUEUE);
     store.set_call_sink(sink);
-    let call_writer = tokio::spawn(forge_store::write_calls(
-        store.operator(),
-        queue,
-        shutdown.clone().cancelled_owned(),
-    ));
+    // The queue outlives a crash: only the rows being written are lost.
+    let queue = Arc::new(tokio::sync::Mutex::new(queue));
+    let (op, stop) = (store.operator(), shutdown.clone());
+    let call_writer = crate::faults::supervised_after(
+        "call-log",
+        shutdown.clone(),
+        std::time::Duration::ZERO,
+        move || {
+            let (op, queue, stop) = (op.clone(), queue.clone(), stop.clone());
+            async move {
+                let mut queue = queue.lock().await;
+                forge_store::write_calls(op, &mut queue, stop.cancelled_owned()).await;
+            }
+        },
+    );
     if let Some(r) = &redis {
         // Changes made here reach sessions on other nodes, and theirs ours.
         let out = r.clone();

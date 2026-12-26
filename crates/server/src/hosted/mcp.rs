@@ -116,11 +116,7 @@ fn deny(metadata: &str) -> Response {
 
 fn internal(e: &StoreError, what: &str) -> Response {
     tracing::error!(error = %e, "{what}");
-    error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal",
-        "internal error; see server logs",
-    )
+    super::internal_error()
 }
 
 fn not_found() -> Response {

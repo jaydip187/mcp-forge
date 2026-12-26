@@ -121,7 +121,7 @@ async fn writer_drains_on_shutdown() {
     let Some(s) = pg_test::store(NAME).await else {
         return;
     };
-    let (sink, queue) = CallSink::new(10_000);
+    let (sink, mut queue) = CallSink::new(10_000);
     assert!(s.set_call_sink(sink));
     let (t, p) = project(&s).await;
     // Queued before the writer starts and stopped at once: only the drain
@@ -129,7 +129,7 @@ async fn writer_drains_on_shutdown() {
     for _ in 0..120 {
         t.append_call(&call(p)).await.unwrap();
     }
-    forge_store::write_calls(s.operator(), queue, async {}).await;
+    forge_store::write_calls(s.operator(), &mut queue, async {}).await;
     assert_eq!(count(&t, p).await, 120);
 }
 

@@ -43,7 +43,7 @@ fn server_error() -> Response {
     oauth_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "server_error",
-        "internal error",
+        &crate::faults::internal_message(),
     )
 }
 
@@ -279,7 +279,7 @@ pub(crate) fn resource_slug<'a>(resource: &'a str, origin: &str) -> Option<&'a s
 /// Why an authorize request goes no further.
 pub(crate) enum Refused {
     /// The app is unknown, or where it is: say so on a page.
-    Page(&'static str),
+    Page(std::borrow::Cow<'static, str>),
     /// Sent back to the app with an OAuth error.
     Back(Box<Response>),
 }
@@ -292,18 +292,18 @@ pub(crate) async fn check_authorize(
     iss: &str,
 ) -> Result<Checked, Refused> {
     let Some(client_id) = q.client_id.as_deref() else {
-        return Err(Refused::Page("The request names no client."));
+        return Err(Refused::Page("The request names no client.".into()));
     };
     let client = match ts.get_oauth_client(client_id).await {
         Ok(Some((c, _))) => c,
         Ok(None) => {
             return Err(Refused::Page(
-                "This app isn't registered here (unknown client_id).",
+                "This app isn't registered here (unknown client_id).".into(),
             ))
         }
         Err(e) => {
             tracing::error!(error = %e, "authorize");
-            return Err(Refused::Page("Internal error; see the server log."));
+            return Err(Refused::Page(crate::faults::internal_message().into()));
         }
     };
     let redirect_uri = match q.redirect_uri.as_deref() {
@@ -313,7 +313,7 @@ pub(crate) async fn check_authorize(
         None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
         _ => {
             return Err(Refused::Page(
-                "The app's redirect URI doesn't match what it registered.",
+                "The app's redirect URI doesn't match what it registered.".into(),
             ))
         }
     };

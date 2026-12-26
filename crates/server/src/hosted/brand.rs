@@ -524,9 +524,5 @@ fn none() -> Response {
 
 fn failed(e: &StoreError) -> Response {
     tracing::error!(error = %e, "reading an operator branding image");
-    super::error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "internal",
-        "internal error",
-    )
+    super::internal_error()
 }

@@ -783,7 +783,10 @@ pub(crate) fn internal(look: impl Into<Look>) -> Response {
         StatusCode::INTERNAL_SERVER_ERROR,
         look,
         "Something went wrong",
-        "The problem is on our side. Try again in a moment.",
+        &match forge_mcp::fault::current_ref() {
+            Some(r) => format!("Reference {r}. The problem is on our side. Try again in a moment."),
+            None => "The problem is on our side. Try again in a moment.".to_owned(),
+        },
         None,
     )
 }

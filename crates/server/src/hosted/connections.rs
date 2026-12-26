@@ -162,7 +162,7 @@ fn internal(e: impl std::fmt::Display) -> Problem {
     tracing::error!(error = %e, "upstream OAuth callback");
     problem(
         StatusCode::INTERNAL_SERVER_ERROR,
-        "Internal error; see the server log.",
+        crate::faults::internal_message(),
     )
 }
 

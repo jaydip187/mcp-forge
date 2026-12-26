@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
+use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -45,11 +45,7 @@ async fn jwks(State(s): State<HostedState>) -> Response {
         Ok(set) => ([(header::CACHE_CONTROL, "public, max-age=300")], Json(set)).into_response(),
         Err(e) => {
             tracing::error!(error = %e, "could not serve the JWKS");
-            super::error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal",
-                "internal error; see server logs",
-            )
+            super::internal_error()
         }
     }
 }

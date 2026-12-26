@@ -6,6 +6,7 @@ use std::time::Duration;
 use forge_store::{Store, StoreError};
 
 use super::HostedState;
+use crate::faults::supervised;
 
 /// Months of call log partitions made ahead of time.
 const CALL_MONTHS_AHEAD: u32 = 2;
@@ -53,123 +54,141 @@ const WEBHOOKS_EVERY: Duration = Duration::from_secs(2);
 /// Starts the jobs; they stop with the node.
 pub fn spawn(state: &HostedState) {
     // At start (a KEK change takes effect on restart) and daily.
-    let s = state.clone();
-    tokio::spawn(async move {
-        loop {
-            let st = s.clone();
-            let ran = run_locked(&s.store, "kek-rewrap", || async move {
-                match rewrap_keys(&st).await {
-                    Ok((0, 0)) => {}
-                    Ok((done, failed)) => {
-                        tracing::info!(
-                            rewrapped = done,
-                            failed,
-                            "workspace keys rewrapped under the current KEK"
-                        )
+    let job_state = state.clone();
+    supervised("kek-rewrap", state.shutdown.clone(), move || {
+        let s = job_state.clone();
+        async move {
+            loop {
+                let st = s.clone();
+                let ran = run_locked(&s.store, "kek-rewrap", || async move {
+                    match rewrap_keys(&st).await {
+                        Ok((0, 0)) => {}
+                        Ok((done, failed)) => {
+                            tracing::info!(
+                                rewrapped = done,
+                                failed,
+                                "workspace keys rewrapped under the current KEK"
+                            )
+                        }
+                        Err(e) => tracing::error!(error = %e, "could not rewrap workspace keys"),
                     }
-                    Err(e) => tracing::error!(error = %e, "could not rewrap workspace keys"),
+                })
+                .await;
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the KEK rewrap lock");
                 }
-            })
-            .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the KEK rewrap lock");
-            }
-            tokio::select! {
-                () = s.shutdown.cancelled() => break,
-                () = tokio::time::sleep(REWRAP_EVERY) => {}
-            }
-        }
-    });
-    let s = state.clone();
-    tokio::spawn(async move {
-        loop {
-            let st = s.clone();
-            let ran = run_locked(&s.store, "webhook-delivery", || async move {
-                super::webhooks::deliver_due(&st, chrono::Utc::now()).await;
-            })
-            .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the webhook delivery lock");
-            }
-            tokio::select! {
-                () = s.shutdown.cancelled() => break,
-                () = tokio::time::sleep(WEBHOOKS_EVERY) => {}
-            }
-        }
-    });
-    let s = state.clone();
-    tokio::spawn(async move {
-        loop {
-            if let Err(e) = roll_up_usage(&s).await {
-                tracing::error!(error = %e, "could not take the usage rollup lock");
-            }
-            tokio::select! {
-                () = s.shutdown.cancelled() => break,
-                () = tokio::time::sleep(ROLLUP_EVERY) => {}
-            }
-        }
-    });
-    let s = state.clone();
-    tokio::spawn(async move {
-        loop {
-            let st = s.clone();
-            let ran = run_locked(&s.store, "approvals-cleanup", || async move {
-                let before = chrono::Utc::now() - chrono::Duration::hours(KEEP_APPROVALS_HOURS);
-                if let Err(e) = st.store.operator().delete_ended_approvals(before).await {
-                    tracing::error!(error = %e, "could not delete old approval requests");
+                tokio::select! {
+                    () = s.shutdown.cancelled() => break,
+                    () = tokio::time::sleep(REWRAP_EVERY) => {}
                 }
-            })
-            .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the approvals cleanup lock");
             }
-            tokio::select! {
-                () = s.shutdown.cancelled() => break,
-                () = tokio::time::sleep(PURGE_EVERY) => {}
+        }
+    });
+    let job_state = state.clone();
+    supervised("webhook-delivery", state.shutdown.clone(), move || {
+        let s = job_state.clone();
+        async move {
+            loop {
+                let st = s.clone();
+                let ran = run_locked(&s.store, "webhook-delivery", || async move {
+                    super::webhooks::deliver_due(&st, chrono::Utc::now()).await;
+                })
+                .await;
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the webhook delivery lock");
+                }
+                tokio::select! {
+                    () = s.shutdown.cancelled() => break,
+                    () = tokio::time::sleep(WEBHOOKS_EVERY) => {}
+                }
+            }
+        }
+    });
+    let job_state = state.clone();
+    supervised("usage-rollup", state.shutdown.clone(), move || {
+        let s = job_state.clone();
+        async move {
+            loop {
+                if let Err(e) = roll_up_usage(&s).await {
+                    tracing::error!(error = %e, "could not take the usage rollup lock");
+                }
+                tokio::select! {
+                    () = s.shutdown.cancelled() => break,
+                    () = tokio::time::sleep(ROLLUP_EVERY) => {}
+                }
+            }
+        }
+    });
+    let job_state = state.clone();
+    supervised("approvals-cleanup", state.shutdown.clone(), move || {
+        let s = job_state.clone();
+        async move {
+            loop {
+                let st = s.clone();
+                let ran = run_locked(&s.store, "approvals-cleanup", || async move {
+                    let before = chrono::Utc::now() - chrono::Duration::hours(KEEP_APPROVALS_HOURS);
+                    if let Err(e) = st.store.operator().delete_ended_approvals(before).await {
+                        tracing::error!(error = %e, "could not delete old approval requests");
+                    }
+                })
+                .await;
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the approvals cleanup lock");
+                }
+                tokio::select! {
+                    () = s.shutdown.cancelled() => break,
+                    () = tokio::time::sleep(PURGE_EVERY) => {}
+                }
             }
         }
     });
     // After a restart: finish rollouts that were cut short. Then keep looking
     // for ones another node (an API node has no jobs) left unfinished.
-    let s = state.clone();
-    tokio::spawn(async move {
-        let st = s.clone();
-        if let Err(e) = run_locked(&s.store, "rollout-catch-up", || async move {
-            super::templates::rollout::catch_up(&st);
-        })
-        .await
-        {
-            tracing::error!(error = %e, "could not take the rollout catch-up lock");
-        }
-        loop {
-            tokio::select! {
-                () = s.shutdown.cancelled() => break,
-                () = tokio::time::sleep(RESUME_EVERY) => {}
-            }
+    let job_state = state.clone();
+    supervised("rollouts", state.shutdown.clone(), move || {
+        let s = job_state.clone();
+        async move {
             let st = s.clone();
-            let ran = run_locked(&s.store, "rollout-resume", || async move {
-                if let Err(e) = super::templates::rollout::resume(&st).await {
-                    tracing::error!(error = %e, "could not resume unfinished rollouts");
-                }
+            if let Err(e) = run_locked(&s.store, "rollout-catch-up", || async move {
+                super::templates::rollout::catch_up(&st);
             })
-            .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the rollout resume lock");
+            .await
+            {
+                tracing::error!(error = %e, "could not take the rollout catch-up lock");
+            }
+            loop {
+                tokio::select! {
+                    () = s.shutdown.cancelled() => break,
+                    () = tokio::time::sleep(RESUME_EVERY) => {}
+                }
+                let st = s.clone();
+                let ran = run_locked(&s.store, "rollout-resume", || async move {
+                    if let Err(e) = super::templates::rollout::resume(&st).await {
+                        tracing::error!(error = %e, "could not resume unfinished rollouts");
+                    }
+                })
+                .await;
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the rollout resume lock");
+                }
             }
         }
     });
-    let (store, grace, stop) = (
-        state.store.clone(),
-        state.cfg.purge_grace,
-        state.shutdown.clone(),
-    );
-    let retention = chrono::Duration::from_std(state.cfg.call_log_retention)
-        .unwrap_or(chrono::Duration::days(30));
-    let domains_state = state.clone();
-    tokio::spawn(async move {
-        loop {
-            let op = store.operator();
-            let ran = run_locked(&store, "purge", || async {
+    let job_state = state.clone();
+    supervised("purge", state.shutdown.clone(), move || {
+        let state = job_state.clone();
+        async move {
+            let (store, grace, stop) = (
+                state.store.clone(),
+                state.cfg.purge_grace,
+                state.shutdown.clone(),
+            );
+            let retention = chrono::Duration::from_std(state.cfg.call_log_retention)
+                .unwrap_or(chrono::Duration::days(30));
+            let domains_state = state;
+            loop {
+                let op = store.operator();
+                let ran = run_locked(&store, "purge", || async {
                 match op.purge_deleted(grace).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(tenants = n, "purged deleted tenants"),
@@ -197,24 +216,25 @@ pub fn spawn(state: &HostedState) {
                 }
             })
             .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the purge lock");
-            }
-            let ran = run_locked(&store, "call-partitions", || async {
-                if let Err(e) = op
-                    .maintain_call_partitions(chrono::Utc::now(), CALL_MONTHS_AHEAD, retention)
-                    .await
-                {
-                    tracing::error!(error = %e, "could not keep the call log partitions");
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the purge lock");
                 }
-            })
-            .await;
-            if let Err(e) = ran {
-                tracing::error!(error = %e, "could not take the call partitions lock");
-            }
-            tokio::select! {
-                () = stop.cancelled() => break,
-                () = tokio::time::sleep(PURGE_EVERY) => {}
+                let ran = run_locked(&store, "call-partitions", || async {
+                    if let Err(e) = op
+                        .maintain_call_partitions(chrono::Utc::now(), CALL_MONTHS_AHEAD, retention)
+                        .await
+                    {
+                        tracing::error!(error = %e, "could not keep the call log partitions");
+                    }
+                })
+                .await;
+                if let Err(e) = ran {
+                    tracing::error!(error = %e, "could not take the call partitions lock");
+                }
+                tokio::select! {
+                    () = stop.cancelled() => break,
+                    () = tokio::time::sleep(PURGE_EVERY) => {}
+                }
             }
         }
     });

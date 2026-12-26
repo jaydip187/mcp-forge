@@ -79,7 +79,9 @@ impl std::error::Error for Crashed {}
 
 /// Runs `f`, turning a panic into an error so its caller carries on.
 pub async fn catch<F: Future>(f: F) -> Result<F::Output, Crashed> {
-    let mut f = std::pin::pin!(f);
+    // On the heap: the work can be a large future, and every future around
+    // this one would grow by it (test threads have little stack).
+    let mut f = Box::pin(f);
     std::future::poll_fn(move |cx| {
         // `f` is never polled again after a panic: this future is done then.
         match catch_unwind(AssertUnwindSafe(|| f.as_mut().poll(cx))) {
