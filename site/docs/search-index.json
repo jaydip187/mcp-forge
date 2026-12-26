@@ -177,6 +177,16 @@
   "text": "The Calls tab lists every tool call, from agents and from the test console: when, which tool, OK or error, how long it took, which client or access key, the arguments, and the error the agent was given. Chain calls show each step. Above the list are the error rate, median and 95th-percentile time, a"
  },
  {
+  "path": "operating/errors-logs-and-restarts.html",
+  "title": "Errors, logs and restarts",
+  "headings": [
+   "Find a reference",
+   "Log files",
+   "Restart after a crash"
+  ],
+  "text": "When something fails inside mcp-forge, the person who hit it gets a short reference, and the same reference is in the server's log with what went wrong. The answer itself never shows the cause. The reference appears wherever the error does: on the page, in the agent's answer, in an API error's refer"
+ },
+ {
   "path": "operating/run-it-for-a-team.html",
   "title": "Run it for a team",
   "headings": [
@@ -300,6 +310,7 @@
    "Keys",
    "Several nodes",
    "Metrics and traces",
+   "Errors and logs",
    "Not in this preview",
    "Follow an operator change"
   ],

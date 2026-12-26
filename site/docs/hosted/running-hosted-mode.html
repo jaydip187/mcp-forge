@@ -69,6 +69,7 @@
     <ul>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
     <p class="side-group">Hosted</p>
@@ -121,6 +122,8 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
   <p>Any number of identical nodes can share one Postgres and one Redis behind a load balancer. Through Redis they share rate limits, tool-change notices and MCP sessions; if Redis is slow or down they keep serving with per-node limits and report <code>degraded</code>. Run <code>--role api</code> and <code>--role worker</code> separately, or <code>all</code> on one node. The <a href="https://github.com/jaydip187/mcp-forge/tree/master/deploy/helm/mcp-forge">Helm chart</a> runs both with migrations as a hook, and a load generator is included.</p>
   <h3 id="metrics-and-traces">Metrics and traces</h3>
   <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
+  <h3 id="errors-and-logs">Errors and logs</h3>
+  <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a> for the log files and for starting the server again after a crash.</p>
   <h3 id="not-in-this-preview">Not in this preview</h3>
   <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
 
@@ -148,6 +151,7 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
       <li><a href="#keys">Keys</a></li>
       <li><a href="#several-nodes">Several nodes</a></li>
       <li><a href="#metrics-and-traces">Metrics and traces</a></li>
+      <li><a href="#errors-and-logs">Errors and logs</a></li>
       <li><a href="#not-in-this-preview">Not in this preview</a></li>
       <li><a href="#worked-example">Follow an operator change</a></li>
     </ol>

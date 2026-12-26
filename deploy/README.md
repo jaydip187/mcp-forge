@@ -780,6 +780,20 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export traces over OTLP/HTTP, as service `m
 (`mcp.tool_call`); the trace id is stored with each logged call, so a call in the log can be found
 in your tracing backend.
 
+## Errors, logs and restarts
+
+An internal error is answered with "Something went wrong. Reference A7F3K2QX.", in the
+`X-Error-Reference` header and, for JSON, in `error.reference`. The same reference is in the log of the
+node that answered, with the path, the tenant and the cause.
+
+`serve` logs to stderr and to a file a day in `logs` in the data directory, kept for 14 days and at
+most 100 MB a day (`MCP_FORGE_LOG_FILES`, `MCP_FORGE_LOG_DIR`, `MCP_FORGE_LOG_KEEP_DAYS`). The Helm
+chart turns the files off, since the cluster collects the output.
+
+Let the service manager start a crashed server again: Kubernetes does, Docker with
+`--restart unless-stopped`, systemd with `Restart=on-failure`. Where there is none, use
+`serve --restart-on-crash`.
+
 ## Keys
 
 `MCP_FORGE_KMS` names the KEK that wraps each workspace's data key:

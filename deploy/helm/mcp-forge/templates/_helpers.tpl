@@ -44,6 +44,9 @@ app.kubernetes.io/component: {{ .role }}
   value: hosted
 - name: MCP_FORGE_BIND
   value: 0.0.0.0:7410
+# The cluster collects the container's output; the data folder goes with the pod.
+- name: MCP_FORGE_LOG_FILES
+  value: "off"
 - name: MCP_FORGE_BASE_DOMAIN
   value: {{ .Values.baseDomain | quote }}
 - name: MCP_FORGE_PUBLIC_SCHEME

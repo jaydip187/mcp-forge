@@ -635,6 +635,8 @@ docker logs mcp-forge          # "mcp-forge listening …"
   accounts with `docker exec -it mcp-forge mcp-forge user …`.
 - Pass secrets as environment variables (`-e GITHUB_TOKEN=…`) and reference them as `env:NAME`.
   There is no OS keychain inside a container.
+- To start it again after a crash, add `--restart unless-stopped` rather than `--restart-on-crash`.
+  Log files go to `/data/logs`; `-e MCP_FORGE_LOG_FILES=off` leaves only `docker logs`.
 - Clients connect over HTTP with `Authorization: Bearer <token>`. stdio needs the binary on the
   client's machine.
 
@@ -709,6 +711,7 @@ doesn't do yet.
 
 ```text
 mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
+                 [--log-files on|off] [--log-dir DIR] [--log-keep-days 14] [--restart-on-crash]
 mcp-forge stdio  --project SLUG [--data-dir DIR] [--block-private-egress]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
@@ -728,7 +731,11 @@ forgotten password. Removing the last account brings back the first-run setup co
 | `MCP_FORGE_DATA_DIR`    | `--data-dir`     |
 | `MCP_FORGE_PROJECT`     | `stdio --project`|
 | `MCP_FORGE_BLOCK_PRIVATE_EGRESS` | `--block-private-egress` |
-| `RUST_LOG`              | log level, e.g. `info,mcp_forge=debug` (logs go to stderr) |
+| `MCP_FORGE_LOG_FILES`   | `--log-files`: `on` (default) or `off` |
+| `MCP_FORGE_LOG_DIR`     | `--log-dir` (default: `logs` in the data directory) |
+| `MCP_FORGE_LOG_KEEP_DAYS` | `--log-keep-days` |
+| `MCP_FORGE_RESTART_ON_CRASH` | `--restart-on-crash`: `true` starts the server again after a crash |
+| `RUST_LOG`              | log level, e.g. `info,mcp_forge=debug` (stderr, and the log files of `serve`) |
 
 `tools.yaml` (from `export`, or *Settings → Download tools.yaml*) holds a project's tools, auth
 configs and database connections, with secrets as references only. Import it into another project
@@ -762,6 +769,8 @@ an edit, so the item may keep its own name.
 - **Forgot a password**: on the server, `mcp-forge user passwd <name>`.
 - **"Too many failed attempts"**: wait for the time shown (the lockout survives restarts), or
   reset the password with `mcp-forge user passwd <name>`, which also lifts it.
+- **"Something went wrong. Reference …"**: search the log files (`logs` in the data directory) for
+  the reference; the line says what failed.
 - **Port 7410 in use**: `mcp-forge serve --bind 127.0.0.1:7420`.
 
 ## Building from source

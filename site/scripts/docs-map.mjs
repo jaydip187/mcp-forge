@@ -30,6 +30,7 @@ const RAW = [
   ["Operating", [
     ["Approvals", ["approvals"]],
     ["Call log and audit", ["calls"]],
+    ["Errors, logs and restarts", []],
     ["Run it for a team", ["team"]],
   ]],
   ["Hosted", [
