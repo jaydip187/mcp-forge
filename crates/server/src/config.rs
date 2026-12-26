@@ -206,6 +206,19 @@ pub struct ServeArgs {
     pub block_private_egress: bool,
     #[command(flatten)]
     pub common: CommonArgs,
+    /// Also write the log to a new file each day (UTC), up to 100 MB a day.
+    #[arg(long, env = "MCP_FORGE_LOG_FILES", value_enum, default_value_t = Switch::On)]
+    pub log_files: Switch,
+    /// Directory for the log files [default: `logs` in the data directory]
+    #[arg(long, env = "MCP_FORGE_LOG_DIR")]
+    pub log_dir: Option<PathBuf>,
+    /// Delete log files older than this many days.
+    #[arg(long, env = "MCP_FORGE_LOG_KEEP_DAYS", default_value_t = 14)]
+    pub log_keep_days: u32,
+    /// Start the server again after a crash. Not needed where something else
+    /// does that, such as Docker's restart policy or systemd.
+    #[arg(long, env = "MCP_FORGE_RESTART_ON_CRASH")]
+    pub restart_on_crash: bool,
     /// Forces a mode. Without it, hosted settings (such as
     /// MCP_FORGE_DATABASE_URL) or `hosted.json` in the data directory mean
     /// hosted, and anything else self-hosted.
@@ -213,6 +226,12 @@ pub struct ServeArgs {
     pub mode: Option<Mode>,
     #[command(flatten)]
     pub hosted: crate::hosted::HostedArgs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
 }
 
 /// Which mode `serve` runs: a forced mode, else hosted when any hosted
@@ -233,6 +252,17 @@ pub fn select_mode(
 }
 
 impl ServeArgs {
+    /// Where to write log files; `None` when they are off.
+    pub fn log_folder(&self) -> anyhow::Result<Option<PathBuf>> {
+        if self.log_files == Switch::Off {
+            return Ok(None);
+        }
+        if let Some(dir) = &self.log_dir {
+            return Ok(Some(dir.clone()));
+        }
+        Ok(Some(self.common.resolve_data_dir()?.join("logs")))
+    }
+
     /// Security settings for this bind, or an error if they'd be unsafe.
     pub fn security(&self) -> anyhow::Result<Security> {
         let loopback = self.bind.ip().is_loopback();

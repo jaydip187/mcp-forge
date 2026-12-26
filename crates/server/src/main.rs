@@ -10,7 +10,8 @@ use mcp_forge::config::{
     Cli, Command, ExportArgs, ImportArgs, OnConflict, OperatorAction, OperatorArgs, ServeArgs,
     StdioArgs, UserAction, UserArgs,
 };
-use mcp_forge::AppState;
+use mcp_forge::log_files::{self, LogFiles};
+use mcp_forge::{supervise, AppState};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -36,10 +37,30 @@ fn main() -> anyhow::Result<()> {
 }
 
 async fn run() -> anyhow::Result<()> {
-    init_tracing();
+    let command = Cli::parse().command;
+    // Only the server writes files; the other commands talk to a terminal
+    // or an MCP client.
+    init_tracing(match &command {
+        Command::Serve(args) => open_log_files(args),
+        _ => None,
+    });
     forge_mcp::fault::install_hook(env!("CARGO_PKG_VERSION"));
-    match Cli::parse().command {
-        Command::Serve(args) => serve(args).await,
+    match command {
+        Command::Serve(args) => {
+            let r = if args.restart_on_crash && !supervise::is_child() {
+                supervise::run().await
+            } else {
+                serve(args).await
+            };
+            // Also in the log file: the terminal may be gone when someone looks.
+            if let Err(e) = &r {
+                tracing::error!(error = %format!("{e:#}"), "mcp-forge stopped");
+            }
+            match r? {
+                0 => Ok(()),
+                code => std::process::exit(code),
+            }
+        }
         Command::Stdio(args) => stdio(args).await,
         Command::Export(args) => export(args).await,
         Command::Import(args) => import(args).await,
@@ -59,8 +80,25 @@ async fn run() -> anyhow::Result<()> {
 static TELEMETRY: std::sync::OnceLock<mcp_forge::hosted::telemetry::Telemetry> =
     std::sync::OnceLock::new();
 
-/// Logs always go to stderr so stdout stays clean for the MCP stdio transport.
-fn init_tracing() {
+/// The log files for `serve`; `None` when they are off or can't be written,
+/// which doesn't keep the server from starting.
+fn open_log_files(args: &ServeArgs) -> Option<LogFiles> {
+    let opened = args.log_folder().and_then(|dir| {
+        dir.map(|dir| {
+            LogFiles::open(&dir, args.log_keep_days, log_files::MAX_DAY_BYTES)
+                .with_context(|| format!("opening the log folder {}", dir.display()))
+        })
+        .transpose()
+    });
+    opened.unwrap_or_else(|e| {
+        eprintln!("Not writing log files: {e:#}. Logging only to the terminal.");
+        None
+    })
+}
+
+/// Logs always go to stderr so stdout stays clean for the MCP stdio
+/// transport, and to `files` as well.
+fn init_tracing(files: Option<LogFiles>) {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
     let fmt = tracing_subscriber::fmt::layer()
@@ -69,7 +107,8 @@ fn init_tracing() {
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
     let registry = tracing_subscriber::registry()
         .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with(fmt);
+        .with(fmt)
+        .with(files.map(log_files::layer));
     if let Some(base) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -91,7 +130,8 @@ fn init_tracing() {
     registry.init();
 }
 
-async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
+/// Serves until asked to stop; the exit code to end with.
+async fn serve(mut args: ServeArgs) -> anyhow::Result<i32> {
     let data_dir = args.common.resolve_data_dir()?;
     let file = mcp_forge::hosted::state_file::load(&data_dir)?;
     let mode = mcp_forge::config::select_mode(args.mode, &args.hosted, file.as_ref());
@@ -111,6 +151,7 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
         .with_context(|| format!("binding {}", args.bind))?;
     let addr = listener.local_addr()?;
     tracing::info!(%addr, data_dir = %data_dir.display(), "mcp-forge listening");
+    supervise::tell_listening();
     if addr.ip().is_loopback() {
         tracing::info!("open http://{addr}/ in your browser");
     }
@@ -141,6 +182,10 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
     })
     .await?;
     if restarter.requested.is_cancelled() {
+        if supervise::is_child() {
+            // The parent starts it again and keeps watching.
+            return Ok(supervise::RESTART_CODE);
+        }
         // The upgrade wrote hosted.json: the same command now starts hosted.
         let exe = std::env::current_exe().context("finding this program to restart it")?;
         std::process::Command::new(exe)
@@ -148,13 +193,13 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<()> {
             .spawn()
             .context("restarting mcp-forge")?;
         tracing::info!("restarted in hosted mode");
-        return Ok(());
+        return Ok(0);
     }
     tracing::info!("shut down");
-    Ok(())
+    Ok(0)
 }
 
-async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
+async fn serve_hosted(args: ServeArgs) -> anyhow::Result<i32> {
     let mut state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
     let home = mcp_forge::hosted::home::ensure_home(&mut state).await?;
     tracing::info!(tenant = %home, "My projects");
@@ -166,12 +211,13 @@ async fn serve_hosted(args: ServeArgs) -> anyhow::Result<()> {
         base_domain = %state.cfg.base_domain,
         "mcp-forge (hosted) listening"
     );
+    supervise::tell_listening();
     mcp_forge::hosted::serve(listener, state, shutdown_signal()).await?;
     if let Some(t) = TELEMETRY.get() {
         t.flush();
     }
     tracing::info!("shut down");
-    Ok(())
+    Ok(0)
 }
 
 async fn stdio(args: StdioArgs) -> anyhow::Result<()> {
@@ -437,8 +483,14 @@ fn read_new_password(from_stdin: bool) -> anyhow::Result<String> {
 const STDIO_POLL: Duration = Duration::from_secs(2);
 
 async fn shutdown_signal() {
-    if let Err(e) = tokio::signal::ctrl_c().await {
-        tracing::error!(error = %e, "failed to listen for ctrl-c");
-        std::future::pending::<()>().await;
+    let ctrl_c = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::error!(error = %e, "failed to listen for ctrl-c");
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::select! {
+        () = ctrl_c => {}
+        () = supervise::stop_asked() => {}
     }
 }

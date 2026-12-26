@@ -25,7 +25,9 @@ async fn internal_errors_name_their_reference() {
     assert!(!refused.headers().contains_key("x-error-reference"));
 
     // Without its database every lookup is an internal error.
-    forge_store::pg_test::disconnect(&h.state.store).await;
+    forge_store::pg_test::operator_pool(&h.state.store)
+        .close()
+        .await;
     let mut seen = std::collections::HashSet::new();
     for path in [
         "/operator/v1/tenants".to_owned(),

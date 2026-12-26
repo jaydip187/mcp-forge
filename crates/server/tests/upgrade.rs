@@ -4,6 +4,7 @@
 //! test password (`forge_test`), so the tests use them as they are.
 
 mod hosted_common;
+mod serve_common;
 
 use std::path::Path;
 use std::str::FromStr;
@@ -646,6 +647,60 @@ mod api {
             "tenant_name": "Upgraded",
             "existing_roles": { "mode": "use", "app_password": "forge_test", "operator_password": "forge_test" },
         })
+    }
+
+    /// The real program, watched by its parent: it comes back hosted.
+    #[tokio::test]
+    async fn upgrade_restart_still_works() {
+        let Some(admin) = super::admin_url() else {
+            return;
+        };
+        let db = super::uniq("mcp_forge_upgrade_");
+        let dir = tempfile::tempdir().unwrap();
+        Store::open(dir.path())
+            .await
+            .unwrap()
+            .create_user("ada", &hash_password(PASSWORD))
+            .await
+            .unwrap();
+        let port = super::serve_common::free_port();
+        let mut w = super::serve_common::Watched::start_in(dir, port, &[]).await;
+        w.listens().await;
+        let base = format!("http://127.0.0.1:{port}");
+        let http = Client::new();
+        let r = http
+            .post(format!("{base}/api/auth/login"))
+            .header(CSRF_HEADER, "1")
+            .json(&json!({ "username": "ada", "password": PASSWORD }))
+            .send()
+            .await
+            .unwrap();
+        let cookie = r.headers()[SET_COOKIE].to_str().unwrap();
+        let cookie = cookie.split(';').next().unwrap();
+        let upgrade = |method| {
+            http.request(method, format!("{base}/api/upgrade"))
+                .header(CSRF_HEADER, "1")
+                .header(COOKIE, cookie)
+        };
+        let r = upgrade(reqwest::Method::POST).json(&body(&admin, &db));
+        assert_eq!(r.send().await.unwrap().status(), StatusCode::ACCEPTED);
+        loop {
+            let r = upgrade(reqwest::Method::GET).send().await.unwrap();
+            let v: Value = r.json().await.unwrap();
+            if v["state"] != "running" {
+                assert_eq!(v["state"], "succeeded", "{v}");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        w.server(2).await;
+        w.listens().await;
+        let log = w.log();
+        assert!(log.contains("mcp-forge (hosted) listening"), "{log}");
+        assert!(!log.contains("crashed"), "{log}");
+        assert!(w.parent.try_wait().unwrap().is_none());
+        drop(w);
+        super::drop_database(&admin, &db).await;
     }
 
     #[tokio::test]

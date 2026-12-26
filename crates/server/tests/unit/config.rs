@@ -125,3 +125,27 @@ fn block_private_egress_flag() {
     };
     assert!(s.block_private_egress);
 }
+
+#[test]
+fn log_and_restart_options() {
+    let serve = |more: &[&str]| {
+        let mut args = vec!["mcp-forge", "serve", "--data-dir", "d"];
+        args.extend(more);
+        match parse(&args).command {
+            Command::Serve(s) => s,
+            _ => panic!("expected serve"),
+        }
+    };
+    let s = serve(&[]);
+    assert_eq!(
+        s.log_folder().unwrap(),
+        Some(std::path::Path::new("d").join("logs"))
+    );
+    assert_eq!(s.log_keep_days, 14);
+    assert!(!s.restart_on_crash, "off by default");
+    let s = serve(&["--log-dir", "elsewhere", "--log-keep-days", "3"]);
+    assert_eq!(s.log_folder().unwrap(), Some("elsewhere".into()));
+    assert_eq!(s.log_keep_days, 3);
+    assert_eq!(serve(&["--log-files", "off"]).log_folder().unwrap(), None);
+    assert!(serve(&["--restart-on-crash"]).restart_on_crash);
+}
