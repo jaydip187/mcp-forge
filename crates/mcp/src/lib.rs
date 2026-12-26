@@ -2200,19 +2200,54 @@ fn request_ref(context: &RequestContext<RoleServer>) -> fault::ErrorRef {
     attached(&context.extensions).unwrap_or_else(fault::ErrorRef::new)
 }
 
+/// The tenant and project an MCP request is for, by the names people know
+/// (hosted mode); the server attaches it to the HTTP request.
+#[derive(Debug, Clone)]
+pub struct LogNames {
+    pub tenant: String,
+    pub project: String,
+}
+
+/// Names the request in the log lines written while it is worked out. A
+/// session runs its requests in tasks outside the HTTP request's own span.
+fn name_request(
+    span: tracing::Span,
+    context: &RequestContext<RoleServer>,
+    r: &fault::ErrorRef,
+) -> tracing::Span {
+    span.record("reference", tracing::field::display(r));
+    if let Some(n) = attached::<LogNames>(&context.extensions) {
+        span.record("tenant", n.tenant);
+        span.record("project", n.project);
+    }
+    span
+}
+
 /// Answers an MCP request with an error if working it out crashes; without
 /// an answer the client would wait until it gives up.
 async fn answered<T>(
-    r: fault::ErrorRef,
+    method: &'static str,
+    context: &RequestContext<RoleServer>,
     f: impl std::future::Future<Output = Result<T, ErrorData>>,
 ) -> Result<T, ErrorData> {
+    use tracing::field::Empty;
+    use tracing::Instrument as _;
+    let r = request_ref(context);
+    let span = tracing::info_span!(
+        "mcp.answer",
+        method,
+        reference = Empty,
+        tenant = Empty,
+        project = Empty
+    );
+    let span = name_request(span, context, &r);
     let f = Box::pin(f);
-    fault::with_ref(r, async {
+    let run = async {
         fault::catch(f).await.unwrap_or_else(|fault::Crashed| {
             Err(ErrorData::internal_error(fault::internal_message(), None))
         })
-    })
-    .await
+    };
+    fault::with_ref(r, run.instrument(span)).await
 }
 
 impl ForgeMcp {
@@ -2282,8 +2317,7 @@ impl ServerHandler for ForgeMcp {
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("initialize", &context, async {
             context.peer.set_peer_info(request.clone());
             let mut result = self.negotiate_initialize(&request)?;
             let branded = self.branded_info(&context).await;
@@ -2298,8 +2332,7 @@ impl ServerHandler for ForgeMcp {
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<DiscoverResult, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("server/discover", &context, async {
             Ok(DiscoverResult::from_server_info(
                 self.supported_protocol_versions().into_owned(),
                 self.branded_info(&context).await,
@@ -2313,8 +2346,7 @@ impl ServerHandler for ForgeMcp {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("tools/list", &context, async {
             let key = KeyScope::of(&context.extensions);
             let settings = self.settings().await?;
             if settings.tool_search {
@@ -2340,19 +2372,15 @@ impl ServerHandler for ForgeMcp {
     ) -> Result<CallToolResponse, ErrorData> {
         use tracing::Instrument as _;
         let r = request_ref(&context);
-        let person = KeyScope::of(&context.extensions).and_then(|k| k.person);
         let span = tracing::info_span!(
             "mcp.tool_call",
             "mcp.tool" = %request.name,
             "project.id" = %self.project_id,
-            reference = %r,
+            reference = tracing::field::Empty,
             tenant = tracing::field::Empty,
             project = tracing::field::Empty,
         );
-        if let Some(p) = &person {
-            span.record("tenant", p.tenant.as_str());
-            span.record("project", p.project.as_str());
-        }
+        let span = name_request(span, &context, &r);
         let work = Box::pin(self.call_tool_traced(request, context));
         let run = async move {
             match fault::catch(work).await {
@@ -2368,8 +2396,7 @@ impl ServerHandler for ForgeMcp {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("resources/list", &context, async {
             let settings = self.settings().await?;
             let items = context::list_resources(&self.store, self.project_id, &settings)
                 .await
@@ -2384,8 +2411,7 @@ impl ServerHandler for ForgeMcp {
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("resources/read", &context, async {
             let settings = self.settings().await?;
             match context::read_resource(
                 &self.store,
@@ -2419,8 +2445,7 @@ impl ServerHandler for ForgeMcp {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListPromptsResult, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("prompts/list", &context, async {
             let items = context::list_prompts(&self.store, self.project_id)
                 .await
                 .map_err(internal)?;
@@ -2434,8 +2459,7 @@ impl ServerHandler for ForgeMcp {
         request: GetPromptRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, ErrorData> {
-        let r = request_ref(&context);
-        answered(r, async move {
+        answered("prompts/get", &context, async {
             let prompt = self
                 .store
                 .list_prompts(self.project_id)

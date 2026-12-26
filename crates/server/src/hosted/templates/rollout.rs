@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use forge_core::{TemplateVersion, Tenant, ValidationErrors, VersionStatus};
 use forge_hosted::policy::{check_bundle, PolicyReport};
+use forge_mcp::fault::{catch, with_ref, ErrorRef};
 use forge_store::{StoreError, SyncReport, SyncTool, TemplateSync, STALE_INSTANCE};
 use serde_json::json;
 use uuid::Uuid;
@@ -296,15 +297,25 @@ pub fn trigger(state: &HostedState, template_id: Uuid) {
     }
     let state = state.clone();
     tokio::spawn(async move {
-        loop {
-            if let Err(e) = run(&state, template_id).await {
-                tracing::error!(template = %template_id, error = %e, "template rollout failed");
-            }
-            if !state.rollouts.finish(template_id) {
-                break;
-            }
-        }
+        passes(&state.rollouts, template_id, || run(&state, template_id)).await;
     });
+}
+
+/// Runs a rollout that has begun, and again while more passes are asked for.
+async fn passes<E: std::fmt::Display, Fut>(rollouts: &Rollouts, id: Uuid, run: impl Fn() -> Fut)
+where
+    Fut: std::future::Future<Output = Result<(), E>>,
+{
+    loop {
+        // A crash is logged where it happens. It must not leave the template
+        // marked as running, or later versions would never roll out.
+        if let Ok(Err(e)) = with_ref(ErrorRef::new(), catch(run())).await {
+            tracing::error!(template = %id, error = %e, "template rollout failed");
+        }
+        if !rollouts.finish(id) {
+            break;
+        }
+    }
 }
 
 /// After a restart: finishes rollouts that were cut short.
@@ -456,3 +467,7 @@ async fn pass(state: &HostedState, template_id: Uuid, skip_failed: bool) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/rollout.rs"]
+mod tests;

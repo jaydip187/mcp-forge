@@ -13,6 +13,7 @@ use chrono::NaiveDate;
 use tracing_subscriber::fmt::format::{DefaultFields, Writer};
 use tracing_subscriber::fmt::{FormatFields, MakeWriter};
 use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::EnvFilter;
 
 /// One day's file stops here.
 pub const MAX_DAY_BYTES: u64 = 100 * 1024 * 1024;
@@ -202,6 +203,20 @@ where
         .fmt_fields(PlainFields(DefaultFields::new()))
         .with_ansi(false)
         .with_writer(files)
+}
+
+/// What is logged, from `RUST_LOG`; `info` without one that makes sense.
+///
+/// The MCP library's lines below `error` hold session ids and messages as
+/// clients sent them, so they are left out unless `RUST_LOG` names `rmcp`.
+pub fn filter(rust_log: Option<&str>) -> EnvFilter {
+    let wanted = rust_log
+        .filter(|w| !w.trim().is_empty() && EnvFilter::try_new(w).is_ok())
+        .unwrap_or("info");
+    if wanted.contains("rmcp") {
+        return EnvFilter::new(wanted);
+    }
+    EnvFilter::new(format!("{wanted},rmcp=error"))
 }
 
 #[cfg(test)]

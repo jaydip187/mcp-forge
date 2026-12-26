@@ -144,3 +144,35 @@ fn the_file_has_no_colour_codes() {
     assert!(text.contains("reference=\"A7F3K2QX\""), "{text}");
     assert!(text.contains("it broke"), "{text}");
 }
+
+/// Its lower levels hold session ids and what clients sent.
+#[test]
+fn the_mcp_library_logs_only_errors_unless_asked() {
+    let logged = |rust_log: Option<&str>| {
+        let (tmp, offset) = (tempfile::tempdir().unwrap(), Arc::default());
+        let logs = open(tmp.path(), 10_000, &offset);
+        let all = tracing_subscriber::registry()
+            .with(filter(rust_log))
+            .with(layer(logs));
+        tracing::subscriber::with_default(all, || {
+            tracing::info!(target: "rmcp::transport", "library-info");
+            tracing::warn!(target: "rmcp::service", "library-warning");
+            tracing::error!(target: "rmcp::service", "library-error");
+            tracing::info!(target: "mcp_forge", "our-info");
+        });
+        read(tmp.path(), "mcp-forge-2026-12-01.log")
+    };
+    for rust_log in [
+        None,
+        Some("info"),
+        Some("info,mcp_forge=debug"),
+        Some("not==valid"),
+    ] {
+        let text = logged(rust_log);
+        assert!(!text.contains("library-info"), "{rust_log:?}: {text}");
+        assert!(!text.contains("library-warning"), "{rust_log:?}: {text}");
+        assert!(text.contains("library-error"), "{rust_log:?}: {text}");
+        assert!(text.contains("our-info"), "{rust_log:?}: {text}");
+    }
+    assert!(logged(Some("info,rmcp=info")).contains("library-info"));
+}

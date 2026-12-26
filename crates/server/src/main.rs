@@ -13,7 +13,6 @@ use mcp_forge::config::{
 use mcp_forge::log_files::{self, LogFiles};
 use mcp_forge::{supervise, AppState};
 use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
 
 /// Stack for the thread that drives the server and for the runtime's workers.
 /// Windows gives the main thread only 1 MiB, which debug builds outgrow.
@@ -106,7 +105,7 @@ fn init_tracing(files: Option<LogFiles>) {
         // Colour only on a terminal; files and `docker logs` get plain text.
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
     let registry = tracing_subscriber::registry()
-        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(log_files::filter(std::env::var("RUST_LOG").ok().as_deref()))
         .with(fmt)
         .with(files.map(log_files::layer));
     if let Some(base) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")

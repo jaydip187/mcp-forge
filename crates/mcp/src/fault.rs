@@ -195,7 +195,7 @@ mod tests {
             logged(false, move || panic!("bad value {secret}")),
             "message withheld"
         );
-        let r: Result<(), String> = Err("marker-51c".into());
+        let r: Result<(), String> = std::hint::black_box(Err("marker-51c".into()));
         assert_eq!(logged(false, move || r.unwrap()), "message withheld");
         assert_eq!(
             logged(false, || std::panic::panic_any(5_u8)),

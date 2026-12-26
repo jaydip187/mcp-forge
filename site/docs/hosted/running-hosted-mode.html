@@ -123,7 +123,7 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
   <h3 id="metrics-and-traces">Metrics and traces</h3>
   <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
   <h3 id="errors-and-logs">Errors and logs</h3>
-  <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a> for the log files and for starting the server again after a crash.</p>
+  <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path or, for an agent's call, the tenant, server and tool. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a> for the log files and for starting the server again after a crash.</p>
   <h3 id="not-in-this-preview">Not in this preview</h3>
   <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
 

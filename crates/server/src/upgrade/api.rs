@@ -10,13 +10,14 @@ use axum::extract::{FromRequestParts, State};
 use axum::http::{header::AUTHORIZATION, request::Parts, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
+use forge_mcp::fault::{catch, with_ref, Crashed, ErrorRef};
 use forge_store::StoreError;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Created, StepId, StepState, StepStatus, UpgradeInput, UpgradeReport};
+use super::{Created, StepId, StepState, StepStatus, UpgradeError, UpgradeInput, UpgradeReport};
 use crate::api::{ApiError, ApiJson};
 use crate::login::CurrentUser;
 use crate::AppState;
@@ -174,25 +175,43 @@ async fn start(
     tokio::spawn(async move {
         let up = st.upgrade.clone();
         let admin_token = st.security.admin_token.is_some();
-        let r = super::run(input, &st.store, &dir, admin_token, initiator, |step| {
+        let run = super::run(input, &st.store, &dir, admin_token, initiator, |step| {
             up.record(step)
-        })
-        .await;
-        let mut g = up.lock();
-        match r {
-            Ok(report) => {
-                tracing::info!("hosted upgrade finished");
-                g.phase = Phase::Succeeded;
-                g.report = Some(report);
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "hosted upgrade failed");
-                g.phase = Phase::Failed;
-                g.created = e.created;
-            }
-        }
+        });
+        finish(&up, run).await;
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "steps": steps }))))
+}
+
+/// Waits for the upgrade and keeps how it ended.
+async fn finish(
+    up: &Upgrades,
+    run: impl std::future::Future<Output = Result<UpgradeReport, UpgradeError>>,
+) {
+    let reference = ErrorRef::new();
+    let r = with_ref(reference.clone(), catch(run)).await;
+    let mut g = up.lock();
+    match r {
+        Ok(Ok(report)) => {
+            tracing::info!("hosted upgrade finished");
+            g.phase = Phase::Succeeded;
+            g.report = Some(report);
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "hosted upgrade failed");
+            g.phase = Phase::Failed;
+            g.created = e.created;
+        }
+        // Logged where it happened. What the run made isn't known, so there
+        // is nothing to offer to clean up.
+        Err(Crashed) => {
+            g.phase = Phase::Failed;
+            if let Some(s) = g.steps.iter_mut().find(|s| s.status == StepStatus::Running) {
+                s.status = StepStatus::Failed;
+                s.message = Some(format!("Something went wrong. Reference {reference}."));
+            }
+        }
+    }
 }
 
 async fn status(State(s): State<AppState>, _: UpgradeAuth) -> Json<Value> {
@@ -253,3 +272,7 @@ async fn clean(State(s): State<AppState>, _: UpgradeAuth) -> Result<Json<Value>,
 pub(crate) fn default_restarter() -> Arc<dyn Restarter> {
     Arc::new(ManualRestart)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/upgrade_api.rs"]
+mod tests;

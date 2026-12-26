@@ -784,7 +784,7 @@ in your tracing backend.
 
 An internal error is answered with "Something went wrong. Reference A7F3K2QX.", in the
 `X-Error-Reference` header and, for JSON, in `error.reference`. The same reference is in the log of the
-node that answered, with the path, the tenant and the cause.
+node that answered, with the cause, the tenant, and the path or, for an agent's call, the server and tool.
 
 `serve` logs to stderr and to a file a day in `logs` in the data directory, kept for 14 days and at
 most 100 MB a day (`MCP_FORGE_LOG_FILES`, `MCP_FORGE_LOG_DIR`, `MCP_FORGE_LOG_KEEP_DAYS`). The Helm
