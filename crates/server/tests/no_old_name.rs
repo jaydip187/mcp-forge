@@ -61,6 +61,21 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "\"mcp-forge-webhooks\"",
         "the User-Agent unless MCP_FORGE_USER_AGENT is set",
     ),
+    (
+        "server/src/log_files.rs",
+        "\"mcp-forge-{}.log\"",
+        "the data folder",
+    ),
+    (
+        "server/src/log_files.rs",
+        "strip_prefix(\"mcp-forge-\")",
+        "the data folder",
+    ),
+    (
+        "server/src/supervise.rs",
+        "LISTENING: &str = \"mcp-forge: listening\"",
+        "a line between the server and its parent, never shown",
+    ),
     ("store/src/lib.rs", "\"mcp-forge.db\"", "the data folder"),
     (
         "store/src/operator.rs",
