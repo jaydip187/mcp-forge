@@ -124,6 +124,8 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
   <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
   <h3 id="errors-and-logs">Errors and logs</h3>
   <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path or, for an agent's call, the tenant, server and tool. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a> for the log files and for starting the server again after a crash.</p>
+  <h3 id="client-id-documents">Client ID documents</h3>
+  <p>Claude, Claude Code and ChatGPT identify themselves with an <code>https</code> address that the server reads during <a href="../hosted/sign-in.html#how-apps-identify-themselves">sign-in</a>. The server therefore needs outbound HTTPS and DNS. It connects directly, not through a proxy from <code>HTTPS_PROXY</code>, only to public addresses, and never follows redirects. Where that isn't possible, start it with <code>--client-id-documents off</code> or <code>MCP_FORGE_CLIENT_ID_DOCUMENTS=off</code>: apps then register themselves. Connections made before the change keep working.</p>
   <h3 id="not-in-this-preview">Not in this preview</h3>
   <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
 

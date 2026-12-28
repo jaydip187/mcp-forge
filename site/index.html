@@ -566,7 +566,7 @@ WHERE id = :id</code></pre></dd></div>
         <div class="tour-scene" id="tour-oauth" data-example="oauth" role="group" aria-label="Connect with OAuth" hidden>
           <div class="scene">
             <p class="pane-title">In Claude: add a custom connector</p>
-            <pre><code><span class="ln" style="--d:100ms">https://mcp.example.com/t/acme/mcp/crm</span><span class="ln" style="--d:250ms"><span class="c">→ registers itself, opens the sign-in page</span></span><span class="ln" style="--d:400ms"><span class="c">→ Acme's consent page: Claude wants to use CRM as you</span></span></code></pre>
+            <pre><code><span class="ln" style="--d:100ms">https://mcp.example.com/t/acme/mcp/crm</span><span class="ln" style="--d:250ms"><span class="c">→ says which app it is, opens the sign-in page</span></span><span class="ln" style="--d:400ms"><span class="c">→ Acme's consent page: Claude wants to use CRM as you</span></span></code></pre>
             <p class="pane-title rule" style="--d:850ms">After Allow</p>
             <pre><code><span class="ln" style="--d:1050ms"><span class="k">✓</span> token bound to one MCP server, PKCE checked</span><span class="ln" style="--d:1250ms"><span class="t">list_items</span>() <span class="c">→ runs as ada@acme.com</span></span><span class="ln" style="--d:1450ms"><span class="c">removing a member revokes every app they connected</span></span></code></pre>
           </div>

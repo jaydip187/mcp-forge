@@ -97,6 +97,7 @@
 <section id="cli"><pre class="code"><code>mcp-forge serve [--mode self-hosted|hosted] [--bind 127.0.0.1:7410] [--admin-token T]
                  [--data-dir DIR] [--block-private-egress] [--restart-on-crash]
                  [--log-files on|off] [--log-dir DIR] [--log-keep-days 14]
+                 [--client-id-documents on|off]
 mcp-forge stdio  --project SLUG [--data-dir DIR]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace]
@@ -117,6 +118,7 @@ mcp-forge operator disable NAME</code></pre>
         <tr><th scope="row"><code>MCP_FORGE_BIND</code></th><td><code>--bind</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_ADMIN_TOKEN</code></th><td><code>--admin-token</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_BLOCK_PRIVATE_EGRESS</code></th><td><code>--block-private-egress</code>: tools, OAuth token requests and spec downloads can't reach private, loopback or cloud-metadata addresses</td></tr>
+        <tr><th scope="row"><code>MCP_FORGE_CLIENT_ID_DOCUMENTS</code></th><td><code>--client-id-documents</code>: <code>on</code> (the default) lets apps such as Claude <a href="../hosted/sign-in.html#how-apps-identify-themselves">connect with a client ID document</a>; turn it off when the server can't reach the internet</td></tr>
         <tr><th scope="row"><code>MCP_FORGE_DATA_DIR</code></th><td><code>--data-dir</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_PROJECT</code></th><td><code>stdio --project</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_LOG_FILES</code></th><td><code>--log-files</code>: <code>on</code> (the default) also writes the log to <a href="../operating/errors-logs-and-restarts.html#log-files">daily files</a></td></tr>

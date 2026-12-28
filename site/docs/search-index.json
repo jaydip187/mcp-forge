@@ -254,6 +254,7 @@
   "title": "Sign-in",
   "headings": [
    "Organization accounts",
+   "How apps identify themselves",
    "Connect a client as a tenant member"
   ],
   "text": "Everyone in every tenant signs in at one address, https://mcp.example.com/login, with the username and password their administrator helped them set up. mcp-forge finds the tenant from the username and opens its portal. Your own team uses a separate page, /operator/login, and neither page accepts the"
@@ -311,6 +312,7 @@
    "Several nodes",
    "Metrics and traces",
    "Errors and logs",
+   "Client ID documents",
    "Not in this preview",
    "Follow an operator change"
   ],

@@ -227,7 +227,10 @@ mcp-forge where you sign in and **Allow** the app for that one project. Behind t
 
 - `/mcp` answers 401 with a pointer to `/.well-known/oauth-protected-resource/mcp/<project>`, which
   names mcp-forge itself as the authorization server (`/.well-known/oauth-authorization-server`).
-- Apps register themselves (`/oauth/register`), then use authorization code + PKCE (S256 only)
+- Claude, Claude Code and ChatGPT identify themselves with a client ID document: an `https` address
+  mcp-forge reads. Other apps register themselves (`/oauth/register`). If the server can't reach the
+  internet, start it with `--client-id-documents off` and they all register.
+- Apps then use authorization code + PKCE (S256 only)
   against `/oauth/authorize` and `/oauth/token`. Access tokens last an hour; refresh tokens 30 days
   and are replaced on every use. `/oauth/revoke` revokes. Only hashes of tokens are stored.
 - A sign-in covers one project and every tool agents can see in it; tools that require approval
@@ -712,6 +715,7 @@ doesn't do yet.
 ```text
 mcp-forge serve  [--bind 127.0.0.1:7410] [--admin-token T] [--data-dir DIR] [--block-private-egress]
                  [--log-files on|off] [--log-dir DIR] [--log-keep-days 14] [--restart-on-crash]
+                 [--client-id-documents on|off]
 mcp-forge stdio  --project SLUG [--data-dir DIR] [--block-private-egress]
 mcp-forge export --project SLUG [-o tools.yaml]
 mcp-forge import --project SLUG [FILE|-] [--on-conflict fail|skip|replace] [--confirm-full-access]
@@ -731,6 +735,7 @@ forgotten password. Removing the last account brings back the first-run setup co
 | `MCP_FORGE_DATA_DIR`    | `--data-dir`     |
 | `MCP_FORGE_PROJECT`     | `stdio --project`|
 | `MCP_FORGE_BLOCK_PRIVATE_EGRESS` | `--block-private-egress` |
+| `MCP_FORGE_CLIENT_ID_DOCUMENTS` | `--client-id-documents`: `on` (default) or `off` |
 | `MCP_FORGE_LOG_FILES`   | `--log-files`: `on` (default) or `off` |
 | `MCP_FORGE_LOG_DIR`     | `--log-dir` (default: `logs` in the data directory) |
 | `MCP_FORGE_LOG_KEEP_DAYS` | `--log-keep-days` |

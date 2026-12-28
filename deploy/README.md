@@ -496,8 +496,13 @@ fits more than one of them, `/login` shows the usual error, and the person signs
 People connect MCP clients such as Claude to their tenant with OAuth instead of an access key.
 Each tenant's site is its own OAuth authorization server: a client that gets a 401 from
 `https://mcp.example.com/t/acme/mcp/crm` finds the tenant's metadata from the
-`WWW-Authenticate` header, registers itself, and sends the person to sign in and approve it.
+`WWW-Authenticate` header, says which app it is, and sends the person to sign in and approve it.
 The issuer is `https://mcp.example.com/t/acme`.
+
+Claude, Claude Code and ChatGPT say which app they are with a client ID document: an `https`
+address the server reads. This needs outbound HTTPS and DNS from the `all` and `api` nodes, direct
+rather than through a proxy. Without that, set `MCP_FORGE_CLIENT_ID_DOCUMENTS=off`; they then
+register themselves, as other clients do.
 
 **Your identity provider.** Register one OIDC client (authorization code with PKCE, a client
 secret) with a single redirect URI, `https://mcp.example.com/auth/oidc/callback` on the base

@@ -109,7 +109,17 @@
     <figcaption>The consent page says which app is asking, which account and server it would use, and where it sends you back. Choose <strong>Switch account</strong> if it isn't the right one. Access tokens last an hour and refresh for 30 days.</figcaption>
   </figure>
 
-  <p>The client registers itself (rate limited per address and per tenant), uses PKCE, and asks for a token bound to that one MCP server. A tenant can limit which redirect hosts may register, and removing a member revokes every app they connected.</p>
+  <p>The client uses PKCE and asks for a token bound to that one MCP server. Removing a member revokes every app they connected.</p>
+
+  <h3 id="how-apps-identify-themselves">How apps identify themselves</h3>
+  <p>There is nothing to set up for either way:</p>
+  <ul>
+    <li><strong>A client ID document.</strong> Claude, Claude Code and ChatGPT use an <code>https</code> address as their client ID. mcp-forge reads the app's name and return addresses from it, and the consent page also shows <strong>App's site</strong>, such as <code>claude.ai</code>. The document is read again at least once a day. If the app's site is down, apps this tenant already knows can still sign in.</li>
+    <li><strong>Registration.</strong> Other clients register themselves, limited per address and per tenant.</li>
+  </ul>
+  <p>An app on the person's own computer, such as Claude Code, goes back to <code>localhost</code>. The consent page then warns: allow it only if you just started connecting it.</p>
+  <p>A tenant can limit where apps may send people back to with <code>policy.oauth.redirect_hosts</code>. It takes <code>https</code> hosts only, so a tenant that sets it also refuses apps on people's own computers.</p>
+  <p>If the server can't reach the internet, <a href="../hosted/running-hosted-mode.html#client-id-documents">turn client ID documents off</a>, and these apps register themselves too.</p>
 
 
 <h3 id="worked-example">Connect a client as a tenant member</h3>
