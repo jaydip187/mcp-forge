@@ -149,3 +149,23 @@ fn log_and_restart_options() {
     assert_eq!(serve(&["--log-files", "off"]).log_folder().unwrap(), None);
     assert!(serve(&["--restart-on-crash"]).restart_on_crash);
 }
+
+#[test]
+fn client_id_documents_option() {
+    for (args, on) in [
+        (&["mcp-forge", "serve"][..], true),
+        (
+            &["mcp-forge", "serve", "--client-id-documents", "off"][..],
+            false,
+        ),
+        (
+            &["mcp-forge", "serve", "--client-id-documents", "on"][..],
+            true,
+        ),
+    ] {
+        let Command::Serve(s) = parse(args).command else {
+            panic!("expected serve");
+        };
+        assert_eq!(s.client_docs().is_some(), on, "{args:?}");
+    }
+}

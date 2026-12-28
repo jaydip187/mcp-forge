@@ -73,6 +73,8 @@ pub struct AppState {
     pub upgrade: Arc<upgrade::api::Upgrades>,
     /// Starts the server again once an upgrade finished.
     pub restarter: Arc<dyn upgrade::api::Restarter>,
+    /// Reads apps' client ID documents; `None` when that is turned off.
+    pub client_docs: Option<Arc<client_docs::ClientDocs>>,
     mcp: Arc<mcp_http::McpServices>,
 }
 
@@ -93,6 +95,7 @@ impl AppState {
             authz: Arc::default(),
             upgrade: Arc::default(),
             restarter: upgrade::api::default_restarter(),
+            client_docs: None,
             mcp: Arc::default(),
         }
     }
@@ -118,6 +121,12 @@ impl AppState {
 
     pub fn with_security(mut self, security: Security) -> Self {
         self.security = security;
+        self
+    }
+
+    /// Lets apps connect with a client ID document.
+    pub fn with_client_docs(mut self, docs: Option<client_docs::ClientDocs>) -> Self {
+        self.client_docs = docs.map(Arc::new);
         self
     }
 

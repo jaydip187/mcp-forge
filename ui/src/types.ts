@@ -35,6 +35,10 @@ export interface ProjectSettings {
 export interface ConsentInfo {
   client_name: string;
   redirect_host: string;
+  /** The site of the app's client ID document; null when it registered itself. */
+  app_site: string | null;
+  /** Whether it goes back to an app on this computer. */
+  local: boolean;
   project: { id: string; name: string; slug: string };
 }
 

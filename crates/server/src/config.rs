@@ -204,6 +204,11 @@ pub struct ServeArgs {
     /// people other than you can edit tools. Database hosts aren't covered.
     #[arg(long, env = "MCP_FORGE_BLOCK_PRIVATE_EGRESS")]
     pub block_private_egress: bool,
+    /// Let apps connect with a client ID document: their client ID is an https
+    /// address this server reads. Turn it off when this server can't reach
+    /// the internet; apps then register themselves.
+    #[arg(long, env = "MCP_FORGE_CLIENT_ID_DOCUMENTS", value_enum, default_value_t = Switch::On)]
+    pub client_id_documents: Switch,
     #[command(flatten)]
     pub common: CommonArgs,
     /// Also write the log to a new file each day (UTC), up to 100 MB a day.
@@ -252,6 +257,11 @@ pub fn select_mode(
 }
 
 impl ServeArgs {
+    /// Reads client ID documents; `None` when that is turned off.
+    pub fn client_docs(&self) -> Option<crate::client_docs::ClientDocs> {
+        (self.client_id_documents == Switch::On).then(crate::client_docs::ClientDocs::guarded)
+    }
+
     /// Where to write log files; `None` when they are off.
     pub fn log_folder(&self) -> anyhow::Result<Option<PathBuf>> {
         if self.log_files == Switch::Off {

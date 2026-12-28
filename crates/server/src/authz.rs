@@ -39,6 +39,8 @@ use crate::AppState;
 const REQUEST_TTL: StdDuration = StdDuration::from_secs(10 * 60);
 const CODE_TTL: StdDuration = StdDuration::from_secs(5 * 60);
 const MAX_PENDING: usize = 1_000;
+/// Client ID documents fetched for the whole server.
+const DOCS_PER_SERVER: (u32, StdDuration) = (60, StdDuration::from_secs(60));
 
 /// An authorize request waiting for someone to approve it.
 #[derive(Clone)]
@@ -49,6 +51,8 @@ struct PendingRequest {
     state: Option<String>,
     challenge: String,
     project_id: Uuid,
+    /// The site of the app's client ID document, when it has one.
+    app_site: Option<String>,
     started: Instant,
 }
 
@@ -63,6 +67,7 @@ struct HeldCode {
 pub struct Authz {
     requests: Mutex<HashMap<String, PendingRequest>>,
     codes: Mutex<HashMap<String, HeldCode>>,
+    doc_limits: oauth_core::RegisterLimits,
 }
 
 impl Authz {
@@ -184,9 +189,9 @@ async fn protected_resource(
     .into_response()
 }
 
-async fn authorization_server(headers: HeaderMap) -> Json<Value> {
+async fn authorization_server(State(s): State<AppState>, headers: HeaderMap) -> Json<Value> {
     let o = origin(&headers);
-    Json(json!({
+    let mut doc = json!({
         "issuer": o,
         "authorization_endpoint": format!("{o}/oauth/authorize"),
         "token_endpoint": format!("{o}/oauth/token"),
@@ -199,7 +204,11 @@ async fn authorization_server(headers: HeaderMap) -> Json<Value> {
         "revocation_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
         "scopes_supported": ["mcp"],
         "authorization_response_iss_parameter_supported": true,
-    }))
+    });
+    if s.client_docs.is_some() {
+        doc["client_id_metadata_document_supported"] = json!(true);
+    }
+    Json(doc)
 }
 
 // ---- registration --------------------------------------------------------------
@@ -217,7 +226,13 @@ async fn authorize(
 ) -> Response {
     let iss = origin(&headers);
     let ts = s.store.local();
-    let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
+    let docs = oauth_core::Documents {
+        docs: s.client_docs.as_deref(),
+        limits: &s.authz.doc_limits,
+        counted: &[("doc-server".to_owned(), DOCS_PER_SERVER)],
+        allowed_hosts: None,
+    };
+    let c = match oauth_core::check_authorize(&ts, &q, &iss, &docs).await {
         Ok(c) => c,
         Err(oauth_core::Refused::Back(r)) => return *r,
         Err(oauth_core::Refused::Page(why)) => return oauth_core::problem_page(&why),
@@ -238,6 +253,7 @@ async fn authorize(
             state: c.state,
             challenge: c.challenge,
             project_id: project.id,
+            app_site: c.app_site,
             started: Instant::now(),
         },
     );
@@ -281,6 +297,8 @@ async fn consent_info(
     Ok(Json(json!({
         "client_name": r.client_name,
         "redirect_host": redirect_host,
+        "app_site": r.app_site,
+        "local": oauth_core::is_local(&r.redirect_uri),
         "project": { "id": project.id, "name": project.name, "slug": project.slug },
     })))
 }

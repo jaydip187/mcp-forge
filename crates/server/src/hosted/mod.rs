@@ -263,6 +263,8 @@ pub struct HostedState {
     pub brand: Arc<brand::Brands>,
     /// The operator's own authorization server, when configured.
     pub external_as: Option<Arc<external_as::ExternalAs>>,
+    /// Reads apps' client ID documents; `None` when that is turned off.
+    pub client_docs: Option<Arc<crate::client_docs::ClientDocs>>,
 }
 
 /// Everything hosted mode serves; any other path is 404.

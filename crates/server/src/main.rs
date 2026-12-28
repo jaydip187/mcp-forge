@@ -167,7 +167,8 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<i32> {
         .with_egress(egress)
         .with_security(security)
         .with_port(addr.port())
-        .with_data_dir(data_dir);
+        .with_data_dir(data_dir)
+        .with_client_docs(args.client_docs());
     let restarter = mcp_forge::upgrade::api::ProcessRestarter::default();
     let state = state.with_restarter(Arc::new(restarter.clone()));
     // Logs the one-time setup code when there is no account yet.
@@ -200,6 +201,7 @@ async fn serve(mut args: ServeArgs) -> anyhow::Result<i32> {
 
 async fn serve_hosted(args: ServeArgs) -> anyhow::Result<i32> {
     let mut state = mcp_forge::hosted::startup::prepare(&args.hosted).await?;
+    state.client_docs = args.client_docs().map(Arc::new);
     let home = mcp_forge::hosted::home::ensure_home(&mut state).await?;
     tracing::info!(tenant = %home, "My projects");
     let listener = TcpListener::bind(args.bind)

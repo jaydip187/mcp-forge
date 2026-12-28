@@ -10,6 +10,8 @@ use hosted_common::{Hosted, BASE};
 use reqwest::Method;
 use serde_json::{json, Value};
 use uuid::Uuid;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const REDIRECT: &str = "https://claude.ai/api/mcp/auth_callback";
 
@@ -1001,4 +1003,227 @@ async fn strange_app_names_are_escaped() {
             assert!(consent.body.contains("&lt;img src=x"), "{}", consent.body);
         }
     }
+}
+
+// ---- client ID documents -------------------------------------------------------------
+
+/// A server that takes client ID documents, from a mock site too.
+async fn setup_docs() -> Option<(Hosted, MockIdp)> {
+    let (h, idp) = setup().await?;
+    let mut state = h.state.clone();
+    state.client_docs = Some(std::sync::Arc::new(
+        mcp_forge::client_docs::ClientDocs::for_tests(),
+    ));
+    Some((h.restart_with(state).await, idp))
+}
+
+async fn app_site(name: &str, redirect: &str) -> (MockServer, String) {
+    let m = MockServer::start().await;
+    let id = format!("{}/client.json", m.uri());
+    let doc = json!({ "client_id": id, "client_name": name, "redirect_uris": [redirect] });
+    Mock::given(path("/client.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(doc))
+        .mount(&m)
+        .await;
+    (m, id)
+}
+
+/// The status and page of an authorize request, `from` an address.
+async fn authorize(h: &Hosted, t: &str, client: &str, redirect: &str, from: &str) -> (u16, String) {
+    let url = authorize_url(&origin(t), client, "crm", &pkce()).replace(
+        &url::form_urlencoded::byte_serialize(REDIRECT.as_bytes()).collect::<String>(),
+        &url::form_urlencoded::byte_serialize(redirect.as_bytes()).collect::<String>(),
+    );
+    let u = url::Url::parse(&url).unwrap();
+    let r = reqwest::Client::builder()
+        .resolve(BASE, h.addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(h.url(BASE, &u[url::Position::BeforePath..]))
+        .header("x-forwarded-for", from)
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn connects_with_a_document() {
+    let Some((h, idp)) = setup_docs().await else {
+        return;
+    };
+    let (_site, id) = app_site("Doc <b>app</b>", REDIRECT).await;
+    // The same app in two tenants.
+    for _ in 0..2 {
+        let t = tenant(&h).await;
+        let o = origin(&t);
+        let email = format!("{}@acme.test", uniq("doc"));
+        h.ok(
+            Method::POST,
+            &format!("/tenants/{t}/members"),
+            json!({ "email": email, "role": "member" }),
+        )
+        .await;
+        idp.sign_in_as(&uniq("sub"), Some(&email), true);
+        let p = pkce();
+        let b = Browser::new(&h);
+        let consent = to_consent(&b, &o, &id, "crm", &p).await;
+        assert_eq!(consent.status, 200, "{}", consent.body);
+        assert!(consent.body.contains("Doc &lt;b&gt;app&lt;/b&gt;"));
+        assert!(!consent.body.contains("Doc <b>"), "{}", consent.body);
+        assert!(
+            consent
+                .body
+                .contains("<dt>App's site</dt><dd>127.0.0.1</dd>"),
+            "{}",
+            consent.body
+        );
+        assert!(!consent.body.contains("an app on this computer"));
+        let done = decide(&b, &consent, "approve").await;
+        let code = query(done.location.as_ref().unwrap())["code"].clone();
+        let (s, tok) = exchange(&h, &o, &id, &code, &p).await;
+        assert_eq!(s, 200, "{tok}");
+        assert_eq!(
+            mcp_status(&h, &t, "crm", tok["access_token"].as_str().unwrap()).await,
+            200
+        );
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", tok["refresh_token"].as_str().unwrap()),
+            ("client_id", id.as_str()),
+        ];
+        let token = format!("{o}/oauth/token");
+        let mut signed = form.to_vec();
+        signed.push(("client_assertion", "a.b.c"));
+        let (s, _, body) = call(&h, Method::POST, &token, None, Some(&signed)).await;
+        assert_eq!(s, 401, "{body}");
+        let (s, _, body) = call(&h, Method::POST, &token, None, Some(&form)).await;
+        assert_eq!(s, 200, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn consent_warns_about_a_local_app() {
+    let Some((h, idp)) = setup_docs().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let email = format!("{}@acme.test", uniq("loc"));
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{t}/members"),
+        json!({ "email": email, "role": "member" }),
+    )
+    .await;
+    idp.sign_in_as(&uniq("sub"), Some(&email), true);
+    let (_site, id) = app_site("Claude Code", "http://localhost/callback").await;
+    let url = authorize_url(&origin(&t), &id, "crm", &pkce()).replace(
+        &url::form_urlencoded::byte_serialize(REDIRECT.as_bytes()).collect::<String>(),
+        "http%3A%2F%2Flocalhost%3A3118%2Fcallback",
+    );
+    let page = Browser::new(&h).follow_idp(&url).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(
+        page.body.contains(
+            "This sends you back to an app on this computer. Allow it only if you just started connecting it."
+        ),
+        "{}",
+        page.body
+    );
+}
+
+#[tokio::test]
+async fn discovery_names_documents_only_when_on() {
+    let Some((h, _)) = setup().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let urls = [
+        format!("{}/.well-known/oauth-authorization-server", origin(&t)),
+        format!("https://{BASE}/.well-known/oauth-authorization-server/t/{t}"),
+    ];
+    let (_site, id) = app_site("App", REDIRECT).await;
+    for u in &urls {
+        let (_, _, body) = call(&h, Method::GET, u, None, None).await;
+        assert!(!body.contains("client_id_metadata"), "{body}");
+    }
+    let (s, page) = authorize(&h, &t, &id, REDIRECT, "203.0.113.9").await;
+    assert_eq!(s, 400);
+    assert!(page.contains("registered here"), "{page}");
+    let mut state = h.state.clone();
+    state.client_docs = Some(std::sync::Arc::new(
+        mcp_forge::client_docs::ClientDocs::guarded(),
+    ));
+    let h = h.restart_with(state).await;
+    for u in &urls {
+        let (_, _, body) = call(&h, Method::GET, u, None, None).await;
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["client_id_metadata_document_supported"], json!(true));
+    }
+}
+
+#[tokio::test]
+async fn redirect_hosts_apply_to_documents() {
+    let Some((h, _)) = setup_docs().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let cur = h
+        .ok(Method::GET, &format!("/tenants/{t}"), Value::Null)
+        .await;
+    let mut policy = cur["policy"].clone();
+    policy["oauth"] = json!({ "redirect_hosts": ["claude.ai"] });
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{t}"),
+        json!({ "policy": policy }),
+    )
+    .await;
+    for (redirect, ok) in [
+        (REDIRECT, true),
+        ("https://other.test/cb", false),
+        ("http://localhost/callback", false),
+    ] {
+        let (_site, id) = app_site("App", redirect).await;
+        let (s, page) = authorize(&h, &t, &id, redirect, "203.0.113.9").await;
+        assert_eq!(s == 303, ok, "{redirect}: {s} {page}");
+    }
+}
+
+#[tokio::test]
+async fn fetches_are_limited_but_known_apps_pass() {
+    let Some((h, _)) = setup_docs().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let ts = h.tenant_store(&t).await;
+    let (known_site, known) = app_site("Known", REDIRECT).await;
+    let missing = MockServer::start().await;
+    let from = "203.0.113.50";
+    for i in 0..10 {
+        let id = format!("{}/{i}", missing.uri());
+        assert_eq!(authorize(&h, &t, &id, REDIRECT, from).await.0, 400);
+    }
+    assert_eq!(missing.received_requests().await.unwrap().len(), 10);
+    let (s, page) = authorize(&h, &t, &known, REDIRECT, from).await;
+    assert_eq!(s, 400);
+    assert!(page.contains("Try again in a few minutes"), "{page}");
+    assert!(known_site.received_requests().await.unwrap().is_empty());
+    // Someone else isn't held back, and a known app passes even when over.
+    assert_eq!(
+        authorize(&h, &t, &known, REDIRECT, "203.0.113.51").await.0,
+        303
+    );
+    ts.save_document_client(
+        &known,
+        "Known",
+        &[REDIRECT.to_owned()],
+        chrono::Utc::now() - chrono::Duration::hours(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(authorize(&h, &t, &known, REDIRECT, from).await.0, 303);
+    // Registrations are counted apart.
+    register(&h, &origin(&t)).await;
 }

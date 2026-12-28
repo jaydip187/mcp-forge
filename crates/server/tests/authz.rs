@@ -8,6 +8,7 @@ use std::sync::Arc;
 use forge_exec_http::oauth::pkce_pair;
 use forge_exec_http::MapSecretResolver;
 use forge_store::Store;
+use mcp_forge::client_docs::ClientDocs;
 use mcp_forge::{AppState, Security};
 use reqwest::header::{LOCATION, WWW_AUTHENTICATE};
 use reqwest::{StatusCode, Url};
@@ -16,6 +17,8 @@ use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{ClientHandler, ServiceExt};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// reqwest's `form` feature is off in this workspace.
 fn form_body(pairs: &[(&str, &str)]) -> String {
@@ -35,20 +38,29 @@ impl ClientHandler for Client {}
 struct Harness {
     base: String,
     http: reqwest::Client,
+    store: Store,
 }
 
 impl Harness {
     async fn start(security: Security) -> Self {
+        Self::start_docs(security, None).await
+    }
+
+    /// With client ID documents on when `docs` is given.
+    async fn start_docs(security: Security, docs: Option<ClientDocs>) -> Self {
         let store = Store::open_in_memory().await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(mcp_forge::serve(
             listener,
-            AppState::new(store, Arc::new(MapSecretResolver::default())).with_security(security),
+            AppState::new(store.clone(), Arc::new(MapSecretResolver::default()))
+                .with_security(security)
+                .with_client_docs(docs),
             std::future::pending(),
         ));
         let h = Self {
             base,
+            store,
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
@@ -552,4 +564,269 @@ async fn consent_needs_a_signed_in_user() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+}
+
+// ---- client ID documents -----------------------------------------------------
+
+/// A site publishing an app's document with `redirect_uris`.
+async fn app_site(redirect_uris: &[&str]) -> (MockServer, String) {
+    let m = MockServer::start().await;
+    let id = format!("{}/client.json", m.uri());
+    publish(
+        &m,
+        200,
+        &json!({ "client_id": id, "client_name": "Doc app", "redirect_uris": redirect_uris,
+                 "token_endpoint_auth_method": "none" }),
+    )
+    .await;
+    (m, id)
+}
+
+/// Replaces what the app's site answers.
+async fn publish(m: &MockServer, status: u16, body: &Value) {
+    m.reset().await;
+    Mock::given(path("/client.json"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .mount(m)
+        .await;
+}
+
+impl Harness {
+    async fn with_docs() -> Self {
+        Self::start_docs(Self::open(), Some(ClientDocs::for_tests())).await
+    }
+
+    async fn authorize(&self, client_id: &str, redirect: &str) -> (StatusCode, String) {
+        let (_, challenge) = pkce_pair();
+        let resource = format!("{}/mcp/demo", self.base);
+        let mut u =
+            Url::parse(&self.authorize_url(client_id, &challenge, Some(&resource))).unwrap();
+        let q: Vec<(String, String)> = u.query_pairs().into_owned().collect();
+        u.query_pairs_mut()
+            .clear()
+            .extend_pairs(q.iter().map(|(k, v)| {
+                (
+                    k.as_str(),
+                    if k == "redirect_uri" {
+                        redirect
+                    } else {
+                        v.as_str()
+                    },
+                )
+            }));
+        let r = self.http.get(u).send().await.unwrap();
+        let status = r.status();
+        assert!(
+            status.is_success()
+                || status == StatusCode::BAD_REQUEST
+                || r.headers()[LOCATION]
+                    .to_str()
+                    .unwrap()
+                    .starts_with("/#/oauth/consent/")
+        );
+        (status, r.text().await.unwrap())
+    }
+
+    /// Makes the stored copy of a document old.
+    async fn age(&self, id: &str, redirect: &str) {
+        self.store
+            .local()
+            .save_document_client(
+                id,
+                "Doc app",
+                &[redirect.to_owned()],
+                chrono::Utc::now() - chrono::Duration::minutes(1),
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn discovery(&self) -> Value {
+        self.http
+            .get(format!(
+                "{}/.well-known/oauth-authorization-server",
+                self.base
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+
+const BUSY: &str = "We couldn&#39;t check this app right now. Try again in a few minutes.";
+const INVALID: &str = "This app&#39;s identity document isn&#39;t valid.";
+
+#[tokio::test]
+async fn connects_with_a_document() {
+    let h = Harness::with_docs().await;
+    let (site, id) = app_site(&[REDIRECT]).await;
+    let (verifier, challenge) = pkce_pair();
+    let request = h.consent_id(&id, &challenge, "demo").await;
+    let info = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/oauth/requests/{request}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(info["client_name"], "Doc app");
+    assert_eq!(info["app_site"], "127.0.0.1");
+    assert_eq!(info["local"], true);
+    let code = h.approve(&request).await;
+    let (s, t) = h
+        .token(
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("client_id", &id),
+                ("redirect_uri", REDIRECT),
+                ("code_verifier", &verifier),
+            ],
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    let access = t["access_token"].as_str().unwrap();
+    assert_eq!(
+        h.mcp_status("demo", Some(access)).await.status(),
+        StatusCode::OK
+    );
+    let refresh = t["refresh_token"].as_str().unwrap();
+    let form = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh),
+        ("client_id", id.as_str()),
+    ];
+    // It is a public client: a secret or a signed login is a mistake.
+    for extra in [("client_secret", "x"), ("client_assertion", "a.b.c")] {
+        let mut f = form.to_vec();
+        f.push(extra);
+        let (s, e) = h.token(&f, None).await;
+        assert_eq!(
+            (s, e["error"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("invalid_client")),
+            "{extra:?}"
+        );
+    }
+    let (s, t) = h.token(&form, None).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    // Signing in again uses the stored copy.
+    assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
+    assert_eq!(site.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn off_refuses_documents_and_registration_still_works() {
+    let h = Harness::start(Harness::open()).await;
+    assert!(h
+        .discovery()
+        .await
+        .get("client_id_metadata_document_supported")
+        .is_none());
+    let (site, id) = app_site(&[REDIRECT]).await;
+    let (s, page) = h.authorize(&id, REDIRECT).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(page.contains("isn&#39;t registered here"), "{page}");
+    assert!(site.received_requests().await.unwrap().is_empty());
+    // Not even one known from before it was turned off.
+    h.age(&id, REDIRECT).await;
+    assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::BAD_REQUEST);
+    let c = h.register("none").await;
+    let c = c["client_id"].as_str().unwrap();
+    assert_eq!(h.authorize(c, REDIRECT).await.0, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn registered_apps_connect_beside_documents() {
+    let h = Harness::with_docs().await;
+    let d = h.discovery().await;
+    assert_eq!(d["client_id_metadata_document_supported"], true);
+    assert!(d["token_endpoint_auth_methods_supported"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("none")));
+    let c = h.register("none").await;
+    let id = c["client_id"].as_str().unwrap();
+    let (_, challenge) = pkce_pair();
+    let request = h.consent_id(id, &challenge, "demo").await;
+    let info = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/oauth/requests/{request}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(info["app_site"], Value::Null);
+}
+
+#[tokio::test]
+async fn known_app_works_while_its_site_is_down() {
+    let h = Harness::with_docs().await;
+    let (site, id) = app_site(&[REDIRECT]).await;
+    publish(&site, 503, &json!({})).await;
+    let (s, page) = h.authorize(&id, REDIRECT).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(page.contains(BUSY), "{page}");
+    h.age(&id, REDIRECT).await;
+    assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
+    // Gone for good is different: no new sign-ins.
+    publish(&site, 404, &json!({})).await;
+    let (s, page) = h.authorize(&id, REDIRECT).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(page.contains(INVALID), "{page}");
+}
+
+#[tokio::test]
+async fn changed_document_takes_effect_once_the_copy_is_old() {
+    let h = Harness::with_docs().await;
+    let old = "https://app.test/old";
+    let (_site, id) = app_site(&["https://app.test/new"]).await;
+    h.age(&id, old).await;
+    assert_eq!(h.authorize(&id, old).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        h.authorize(&id, "https://app.test/new").await.0,
+        StatusCode::SEE_OTHER
+    );
+}
+
+#[tokio::test]
+async fn invalid_document_shows_the_page_and_never_redirects() {
+    let h = Harness::with_docs().await;
+    let (site, id) = app_site(&[REDIRECT]).await;
+    publish(
+        &site,
+        200,
+        &json!({ "client_id": "https://claude.ai/oauth/x", "redirect_uris": [REDIRECT] }),
+    )
+    .await;
+    let (s, page) = h.authorize(&id, REDIRECT).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(page.contains(INVALID), "{page}");
+    // An address that breaks the rules is never fetched.
+    let before = site.received_requests().await.unwrap().len();
+    let (s, _) = h
+        .authorize(&format!("{}/a/../client.json", site.uri()), REDIRECT)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(site.received_requests().await.unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn local_port_is_ignored_but_not_host_or_path() {
+    let h = Harness::with_docs().await;
+    let (_site, id) = app_site(&["http://localhost/callback", "http://127.0.0.1/callback"]).await;
+    for (redirect, ok) in [
+        ("http://localhost:3118/callback", true),
+        ("http://127.0.0.1:51999/callback", true),
+        ("http://localhost:3118/other", false),
+        ("http://[::1]:3118/callback", false),
+        ("https://localhost:3118/callback", false),
+        ("http://localhost.evil.test:3118/callback", false),
+    ] {
+        let (s, _) = h.authorize(&id, redirect).await;
+        assert_eq!(s == StatusCode::SEE_OTHER, ok, "{redirect}: {s}");
+    }
 }

@@ -56,3 +56,45 @@ fn origin_follows_the_request() {
         "https://127.0.0.1:7410/.well-known/oauth-protected-resource/mcp/demo"
     );
 }
+
+#[test]
+fn redirect_ports_matter_except_on_this_computer() {
+    let m = oauth_core::redirect_matches;
+    assert!(m("https://app.test/cb", "https://app.test/cb"));
+    assert!(!m("https://app.test/cb", "https://app.test:8443/cb"));
+    assert!(m(
+        "http://localhost/callback",
+        "http://localhost:3118/callback"
+    ));
+    assert!(m(
+        "http://localhost:1/callback",
+        "http://localhost:2/callback"
+    ));
+    assert!(m("http://[::1]/cb", "http://[::1]:9/cb"));
+    for asked in [
+        "http://127.0.0.1:3118/callback",
+        "http://localhost:3118/callback/",
+        "http://localhost:3118/callback?x=1",
+        "http://localhost:3118/callback#x",
+        "http://me@localhost:3118/callback",
+        "https://localhost:3118/callback",
+        "http://localhost.evil.test/callback",
+        "http://localhost:3118/a/../callback",
+        "not a url",
+    ] {
+        assert!(!m("http://localhost/callback", asked), "{asked}");
+    }
+}
+
+#[test]
+fn local_return_addresses() {
+    for (uri, local) in [
+        ("http://localhost:3118/cb", true),
+        ("http://127.0.0.1/cb", true),
+        ("http://[::1]:1/cb", true),
+        ("https://claude.ai/cb", false),
+        ("cursor://anysphere.cursor-mcp/oauth/callback", false),
+    ] {
+        assert_eq!(oauth_core::is_local(uri), local, "{uri}");
+    }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api, ApiError, auth } from "@/api";
+import { AppFacts } from "@/components/AppFacts";
 import { AuthLayout, AuthSteps } from "@/components/AuthLayout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -116,11 +117,7 @@ export function ConsentPage({ requestId, user, onSignedOut }: { requestId: strin
       ]}
     >
       {failed}
-      <dl className="mb-5 divide-y rounded-[10px] border bg-white">
-        {user && <Fact name="Signed in as" value={user.username} action={switchButton} />}
-        <Fact name="Server" value={info.project.name} note={`/mcp/${info.project.slug}`} />
-        <Fact name="Sends you back to" value={info.redirect_host} />
-      </dl>
+      <AppFacts info={info} username={user?.username} action={switchButton} />
       <ul className="mb-5 list-disc space-y-1 pl-[18px] text-sm text-muted-foreground">
         <li>It can list and call every tool agents can see in this project, the same as a full access key.</li>
         <li>Tools that need approval still wait for one.</li>
@@ -138,17 +135,3 @@ export function ConsentPage({ requestId, user, onSignedOut }: { requestId: strin
 }
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function Fact({ name, value, note, action }: { name: string; value: string; note?: string; action?: React.ReactNode }) {
-  return (
-    <div className="px-3.5 py-2.5">
-      <dt className="text-[12.5px] text-muted-foreground">{name}</dt>
-      <dd className="flex items-baseline gap-3 font-medium">
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          {value} {note && <small className="text-[13px] font-normal text-muted-foreground">{note}</small>}
-        </span>
-        {action && <span className="shrink-0 text-[13px]">{action}</span>}
-      </dd>
-    </div>
-  );
-}

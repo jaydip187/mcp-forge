@@ -5,10 +5,8 @@
 //! approved them. The protocol checks are shared with self-hosted mode
 //! ([`crate::oauth_core`]); pending requests and codes live in Postgres.
 
-use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
-use std::time::{Duration as StdDuration, Instant};
+use std::time::Duration as StdDuration;
 
 use axum::extract::{ConnectInfo, Form, Path, Query, RawPathParams, State};
 use axum::http::header::{LOCATION, RETRY_AFTER};
@@ -26,50 +24,19 @@ use uuid::Uuid;
 use super::branding::look;
 use super::signin::{signed_in, Signed, Site};
 use super::{error, pages, path_origin, HostedState};
+pub use crate::oauth_core::RegisterLimits;
 use crate::oauth_core::{
-    self, escape, redirect_error, redirect_host, redirect_with, AuthorizeQuery, IssuedCode,
-    Refused, TokenForm,
+    self, escape, is_local, redirect_error, redirect_host, redirect_with, AuthorizeQuery,
+    Documents, IssuedCode, Refused, TokenForm,
 };
 use crate::security::constant_time_eq;
 
 /// Registrations allowed per client IP per minute, and per tenant per hour.
 const REGISTER_PER_IP: (u32, StdDuration) = (10, StdDuration::from_secs(60));
 const REGISTER_PER_TENANT: (u32, StdDuration) = (100, StdDuration::from_secs(3600));
-/// Most counters kept before old windows are dropped.
-const MAX_COUNTERS: usize = 10_000;
-
-/// Fixed-window counters for `/oauth/register`.
-#[derive(Default)]
-pub struct RegisterLimits {
-    windows: Mutex<HashMap<String, (Instant, u32)>>,
-}
-
-impl RegisterLimits {
-    /// Counts one registration for each key; `Err(wait)` if any is over.
-    fn take(&self, keys: &[(String, (u32, StdDuration))]) -> Result<(), StdDuration> {
-        let now = Instant::now();
-        let mut m = self.windows.lock().expect("register limits poisoned");
-        if m.len() > MAX_COUNTERS {
-            m.retain(|_, (start, _)| now.duration_since(*start) < REGISTER_PER_TENANT.1);
-        }
-        for (key, (max, window)) in keys {
-            if let Some((start, n)) = m.get(key) {
-                let age = now.duration_since(*start);
-                if age < *window && *n >= *max {
-                    return Err(*window - age);
-                }
-            }
-        }
-        for (key, (_, window)) in keys {
-            let e = m.entry(key.clone()).or_insert((now, 0));
-            if now.duration_since(e.0) >= *window {
-                *e = (now, 0);
-            }
-            e.1 += 1;
-        }
-        Ok(())
-    }
-}
+/// Client ID documents fetched, counted apart from registrations.
+const DOCS_PER_IP: (u32, StdDuration) = (10, StdDuration::from_secs(60));
+const DOCS_PER_TENANT: (u32, StdDuration) = (100, StdDuration::from_secs(3600));
 
 pub fn router() -> Router<HostedState> {
     let mut r = Router::new()
@@ -107,8 +74,8 @@ pub fn router() -> Router<HostedState> {
 
 // ---- discovery ---------------------------------------------------------------
 
-fn as_document(origin: &str) -> Json<Value> {
-    Json(json!({
+fn as_document(s: &HostedState, origin: &str) -> Json<Value> {
+    let mut doc = json!({
         "issuer": origin,
         "authorization_endpoint": format!("{origin}/oauth/authorize"),
         "token_endpoint": format!("{origin}/oauth/token"),
@@ -121,7 +88,11 @@ fn as_document(origin: &str) -> Json<Value> {
         "revocation_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
         "scopes_supported": ["mcp"],
         "authorization_response_iss_parameter_supported": true,
-    }))
+    });
+    if s.client_docs.is_some() {
+        doc["client_id_metadata_document_supported"] = json!(true);
+    }
+    Json(doc)
 }
 
 async fn resource_document(s: &HostedState, tenant: &Tenant, origin: &str, slug: &str) -> Response {
@@ -150,7 +121,7 @@ async fn resource_document(s: &HostedState, tenant: &Tenant, origin: &str, slug:
 }
 
 async fn as_metadata(State(s): State<HostedState>, site: Site) -> Json<Value> {
-    as_document(&site.origin(&s))
+    as_document(&s, &site.origin(&s))
 }
 
 async fn resource_metadata(
@@ -190,7 +161,7 @@ async fn as_metadata_inserted(
     Path(tenant): Path<String>,
 ) -> Response {
     match inserted_site(&s, &headers, &tenant).await {
-        Ok(t) => as_document(&path_origin(&s.cfg, &t.slug)).into_response(),
+        Ok(t) => as_document(&s, &path_origin(&s.cfg, &t.slug)).into_response(),
         Err(r) => *r,
     }
 }
@@ -305,6 +276,9 @@ struct Pending {
     state: Option<String>,
     challenge: String,
     project_id: Uuid,
+    /// The site of the app's client ID document, when it has one.
+    #[serde(default)]
+    app_site: Option<String>,
 }
 
 fn see_other(location: &str) -> Response {
@@ -326,12 +300,23 @@ fn sign_in_for(site: &Site, back: &str) -> String {
 async fn authorize(
     State(s): State<HostedState>,
     site: Site,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<AuthorizeQuery>,
 ) -> Response {
     let iss = site.origin(&s);
     let ts = s.store.tenant(site.tenant.id);
-    let c = match oauth_core::check_authorize(&ts, &q, &iss).await {
+    let from = client_ip(peer.ip(), &headers, &s.cfg.trusted_proxies);
+    let docs = Documents {
+        docs: s.client_docs.as_deref(),
+        limits: &s.register_limits,
+        counted: &[
+            (format!("doc-ip:{from}"), DOCS_PER_IP),
+            (format!("doc-tenant:{}", site.tenant.id.0), DOCS_PER_TENANT),
+        ],
+        allowed_hosts: site.tenant.policy.oauth.redirect_hosts.as_deref(),
+    };
+    let c = match oauth_core::check_authorize(&ts, &q, &iss, &docs).await {
         Ok(c) => c,
         Err(Refused::Back(r)) => return *r,
         Err(Refused::Page(why)) => return cant_connect(&s, &site, &why).await,
@@ -349,6 +334,7 @@ async fn authorize(
         state: c.state,
         challenge: c.challenge,
         project_id: project.id,
+        app_site: c.app_site,
     };
     let id = match ts
         .put_pending(
@@ -557,7 +543,7 @@ async fn consent_page(
     let body = format!(
         "<dl class=\"facts\"><div><dt>Signed in as</dt><dd><a href=\"{switch}\">Switch account</a>{person}</dd></div>\
          <div><dt>Server</dt><dd>{project} <small>in {tenant}</small></dd></div>\
-         <div><dt>Sends you back to</dt><dd>{host}</dd></div></dl>\
+         {app_site}<div><dt>Sends you back to</dt><dd>{host}</dd></div></dl>\
          <ul class=\"can\"><li>It can use the tools on this server that you can use.</li>\
          <li>Tools that need approval still wait for one.</li></ul>\
          <form method=\"post\">{csrf}<div class=\"two\">\
@@ -566,6 +552,10 @@ async fn consent_page(
         switch = escape(&sign_in_for(&site, &back)),
         project = escape(&project.name),
         tenant = escape(&site.tenant.name),
+        app_site = p.app_site.as_deref().map_or_else(String::new, |a| format!(
+            "<div><dt>App's site</dt><dd>{}</dd></div>",
+            escape(a)
+        )),
         host = escape(&redirect_host(&p.redirect_uri)),
         person = escape(&person),
         csrf = pages::hidden("csrf", &who.csrf),
@@ -586,7 +576,10 @@ async fn consent_page(
         pages::Screen {
             title: &format!("Allow {} to use your tools?", p.client_name),
             intro: &format!("It wants to use <b>{}</b> as you.", escape(&project.name)),
-            alert: None,
+            alert: is_local(&p.redirect_uri).then_some(
+                "This sends you back to an app on this computer. \
+                 Allow it only if you just started connecting it.",
+            ),
             body: &body,
             help: &help,
             script: false,

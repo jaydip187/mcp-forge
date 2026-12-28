@@ -3,7 +3,10 @@
 //! keeps its own routes, sign-in and storage of pending requests; the
 //! checks, responses and token issuance live here, over a [`TenantStore`].
 
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Mutex;
+use std::time::{Duration as StdDuration, Instant};
 
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, LOCATION, WWW_AUTHENTICATE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -16,9 +19,51 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::client_docs::{self, ClientDocs, DocError};
 use crate::security::constant_time_eq;
 
 pub(crate) const MAX_REDIRECT_URIS: usize = 10;
+
+/// Most counters kept before old windows are dropped, and the longest window.
+const MAX_COUNTERS: usize = 10_000;
+const LONGEST_WINDOW: StdDuration = StdDuration::from_secs(3600);
+
+/// A counter's name, and how many it allows in how long.
+pub(crate) type Counted = (String, (u32, StdDuration));
+
+/// Fixed-window counters for `/oauth/register` and for fetching client ID
+/// documents.
+#[derive(Default)]
+pub struct RegisterLimits {
+    windows: Mutex<HashMap<String, (Instant, u32)>>,
+}
+
+impl RegisterLimits {
+    /// Counts one for each key; `Err(wait)` if any is over.
+    pub(crate) fn take(&self, keys: &[Counted]) -> Result<(), StdDuration> {
+        let now = Instant::now();
+        let mut m = self.windows.lock().expect("register limits poisoned");
+        if m.len() > MAX_COUNTERS {
+            m.retain(|_, (start, _)| now.duration_since(*start) < LONGEST_WINDOW);
+        }
+        for (key, (max, window)) in keys {
+            if let Some((start, n)) = m.get(key) {
+                let age = now.duration_since(*start);
+                if age < *window && *n >= *max {
+                    return Err(*window - age);
+                }
+            }
+        }
+        for (key, (_, window)) in keys {
+            let e = m.entry(key.clone()).or_insert((now, 0));
+            if now.duration_since(e.0) >= *window {
+                *e = (now, 0);
+            }
+            e.1 += 1;
+        }
+        Ok(())
+    }
+}
 
 pub(crate) fn access_ttl() -> Duration {
     Duration::hours(1)
@@ -62,6 +107,45 @@ pub(crate) fn redirect_uri_ok(raw: &str) -> bool {
         "javascript" | "data" | "file" | "vbscript" | "blob" | "about" => false,
         _ => true,
     }
+}
+
+/// Whether an app may be sent back to `asked`: exactly what it registered,
+/// except that an app on this computer may use any port (RFC 8252).
+pub(crate) fn redirect_matches(registered: &str, asked: &str) -> bool {
+    let local = |u: &str| {
+        let rest = u.strip_prefix("http://")?;
+        let host = ["localhost", "127.0.0.1", "[::1]"]
+            .into_iter()
+            .find(|h| rest.starts_with(h))?;
+        let rest = &rest[host.len()..];
+        let path = match rest.strip_prefix(':') {
+            Some(r) => r.trim_start_matches(|c: char| c.is_ascii_digit()),
+            None => rest,
+        };
+        (path.is_empty() || path.starts_with(['/', '?'])).then(|| (host, path.to_owned()))
+    };
+    registered == asked
+        || (redirect_uri_ok(asked) && local(registered).is_some_and(|r| Some(r) == local(asked)))
+}
+
+/// Whether a redirect URI leads to an app on the person's own computer.
+pub(crate) fn is_local(redirect_uri: &str) -> bool {
+    url::Url::parse(redirect_uri).is_ok_and(|u| {
+        u.scheme() == "http" && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    })
+}
+
+/// Whether a tenant's allowed redirect hosts let an app return to `uri`
+/// (https only); without a list, any does.
+fn host_allowed(uri: &str, allowed_hosts: Option<&[String]>) -> bool {
+    let Some(hosts) = allowed_hosts else {
+        return true;
+    };
+    url::Url::parse(uri).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str()
+                .is_some_and(|h| hosts.iter().any(|a| a.eq_ignore_ascii_case(h)))
+    })
 }
 
 /// What a consent page shows as where the app will send the person: the
@@ -110,18 +194,10 @@ pub(crate) async fn register(
             "give 1 to 10 redirect_uris",
         );
     }
-    let host_allowed = |u: &str| match allowed_hosts {
-        None => true,
-        Some(hosts) => url::Url::parse(u).is_ok_and(|u| {
-            u.scheme() == "https"
-                && u.host_str()
-                    .is_some_and(|h| hosts.iter().any(|a| a.eq_ignore_ascii_case(h)))
-        }),
-    };
     if let Some(bad) = req
         .redirect_uris
         .iter()
-        .find(|u| !redirect_uri_ok(u) || u.len() > 2000 || !host_allowed(u))
+        .find(|u| !redirect_uri_ok(u) || u.len() > 2000 || !host_allowed(u, allowed_hosts))
     {
         return oauth_error(
             StatusCode::BAD_REQUEST,
@@ -214,6 +290,8 @@ pub(crate) struct Checked {
     pub state: Option<String>,
     pub challenge: String,
     pub slug: String,
+    /// The site of the app's client ID document, when it has one.
+    pub app_site: Option<String>,
 }
 
 pub(crate) fn escape(s: &str) -> String {
@@ -284,30 +362,96 @@ pub(crate) enum Refused {
     Back(Box<Response>),
 }
 
-/// Checks an authorize request against the registered client. `iss` is
+/// How this server takes client ID documents.
+pub(crate) struct Documents<'a> {
+    /// `None` when they are turned off.
+    pub docs: Option<&'a ClientDocs>,
+    pub limits: &'a RegisterLimits,
+    /// What one fetch counts against.
+    pub counted: &'a [Counted],
+    /// The tenant's allowed redirect hosts, checked at every sign-in because
+    /// a document, unlike a registration, can change.
+    pub allowed_hosts: Option<&'a [String]>,
+}
+
+/// The app a `client_id` names: one that registered, or one whose document
+/// this server has or can fetch.
+async fn find_client(
+    ts: &TenantStore,
+    client_id: &str,
+    iss: &str,
+    d: &Documents<'_>,
+) -> Result<OAuthClient, Refused> {
+    let internal = |e: StoreError| {
+        tracing::error!(error = %e, "authorize");
+        Refused::Page(crate::faults::internal_message().into())
+    };
+    let unknown = || Refused::Page("This app isn't registered here (unknown client_id).".into());
+    let stored = ts
+        .get_oauth_client(client_id)
+        .await
+        .map_err(internal)?
+        .map(|(c, _)| c);
+    let kept_until = stored.as_ref().and_then(|c| c.document_until);
+    if let (Some(c), None) = (&stored, kept_until) {
+        return Ok(c.clone());
+    }
+    let Some(docs) = d.docs.filter(|x| x.is_document(client_id)) else {
+        return Err(unknown());
+    };
+    let stored = match (stored, kept_until) {
+        (Some(c), Some(until)) if until > chrono::Utc::now() => return Ok(c),
+        (stored, _) => stored,
+    };
+    let busy = "We couldn't check this app right now. Try again in a few minutes.";
+    let app = client_docs::site(client_id);
+    let fetched = match d.limits.take(d.counted) {
+        Ok(()) => docs.fetch(client_id, iss).await,
+        Err(_) => Err(DocError::Temporary("too many documents fetched".into())),
+    };
+    match fetched {
+        Ok((doc, keep)) => {
+            let until = chrono::Utc::now() + keep;
+            match ts
+                .save_document_client(client_id, &doc.name, &doc.redirect_uris, until)
+                .await
+            {
+                Ok(c) => Ok(c),
+                Err(StoreError::Conflict(why)) => {
+                    tracing::warn!(%app, %why, "client ID document not kept");
+                    Err(Refused::Page(busy.into()))
+                }
+                Err(e) => Err(internal(e)),
+            }
+        }
+        Err(DocError::Temporary(why)) => {
+            let known = stored.is_some();
+            tracing::warn!(%app, %why, known, "client ID document not fetched");
+            stored.ok_or(Refused::Page(busy.into()))
+        }
+        Err(DocError::Invalid(why)) => {
+            tracing::warn!(%app, %why, "client ID document refused");
+            Err(Refused::Page(
+                "This app's identity document isn't valid.".into(),
+            ))
+        }
+    }
+}
+
+/// Checks an authorize request against the client it names. `iss` is
 /// this authorization server's issuer, which `resource` must be under.
 pub(crate) async fn check_authorize(
     ts: &TenantStore,
     q: &AuthorizeQuery,
     iss: &str,
+    documents: &Documents<'_>,
 ) -> Result<Checked, Refused> {
     let Some(client_id) = q.client_id.as_deref() else {
         return Err(Refused::Page("The request names no client.".into()));
     };
-    let client = match ts.get_oauth_client(client_id).await {
-        Ok(Some((c, _))) => c,
-        Ok(None) => {
-            return Err(Refused::Page(
-                "This app isn't registered here (unknown client_id).".into(),
-            ))
-        }
-        Err(e) => {
-            tracing::error!(error = %e, "authorize");
-            return Err(Refused::Page(crate::faults::internal_message().into()));
-        }
-    };
+    let client = find_client(ts, client_id, iss, documents).await?;
     let redirect_uri = match q.redirect_uri.as_deref() {
-        Some(r) if client.redirect_uris.iter().any(|u| u == r) => r.to_owned(),
+        Some(r) if client.redirect_uris.iter().any(|u| redirect_matches(u, r)) => r.to_owned(),
         // One registered URI may be implied (OAuth 2.1 still requires an
         // exact match when given).
         None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
@@ -317,6 +461,12 @@ pub(crate) async fn check_authorize(
             ))
         }
     };
+    let app_site = client.document_until.map(|_| client_docs::site(client_id));
+    if app_site.is_some() && !host_allowed(&redirect_uri, documents.allowed_hosts) {
+        return Err(Refused::Page(
+            "This app's return address isn't allowed here.".into(),
+        ));
+    }
     let state = q.state.as_deref();
     if q.response_type.as_deref() != Some("code") {
         return Err(Refused::Back(Box::new(redirect_error(
@@ -354,6 +504,7 @@ pub(crate) async fn check_authorize(
         redirect_uri,
         state: q.state.clone(),
         challenge,
+        app_site,
     })
 }
 
@@ -380,6 +531,7 @@ pub(crate) struct TokenForm {
     refresh_token: Option<String>,
     client_id: Option<String>,
     client_secret: Option<String>,
+    client_assertion: Option<String>,
     token: Option<String>,
 }
 
@@ -455,6 +607,13 @@ async fn authenticate_client(
             return Err(Box::new(server_error()));
         }
     };
+    // An app with a document is a public client; one that proves itself some
+    // other way expects a check this server doesn't make.
+    if client.document_until.is_some()
+        && (secret.as_deref().is_some_and(|s| !s.is_empty()) || form.client_assertion.is_some())
+    {
+        return Err(Box::new(invalid()));
+    }
     if let Some(expected) = secret_hash {
         let ok = secret.is_some_and(|s| {
             constant_time_eq(forge_store::key_hash(&s).as_bytes(), expected.as_bytes())
