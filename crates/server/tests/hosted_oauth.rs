@@ -1126,7 +1126,7 @@ async fn consent_warns_about_a_local_app() {
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(
         page.body.contains(
-            "This sends you back to an app on this computer. Allow it only if you just started connecting it."
+            "role=\"note\">This sends you back to an app on this computer. Allow it only if you just started connecting it.</p>"
         ),
         "{}",
         page.body

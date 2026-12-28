@@ -541,7 +541,7 @@ async fn consent_page(
         }
     };
     let body = format!(
-        "<dl class=\"facts\"><div><dt>Signed in as</dt><dd><a href=\"{switch}\">Switch account</a>{person}</dd></div>\
+        "{local}<dl class=\"facts\"><div><dt>Signed in as</dt><dd><a href=\"{switch}\">Switch account</a>{person}</dd></div>\
          <div><dt>Server</dt><dd>{project} <small>in {tenant}</small></dd></div>\
          {app_site}<div><dt>Sends you back to</dt><dd>{host}</dd></div></dl>\
          <ul class=\"can\"><li>It can use the tools on this server that you can use.</li>\
@@ -549,6 +549,12 @@ async fn consent_page(
          <form method=\"post\">{csrf}<div class=\"two\">\
          <button class=\"go\" name=\"decision\" value=\"approve\">Allow</button>\
          <button class=\"no\" name=\"decision\" value=\"deny\">Deny</button></div></form>",
+        local = if is_local(&p.redirect_uri) {
+            "<p class=\"note\" role=\"note\">This sends you back to an app on this computer. \
+             Allow it only if you just started connecting it.</p>"
+        } else {
+            ""
+        },
         switch = escape(&sign_in_for(&site, &back)),
         project = escape(&project.name),
         tenant = escape(&site.tenant.name),
@@ -576,10 +582,7 @@ async fn consent_page(
         pages::Screen {
             title: &format!("Allow {} to use your tools?", p.client_name),
             intro: &format!("It wants to use <b>{}</b> as you.", escape(&project.name)),
-            alert: is_local(&p.redirect_uri).then_some(
-                "This sends you back to an app on this computer. \
-                 Allow it only if you just started connecting it.",
-            ),
+            alert: None,
             body: &body,
             help: &help,
             script: false,

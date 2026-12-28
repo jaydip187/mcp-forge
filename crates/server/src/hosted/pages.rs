@@ -187,6 +187,7 @@ input[aria-invalid=true]{border-color:var(--bad)}.h{margin:6px 0 0;font-size:13p
 .no{border:1px solid var(--field);background:#fff;color:var(--ink)}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 a{color:var(--link);font-weight:550}.alt{margin:16px 0 0;font-size:14px}.alt a{text-decoration:none}.alt a:hover{text-decoration:underline}
 :is(a,button,input):focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.note{margin:0 0 18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#f4f0e8;color:var(--sub);font-size:14px}
 .al{margin:0 0 18px;padding:10px 12px;border:1px solid #e3b6b1;border-radius:8px;background:#fbeceb;color:#7d1a14;font-size:14px}
 .st{margin:0 0 22px;padding:0;list-style:none}.st li{padding:12px 0;border-top:1px solid var(--line);color:var(--sub)}.st b{display:block;color:var(--ink);font-weight:600}
 code{font:13px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
