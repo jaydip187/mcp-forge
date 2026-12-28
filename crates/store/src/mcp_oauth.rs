@@ -297,6 +297,21 @@ impl TenantStore {
         Ok(client)
     }
 
+    /// Empties the copy of a document that is gone or no longer valid, so it
+    /// isn't used again until [`save_document_client`](Self::save_document_client)
+    /// brings a good one. Its connections stay.
+    pub async fn withdraw_document_client(&self, client_id: &str) -> Result<(), StoreError> {
+        with_db!(self, |conn| sqlx::query(
+            "UPDATE oauth_clients SET redirect_uris = '[]' \
+             WHERE client_id = $1 AND document_until IS NOT NULL"
+        )
+        .bind(client_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected());
+        Ok(())
+    }
+
     /// The client and its secret's hash (`None` for public clients).
     pub async fn get_oauth_client(
         &self,

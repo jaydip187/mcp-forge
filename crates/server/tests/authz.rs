@@ -830,3 +830,41 @@ async fn local_port_is_ignored_but_not_host_or_path() {
         assert_eq!(s == StatusCode::SEE_OTHER, ok, "{redirect}: {s}");
     }
 }
+
+#[tokio::test]
+async fn withdrawn_document_stays_refused_until_it_is_back() {
+    let h = Harness::with_docs().await;
+    let (site, id) = app_site(&[REDIRECT]).await;
+    let good = json!({ "client_id": id, "redirect_uris": [REDIRECT] });
+    let (verifier, challenge) = pkce_pair();
+    let code = h
+        .approve(&h.consent_id(&id, &challenge, "demo").await)
+        .await;
+    let (_, t) = h
+        .token(
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("client_id", &id),
+                ("code_verifier", &verifier),
+            ],
+            None,
+        )
+        .await;
+    h.age(&id, REDIRECT).await;
+    publish(&site, 404, &json!({})).await;
+    assert!(h.authorize(&id, REDIRECT).await.1.contains(INVALID));
+    // The site failing afterwards doesn't bring the old copy back.
+    publish(&site, 503, &json!({})).await;
+    let (s, page) = h.authorize(&id, REDIRECT).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(page.contains(BUSY), "{page}");
+    // Connections made before stay.
+    let access = t["access_token"].as_str().unwrap();
+    assert_eq!(
+        h.mcp_status("demo", Some(access)).await.status(),
+        StatusCode::OK
+    );
+    publish(&site, 200, &good).await;
+    assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
+}

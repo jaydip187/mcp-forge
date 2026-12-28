@@ -400,6 +400,8 @@ async fn find_client(
         return Err(unknown());
     };
     let stored = match (stored, kept_until) {
+        // No return addresses: the document was withdrawn.
+        (Some(c), _) if c.redirect_uris.is_empty() => None,
         (Some(c), Some(until)) if until > chrono::Utc::now() => return Ok(c),
         (stored, _) => stored,
     };
@@ -431,6 +433,11 @@ async fn find_client(
         }
         Err(DocError::Invalid(why)) => {
             tracing::warn!(%app, %why, "client ID document refused");
+            if stored.is_some() {
+                ts.withdraw_document_client(client_id)
+                    .await
+                    .map_err(internal)?;
+            }
             Err(Refused::Page(
                 "This app's identity document isn't valid.".into(),
             ))

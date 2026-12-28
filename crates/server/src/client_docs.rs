@@ -37,6 +37,31 @@ fn invalid(why: impl Into<String>) -> DocError {
     DocError::Invalid(why.into())
 }
 
+/// Why a request failed, with every cause and without the address: its
+/// query may say something about a person. A name that leads to a private
+/// address is temporary too, so nobody learns from the page shown which
+/// internal names exist.
+fn failed(e: reqwest::Error) -> DocError {
+    let connecting = e.is_connect();
+    let blocked = egress::blocked_reason(&e);
+    let e = e.without_url();
+    let mut why = blocked.unwrap_or_else(|| {
+        let mut why = e.to_string();
+        let mut cause = std::error::Error::source(&e);
+        while let Some(c) = cause {
+            why = format!("{why}: {c}");
+            cause = c.source();
+        }
+        why
+    });
+    if connecting {
+        why.push_str(
+            " (if this server can't reach the internet, start it with --client-id-documents off)",
+        );
+    }
+    DocError::Temporary(why)
+}
+
 /// What a document says about an app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -222,11 +247,6 @@ impl ClientDocs {
     ) -> Result<(Document, Duration), DocError> {
         let url = check_address(client_id, issuer, self.allow_http)?;
         egress::check_url(&url, self.policy).map_err(DocError::Invalid)?;
-        let failed = |e: reqwest::Error| match egress::blocked_reason(&e) {
-            Some(why) => DocError::Invalid(why),
-            // Without the address: its query may say something about a person.
-            None => DocError::Temporary(e.without_url().to_string()),
-        };
         let mut resp = self
             .client
             .get(url)

@@ -260,10 +260,17 @@ async fn errors_are_temporary_or_final() {
         assert!(r.is_err(), "{status}");
     }
     // Nobody answers there.
-    let r = ClientDocs::for_tests()
-        .fetch("http://127.0.0.1:9/client.json", ISS)
-        .await;
-    assert!(matches!(r, Err(DocError::Temporary(_))));
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let id = format!("http://{}/client.json?who=ann", l.local_addr().unwrap());
+    drop(l);
+    let r = ClientDocs::for_tests().fetch(&id, ISS).await;
+    let Err(DocError::Temporary(why)) = r else {
+        panic!("{r:?}");
+    };
+    // The log says what went wrong and what to do, but not the query.
+    assert!(why.contains("tcp connect error"), "{why}");
+    assert!(why.contains("--client-id-documents off"), "{why}");
+    assert!(!why.contains("ann"), "{why}");
 }
 
 #[tokio::test]
@@ -271,7 +278,6 @@ async fn guarded_refuses_private_addresses() {
     let docs = ClientDocs::guarded();
     for id in [
         "https://127.0.0.1/x",
-        "https://localhost/x",
         "https://10.0.0.1/x",
         "https://169.254.169.254/latest",
         "https://[::1]/x",
@@ -279,6 +285,13 @@ async fn guarded_refuses_private_addresses() {
         assert!(docs.is_document(id));
         assert!(invalid(docs.fetch(id, ISS).await), "{id}");
     }
+    // A name is told apart only in the log: the page would otherwise say
+    // which internal names exist.
+    let r = docs.fetch("https://localhost/x", ISS).await;
+    let Err(DocError::Temporary(why)) = r else {
+        panic!("{r:?}");
+    };
+    assert!(why.contains("not allowed"), "{why}");
     assert!(!docs.is_document("http://127.0.0.1/x"));
     assert!(!docs.is_document("mcpc_abc"));
 }
