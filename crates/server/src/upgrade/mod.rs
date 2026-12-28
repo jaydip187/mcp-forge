@@ -11,6 +11,7 @@ mod steps;
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Mutex;
 
 use forge_store::Store;
 use serde::{Deserialize, Serialize};
@@ -311,7 +312,7 @@ impl std::error::Error for UpgradeError {}
 struct Tracker<'a, F: Fn(StepState)> {
     progress: &'a F,
     step: StepId,
-    created: Created,
+    created: &'a Mutex<Created>,
     fail_at: Option<StepId>,
 }
 
@@ -348,6 +349,30 @@ pub async fn run(
     initiator: Option<Uuid>,
     progress: impl Fn(StepState),
 ) -> Result<UpgradeReport, UpgradeError> {
+    let made = Mutex::default();
+    run_noting(
+        input,
+        local,
+        data_dir,
+        admin_token_set,
+        initiator,
+        &made,
+        progress,
+    )
+    .await
+}
+
+/// [`run`], noting in `made` what it makes as it goes, so that is known
+/// even if it crashes.
+pub async fn run_noting(
+    input: UpgradeInput,
+    local: &Store,
+    data_dir: &Path,
+    admin_token_set: bool,
+    initiator: Option<Uuid>,
+    made: &Mutex<Created>,
+    progress: impl Fn(StepState),
+) -> Result<UpgradeReport, UpgradeError> {
     for id in StepId::ALL {
         progress(StepState {
             id,
@@ -358,7 +383,7 @@ pub async fn run(
     let mut t = Tracker {
         progress: &progress,
         step: StepId::Check,
-        created: Created::default(),
+        created: made,
         fail_at: input.fail_at,
     };
     match go(&input, local, data_dir, admin_token_set, initiator, &mut t).await {
@@ -372,7 +397,7 @@ pub async fn run(
             });
             Err(UpgradeError {
                 step: t.step,
-                created: t.created,
+                created: *made.lock().expect("upgrade lock"),
                 message,
             })
         }
@@ -400,16 +425,16 @@ async fn go<F: Fn(StepState)>(
     t.done(Some(plan.summary()));
 
     t.start(StepId::Roles)?;
-    let roles = steps::roles(&plan.pg, &mut t.created).await?;
+    let roles = steps::roles(&plan.pg, t.created).await?;
     t.done(None);
 
     t.start(StepId::Database)?;
-    steps::database(input, &plan.pg, &mut t.created).await?;
+    steps::database(input, &plan.pg, t.created).await?;
     t.done(None);
 
     t.start(StepId::Keys)?;
     let kek = steps::write_kek(data_dir)?;
-    t.created.kek = true;
+    t.created.lock().expect("upgrade lock").kek = true;
     let file = HostedFile {
         version: 1,
         database_url: plan.pg.role_url(&input.database, "forge_app", &roles.0),
@@ -433,9 +458,9 @@ async fn go<F: Fn(StepState)>(
     let state = startup::prepare(&args)
         .await
         .map_err(|e| format!("{e:#}"))?;
-    let out = hosted_steps(input, local, data_dir, initiator, t, &plan, &state, &file).await;
-    state.shutdown.cancel();
-    out
+    // Also when a step crashes.
+    let _stop = state.shutdown.clone().drop_guard();
+    hosted_steps(input, local, data_dir, initiator, t, &plan, &state, &file).await
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -14,10 +14,11 @@
 //! - Each grant covers one project (the `resource` the client asked for).
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration as StdDuration, Instant};
 
-use axum::extract::{Form, Query, State};
+use axum::extract::{ConnectInfo, Form, Query, State};
 use axum::http::header::{HOST, LOCATION};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -221,6 +222,7 @@ async fn register(State(s): State<AppState>, body: axum::body::Bytes) -> Respons
 
 async fn authorize(
     State(s): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<AuthorizeQuery>,
 ) -> Response {
@@ -229,7 +231,10 @@ async fn authorize(
     let docs = oauth_core::Documents {
         docs: s.client_docs.as_deref(),
         limits: &s.authz.doc_limits,
-        counted: &[("doc-server".to_owned(), DOCS_PER_SERVER)],
+        counted: &oauth_core::fetch_counters(
+            Some(peer.ip()),
+            ("doc-server".to_owned(), DOCS_PER_SERVER),
+        ),
         allowed_hosts: None,
     };
     let c = match oauth_core::check_authorize(&ts, &q, &iss, &docs).await {

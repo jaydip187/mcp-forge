@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::Mutex;
 
 use forge_core::{Capabilities, EgressMode, EgressRule, InboundPolicy, TenantPolicy};
 use forge_store::{Access, Role, Store};
@@ -31,6 +32,16 @@ enum RoleAction {
     Create,
     Reset,
     Use(String, String),
+}
+
+/// How to connect as the superuser. The statements hold the new roles'
+/// passwords, so none is logged.
+fn admin_options(url: &str) -> Result<PgConnectOptions, String> {
+    PgConnectOptions::from_str(url)
+        .map(ConnectOptions::disable_statement_logging)
+        .map_err(|_| {
+            "the superuser URL isn't a Postgres URL (postgres://user:password@host/db)".to_owned()
+        })
 }
 
 impl Pg {
@@ -157,9 +168,7 @@ pub(super) async fn check(
     admin_token_set: bool,
 ) -> Result<Plan, String> {
     check_input(input, data_dir)?;
-    let admin = PgConnectOptions::from_str(&input.superuser_url).map_err(|_| {
-        "the superuser URL isn't a Postgres URL (postgres://user:password@host/db)".to_owned()
-    })?;
+    let admin = admin_options(&input.superuser_url)?;
     let mut c = admin
         .connect()
         .await
@@ -343,7 +352,7 @@ fn password() -> String {
 
 /// Step 2: `(app password, operator password)`, as
 /// `deploy/postgres-roles.sql` makes them.
-pub(super) async fn roles(pg: &Pg, created: &mut Created) -> Result<(String, String), String> {
+pub(super) async fn roles(pg: &Pg, created: &Mutex<Created>) -> Result<(String, String), String> {
     match &pg.roles {
         RoleAction::Use(a, o) => Ok((a.clone(), o.clone())),
         RoleAction::Create | RoleAction::Reset => {
@@ -367,7 +376,7 @@ pub(super) async fn roles(pg: &Pg, created: &mut Created) -> Result<(String, Str
                     )
                 })?;
                 if create {
-                    created.roles = true;
+                    created.lock().expect("upgrade lock").roles = true;
                 }
             }
             let _ = c.close().await;
@@ -381,7 +390,7 @@ pub(super) async fn roles(pg: &Pg, created: &mut Created) -> Result<(String, Str
 pub(super) async fn database(
     input: &UpgradeInput,
     pg: &Pg,
-    created: &mut Created,
+    created: &Mutex<Created>,
 ) -> Result<(), String> {
     if !pg.database_exists {
         let mut c = pg.connect().await?;
@@ -390,7 +399,7 @@ pub(super) async fn database(
             .execute(&mut c)
             .await
             .map_err(|e| format!("creating database `{}`: {e}", input.database))?;
-        created.database = true;
+        created.lock().expect("upgrade lock").database = true;
         let _ = c.close().await;
     }
     Store::migrate_pg(&pg.owner_url(&input.database))
@@ -417,8 +426,7 @@ pub(super) async fn clean_up(input: &UpgradeInput, created: &Created) -> Result<
     if !created.database && !created.roles {
         return Ok(());
     }
-    let admin = PgConnectOptions::from_str(&input.superuser_url)
-        .map_err(|_| "the superuser URL isn't a Postgres URL".to_owned())?;
+    let admin = admin_options(&input.superuser_url)?;
     let mut c = admin
         .connect()
         .await
@@ -442,4 +450,14 @@ pub(super) async fn clean_up(input: &UpgradeInput, created: &Created) -> Result<
     }
     let _ = c.close().await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// Making the roles sends their passwords as part of a statement.
+    #[test]
+    fn statements_are_never_logged() {
+        let o = super::admin_options("postgres://postgres:x@db.test/postgres").unwrap();
+        assert!(format!("{o:?}").contains("slow_statements_level: Off"));
+    }
 }

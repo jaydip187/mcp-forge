@@ -247,7 +247,11 @@ async fn errors_are_temporary_or_final() {
         (503, true),
         (404, false),
         (410, false),
-        (401, false),
+        // Often a site's protection against bots, or a passing fault.
+        (401, true),
+        (403, true),
+        (408, true),
+        (425, true),
         (204, false),
     ] {
         let (_m, id) = serving(ResponseTemplate::new(status)).await;

@@ -868,3 +868,15 @@ async fn withdrawn_document_stays_refused_until_it_is_back() {
     publish(&site, 200, &good).await;
     assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
 }
+
+#[tokio::test]
+async fn refused_addresses_use_up_no_fetches() {
+    let h = Harness::with_docs().await;
+    let (_site, id) = app_site(&[REDIRECT]).await;
+    for _ in 0..61 {
+        let (s, page) = h.authorize("https://x", REDIRECT).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(page.contains(INVALID), "{page}");
+    }
+    assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
+}

@@ -14,12 +14,13 @@ export function errorKind(e: unknown): StateKind | null {
   return null;
 }
 
-/** One line to paste into a bug report: request, status and code, time. */
+/** One line to paste into a bug report: request, status and code, the reference in the server's log, time. */
 export function errorDetails(e: unknown, method?: string, path?: string): string {
   const what =
     e instanceof ApiError ? `${e.status} ${e.code}` : e instanceof Error ? e.message : String(e);
   const req = method && path ? `${method} ${path} · ` : "";
-  return `${req}${what} · ${new Date().toISOString()}`;
+  const ref = e instanceof ApiError && e.reference ? ` · Reference ${e.reference}` : "";
+  return `${req}${what}${ref} · ${new Date().toISOString()}`;
 }
 
 /**

@@ -80,3 +80,20 @@ fn exit_codes_are_read() {
     assert_eq!(Exit::of(Some(1)), Exit::Crash);
     assert_eq!(Exit::of(None), Exit::Crash);
 }
+
+/// The child here succeeds only if it reads the word before its input ends.
+#[tokio::test]
+async fn a_stop_reaches_the_child_while_it_is_watched() {
+    let find = if cfg!(windows) { "findstr" } else { "grep" };
+    let mut child = Command::new(find)
+        .arg(STOP)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stop = tokio::time::sleep(Duration::from_millis(100));
+    let run = wait_or_stop(&mut child, stop);
+    let (status, stopping) = tokio::time::timeout(s(20), run).await.expect("it ends");
+    assert!(stopping, "it ended before it was asked to");
+    assert_eq!(status.unwrap().code(), Some(0));
+}

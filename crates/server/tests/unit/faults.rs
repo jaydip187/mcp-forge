@@ -164,3 +164,16 @@ async fn a_queue_outlives_a_crash_of_its_reader() {
     .unwrap();
     assert_eq!(*seen.lock().unwrap(), [1, 3, 4]);
 }
+
+/// Or a caller has a reference that nobody can find.
+#[test]
+fn spans_with_the_reference_are_kept_at_every_level() {
+    let errors = tracing_subscriber::fmt()
+        .with_env_filter("error")
+        .with_writer(std::io::sink)
+        .finish();
+    tracing::subscriber::with_default(errors, || {
+        let req = Request::get("/x").body(Body::empty()).unwrap();
+        assert!(!request_span(&req).is_disabled());
+    });
+}

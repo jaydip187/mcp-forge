@@ -334,7 +334,9 @@ pub(crate) async fn fetch_spec(ws: &Workspace, url: &str) -> Result<String, ApiE
     }
     egress::check_url(&parsed, policy)
         .map_err(|m| ApiError::BadRequest(format!("Couldn't fetch the spec: {m}")))?;
-    tracing::info!(url = %parsed, "fetching spec (user request)");
+    // The site only: the rest of the address may hold a key.
+    let site = crate::hosted::telemetry::shown_endpoint(url);
+    tracing::info!(%site, "fetching spec (user request)");
     let redirects = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() > 5 {
             attempt.error("too many redirects")

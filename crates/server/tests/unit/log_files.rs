@@ -176,3 +176,28 @@ fn the_mcp_library_logs_only_errors_unless_asked() {
     }
     assert!(logged(Some("info,rmcp=info")).contains("library-info"));
 }
+
+/// A crash always leaves a trace; what a database's own code says never does.
+#[test]
+fn crashes_are_logged_and_database_notices_are_not() {
+    for rust_log in [
+        None,
+        Some("mcp_forge=debug"),
+        Some("off"),
+        Some("rmcp=info"),
+    ] {
+        let (tmp, offset) = (tempfile::tempdir().unwrap(), Arc::default());
+        let logs = open(tmp.path(), 10_000, &offset);
+        let all = tracing_subscriber::registry()
+            .with(filter(rust_log))
+            .with(layer(logs));
+        tracing::subscriber::with_default(all, || {
+            tracing::error!(target: "forge_mcp::fault", "crashed");
+            tracing::warn!(target: "sqlx::postgres::notice", "a-notice");
+            tracing::error!(target: "mcp_forge", "ours");
+        });
+        let text = read(tmp.path(), "mcp-forge-2026-12-01.log");
+        assert!(text.contains("crashed"), "{rust_log:?}: {text}");
+        assert!(!text.contains("a-notice"), "{rust_log:?}: {text}");
+    }
+}

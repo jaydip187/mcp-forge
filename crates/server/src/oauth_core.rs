@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration as StdDuration, Instant};
 
@@ -63,6 +64,19 @@ impl RegisterLimits {
         }
         Ok(())
     }
+}
+
+/// What one document fetch for a caller at `ip` counts against: `shared`,
+/// the limit for everyone, and a third of it for that caller, so that one
+/// alone can't use it up. Callers on this machine have no share of their
+/// own: they are everyone behind a proxy that isn't trusted.
+pub(crate) fn fetch_counters(ip: Option<IpAddr>, shared: Counted) -> Vec<Counted> {
+    let caller = ip
+        .map(|ip| ip.to_canonical())
+        .filter(|ip| !ip.is_loopback());
+    let (name, (max, window)) = &shared;
+    let own = caller.map(|ip| (format!("{name}:{ip}"), ((max / 3).max(1), *window)));
+    own.into_iter().chain([shared.clone()]).collect()
 }
 
 pub(crate) fn access_ttl() -> Duration {
@@ -407,9 +421,13 @@ async fn find_client(
     };
     let busy = "We couldn't check this app right now. Try again in a few minutes.";
     let app = client_docs::site(client_id);
-    let fetched = match d.limits.take(d.counted) {
-        Ok(()) => docs.fetch(client_id, iss).await,
-        Err(_) => Err(DocError::Temporary("too many documents fetched".into())),
+    // Only what would be fetched counts.
+    let fetched = match docs.check(client_id, iss) {
+        Err(e) => Err(e),
+        Ok(_) if d.limits.take(d.counted).is_err() => {
+            Err(DocError::Temporary("too many documents fetched".into()))
+        }
+        Ok(_) => docs.fetch(client_id, iss).await,
     };
     match fetched {
         Ok((doc, keep)) => {
@@ -743,3 +761,7 @@ pub(crate) async fn revoke(ts: &TenantStore, headers: &HeaderMap, form: &TokenFo
     }
     StatusCode::OK.into_response()
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/oauth_core.rs"]
+mod tests;

@@ -27,6 +27,11 @@ describe("errorDetails", () => {
     );
   });
 
+  test("names the reference to look for in the server's log", () => {
+    const e = new ApiError(500, "internal", "Broke", [], null, "A7F3K2QX");
+    expect(errorDetails(e)).toMatch(/^500 internal · Reference A7F3K2QX · \d{4}-/);
+  });
+
   test("leaves out the request when it isn't known", () => {
     expect(errorDetails(new Error("plain"))).toMatch(/^plain · \d{4}-/);
   });

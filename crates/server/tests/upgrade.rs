@@ -965,3 +965,28 @@ mod api {
         assert_eq!(s.restarts.0.load(Ordering::SeqCst), 0);
     }
 }
+
+#[tokio::test]
+async fn crash_after_database_cleans_up() {
+    let Some(admin) = admin_url() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let local = Store::open(dir.path()).await.unwrap();
+    let db = uniq("mcp_forge_upgrade_");
+    let inp = input(&admin, &db);
+    let made = std::sync::Mutex::default();
+    let run = upgrade::run_noting(
+        inp.clone(),
+        &local,
+        dir.path(),
+        false,
+        None,
+        &made,
+        |step| assert!(step.id != StepId::Tenant || step.status != upgrade::StepStatus::Running),
+    );
+    assert!(forge_mcp::fault::catch(run).await.is_err());
+    let made = *made.lock().unwrap();
+    assert!(made.database && made.kek && !made.roles);
+    upgrade::clean_up(&inp, dir.path(), &made).await.unwrap();
+    assert!(!database_exists(&admin, &db).await);
+    assert!(!dir.path().join("kek.hex").exists());
+}

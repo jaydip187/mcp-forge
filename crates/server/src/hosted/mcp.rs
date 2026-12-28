@@ -199,7 +199,7 @@ async fn serve(
     req: Request,
 ) -> Response {
     use tracing::Instrument as _;
-    let span = tracing::info_span!(
+    let span = tracing::error_span!(
         "mcp.request",
         "tenant.slug" = %tenant_slug,
         "project.slug" = %slug,

@@ -57,6 +57,8 @@ export class ApiError extends Error {
     readonly fields: FieldError[] = [],
     /** On a 429: how long until the limit lets the next call through. */
     readonly retryAfterSecs: number | null = null,
+    /** On an internal error: what to look for in the server's log. */
+    readonly reference: string | null = null,
   ) {
     super(message);
   }
@@ -141,7 +143,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (resp.ok && notJson) throw new ApiError(resp.status, "not_json", NOT_JSON_MESSAGE);
   if (!resp.ok) {
     const err = (
-      data as { error?: { code?: string; message?: string; fields?: FieldError[]; retry_after_secs?: number } } | null
+      data as { error?: { code?: string; message?: string; fields?: FieldError[]; retry_after_secs?: number; reference?: string } } | null
     )?.error;
     if (resp.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
     throw new ApiError(
@@ -150,6 +152,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       err?.message ?? `The server answered ${resp.status}.`,
       err?.fields ?? [],
       resp.status === 429 ? retryAfter(resp, err?.retry_after_secs) : null,
+      err?.reference ?? null,
     );
   }
   return data as T;
@@ -162,7 +165,8 @@ async function requestText(method: string, path: string): Promise<string> {
   const resp = await send(target, method, path, {});
   stillOn(gen);
   if (resp.status === 401) onUnauthorized();
-  if (!resp.ok) throw new ApiError(resp.status, "http_error", `The server answered ${resp.status}.`);
+  if (!resp.ok)
+    throw new ApiError(resp.status, "http_error", `The server answered ${resp.status}.`, [], null, resp.headers.get("X-Error-Reference"));
   return resp.text();
 }
 
@@ -234,9 +238,9 @@ async function operatorRequest<T>(method: "GET" | "POST" | "PATCH", path: string
   }
   stillOn(gen);
   if (!resp.ok) {
-    const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+    const err = (data as { error?: { code?: string; message?: string; reference?: string } } | null)?.error;
     if (resp.status === 401 && !isSession) onUnauthorized();
-    throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`);
+    throw new ApiError(resp.status, err?.code ?? "http_error", err?.message ?? `The server answered ${resp.status}.`, [], null, err?.reference ?? null);
   }
   return data as T;
 }

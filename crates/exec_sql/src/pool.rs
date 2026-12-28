@@ -8,7 +8,7 @@ use serde::Serialize;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Connection, Executor, Row};
+use sqlx::{ConnectOptions, Connection, Executor, Row};
 
 use crate::{error::SqlError, DbPool};
 
@@ -29,6 +29,7 @@ pub struct ConnectionReport {
 
 /// Postgres and MySQL share one set of options (writes open a read-write
 /// transaction explicitly); SQLite opens the file read-only unless `writable`.
+/// None logs its statements: what agents write in SQL are real values.
 pub(crate) fn build_pool(
     conn: &DbConnection,
     dsn: &str,
@@ -48,7 +49,8 @@ pub(crate) fn build_pool(
                 .map_err(bad)?
                 .read_only(!writable)
                 .create_if_missing(false)
-                .busy_timeout(Duration::from_millis(u64::from(conn.timeout_ms)));
+                .busy_timeout(Duration::from_millis(u64::from(conn.timeout_ms)))
+                .disable_statement_logging();
             if !writable {
                 opts = opts.pragma("query_only", "ON");
             }
@@ -65,7 +67,8 @@ pub(crate) fn build_pool(
             let opts = PgConnectOptions::from_str(dsn)
                 .map_err(bad)?
                 .application_name("mcp-forge")
-                .options([("default_transaction_read_only", "on")]);
+                .options([("default_transaction_read_only", "on")])
+                .disable_statement_logging();
             DbPool::Postgres(
                 PgPoolOptions::new()
                     .max_connections(4)
@@ -76,7 +79,9 @@ pub(crate) fn build_pool(
         }
         Driver::Mysql => {
             require_scheme(dsn, &["mysql://", "mariadb://"])?;
-            let opts = MySqlConnectOptions::from_str(dsn).map_err(bad)?;
+            let opts = MySqlConnectOptions::from_str(dsn)
+                .map_err(bad)?
+                .disable_statement_logging();
             DbPool::Mysql(
                 MySqlPoolOptions::new()
                     .max_connections(4)
@@ -272,3 +277,7 @@ pub(crate) fn mysql_write_grants(lines: &[String]) -> (Vec<String>, bool) {
     }
     (out, roles)
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/pool.rs"]
+mod tests;

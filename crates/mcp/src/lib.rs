@@ -2233,7 +2233,7 @@ async fn answered<T>(
     use tracing::field::Empty;
     use tracing::Instrument as _;
     let r = request_ref(context);
-    let span = tracing::info_span!(
+    let span = tracing::error_span!(
         "mcp.answer",
         method,
         reference = Empty,
@@ -2372,7 +2372,7 @@ impl ServerHandler for ForgeMcp {
     ) -> Result<CallToolResponse, ErrorData> {
         use tracing::Instrument as _;
         let r = request_ref(&context);
-        let span = tracing::info_span!(
+        let span = tracing::error_span!(
             "mcp.tool_call",
             "mcp.tool" = %request.name,
             "project.id" = %self.project_id,

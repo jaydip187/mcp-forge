@@ -307,13 +307,15 @@ async fn authorize(
     let iss = site.origin(&s);
     let ts = s.store.tenant(site.tenant.id);
     let from = client_ip(peer.ip(), &headers, &s.cfg.trusted_proxies);
+    let mut counted = oauth_core::fetch_counters(
+        Some(from),
+        (format!("doc-tenant:{}", site.tenant.id.0), DOCS_PER_TENANT),
+    );
+    counted.push((format!("doc-ip:{from}"), DOCS_PER_IP));
     let docs = Documents {
         docs: s.client_docs.as_deref(),
         limits: &s.register_limits,
-        counted: &[
-            (format!("doc-ip:{from}"), DOCS_PER_IP),
-            (format!("doc-tenant:{}", site.tenant.id.0), DOCS_PER_TENANT),
-        ],
+        counted: &counted,
         allowed_hosts: site.tenant.policy.oauth.redirect_hosts.as_deref(),
     };
     let c = match oauth_core::check_authorize(&ts, &q, &iss, &docs).await {

@@ -70,7 +70,7 @@ async fn a_crash_is_answered_logged_and_survived() {
     let sink = logs.clone();
     tracing::subscriber::set_global_default(
         tracing_subscriber::fmt()
-            .with_env_filter("info")
+            .with_env_filter("error,mcp_forge::import=info")
             .with_ansi(false)
             .with_writer(move || sink.clone())
             .finish(),
@@ -183,6 +183,14 @@ async fn a_crash_is_answered_logged_and_survived() {
     assert!(entry.contains("mcp.tool=boom"), "{entry}");
     let (failed, text) = call("ping").await;
     assert!(!failed && text.contains("pong"), "{text}");
+
+    // The address of a spec may hold a key.
+    let at = upstream
+        .uri()
+        .replace("http://", &format!("http://ann:{MARKER}@"));
+    let spec = json!({ "url": format!("{at}/{MARKER}/openapi.json?api_key={MARKER}") });
+    post(format!("/projects/{p}/import/openapi/preview"), spec).await;
+    assert!(logs.text().contains("fetching spec"), "{}", logs.text());
 
     assert!(!logs.text().contains(MARKER), "a value reached the log");
 }

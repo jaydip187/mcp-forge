@@ -85,9 +85,10 @@ pub(crate) fn add_reference(status: StatusCode, error: &mut Value) {
 }
 
 /// Each request's log span. The query is left out: it can carry one-time
-/// link tokens (`/auth/link?token=`).
+/// link tokens (`/auth/link?token=`). These spans are at the error level so
+/// that an error names its reference whatever `RUST_LOG` leaves out.
 fn request_span<B>(req: &axum::http::Request<B>) -> tracing::Span {
-    tracing::info_span!(
+    tracing::error_span!(
         "request",
         reference = %current_ref().map_or_else(String::new, |r| r.to_string()),
         method = %req.method(),
@@ -130,7 +131,7 @@ where
 {
     tokio::spawn(async move {
         loop {
-            let span = tracing::info_span!("job", name);
+            let span = tracing::error_span!("job", name);
             let run = catch(make()).instrument(span);
             if with_ref(ErrorRef::new(), run).await.is_ok() {
                 return;

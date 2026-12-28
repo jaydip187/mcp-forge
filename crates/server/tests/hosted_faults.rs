@@ -33,7 +33,7 @@ async fn in_a_session(h: &Hosted) {
     let sink = logs.clone();
     tracing::subscriber::set_global_default(
         tracing_subscriber::fmt()
-            .with_env_filter("info")
+            .with_env_filter("error")
             .with_ansi(false)
             .with_writer(move || sink.clone())
             .finish(),

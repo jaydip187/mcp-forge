@@ -3,7 +3,7 @@
 //! returns the report (including any replacement MCP keys) and, two seconds later, the
 //! server restarts into hosted mode.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::extract::{FromRequestParts, State};
@@ -175,17 +175,25 @@ async fn start(
     tokio::spawn(async move {
         let up = st.upgrade.clone();
         let admin_token = st.security.admin_token.is_some();
-        let run = super::run(input, &st.store, &dir, admin_token, initiator, |step| {
-            up.record(step)
-        });
-        finish(&up, run).await;
+        let made = Mutex::default();
+        let run = super::run_noting(
+            input,
+            &st.store,
+            &dir,
+            admin_token,
+            initiator,
+            &made,
+            |step| up.record(step),
+        );
+        finish(&up, &made, run).await;
     });
     Ok((StatusCode::ACCEPTED, Json(json!({ "steps": steps }))))
 }
 
-/// Waits for the upgrade and keeps how it ended.
+/// Waits for the upgrade and keeps how it ended, and what it had `made`.
 async fn finish(
     up: &Upgrades,
+    made: &Mutex<Created>,
     run: impl std::future::Future<Output = Result<UpgradeReport, UpgradeError>>,
 ) {
     let reference = ErrorRef::new();
@@ -202,10 +210,10 @@ async fn finish(
             g.phase = Phase::Failed;
             g.created = e.created;
         }
-        // Logged where it happened. What the run made isn't known, so there
-        // is nothing to offer to clean up.
+        // Logged where it happened.
         Err(Crashed) => {
             g.phase = Phase::Failed;
+            g.created = *made.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(s) = g.steps.iter_mut().find(|s| s.status == StepStatus::Running) {
                 s.status = StepStatus::Failed;
                 s.message = Some(format!("Something went wrong. Reference {reference}."));

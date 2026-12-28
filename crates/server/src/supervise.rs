@@ -5,15 +5,16 @@
 //! listening, and the parent asks it to stop. If the parent goes away the
 //! child keeps serving.
 
+use std::future::Future;
 use std::io::Write as _;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdin, Command};
 
 /// Set for the child, which then serves whatever its options say.
 const CHILD_VAR: &str = "MCP_FORGE_SUPERVISED";
@@ -151,10 +152,7 @@ pub async fn run() -> anyhow::Result<i32> {
         let reader = watch_output(&mut child, listening.clone());
         let pid = child.id();
         tracing::info!(pid, "watching the server");
-        let (status, stopping) = tokio::select! {
-            status = child.wait() => (status, false),
-            () = &mut stop => (stop_child(&mut child).await, true),
-        };
+        let (status, stopping) = wait_or_stop(&mut child, &mut stop).await;
         let status = status.context("waiting for the server")?;
         let code = status.code();
         // The reader ends with the child's output.
@@ -207,9 +205,23 @@ fn watch_output(child: &mut Child, listening: Arc<AtomicBool>) -> tokio::task::J
     })
 }
 
+/// Waits until the child ends, or `stop` resolves and it was asked to end;
+/// `true` for the second.
+async fn wait_or_stop(
+    child: &mut Child,
+    stop: impl Future<Output = ()>,
+) -> (std::io::Result<ExitStatus>, bool) {
+    // Taken out first: waiting closes the input it finds on the child.
+    let input = child.stdin.take();
+    tokio::select! {
+        status = child.wait() => (status, false),
+        () = stop => (stop_child(child, input).await, true),
+    }
+}
+
 /// Asks the child to stop and waits for it; a second signal ends it at once.
-async fn stop_child(child: &mut Child) -> std::io::Result<std::process::ExitStatus> {
-    if let Some(stdin) = child.stdin.as_mut() {
+async fn stop_child(child: &mut Child, input: Option<ChildStdin>) -> std::io::Result<ExitStatus> {
+    if let Some(mut stdin) = input {
         // It may be gone already, or stopping by the same Ctrl+C.
         let _ = stdin.write_all(format!("{STOP}\n").as_bytes()).await;
         let _ = stdin.flush().await;

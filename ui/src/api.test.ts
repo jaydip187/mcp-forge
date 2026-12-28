@@ -34,6 +34,14 @@ describe("builder requests and the target", () => {
     await expect(pending).rejects.toMatchObject({ status: 0, code: "target_changed" });
   });
 
+  it("keeps the reference of an internal error in every client", async () => {
+    const error = { code: "internal", message: "Broke", reference: "A7F3K2QX" };
+    const headers = { "X-Error-Reference": "A7F3K2QX" };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error }), { status: 500, headers }));
+    for (const call of [api.getProject("x"), api.exportBundle("x"), operatorSession.status()])
+      await expect(call).rejects.toMatchObject({ status: 500, reference: "A7F3K2QX" });
+  });
+
   it("uses dashboard cookies in both clients", async () => {
     const fetch = vi.fn(async (_url: string, _options: RequestInit) => ok([]));
     vi.stubGlobal("fetch", fetch);

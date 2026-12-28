@@ -23,6 +23,7 @@ const MAX_KEEP: i64 = 24 * 60 * 60;
 pub enum DocError {
     /// The app's site may answer later; a stored copy still counts.
     Temporary(String),
+    /// The document is gone or breaks the rules; a stored copy is withdrawn.
     Invalid(String),
 }
 
@@ -238,6 +239,13 @@ impl ClientDocs {
         client_id.starts_with("https://") || (self.allow_http && client_id.starts_with("http://"))
     }
 
+    /// Checks a document's address, without fetching anything.
+    pub fn check(&self, client_id: &str, issuer: &str) -> Result<Url, DocError> {
+        let url = check_address(client_id, issuer, self.allow_http)?;
+        egress::check_url(&url, self.policy).map_err(DocError::Invalid)?;
+        Ok(url)
+    }
+
     /// The app's document, checked, and how long to keep it. `issuer` is
     /// this authorization server.
     pub async fn fetch(
@@ -245,8 +253,7 @@ impl ClientDocs {
         client_id: &str,
         issuer: &str,
     ) -> Result<(Document, Duration), DocError> {
-        let url = check_address(client_id, issuer, self.allow_http)?;
-        egress::check_url(&url, self.policy).map_err(DocError::Invalid)?;
+        let url = self.check(client_id, issuer)?;
         let mut resp = self
             .client
             .get(url)
@@ -257,13 +264,14 @@ impl ClientDocs {
         let status = resp.status();
         if status != StatusCode::OK {
             let why = format!("the site answered {status}");
-            return Err(
-                if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-                    DocError::Temporary(why)
-                } else {
-                    DocError::Invalid(why)
-                },
-            );
+            // Other errors can pass: a site's bot protection answers 403.
+            let failing = status.is_client_error() || status.is_server_error();
+            let gone = matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE);
+            return Err(if failing && !gone {
+                DocError::Temporary(why)
+            } else {
+                DocError::Invalid(why)
+            });
         }
         let keep = keep_for(
             resp.headers()

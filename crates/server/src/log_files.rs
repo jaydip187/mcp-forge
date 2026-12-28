@@ -209,14 +209,23 @@ where
 ///
 /// The MCP library's lines below `error` hold session ids and messages as
 /// clients sent them, so they are left out unless `RUST_LOG` names `rmcp`.
+/// So are Postgres notices, whose text comes from a customer's database.
+/// Crashes are always logged: nothing else says that one happened.
 pub fn filter(rust_log: Option<&str>) -> EnvFilter {
     let wanted = rust_log
         .filter(|w| !w.trim().is_empty() && EnvFilter::try_new(w).is_ok())
         .unwrap_or("info");
-    if wanted.contains("rmcp") {
-        return EnvFilter::new(wanted);
+    let mut all = wanted.to_owned();
+    for (name, ours) in [
+        ("rmcp", "rmcp=error"),
+        ("sqlx", "sqlx::postgres::notice=off"),
+        ("forge_mcp::fault", "forge_mcp::fault=error"),
+    ] {
+        if !wanted.contains(name) {
+            all = format!("{all},{ours}");
+        }
     }
-    EnvFilter::new(format!("{wanted},rmcp=error"))
+    EnvFilter::new(all)
 }
 
 #[cfg(test)]
