@@ -27,6 +27,10 @@ pub struct OAuthClient {
     /// `none`, `client_secret_post` or `client_secret_basic`.
     pub auth_method: String,
     pub created_at: DateTime<Utc>,
+    /// For an app known by a client ID document: until when the stored copy
+    /// is fresh. `None` for apps that registered themselves.
+    #[serde(skip)]
+    pub document_until: Option<DateTime<Utc>>,
 }
 
 /// A connection someone approved, as the UI lists it.
@@ -61,6 +65,7 @@ struct ClientRow {
     redirect_uris: String,
     auth_method: String,
     created_at: DateTime<Utc>,
+    document_until: Option<DateTime<Utc>>,
 }
 
 impl ClientRow {
@@ -72,6 +77,7 @@ impl ClientRow {
                 redirect_uris: from_json(&self.redirect_uris, "client redirect URIs")?,
                 auth_method: self.auth_method,
                 created_at: self.created_at,
+                document_until: self.document_until,
             },
             self.secret_hash,
         ))
@@ -127,6 +133,38 @@ macro_rules! grant_where {
         .await?
         .map(OAuthGrant::try_from)
         .transpose()?
+    };
+}
+
+/// Before a new client is added: drops day-old clients that never got a
+/// grant, then refuses when the tenant is at its limit.
+macro_rules! make_room {
+    ($conn:expr, $ts:expr) => {
+        sqlx::query("DELETE FROM oauth_clients WHERE created_at < $1 AND NOT granted")
+            .bind($ts - Duration::days(1))
+            .execute(&mut *$conn)
+            .await?;
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM oauth_clients")
+            .fetch_one(&mut *$conn)
+            .await?;
+        if count >= MAX_CLIENTS {
+            return Err(StoreError::Conflict(
+                "too many registered clients; try again later".into(),
+            ));
+        }
+    };
+}
+
+/// One client and its secret's hash.
+macro_rules! client_by_id {
+    ($conn:expr, $id:expr) => {
+        sqlx::query_as::<_, ClientRow>(
+            "SELECT client_id, secret_hash, name, redirect_uris, auth_method, created_at, document_until \
+             FROM oauth_clients WHERE client_id = $1",
+        )
+        .bind($id)
+        .fetch_optional(&mut *$conn)
+        .await?
     };
 }
 
@@ -188,21 +226,11 @@ impl TenantStore {
             redirect_uris: redirect_uris.to_vec(),
             auth_method: auth_method.to_owned(),
             created_at: ts,
+            document_until: None,
         };
         let secret = (auth_method != "none").then(|| random_secret(SECRET_PREFIX));
         with_db!(self, |conn| {
-            sqlx::query("DELETE FROM oauth_clients WHERE created_at < $1 AND NOT granted")
-                .bind(ts - Duration::days(1))
-                .execute(&mut *conn)
-                .await?;
-            let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM oauth_clients")
-                .fetch_one(&mut *conn)
-                .await?;
-            if count >= MAX_CLIENTS {
-                return Err(StoreError::Conflict(
-                    "too many registered clients; try again later".into(),
-                ));
-            }
+            make_room!(conn, ts);
             sqlx::query(
                 "INSERT INTO oauth_clients (client_id, secret_hash, name, redirect_uris, auth_method, created_at, granted) \
                  VALUES ($1, $2, $3, $4, $5, $6, FALSE)",
@@ -219,20 +247,64 @@ impl TenantStore {
         Ok((client, secret))
     }
 
+    /// Keeps a copy of an app's client ID document, fresh until `until`.
+    /// Counts and expires like a registered client.
+    pub async fn save_document_client(
+        &self,
+        client_id: &str,
+        name: &str,
+        redirect_uris: &[String],
+        until: DateTime<Utc>,
+    ) -> Result<OAuthClient, StoreError> {
+        let ts = now();
+        let row = with_db!(self, |conn| {
+            let known = sqlx::query(
+                "UPDATE oauth_clients SET name = $1, redirect_uris = $2, document_until = $3, \
+                 created_at = CASE WHEN granted THEN created_at ELSE $4 END \
+                 WHERE client_id = $5 AND document_until IS NOT NULL",
+            )
+            .bind(name)
+            .bind(to_json(&redirect_uris))
+            .bind(until)
+            .bind(ts)
+            .bind(client_id)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
+            if known == 0 {
+                make_room!(conn, ts);
+                // Two sign-ins may bring the same new app at once.
+                sqlx::query(
+                    "INSERT INTO oauth_clients (client_id, name, redirect_uris, auth_method, created_at, granted, document_until) \
+                     VALUES ($1, $2, $3, 'none', $4, FALSE, $5) ON CONFLICT DO NOTHING",
+                )
+                .bind(client_id)
+                .bind(name)
+                .bind(to_json(&redirect_uris))
+                .bind(ts)
+                .bind(until)
+                .execute(&mut *conn)
+                .await?;
+            }
+            client_by_id!(conn, client_id)
+        });
+        let (client, _) = row.ok_or(StoreError::NotFound("client"))?.into_client()?;
+        if client.document_until.is_none() {
+            return Err(StoreError::Conflict(
+                "a registered client has this ID".into(),
+            ));
+        }
+        Ok(client)
+    }
+
     /// The client and its secret's hash (`None` for public clients).
     pub async fn get_oauth_client(
         &self,
         client_id: &str,
     ) -> Result<Option<(OAuthClient, Option<String>)>, StoreError> {
-        with_db!(self, |conn| sqlx::query_as::<_, ClientRow>(
-            "SELECT client_id, secret_hash, name, redirect_uris, auth_method, created_at \
-             FROM oauth_clients WHERE client_id = $1",
-        )
-        .bind(client_id)
-        .fetch_optional(&mut *conn)
-        .await?)
-        .map(ClientRow::into_client)
-        .transpose()
+        with_db!(self, |conn| client_by_id!(conn, client_id))
+            .map(ClientRow::into_client)
+            .transpose()
     }
 
     /// The grant an access token belongs to, if it hasn't expired. Records the use.

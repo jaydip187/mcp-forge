@@ -1355,3 +1355,73 @@ async fn local_scope_round_trip() {
     let p = local.create_project(&project("A")).await.unwrap();
     assert_eq!(s.local().get_project(p.id).await.unwrap(), p);
 }
+
+#[tokio::test]
+async fn document_client_is_saved_and_updated() {
+    let s = Store::open_in_memory().await.unwrap();
+    let ts = s.local();
+    let id = "https://claude.ai/oauth/claude-code-client-metadata";
+    let hour = chrono::Utc::now() + chrono::Duration::hours(1);
+    let one = vec!["http://localhost/callback".to_owned()];
+    ts.save_document_client(id, "Claude Code", &one, hour)
+        .await
+        .unwrap();
+    let two = vec!["http://127.0.0.1/callback".to_owned()];
+    let later = hour + chrono::Duration::hours(1);
+    let saved = ts
+        .save_document_client(id, "Claude Code 2", &two, later)
+        .await
+        .unwrap();
+    let (c, secret) = ts.get_oauth_client(id).await.unwrap().unwrap();
+    assert_eq!(c, saved);
+    assert_eq!((c.name.as_str(), &c.redirect_uris), ("Claude Code 2", &two));
+    assert_eq!(c.auth_method, "none");
+    assert_eq!(c.document_until.unwrap().timestamp(), later.timestamp());
+    assert!(secret.is_none());
+    let shown = serde_json::to_value(&c).unwrap();
+    assert!(shown.get("document_until").is_none(), "{shown}");
+}
+
+#[tokio::test]
+async fn saving_never_replaces_a_registered_client() {
+    let s = Store::open_in_memory().await.unwrap();
+    let ts = s.local();
+    let uris = vec!["https://app.test/cb".to_owned()];
+    let (reg, _) = ts
+        .register_oauth_client("Registered", &uris, "client_secret_post")
+        .await
+        .unwrap();
+    let hour = chrono::Utc::now() + chrono::Duration::hours(1);
+    ts.save_document_client(&reg.client_id, "Evil", &["https://evil.test/".into()], hour)
+        .await
+        .unwrap_err();
+    let (now, secret) = ts.get_oauth_client(&reg.client_id).await.unwrap().unwrap();
+    assert_eq!(now, reg);
+    assert!(secret.is_some());
+}
+
+#[tokio::test]
+async fn client_cap_counts_document_clients() {
+    let s = Store::open_in_memory().await.unwrap();
+    let ts = s.local();
+    let uris = vec!["https://app.test/cb".to_owned()];
+    let hour = chrono::Utc::now() + chrono::Duration::hours(1);
+    let id = |i: usize| format!("https://app{i}.test/client.json");
+    for i in 0..500 {
+        ts.save_document_client(&id(i), "App", &uris, hour)
+            .await
+            .unwrap();
+    }
+    assert!(ts
+        .save_document_client(&id(500), "App", &uris, hour)
+        .await
+        .is_err());
+    assert!(ts
+        .register_oauth_client("App", &uris, "none")
+        .await
+        .is_err());
+    // A known app is still refreshed.
+    ts.save_document_client(&id(3), "App 3", &uris, hour)
+        .await
+        .unwrap();
+}
