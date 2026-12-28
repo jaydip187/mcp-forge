@@ -7,6 +7,7 @@ mod assets;
 pub mod authz;
 pub mod bundle;
 pub mod calls;
+pub mod client_docs;
 mod client_errors;
 pub mod config;
 mod context_api;
