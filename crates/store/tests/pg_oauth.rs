@@ -266,6 +266,18 @@ async fn same_document_in_two_tenants() {
     assert_eq!(name(tb.get_oauth_client(DOC).await.unwrap()), "Claude");
     assert_eq!(ta.list_tenant_grants().await.unwrap().len(), 1);
 
+    // Withdrawn in one tenant: its connection stays, the other keeps its copy.
+    ta.withdraw_document_client(DOC).await.unwrap();
+    let addresses =
+        |c: Option<(forge_store::OAuthClient, Option<String>)>| c.unwrap().0.redirect_uris.len();
+    assert_eq!(addresses(ta.get_oauth_client(DOC).await.unwrap()), 0);
+    assert_eq!(addresses(tb.get_oauth_client(DOC).await.unwrap()), 1);
+    assert!(ta
+        .find_oauth_access(&kept[0].1.access_token)
+        .await
+        .unwrap()
+        .is_some());
+
     // The first tenant's copy goes, with its connection; the other stays.
     sqlx::query("DELETE FROM oauth_clients WHERE tenant_id = $1 AND client_id = $2")
         .bind(kept[0].0 .0.to_string())
