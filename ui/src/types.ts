@@ -540,6 +540,8 @@ export interface ServerInfo {
   exe?: string | null;
   data_dir?: string | null;
   auth_required: boolean;
+  /** Whether apps may identify themselves with a client ID document. */
+  client_id_documents?: boolean;
   /** Set only by a tenant's builder API under the operator API. */
   mode?: "hosted";
   tenant?: { id: string; slug: string; status: string };

@@ -3,6 +3,7 @@ import { KeyRoundIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { api, ApiError, operator } from "@/api";
+import { AppSignIn } from "@/components/AppSignIn";
 import { CopyBlock } from "@/components/CopyBlock";
 import { checkError, StepDialog } from "@/components/StepDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -36,7 +37,7 @@ const EXPIRY: { value: string; label: string; days: number | null }[] = [
 
 export function ConnectTab({ project, info, onSaved }: { project: Project; info: ServerInfo; onSaved: (p: Project) => void }) {
   const { connectAsPerson } = useFeatures();
-  if (!connectAsPerson && info.tenant) return <HostedConnect project={project} tenant={info.tenant.slug} />;
+  if (!connectAsPerson && info.tenant) return <HostedConnect project={project} tenant={info.tenant.slug} documents={info.client_id_documents} />;
   return <SelfHostedConnect project={project} info={info} onSaved={onSaved} />;
 }
 
@@ -67,7 +68,7 @@ export function useTenantEndpoint(tenant: string, slug: string): { url: string |
  * domain, else `/t/{slug}`). Keys and sign-in belong to
  * the tenant, so they're managed in the console, not here.
  */
-function HostedConnect({ project, tenant }: { project: Project; tenant: string }) {
+function HostedConnect({ project, tenant, documents }: { project: Project; tenant: string; documents?: boolean }) {
   const { url, error } = useTenantEndpoint(tenant, project.slug);
   return (
     <div className="space-y-6">
@@ -75,6 +76,7 @@ function HostedConnect({ project, tenant }: { project: Project; tenant: string }
         AI clients connect to the tenant's endpoint. They sign in as one of the tenant's people, or use one of the
         tenant's access keys.
       </p>
+      <AppSignIn documents={documents} />
       {error ? (
         <Alert variant="destructive">
           <TriangleAlertIcon />
@@ -169,7 +171,7 @@ function SelfHostedConnect({ project, info, onSaved }: { project: Project; info:
       </div>
       <WriteGuard projectId={project.id}>
         <KeysCard project={project} keys={keys} onChanged={loadKeys} onSaved={onSaved} />
-        <ConnectedAppsCard project={project} />
+        <ConnectedAppsCard project={project} documents={info.client_id_documents} />
       </WriteGuard>
     </div>
   );
@@ -432,7 +434,7 @@ function NewKeyForm({
 }
 
 /** Apps connected by signing in (OAuth), e.g. claude.ai custom connectors. */
-function ConnectedAppsCard({ project }: { project: Project }) {
+function ConnectedAppsCard({ project, documents }: { project: Project; documents?: boolean }) {
   const [apps, setApps] = useState<ConnectedApp[] | null>(null);
   const load = useCallback(async () => setApps(await api.listConnectedApps(project.id)), [project.id]);
   useEffect(() => {
@@ -458,6 +460,7 @@ function ConnectedAppsCard({ project }: { project: Project }) {
           <code className="font-mono text-xs">{mcpUrl(project.slug)}</code>: they open a sign-in page here, and you
           approve them. The app must be able to reach this server, for example through an HTTPS reverse proxy.
         </CardDescription>
+        <AppSignIn documents={documents} />
       </CardHeader>
       <CardContent>
         {apps === null ? null : apps.length === 0 ? (

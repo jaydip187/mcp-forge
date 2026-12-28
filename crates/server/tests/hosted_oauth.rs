@@ -911,6 +911,48 @@ async fn switch_account_returns_to_the_same_request() {
     assert_eq!(exchange(&h, &o, &client, &code, &p).await.0, 200);
 }
 
+/// An account of another tenant can't allow the app, so say so instead of
+/// opening that tenant's portal and leaving the app waiting.
+#[tokio::test]
+async fn an_account_of_another_tenant_is_told_why() {
+    let Some((h, _idp)) = setup().await else {
+        return;
+    };
+    let ((t, login), (other, theirs)) = (with_user(&h).await, with_user(&h).await);
+    let o = origin(&t);
+    let client = register(&h, &o).await;
+    let b = Browser::new(&h);
+    let page = b.follow(&authorize_url(&o, &client, "crm", &pkce())).await;
+    let told = submit(&b, &page, &theirs, PW).await;
+    assert_eq!(told.status, 403, "{}", told.body);
+    for says in [
+        "That account is for another organization",
+        &format!("You signed in as <b>{theirs}</b>, which belongs to <b>Acme {other}</b>."),
+        &format!("Claude is connecting to <b>Acme {t}</b>."),
+    ] {
+        assert!(told.body.contains(says), "{says}: {}", told.body);
+    }
+    assert_eq!(
+        link(&told, "Go to your portal"),
+        format!("{}/", origin(&other))
+    );
+    // It started no session, there or here.
+    for site in [&other, &t] {
+        let me = b.get(&format!("{}/auth/me", origin(site))).await;
+        assert_eq!(me.status, 401, "{site}");
+    }
+    // A wrong password still says nothing about the account.
+    let wrong = submit(&b, &page, &theirs, "not the password").await;
+    assert_eq!(wrong.status, 401);
+    assert!(!wrong.body.contains(&format!("Acme {other}")));
+
+    // The same request goes on with the right account.
+    let again = b.follow(&link(&told, "Use a different account")).await;
+    assert!(again.body.contains("Sign in to connect Claude"));
+    let consent = sign_in_on(&b, &again, &login).await;
+    assert!(consent.body.contains("Allow Claude to use your tools?"));
+}
+
 #[tokio::test]
 async fn no_access_and_expired_pages() {
     let Some((h, _idp)) = setup().await else {
@@ -1226,4 +1268,17 @@ async fn fetches_are_limited_but_known_apps_pass() {
     assert_eq!(authorize(&h, &t, &known, REDIRECT, from).await.0, 303);
     // Registrations are counted apart.
     register(&h, &origin(&t)).await;
+}
+
+/// The Connect tab says which way apps identify themselves.
+#[tokio::test]
+async fn info_says_client_id_documents_are_on() {
+    let Some((h, _idp)) = setup_docs().await else {
+        return;
+    };
+    let t = tenant(&h).await;
+    let info = h
+        .ok(Method::GET, &format!("/tenants/{t}/api/info"), Value::Null)
+        .await;
+    assert_eq!(info["client_id_documents"], true, "{info}");
 }

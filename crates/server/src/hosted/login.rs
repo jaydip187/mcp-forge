@@ -271,7 +271,18 @@ async fn submit(
         return r;
     }
     match find(&s, back.as_ref(), login, pw).await {
-        Ok(Some(found)) => hand_over(&s, back, &found).await,
+        Ok(Some(found)) => {
+            if let Some(b) = back
+                .as_ref()
+                .filter(|b| b.site.tenant.id != found.tenant.id)
+            {
+                let waiting = super::oauth::waiting_app(&s, &b.site, b.next.as_deref()).await;
+                if let Some((app, _)) = waiting {
+                    return other_organization(&s, b, &found.tenant, login, &app).await;
+                }
+            }
+            hand_over(&s, back, &found).await
+        }
         Ok(None) => {
             form(
                 &s,
@@ -287,6 +298,54 @@ async fn submit(
             pages::internal(base_look(&s).await)
         }
     }
+}
+
+/// An app waits at `back`, but the account is `theirs`: it can't allow the
+/// app, and going to their own portal would leave the app waiting unexplained.
+async fn other_organization(
+    s: &HostedState,
+    back: &ReturnTo,
+    theirs: &Tenant,
+    login: &str,
+    app: &str,
+) -> Response {
+    let esc = crate::oauth_core::escape;
+    let (app, own) = (esc(app), esc(&theirs.name));
+    let intro = format!(
+        "You signed in as <b>{}</b>, which belongs to <b>{own}</b>. \
+         {app} is connecting to <b>{}</b>.",
+        esc(login),
+        esc(&back.site.tenant.name),
+    );
+    let portal = if s.cfg.portal {
+        let href = format!("{}/", canonical_origin(s, theirs).await);
+        format!(
+            "<p class=\"alt\"><a href=\"{}\">Go to your portal</a></p>",
+            esc(&href)
+        )
+    } else {
+        String::new()
+    };
+    let body = format!(
+        "<ul class=\"st\"><li><b>Have an account there?</b>Sign in with it to continue.</li>\
+         <li><b>Meant to use {own}?</b>In {app}, connect to the address {own} gave you instead.</li></ul>{}{portal}",
+        pages::go(
+            "Use a different account",
+            &address(s, &back.site, back.next.as_deref())
+        ),
+    );
+    pages::screen(
+        StatusCode::FORBIDDEN,
+        base_look(s).await,
+        Screen {
+            title: "That account is for another organization",
+            intro: &intro,
+            alert: None,
+            body: &body,
+            help: &[],
+            script: false,
+        },
+    )
 }
 
 /// The account someone signed in to.

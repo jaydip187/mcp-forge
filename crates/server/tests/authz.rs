@@ -880,3 +880,23 @@ async fn refused_addresses_use_up_no_fetches() {
     }
     assert_eq!(h.authorize(&id, REDIRECT).await.0, StatusCode::SEE_OTHER);
 }
+
+/// The Connect tab says which way apps identify themselves.
+#[tokio::test]
+async fn info_says_whether_client_id_documents_are_on() {
+    for (h, on) in [
+        (Harness::with_docs().await, true),
+        (Harness::start(Harness::open()).await, false),
+    ] {
+        let info: Value = h
+            .http
+            .get(format!("{}/api/info", h.base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(info["client_id_documents"], on, "{info}");
+    }
+}

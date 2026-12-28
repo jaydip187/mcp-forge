@@ -117,7 +117,8 @@ export function AuthTab({ projectId, info }: { projectId: string; info: ServerIn
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-prose text-sm text-muted-foreground">
           An auth config says how to sign requests and where the secret lives. Only the
-          reference is stored here, and the secret is read each time a tool runs.
+          reference is stored here, and the secret is read each time a tool runs. This is how your tools sign in to your
+          API. Apps like Claude and ChatGPT sign in separately: see the Connect tab.
         </p>
         {!linked && (
           <Button className="shrink-0" onClick={() => setEditing("new")}>

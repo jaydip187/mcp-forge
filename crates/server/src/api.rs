@@ -953,6 +953,7 @@ async fn info(State(s): State<AppState>) -> Json<Value> {
         "exe": exe,
         "data_dir": s.data_dir.as_ref().map(|d| d.display().to_string()),
         "auth_required": s.security.admin_token.is_some(),
+        "client_id_documents": s.client_docs.is_some(),
     }))
 }
 

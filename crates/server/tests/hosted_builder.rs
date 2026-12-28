@@ -341,6 +341,7 @@ async fn refused_in_hosted_mode() {
         .ok(Method::GET, &format!("/tenants/{t}/api/info"), Value::Null)
         .await;
     assert_eq!(info["mode"], "hosted", "{info}");
+    assert_eq!(info["client_id_documents"], false, "{info}");
     assert!(
         info.get("exe").is_none() && info.get("data_dir").is_none(),
         "{info}"

@@ -254,6 +254,7 @@ async fn info(State(s): State<HostedState>, Extension(b): Extension<Builder>) ->
         "version": env!("CARGO_PKG_VERSION"),
         "mode": "hosted",
         "auth_required": true,
+        "client_id_documents": s.client_docs.is_some(),
         "tenant": { "id": b.tenant.id, "slug": b.tenant.slug, "status": b.tenant.status },
         "operator": operator,
         "can_write": b.can_write,

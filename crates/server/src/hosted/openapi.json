@@ -4209,6 +4209,7 @@
                     "version": {"type":"string"},
                     "mode": {"type":"string"},
                     "auth_required": {"type":"boolean"},
+                    "client_id_documents": {"type":"boolean","description":"Whether apps may identify themselves with a client ID document"},
                     "tenant": {
                       "type": "object",
                       "properties": {
@@ -4243,6 +4244,7 @@
                   "version": "0.6.2",
                   "mode": "hosted",
                   "auth_required": true,
+                  "client_id_documents": true,
                   "tenant": {"id":"4bc89df1-d37d-4105-9da3-05a9468cbd32","slug":"acme","status":"active"},
                   "operator": {"token_id":"f39aa6da-33a2-4351-85cf-6724044879d1","name":"billing-sync"},
                   "can_write": true,
