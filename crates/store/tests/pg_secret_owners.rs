@@ -579,20 +579,49 @@ async fn rotation_covers_operator_values() {
     );
 }
 
+/// The tenant's replaced versions, in either table.
+async fn previous_rows(s: &Store, t: TenantId) -> i64 {
+    sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM tenant_secrets WHERE tenant_id = $1 AND status = 'previous') \
+         + (SELECT count(*) FROM operator_secrets WHERE tenant_id = $1 AND status = 'previous')",
+    )
+    .bind(t.0.to_string())
+    .fetch_one(pg_test::operator_pool(s))
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn prune_covers_operator_values() {
     let Some(s) = pg_test::store(NAME).await else {
         return;
     };
-    let (_, ts, p) = setup(&s).await;
+    let (t, ts, p) = setup(&s).await;
     take(&ts, p, "KEY").await;
     let places = [SecretPlace::Tenant, SecretPlace::Project(p)];
     for place in places {
         put(&ts, place, "KEY", b"one").await;
         put(&ts, place, "KEY", b"two").await;
     }
-    let later = Utc::now() + chrono::Duration::minutes(1);
-    assert!(s.operator().prune_superseded_secrets(later).await.unwrap() >= 2);
+    assert_eq!(previous_rows(&s, t).await, 2);
+    // Only these rows were replaced long enough ago: a later cutoff would
+    // also take those of tests running beside this one.
+    for table in ["tenant_secrets", "operator_secrets"] {
+        sqlx::query(&format!(
+            "UPDATE {table} SET superseded_at = $2 WHERE tenant_id = $1 AND status = 'previous'"
+        ))
+        .bind(t.0.to_string())
+        .bind(Utc::now() - chrono::Duration::days(8))
+        .execute(pg_test::operator_pool(&s))
+        .await
+        .unwrap();
+    }
+    let week_ago = Utc::now() - chrono::Duration::days(7);
+    s.operator()
+        .prune_superseded_secrets(week_ago)
+        .await
+        .unwrap();
+    assert_eq!(previous_rows(&s, t).await, 0);
     for place in places {
         assert!(ts.previous_secret_in(place, "KEY").await.unwrap().is_none());
         assert_eq!(read(&ts, place, "KEY").await.unwrap(), b"two");
