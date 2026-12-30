@@ -69,7 +69,9 @@ pub use nosql::{
 pub use overrides::{changed_fields, merge_overrides, OVERRIDABLE_FIELDS};
 pub use project::{slugify, Project, ProjectInput};
 pub use schema::{ArgBinding, ArgTarget, DerivedInput, BODY_ARG};
-pub use secret::{SecretCtx, SecretFuture, SecretRef, SecretResolver, WAITING_ON_PROVIDER};
+pub use secret::{
+    HidingFuture, SecretCtx, SecretFuture, SecretRef, SecretResolver, WAITING_ON_PROVIDER,
+};
 pub use settings::{
     path_matches, Hidden, ProjectSettings, DEFAULT_APPROVAL_TIMEOUT_SECS, DEFAULT_CALL_LOG_DAYS,
     DEFAULT_MAX_RESPONSE_CHARS, MAX_APPROVAL_TIMEOUT_SECS, MAX_CALL_LOG_DAYS,

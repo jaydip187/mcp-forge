@@ -201,7 +201,7 @@ impl SecretResolver for SealedSecretResolver {
         &'a self,
         ctx: &'a SecretCtx,
         r: &'a SecretRef,
-    ) -> Pin<Box<dyn Future<Output = (Result<String, String>, bool)> + Send + 'a>> {
+    ) -> forge_core::HidingFuture<'a> {
         Box::pin(self.lookup(ctx, r))
     }
 

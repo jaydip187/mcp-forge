@@ -65,11 +65,7 @@ pub trait SecretResolver: Send + Sync {
     /// [`resolve`](Self::resolve), with what
     /// [`hides_details`](Self::hides_details) said at that moment: the secret
     /// may be handed to someone else while the call uses it.
-    fn resolve_hiding<'a>(
-        &'a self,
-        ctx: &'a SecretCtx,
-        r: &'a SecretRef,
-    ) -> Pin<Box<dyn Future<Output = (Result<String, String>, bool)> + Send + 'a>> {
+    fn resolve_hiding<'a>(&'a self, ctx: &'a SecretCtx, r: &'a SecretRef) -> HidingFuture<'a> {
         Box::pin(async move { (self.resolve(ctx, r).await, false) })
     }
 }
@@ -79,6 +75,10 @@ pub const WAITING_ON_PROVIDER: &str = "this tool is waiting on your provider";
 
 /// What a resolver returns (the same shape as `futures::future::BoxFuture`).
 pub type SecretFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
+
+/// A [`SecretFuture`] that also tells whether to hide details.
+pub type HidingFuture<'a> =
+    Pin<Box<dyn Future<Output = (Result<String, String>, bool)> + Send + 'a>>;
 
 /// Who a secret is being resolved for. Only the project: a hosted resolver
 /// looks the tenant up from the project, which callers can't forge.
