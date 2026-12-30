@@ -10,7 +10,7 @@ use serde::Serialize;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::secrets::{check_secret_name, put_version, touch_users};
+use crate::secrets::{check_secret_name_at, put_version, touch_users};
 use crate::{now, SecretPlace, StoreError, TenantStore, SECRET_RESTORE_DAYS};
 
 /// A project's owners.
@@ -253,7 +253,7 @@ impl TenantStore {
         by: Option<&str>,
     ) -> Result<(), StoreError> {
         for name in named.keys().chain(values.iter().map(|(n, _)| n)) {
-            check_secret_name(name)?;
+            check_secret_name_at(&format!("secrets.{name}"), name)?;
         }
         let mut tx = self.secrets_tx().await?;
         let was = lock_project(&mut tx, project).await?;

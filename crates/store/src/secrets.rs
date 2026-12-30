@@ -113,9 +113,14 @@ impl SecretPlace {
 }
 
 pub(crate) fn check_secret_name(name: &str) -> Result<(), StoreError> {
+    check_secret_name_at("name", name)
+}
+
+/// [`check_secret_name`], reporting on `field`.
+pub(crate) fn check_secret_name_at(field: &str, name: &str) -> Result<(), StoreError> {
     if !is_valid_secret_name(name) {
         return Err(ValidationErrors::single(
-            "name",
+            field,
             "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
         )
         .into());

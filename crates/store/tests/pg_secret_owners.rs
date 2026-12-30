@@ -320,6 +320,106 @@ async fn unused_operator_secret_is_listed() {
     assert_eq!((got.owner, got.set, got.used), (Operator, true, false));
 }
 
+#[tokio::test]
+async fn projects_keep_separate_operator_values() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let q = project(&ts, "Billing").await;
+    let (at_p, at_q) = (SecretPlace::Project(p), SecretPlace::Project(q));
+    for (project, place, bytes) in [(p, at_p, &b"of-p"[..]), (q, at_q, &b"of-q"[..])] {
+        uses(&ts, project, "KEY").await;
+        take(&ts, project, "KEY").await;
+        put(&ts, place, "KEY", bytes).await;
+    }
+    put(&ts, at_q, "KEY", b"of-q2").await;
+    for (project, place, bytes, version) in [(p, at_p, &b"of-p"[..], 1), (q, at_q, b"of-q2", 2)] {
+        assert_eq!(read(&ts, place, "KEY").await.unwrap(), bytes);
+        let versions = ts.secret_versions_in(place, "KEY").await.unwrap();
+        assert_eq!(versions.len(), usize::try_from(version).unwrap());
+        assert_eq!(versions[0].version, version);
+        let got = listed(&ts, project, "KEY").await;
+        assert_eq!((got.set, got.version), (true, Some(version)));
+        assert_eq!(got.restorable_until.is_some(), version == 2);
+        let owners = ts.secret_owners(project).await.unwrap();
+        let set = ts.set_secrets(Some(project), &owners).await.unwrap();
+        assert_eq!(set, names(&["KEY"]));
+    }
+
+    // Neither deleting p's value nor giving the name away touches q's.
+    assert!(ts.delete_secret_in(at_p, "KEY").await.unwrap());
+    assert_eq!(read(&ts, at_q, "KEY").await.unwrap(), b"of-q2");
+    assert!(!listed(&ts, p, "KEY").await.set);
+    put(&ts, at_p, "KEY", b"again").await;
+    ts.save_secret_owners(p, None, &owners(&[("KEY", Tenant)]), vec![], None)
+        .await
+        .unwrap();
+    assert_eq!(read(&ts, at_p, "KEY").await, None);
+    assert_eq!(read(&ts, at_q, "KEY").await.unwrap(), b"of-q2");
+    assert_eq!(operator_rows(&s, q).await, 2);
+    assert_eq!(listed(&ts, q, "KEY").await.owner, Operator);
+}
+
+#[tokio::test]
+async fn deleting_a_project_removes_its_owners_and_values() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    take(&ts, p, "KEY").await;
+    put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
+    let owner_rows = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM project_secret_owners WHERE project_id = $1",
+        )
+        .bind(p.to_string())
+        .fetch_one(pg_test::operator_pool(&s))
+        .await
+        .unwrap()
+    };
+    assert_eq!((owner_rows().await, operator_rows(&s, p).await), (1, 1));
+    ts.delete_project(p).await.unwrap();
+    assert_eq!((owner_rows().await, operator_rows(&s, p).await), (0, 0));
+}
+
+#[tokio::test]
+async fn putting_touches_a_connection_that_uses_it() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let input = serde_json::from_value(
+        json!({ "name": "shop", "driver": "postgres", "dsn_ref": "sealed:DSN" }),
+    )
+    .unwrap();
+    let id = ts.create_connection(p, &input).await.unwrap().id;
+    take(&ts, p, "DSN").await;
+    let before = ts.get_connection(p, id).await.unwrap().updated_at;
+    tick().await;
+    put(&ts, SecretPlace::Project(p), "DSN", b"mine").await;
+    assert!(ts.get_connection(p, id).await.unwrap().updated_at > before);
+}
+
+#[tokio::test]
+async fn an_invalid_name_is_reported_under_secrets() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    for r in [
+        ts.save_secret_owners(p, None, &owners(&[("bad name", Operator)]), vec![], None)
+            .await,
+        ts.save_secret_owners(p, None, &BTreeMap::new(), value("bad name", b"x"), None)
+            .await,
+    ] {
+        match r {
+            Err(StoreError::Validation(e)) => assert!(e.has("secrets.bad name"), "{e}"),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 async fn tick() {
     // Timestamps are kept to the millisecond.
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
