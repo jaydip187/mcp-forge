@@ -107,6 +107,29 @@ pub(crate) fn note_tenant(slug: &str) {
     tracing::Span::current().record("tenant", slug);
 }
 
+/// Runs `work` to its end even if the caller is dropped, as a request is when
+/// its client goes away. For work that must not stop halfway. It keeps the
+/// request's log span and reference, and a crash carries on in the caller.
+pub(crate) async fn run_to_end<F>(work: F) -> F::Output
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let work = Box::pin(work).in_current_span();
+    let task = match current_ref() {
+        Some(r) => tokio::spawn(with_ref(r, work)),
+        None => tokio::spawn(work),
+    };
+    match task.await {
+        Ok(done) => done,
+        Err(e) => match e.try_into_panic() {
+            Ok(crash) => std::panic::resume_unwind(crash),
+            // Nothing cancels it but the runtime, which ends the caller too.
+            Err(_) => panic!("stopped with the server"),
+        },
+    }
+}
+
 /// Runs a background job that is started again 60 seconds after a crash.
 /// It ends when the job returns, or when `stop` ends the wait.
 pub fn supervised<F, Fut>(name: &'static str, stop: CancellationToken, make: F) -> JoinHandle<()>

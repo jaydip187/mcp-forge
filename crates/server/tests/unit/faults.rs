@@ -82,6 +82,39 @@ async fn next_request_still_works_and_expected_errors_have_no_reference() {
     assert_eq!(send(&app, "/nowhere", "*/*").await.1, None);
 }
 
+#[tokio::test]
+async fn work_goes_on_when_the_request_is_dropped() {
+    let (go, wait) = tokio::sync::oneshot::channel::<()>();
+    let (done, end) = tokio::sync::oneshot::channel();
+    let reference = ErrorRef::new();
+    let mut request = Box::pin(with_ref(
+        reference.clone(),
+        run_to_end(async move {
+            wait.await.unwrap();
+            done.send(current_ref()).unwrap();
+        }),
+    ));
+    tokio::select! {
+        biased;
+        () = &mut request => panic!("it waits for `go`"),
+        () = std::future::ready(()) => {}
+    }
+    drop(request);
+    go.send(()).unwrap();
+    assert_eq!(end.await.unwrap(), Some(reference));
+}
+
+#[tokio::test]
+async fn a_crash_in_it_is_the_requests_crash() {
+    let app = wrap(Router::new().route(
+        "/crash",
+        get(|| async { run_to_end(async { crash().await }).await }),
+    ));
+    let (status, reference, body) = send(&app, "/crash", "*/*").await;
+    assert_eq!(status, 500);
+    assert!(body.contains(&reference.expect("a reference")), "{body}");
+}
+
 #[test]
 fn logged_path_leaves_out_link_tokens() {
     for (uri, want) in [

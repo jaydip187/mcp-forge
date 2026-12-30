@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::{error, operator_auth, HostedState};
+use crate::faults::run_to_end;
 use crate::workspace::OperatorId;
 
 const OPENAPI: &str = include_str!("openapi.json");
@@ -1553,6 +1554,17 @@ async fn import_project(
     need_values(&op, &b.choice)?;
     let dry_run = q.dry_run.unwrap_or(true);
     let t = tenant(&s, &t).await?;
+    run_to_end(share_project(op, s, t, b, dry_run)).await
+}
+
+/// Makes the project, and removes it again after a dry run or a failure.
+async fn share_project(
+    op: Operator,
+    s: HostedState,
+    t: Tenant,
+    b: ImportBody,
+    dry_run: bool,
+) -> OpResult<(StatusCode, Json<Value>)> {
     let bundle_text = match (&b.bundle, &b.template) {
         (Some(text), None) => text.clone(),
         (None, Some(_)) => {

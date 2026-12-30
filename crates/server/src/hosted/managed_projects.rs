@@ -24,6 +24,7 @@ use super::operator_api::{audit, shape_check, tenant, OpError, OpResult, Operato
 use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::templates::{doc, rollout};
 use super::HostedState;
+use crate::faults::run_to_end;
 
 pub fn router() -> Router<HostedState> {
     Router::new()
@@ -455,6 +456,16 @@ async fn assign(
         ..b
     };
     let t = active_tenant(&s, &t).await?;
+    run_to_end(assign_to(op, s, t, b)).await
+}
+
+/// Makes the link and records it, or removes it again after a failure.
+async fn assign_to(
+    op: Operator,
+    s: HostedState,
+    t: Tenant,
+    b: AssignBody,
+) -> OpResult<(StatusCode, Json<Value>)> {
     let made = assign_core(&s, &op, &t, &b).await;
     let (action, target, details) = match &made {
         Ok(v) => (

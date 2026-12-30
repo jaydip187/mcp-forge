@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::operator_api::{import_bundle, OpError};
 use super::portal_api::{Portal, PortalError, PortalResult};
 use super::HostedState;
+use crate::faults::run_to_end;
 
 /// What self-service this tenant has, for the portal.
 pub(crate) fn offered(caps: &Capabilities) -> Value {
@@ -126,18 +127,22 @@ async fn import(
     allowed(&p)?;
     p.write()?;
     let project = own_project(&p.store(&s), &project_param(&params)).await?;
-    let (_, v, _) = import_bundle(
-        &s,
-        &p.site.tenant,
-        &project.slug,
-        &project.name,
-        &b.bundle,
-        b.conflict,
-        q.dry_run.unwrap_or(true),
-        &p.actor(),
-        true,
-        SecretChoice::default(),
-    )
+    // The project may be deleted meanwhile, and then the import makes it.
+    let (_, v, _) = run_to_end(async move {
+        import_bundle(
+            &s,
+            &p.site.tenant,
+            &project.slug,
+            &project.name,
+            &b.bundle,
+            b.conflict,
+            q.dry_run.unwrap_or(true),
+            &p.actor(),
+            true,
+            SecretChoice::default(),
+        )
+        .await
+    })
     .await
     .map_err(PortalError::from)?;
     Ok(Json(v))

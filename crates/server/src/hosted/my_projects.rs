@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::operator_api::{import_bundle, tenant, OpError, OpResult, Operator};
 use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::HostedState;
+use crate::faults::run_to_end;
 
 pub fn router() -> Router<HostedState> {
     Router::new()
@@ -101,6 +102,20 @@ async fn copy(
         ))
         .into());
     }
+    run_to_end(copy_to(op, s, home, target, project, b, q.dry_run)).await
+}
+
+/// Copies `project` of `home` to `target`. A dry run or a failure leaves
+/// nothing there.
+async fn copy_to(
+    op: Operator,
+    s: HostedState,
+    home: Tenant,
+    target: Tenant,
+    project: String,
+    b: CopyBody,
+    dry_run: bool,
+) -> OpResult<(StatusCode, Json<Value>)> {
     let hs = s.store.tenant(home.id);
     let src = hs.get_project_by_slug(&project).await?;
     let slug = b
@@ -127,14 +142,14 @@ async fn copy(
         &src.name,
         &yaml,
         forge_store::ConflictPolicy::Fail,
-        q.dry_run,
+        dry_run,
         &op.creator(),
         false,
         b.choice,
     )
     .await?;
     let secrets = sealed_names(&yaml);
-    if q.dry_run {
+    if dry_run {
         let found = json!({ "secrets": secrets, "policy": out["policy"] });
         return Ok((StatusCode::OK, Json(found)));
     }

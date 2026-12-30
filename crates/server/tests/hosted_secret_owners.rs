@@ -1306,6 +1306,82 @@ async fn rollout_first_still_turns_tools_on() {
     assert!(!enabled(&ts, project, "contacts").await);
 }
 
+/// The tenant's only project, once it is there.
+async fn first_project(ts: &TenantStore) -> Uuid {
+    let made = async {
+        loop {
+            if let Some(p) = ts.list_projects().await.unwrap().first() {
+                return p.id;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let made = tokio::time::timeout(Duration::from_secs(20), made);
+    made.await.expect("the project is made")
+}
+
+/// Posts `body` and goes away while the server is halfway: the new project is
+/// there, its tools can't be saved yet.
+async fn leave_midway(h: &Hosted, ts: &TenantStore, path: &str, body: Value) {
+    let pool = forge_store::pg_test::operator_pool(&h.state.store);
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE tools IN SHARE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    tokio::select! {
+        answer = h.api(Method::POST, path, BOOT, body) => panic!("{path}: {answer:?}"),
+        _ = first_project(ts) => {}
+    }
+    // For the server to see that the connection is gone.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    held.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn dry_run_cleans_up_after_a_client_that_left() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in ["template", "bundle", "copy"] {
+        let (tenant, ts) = new_tenant(&h).await;
+        let (path, body) = src.request(way, &tenant);
+        let path = path.split('?').next().unwrap();
+        let dry = format!("{path}?dry_run=true");
+        leave_midway(&h, &ts, &dry, merged(body, mixed())).await;
+        for _ in 0..100 {
+            if ts.list_projects().await.unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_nothing_left(&h, &ts, way).await;
+        assert!(owner_audits(&h, &tenant).await.is_empty(), "{way}");
+    }
+}
+
+#[tokio::test]
+async fn share_is_finished_after_the_client_left() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        let (path, body) = src.request(way, &tenant);
+        leave_midway(&h, &ts, &path, merged(body, mixed())).await;
+        // Recording the owners is the last step.
+        for _ in 0..100 {
+            if !owner_audits(&h, &tenant).await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(owner_audits(&h, &tenant).await.len(), 1, "{way}");
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        assert!(enabled(&ts, project, "query").await, "{way}");
+        assert!(!enabled(&ts, project, "contacts").await, "{way}");
+        assert!(enabled(&ts, project, "ping").await, "{way}");
+    }
+}
+
 #[tokio::test]
 async fn failed_save_leaves_no_project() {
     let Some(h) = with_home().await else { return };
