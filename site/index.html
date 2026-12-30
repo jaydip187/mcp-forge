@@ -67,7 +67,7 @@
         {
           "@type": "Question",
           "name": "Does mcp-forge send telemetry?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. It runs on your machine and only connects to the APIs and databases you configure, and to spec URLs you import on purpose." }
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It runs on your machine and only connects to the APIs and databases you configure, to spec URLs you import on purpose, and, when an app such as Claude signs in, to that app's client ID document. You can turn the last one off." }
         },
         {
           "@type": "Question",
@@ -687,10 +687,26 @@ WHERE id = :id</code></pre></dd></div>
         <a href="docs/introduction/connect-clients.html#access-keys">Create an access key →</a>
       </div>
     </article>
+    <article class="story-trace" style="--width:6">
+      <div class="story-art"><div class="story-fault"><span>Something went wrong.</span><strong>Reference <mark>A7F3K2QX</mark></strong></div><ul class="story-lines"><li>10:57:31 INFO listening</li><li>10:57:36 ERROR A7F3K2QX disk is full</li><li>10:57:40 WARN slow answer</li></ul></div>
+      <div class="story-body">
+        <h3>Trace any error to its cause</h3>
+        <p>People see a short reference, never the details. Search the daily log for it to find what went wrong and where.</p>
+        <a href="docs/operating/logging.html#search">Search the log →</a>
+      </div>
+    </article>
+    <article class="story-appsite" style="--width:6">
+      <div class="story-art"><div class="story-asks"><strong>Allow Claude to use your tools?</strong><dl><div><dt>App’s site</dt><dd>claude.ai</dd></div><div><dt>Goes back to</dt><dd>claude.ai</dd></div></dl></div></div>
+      <div class="story-body">
+        <h3>See which app is really asking</h3>
+        <p>Claude and ChatGPT identify themselves with a document on their own site. mcp-forge checks it and shows you that site.</p>
+        <a href="docs/authentication/client-id-documents.html">See how apps are checked →</a>
+      </div>
+    </article>
   </div>
   <p class="kicker more">Packed with more</p>
   <ul class="tags">
-    <li>OAuth2 with PKCE</li><li>keyring secrets</li><li>stdio and streamable HTTP</li><li>live tool updates</li><li>tools.yaml export</li><li>spec re-import</li><li>dry_run on writes</li><li>audit log</li><li>column masks</li><li>table allowlists</li><li>read-only projects</li><li>tag and path filters</li><li>accounts and roles</li><li>Docker image</li>
+    <li>OAuth2 with PKCE</li><li>keyring secrets</li><li>stdio and streamable HTTP</li><li>live tool updates</li><li>tools.yaml export</li><li>spec re-import</li><li>dry_run on writes</li><li>audit log</li><li>daily log files</li><li>restart after a crash</li><li>client ID documents (CIMD)</li><li>column masks</li><li>table allowlists</li><li>read-only projects</li><li>tag and path filters</li><li>accounts and roles</li><li>Docker image</li>
   </ul>
 </section>
 
@@ -1005,6 +1021,8 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <h2 id="whatsnew">What's new</h2>
   <p class="note">Full notes for every version are on the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
   <ol class="changelog">
+    <li><time datetime="2026-12-28">Dec 28</time><p><strong>Client ID documents</strong>: Claude, Claude Code and ChatGPT connect without registering first, and the consent page shows the site each app really belongs to. <a href="docs/authentication/client-id-documents.html">How it works</a></p></li>
+    <li><time datetime="2026-12-28">Dec 28</time><p><strong>Logging</strong>: every internal error has a reference you can search for in daily log files. <code>--restart-on-crash</code> starts the server again if it stops unexpectedly. <a href="docs/operating/logging.html">Read the guide</a></p></li>
     <li><time datetime="2026-12-25">Dec 25</time><p><strong>Release 0.6.2</strong>: in hosted mode, taking database rights from a tenant now stops its existing tools on their next call. Check each tenant's rights before you update. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.6.2">Release notes</a></p></li>
     <li><time datetime="2026-12-25">Dec 25</time><p><strong>Release 0.6.1</strong>: Redis tools work again by themselves after Redis restarts, and the project pickers in hosted mode stay on the project you chose. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.6.1">Release notes</a></p></li>
     <li><time datetime="2026-12-25">Dec 25</time><p><strong>Release 0.6.0</strong> adds approvals, a new sign-in page, your own brand and the user check to hosted mode. Tenant addresses are now <code>/t/&lt;tenant&gt;/</code> or a custom domain; tenant subdomains are gone. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.6.0">Release notes</a></p></li>
@@ -1048,7 +1066,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
       </details>
       <details>
         <summary>Does it send telemetry?</summary>
-        <p>No. It only connects to the APIs and databases you configure, and to spec URLs you import on purpose.</p>
+        <p>No. It only connects to the APIs and databases you configure, to spec URLs you import on purpose, and, when an app such as Claude signs in, to that app’s <a href="docs/authentication/client-id-documents.html">client ID document</a>. You can turn the last one off.</p>
       </details>
       <details>
         <summary>Can I run it on a server for my team?</summary>

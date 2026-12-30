@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How authentication works · mcp-forge docs</title>
+<meta name="description" content="Start by asking which service is checking the credential. A single tool call can pass through two checks. First your client enters a project, then the…">
+<link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/authentication/how-authentication-works.html">
+<meta name="theme-color" content="#171815">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="mcp-forge">
+<meta property="og:title" content="How authentication works · mcp-forge docs">
+<meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/authentication/how-authentication-works.html">
+<meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../docs.css">
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
+</head>
+<body class="docs" data-root="../">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="dtop">
+  <a class="brand" href="../../" aria-label="mcp-forge home"><svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M9 22V10l7 7 7-7v12" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>mcp-forge</a>
+  <a class="dtop-docs" href="../">docs</a>
+  <button class="dsearch-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>Ctrl K</kbd></button>
+  <nav class="dtop-links" aria-label="Site">
+    <a href="../../">Home</a>
+    <a href="https://github.com/jaydip187/mcp-forge">GitHub</a>
+  </nav>
+  <button class="theme-toggle icon-btn" type="button" aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  <button class="dside-open icon-btn" type="button" aria-label="Open the contents" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</header>
+
+<div class="dlayout">
+  <nav class="dside" id="dside" aria-label="Docs">
+    <p class="side-group">Getting started</p>
+    <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
+      <li><a href="../introduction/installation.html">Installation</a></li>
+      <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
+      <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
+      <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html" aria-current="page">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
+    </ul>
+    <p class="side-group">Sources</p>
+    <ul>
+      <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
+      <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
+      <li><a href="../sources/graphql.html">GraphQL</a></li>
+      <li><a href="../sources/sql.html">SQL</a></li>
+      <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
+      <li><a href="../sources/allowing-writes.html">Allowing writes</a></li>
+      <li><a href="../sources/nosql.html">NoSQL</a></li>
+    </ul>
+    <p class="side-group">Building tools</p>
+    <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
+      <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
+      <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
+      <li><a href="../building-tools/description-quality.html">Description quality</a></li>
+      <li><a href="../building-tools/curating-large-apis.html">Curating large APIs</a></li>
+      <li><a href="../building-tools/share-tools-as-yaml.html">Share tools as YAML</a></li>
+    </ul>
+    <p class="side-group">Operating</p>
+    <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
+      <li><a href="../operating/approvals.html">Approvals</a></li>
+      <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
+      <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
+      <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
+    </ul>
+    <p class="side-group">Hosted</p>
+    <ul>
+      <li><a href="../hosted/overview.html">Overview</a></li>
+      <li><a href="../hosted/tenants.html">Tenants</a></li>
+      <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
+      <li><a href="../hosted/my-projects.html">My projects</a></li>
+      <li><a href="../hosted/user-check.html">User check</a></li>
+      <li><a href="../hosted/templates.html">Templates</a></li>
+      <li><a href="../hosted/sign-in.html">Sign-in</a></li>
+      <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
+      <li><a href="../hosted/portal.html">Portal</a></li>
+      <li><a href="../hosted/your-own-brand.html">Your own brand</a></li>
+      <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
+      <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
+      <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
+    </ul>
+  </nav>
+
+  <main id="main" class="doc darticle">
+    <p class="crumb">Authentication</p>
+    <h1>How authentication works</h1>
+<!-- body -->
+<p class="lede">Start by asking which service is checking the credential. A single tool call can pass through two checks. First your client enters a project, then the tool contacts an upstream service.</p>
+<div class="table-wrap"><table>
+<tr><th scope="col">Who is connecting?</th><th scope="col">Where to configure it</th></tr>
+<tr><th scope="row">Person opening a web page</th><td><a href="#password">Account login</a> or <a href="#sso">hosted sign-in</a></td></tr>
+<tr><th scope="row">App calling an MCP server</th><td><a href="#access-key">Project key</a>, <a href="#consent">MCP sign-in</a> or <a href="#external">external JWT</a></td></tr>
+<tr><th scope="row">Program managing the service</th><td><a href="#management">Admin or operator token</a></td></tr>
+<tr><th scope="row">Tool calling an API</th><td><a href="#bearer">Bearer</a>, <a href="#api-key">API key</a>, <a href="#basic">Basic</a>, <a href="#client">service OAuth</a> or <a href="#person">personal OAuth</a></td></tr>
+<tr><th scope="row">Hosted tool identifying a caller</th><td><a href="#identity">Identity assertion</a> or <a href="#exchange">token exchange</a></td></tr>
+</table></div>
+<p>Play a sequence or step through it. The last two stages show the two possible outcomes. These diagrams use examples and never send requests. See <a href="../sources/auth-and-secrets.html">Auth and secrets</a> for the actual form fields.</p>
+<h3 id="password">Password and browser session</h3>
+<p>On <a href="../introduction/installation.html">first run</a>, a one-time setup code lets you choose an administrator password. Other users need an account in the workspace they open.</p>
+<div class="auth-flow" role="group" aria-label="Password and browser session">
+<ol>
+<li><strong>Account</strong> Create the local user or accept a hosted password invitation.</li>
+<li><strong>Sign in</strong> Enter your username and password on the correct sign-in page.</li>
+<li><strong>Request</strong> The browser submits the credentials to the login endpoint.</li>
+<li><strong>Check</strong> The server checks the account, password and login limits.</li>
+<li><strong>Granted</strong> A session cookie identifies later browser requests. Your role controls the pages you see.</li>
+<li><strong>Denied</strong> A wrong password or disabled login prevents access. Use the reset procedure for this account.</li>
+</ol>
+</div>
+<h3 id="sso">Hosted single sign-on and embed links</h3>
+<p>For <a href="../hosted/sign-in.html">OpenID Connect (OIDC)</a>, configure the identity provider and add the member first. An integrated product can also create a short-lived, single-use embed link for an identified person.</p>
+<div class="auth-flow" role="group" aria-label="Hosted single sign-on and embed links">
+<ol>
+<li><strong>Set up</strong> The operator configures OIDC or requests an embed link for the tenant.</li>
+<li><strong>Open</strong> Choose organizational sign-in or follow the private link.</li>
+<li><strong>Return</strong> The provider redirects back with a code, or the browser presents the link token.</li>
+<li><strong>Check</strong> The service checks the provider identity and membership, or validates and consumes the link.</li>
+<li><strong>Granted</strong> The portal opens with the permissions of that person.</li>
+<li><strong>Denied</strong> Check membership and organization. An expired or already used link needs a fresh issue.</li>
+</ol>
+</div>
+<h3 id="access-key">MCP access key</h3>
+<p>Use <a href="../tutorials/connect-a-node-app.html">a separate key for each client</a>. Hosted admins enable the method in Access within the operator’s policy.</p>
+<div class="auth-flow" role="group" aria-label="MCP access key">
+<ol>
+<li><strong>Issue</strong> Choose a project, name and expiry. Copy the generated mcpf_ value once.</li>
+<li><strong>Configure</strong> Store the key in the client and copy the matching MCP address.</li>
+<li><strong>Send</strong> The app sends Authorization: Bearer followed by the key.</li>
+<li><strong>Check</strong> The server checks the key hash, project, expiry and restrictions. Hosted also checks the owner.</li>
+<li><strong>Granted</strong> The client can list and call permitted tools. Approval may still be required.</li>
+<li><strong>Denied</strong> An expired, revoked or wrong-project key fails authentication. Check Connect before replacing it.</li>
+</ol>
+</div>
+<h3 id="consent">MCP app sign-in and consent</h3>
+<p>An OAuth-capable client starts with the server URL. Self-hosted consent needs change access. In hosted mode use a permitted account and enable Sign-in (OAuth). <a href="../hosted/sign-in.html">Review app identity and redirects</a>.</p>
+<div class="auth-flow" role="group" aria-label="MCP app sign-in and consent">
+<ol>
+<li><strong>Discover</strong> The app finds the authorization server and identifies itself by registration or a <a href="../authentication/client-id-documents.html">client ID document</a>.</li>
+<li><strong>Consent</strong> Sign in. Check the app, callback and project before allowing access.</li>
+<li><strong>Exchange</strong> The app trades a one-use code and its PKCE verifier for tokens.</li>
+<li><strong>Check</strong> On MCP requests the server checks the bearer token and the project it was issued for.</li>
+<li><strong>Granted</strong> The app can work on the approved server. Disconnect it in Connected apps to withdraw access.</li>
+<li><strong>Denied</strong> Denying consent prevents a new grant. A bad callback, verifier or token also stops the connection.</li>
+</ol>
+</div>
+<h3 id="external">External JWT for hosted MCP</h3>
+<p>An operator can trust an <a href="../hosted/passing-the-person-upstream.html#your-own-authorization-server">external authorization server</a>. Enable External tokens in the tenant’s Access settings when available.</p>
+<div class="auth-flow" role="group" aria-label="External JWT for hosted MCP">
+<ol>
+<li><strong>Issue</strong> Your authorization server issues a signed token for the tenant and MCP audience.</li>
+<li><strong>Configure</strong> Set the issuer, signing key set and tenant claim on mcp-forge.</li>
+<li><strong>Send</strong> The MCP client sends the issued token as a bearer credential.</li>
+<li><strong>Check</strong> mcp-forge validates signature, issuer, expiry, audience and tenant.</li>
+<li><strong>Granted</strong> A valid identity enters the tenant. A first-time identity can become a member.</li>
+<li><strong>Denied</strong> Wrong tenant or audience fails even with a valid signature. Request a token for this endpoint.</li>
+</ol>
+</div>
+<h3 id="management">Admin and operator API tokens</h3>
+<p>Use a server-side script with <a href="../operating/self-hosted-rest-api.html">self-hosted /api</a> or the <a href="../hosted/api-access.html">hosted operator API</a>. Keep these credentials out of browser code.</p>
+<div class="auth-flow" role="group" aria-label="Admin and operator API tokens">
+<ol>
+<li><strong>Issue</strong> Generate a self-hosted admin token or use Settings → API tokens to issue a scoped mcpop_ token.</li>
+<li><strong>Configure</strong> Set the admin token at server startup. Give the calling program the matching credential for its deployment.</li>
+<li><strong>Send</strong> The program sends Authorization: Bearer to the management route.</li>
+<li><strong>Check</strong> The server verifies the credential. Hosted routes also require a matching scope.</li>
+<li><strong>Granted</strong> The operation runs. Use a read request to verify access first.</li>
+<li><strong>Denied</strong> A missing or invalid credential can return 401. For 403, check permissions.</li>
+</ol>
+</div>
+<h3 id="bearer">Upstream bearer token</h3>
+<p>Use this when the API gives you a token for its Authorization header. Try the <a href="../tutorials/build-a-library-server.html#auth">local example</a>.</p>
+<div class="auth-flow" role="group" aria-label="Upstream bearer token">
+<ol>
+<li><strong>Issue</strong> Create a token at the API provider with the permissions your tool needs.</li>
+<li><strong>Configure</strong> Select Bearer token, enter a secret reference and attach the config to the tool.</li>
+<li><strong>Send</strong> mcp-forge reads the secret and sends Authorization: Bearer followed by its value.</li>
+<li><strong>Check</strong> The upstream API checks the token and required permissions.</li>
+<li><strong>Granted</strong> The API returns the requested data. The tool shapes the response for the client.</li>
+<li><strong>Denied</strong> An invalid token can return 401. For 403, check allowed operations.</li>
+</ol>
+</div>
+<h3 id="api-key">API key in a header or query</h3>
+<p>Use the exact name and location specified by the provider. Prefer a header when supported, since URLs can appear in logs.</p>
+<div class="auth-flow" role="group" aria-label="API key in a header or query">
+<ol>
+<li><strong>Issue</strong> Generate an API key in the upstream service.</li>
+<li><strong>Configure</strong> Choose API key and Header or Query. Set the name and reference, then select this config on the tool.</li>
+<li><strong>Send</strong> mcp-forge inserts the key into the named field, for example X-API-Key.</li>
+<li><strong>Check</strong> The API looks for that field and checks the key against its account.</li>
+<li><strong>Granted</strong> The service returns the resource available to the key.</li>
+<li><strong>Denied</strong> A misplaced, expired or revoked key fails. Check the field name and location before rotating it.</li>
+</ol>
+</div>
+<h3 id="basic">Basic authentication</h3>
+<p>Use Basic only with an upstream that expects a username and password. Use HTTPS. The encoded credentials are reversible.</p>
+<div class="auth-flow" role="group" aria-label="Basic authentication">
+<ol>
+<li><strong>Create</strong> Provision an upstream account and store its password as a secret.</li>
+<li><strong>Configure</strong> Choose Basic auth. Enter Username, reference the password and attach the config.</li>
+<li><strong>Send</strong> mcp-forge sends the encoded username and password in the Basic Authorization header.</li>
+<li><strong>Check</strong> The upstream service checks the account and password.</li>
+<li><strong>Granted</strong> The response uses that account’s permissions.</li>
+<li><strong>Denied</strong> Check the username, password reference and account status if the provider rejects the request.</li>
+</ol>
+</div>
+<h3 id="client">OAuth2 client credentials</h3>
+<p>Use a service account for unattended operations. <a href="../sources/auth-and-secrets.html#oauth2">Register the client</a> with the provider before opening Auth.</p>
+<div class="auth-flow" role="group" aria-label="OAuth2 client credentials">
+<ol>
+<li><strong>Register</strong> The provider issues a client ID and secret.</li>
+<li><strong>Configure</strong> Set the token URL, client ID, secret reference, scopes and any audience.</li>
+<li><strong>Exchange</strong> mcp-forge authenticates at the token endpoint using the configured body or Basic method.</li>
+<li><strong>Check</strong> The issuer validates the client. The API checks the resulting bearer access token.</li>
+<li><strong>Granted</strong> The tool receives data for the service account. mcp-forge obtains fresh tokens as needed.</li>
+<li><strong>Denied</strong> If no token is issued, check the client secret, allowed grant and requested scopes.</li>
+</ol>
+</div>
+<h3 id="person">OAuth2 authorization code</h3>
+<p>This signs a tool into a provider. Use Connect on the self-hosted Auth row. In a hosted workspace each person uses <a href="../hosted/portal.html#connections">Connections</a>.</p>
+<div class="auth-flow" role="group" aria-label="OAuth2 authorization code">
+<ol>
+<li><strong>Register</strong> Register a provider app and its exact redirect URL. Obtain a client ID and secret.</li>
+<li><strong>Configure</strong> Add authorization and token URLs, scopes, client ID and the secret reference.</li>
+<li><strong>Authorize</strong> Follow Connect and approve at the provider. It redirects back with a code.</li>
+<li><strong>Exchange</strong> The service validates the callback and exchanges the code with a PKCE verifier. The API checks the access token.</li>
+<li><strong>Granted</strong> The tool calls the API as the connected account. A refresh token can keep it connected.</li>
+<li><strong>Denied</strong> Cancelled consent or a failed exchange leaves no new connection. Check the redirect and reconnect.</li>
+</ol>
+</div>
+<h3 id="identity">Hosted identity assertion</h3>
+<p>Use this when your API accepts a <a href="../hosted/api-access.html#tokens-sent-to-your-api">signed identity assertion</a> from the hosted service.</p>
+<div class="auth-flow" role="group" aria-label="Hosted identity assertion">
+<ol>
+<li><strong>Identify</strong> A person signs in or uses an owned key.</li>
+<li><strong>Configure</strong> Set the audience, header and lifetime on the hosted Auth config. Attach it to a tool.</li>
+<li><strong>Sign</strong> mcp-forge signs a fresh JWT with the caller and tenant and sends it in the configured header.</li>
+<li><strong>Check</strong> Your API verifies the signature against the public keys, issuer, audience and expiry. Reject sample tokens.</li>
+<li><strong>Granted</strong> Authorize the verified subject inside the identified tenant and return their data.</li>
+<li><strong>Denied</strong> Without a person the tool fails before sending. Your API should reject invalid or expired assertions.</li>
+</ol>
+</div>
+<h3 id="exchange">Hosted OAuth2 token exchange</h3>
+<p>Choose <a href="../hosted/passing-the-person-upstream.html#exchange-config">token exchange</a> when the upstream needs its own issuer’s access token for each person.</p>
+<div class="auth-flow" role="group" aria-label="Hosted OAuth2 token exchange">
+<ol>
+<li><strong>Trust</strong> Configure the provider to trust the operator’s signed identity assertions.</li>
+<li><strong>Configure</strong> Supply the exchange client, secret reference, token URL, scopes and audience.</li>
+<li><strong>Exchange</strong> The server submits the signed assertion as the subject token to the provider.</li>
+<li><strong>Check</strong> The provider validates the assertion and client. The API validates the resulting bearer token.</li>
+<li><strong>Granted</strong> The access token is cached for that person and used for upstream calls.</li>
+<li><strong>Denied</strong> An untrusted issuer or wrong subject audience prevents exchange. Check the provider’s trust settings.</li>
+</ol>
+</div>
+<!-- /body -->
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../tutorials/start-a-hosted-workspace.html"><span>← Previous</span>Start a hosted workspace</a><a class="pager-next" href="../authentication/client-id-documents.html"><span>Next →</span>Client ID documents</a></nav>
+    <footer class="dfoot">
+      <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
+      <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
+    </footer>
+  </main>
+
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#password">Password and browser session</a></li>
+      <li><a href="#sso">Hosted single sign-on and embed links</a></li>
+      <li><a href="#access-key">MCP access key</a></li>
+      <li><a href="#consent">MCP app sign-in and consent</a></li>
+      <li><a href="#external">External JWT for hosted MCP</a></li>
+      <li><a href="#management">Admin and operator API tokens</a></li>
+      <li><a href="#bearer">Upstream bearer token</a></li>
+      <li><a href="#api-key">API key in a header or query</a></li>
+      <li><a href="#basic">Basic authentication</a></li>
+      <li><a href="#client">OAuth2 client credentials</a></li>
+      <li><a href="#person">OAuth2 authorization code</a></li>
+      <li><a href="#identity">Hosted identity assertion</a></li>
+      <li><a href="#exchange">Hosted OAuth2 token exchange</a></li>
+    </ol>
+  </nav>
+</div>
+<script src="../../site.js" defer></script>
+<script src="../auth-flow.js" type="module"></script>
+<script src="../docs.js" type="module"></script>
+</body>
+</html>

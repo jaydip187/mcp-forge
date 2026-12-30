@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,11 +105,12 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
   <main id="main" class="doc darticle">
-    <p class="crumb">Introduction</p>
+    <p class="crumb">Getting started</p>
     <h1>Troubleshooting</h1>
 <!-- body -->
 <section id="troubleshooting">  <dl class="trouble">
@@ -113,6 +132,8 @@
     <dd>The agent's app stopped waiting. Raise its tool time limit, or answer sooner: the project's waiting time can't keep an app connected.</dd>
     <dt>Port 7410 is in use</dt>
     <dd>Run <code>mcp-forge serve --bind 127.0.0.1:7420</code> and use that port in client URLs.</dd>
+    <dt>"We couldn't check this app right now" when connecting Claude or ChatGPT</dt>
+    <dd>The server couldn't read the app's <a href="../authentication/client-id-documents.html#problems">client ID document</a>. It needs outbound HTTPS and DNS without a proxy, or <code>--client-id-documents off</code>.</dd>
     <dt>"Something went wrong. Reference …"</dt>
     <dd>The cause is in the server's log. <a href="../operating/errors-logs-and-restarts.html#find-a-reference">Search the log files</a> for the reference.</dd>
   </dl>
@@ -124,9 +145,22 @@
 <p>If the tool is visible in the builder, check the endpoint and access key in the client. Use Calls to distinguish a tool lookup or access failure from an upstream error. To recover a local login, run <code>mcp-forge user passwd alex</code> against the server’s data directory.</p>
 <figure class="shot"><a href="../img/examples/hidden.webp"><img src="../img/examples/hidden.webp" width="1440" height="920" alt="Hidden filter showing list_branches in the GitHub project." loading="lazy" decoding="async"></a><figcaption>The Hidden list narrows the investigation to tools the project is withholding.</figcaption></figure>
 
+<h3 id="diagnose">Locate the failed step</h3>
+<div class="table-wrap"><table>
+<tr><th scope="col">Symptom</th><th scope="col">Check first</th></tr>
+<tr><th scope="row">Sign-in works but a page is missing</th><td>Check your <a href="../operating/run-it-for-a-team.html">project access</a> or hosted role. A dashboard account, portal account and client key have different purposes.</td></tr>
+<tr><th scope="row">401 before a tool is listed</th><td>Check the client’s URL and access key, expiry and owner. In hosted mode check both <a href="../tutorials/start-a-hosted-workspace.html#activate">Access switches</a>.</td></tr>
+<tr><th scope="row">401 in Test console</th><td>The API rejected the outgoing request. Check <a href="../sources/auth-and-secrets.html">Auth</a>, save the tool and retry.</td></tr>
+<tr><th scope="row">A prompt previews but no request arrives</th><td>Fill in renders text. Invoke the tool separately or send the prompt to an agent.</td></tr>
+<tr><th scope="row">A chain stops early</th><td>Open Steps, identify the first failed call and test it with those arguments. Check <a href="../tutorials/chain-two-lookups.html#debug">the failure example</a>.</td></tr>
+<tr><th scope="row">An import no longer updates a field</th><td>Review overrides on the saved tool. Rebuild the preview after changing auth or endpoint.</td></tr>
+<tr><th scope="row">The hosted dashboard won’t open</th><td>Check the base domain, proxy Host, UI mode and operator account. A worker only serves health endpoints.</td></tr>
+<tr><th scope="row">A hosted request is limited</th><td>Inspect the <a href="../hosted/tenants.html#policy">tenant limits</a>. Respect Retry-After. Check whether a write completed before retrying.</td></tr>
+<tr><th scope="row">The browser reports a missing page</th><td>Use All projects or the portal Overview to reopen the item. Check the slug and whether it was removed. For an internal error save the <a href="../operating/errors-logs-and-restarts.html">reference</a> before reloading.</td></tr>
+</table></div>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/cli-reference.html"><span>← Previous</span>CLI reference</a><a class="pager-next" href="../sources/openapi-and-imports.html"><span>Next →</span>OpenAPI and imports</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/connect-clients.html"><span>← Previous</span>Connect clients</a><a class="pager-next" href="../tutorials/build-a-library-server.html"><span>Next →</span>Build a library server</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -137,6 +171,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#worked-example">Find a missing tool</a></li>
+      <li><a href="#diagnose">Locate the failed step</a></li>
     </ol>
   </nav>
 </div>

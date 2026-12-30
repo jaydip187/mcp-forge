@@ -30,7 +30,8 @@ agents, from one self-hosted binary with a web UI.
 - Serves each project over **MCP streamable HTTP** (`/mcp/<project>`) and **stdio**.
 
 Everything runs on your machine. mcp-forge only connects to the APIs and databases you configure,
-and to spec URLs you import on purpose. No telemetry.
+to spec URLs you import on purpose and, when an app such as Claude signs in, to that app's client ID
+document (`--client-id-documents off` stops this). No telemetry.
 
 ---
 
@@ -229,7 +230,8 @@ mcp-forge where you sign in and **Allow** the app for that one project. Behind t
   names mcp-forge itself as the authorization server (`/.well-known/oauth-authorization-server`).
 - Claude, Claude Code and ChatGPT identify themselves with a client ID document: an `https` address
   mcp-forge reads. Other apps register themselves (`/oauth/register`). If the server can't reach the
-  internet, start it with `--client-id-documents off` and they all register.
+  internet directly (`HTTPS_PROXY` isn't used for this), start it with `--client-id-documents off`
+  and they all register.
 - Apps then use authorization code + PKCE (S256 only)
   against `/oauth/authorize` and `/oauth/token`. Access tokens last an hour; refresh tokens 30 days
   and are replaced on every use. `/oauth/revoke` revokes. Only hashes of tokens are stored.

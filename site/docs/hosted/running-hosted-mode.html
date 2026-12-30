@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html" aria-current="page">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -123,18 +142,32 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
   <h3 id="metrics-and-traces">Metrics and traces</h3>
   <p><code>MCP_FORGE_METRICS_BIND</code> serves Prometheus metrics on a separate port (never labelled with tenant names or values), and <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> exports a span per MCP request with tool calls under it.</p>
   <h3 id="errors-and-logs">Errors and logs</h3>
-  <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path or, for an agent's call, the tenant, server and tool. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a> for the log files and for starting the server again after a crash.</p>
+  <p>An internal error gives the tenant's user a reference, never the cause. Its log line names the tenant and the path or, for an agent's call, the tenant, server and tool. With several nodes, search each node's log: a reference is in the log of the node that answered. See <a href="../operating/logging.html">Logging</a> for the log files and levels, and <a href="../operating/errors-logs-and-restarts.html#restart-after-a-crash">Restart after a crash</a> for starting the server again after a crash.</p>
   <h3 id="client-id-documents">Client ID documents</h3>
-  <p>Claude, Claude Code and ChatGPT identify themselves with an <code>https</code> address that the server reads during <a href="../hosted/sign-in.html#how-apps-identify-themselves">sign-in</a>. The server therefore needs outbound HTTPS and DNS. It connects directly, not through a proxy from <code>HTTPS_PROXY</code>, only to public addresses, and never follows redirects. Where that isn't possible, start it with <code>--client-id-documents off</code> or <code>MCP_FORGE_CLIENT_ID_DOCUMENTS=off</code>: apps then register themselves. Connections made before the change keep working.</p>
+  <p>Claude, Claude Code and ChatGPT identify themselves with an <code>https</code> address that the server reads during <a href="../hosted/sign-in.html#how-apps-identify-themselves">sign-in</a>. The server therefore needs outbound HTTPS and DNS. It connects directly, not through a proxy from <code>HTTPS_PROXY</code>, only to public addresses, and never follows redirects. Where that isn't possible, start it with <code>--client-id-documents off</code> or <code>MCP_FORGE_CLIENT_ID_DOCUMENTS=off</code>: apps then register themselves. Connections made before the change keep working. <a href="../authentication/client-id-documents.html">Client ID documents</a> has the rules, limits and error messages.</p>
   <h3 id="not-in-this-preview">Not in this preview</h3>
   <p>Editing template variables from the portal, changing a staged template's stage after creating it, per-tenant identity providers, and enforcing or invoicing usage (it is reported, not billed). The deployment guide keeps the full list.</p>
 
 
 <h3 id="worked-example">Follow an operator change</h3>
-<p>Open Audit log in the operator dashboard after creating tenant <code>acme</code> and adding its Order desk project. Find the event by tenant and action. This log records administrative changes. The tenant’s Calls page answers a different question, which tool ran for which app and with what result.</p>
+<p>Open Audit log in the operator dashboard after creating tenant <code>acme</code> and adding its Order desk project. Enter the slug in Tenant and locate the event by its action and timestamp. This log records administrative changes. The tenant’s Calls page answers a different question, which tool ran for which app and with what result.</p>
 <p>For aggregate reporting, use the usage endpoint with a time window and tenant filter. Use webhooks for events your service needs to react to. Separate API and worker roles when running multiple processes, and monitor the health and metrics endpoints alongside the service logs.</p>
 <figure class="shot"><a href="../img/examples/operator-log.webp"><img src="../img/examples/operator-log.webp" width="1440" height="920" alt="Operator audit showing administrative events for the example tenant." loading="lazy" decoding="async"></a><figcaption>Use tenant audit events to trace a configuration change before investigating individual tool calls.</figcaption></figure>
 
+<h3 id="configuration">Service configuration checklist</h3>
+<p>Start with <a href="../tutorials/start-a-hosted-workspace.html">database setup and the first tenant</a>. Explicit mode takes precedence. Otherwise database settings or the data directory’s <code>hosted.json</code> select hosted mode. Flags and environment settings override saved values. The variable names below use the prefix <code>MCP_FORGE_</code>.</p>
+<div class="table-wrap"><table>
+<tr><th scope="col">Setting</th><th scope="col">Value and purpose</th></tr>
+<tr><th scope="row">MODE, UI</th><td><code>hosted</code> selects Postgres. UI defaults to <code>portal</code>. Use <code>console+portal</code> for the dashboard or <code>none</code> for APIs only.</td></tr>
+<tr><th scope="row">BASE_DOMAIN, PUBLIC_SCHEME, DEFAULT_TENANT</th><td>Use the public host without a port, HTTPS by default. DEFAULT_TENANT maps the base domain’s short MCP URLs to an existing tenant.</td></tr>
+<tr><th scope="row">DATABASE_URL, OPERATOR_DATABASE_URL, MIGRATE_DATABASE_URL</th><td>Use the application role, operator role and separate migration owner respectively. Only migration needs the owner.</td></tr>
+<tr><th scope="row">KMS, KMS_PREVIOUS</th><td>Choose the active wrapping key. On rotation retain previous providers as a comma-separated list until all tenant keys have been rewrapped.</td></tr>
+<tr><th scope="row">ROLE, REDIS_URL</th><td>Choose all, api or worker. A worker serves only health endpoints. Set a shared Redis URL for multiple nodes.</td></tr>
+<tr><th scope="row">TRUSTED_PROXIES, DOH_URL, USER_AGENT</th><td>List trusted proxy addresses separated by commas for forwarded client IPs. Choose a DNS-over-HTTPS JSON resolver for domain checks or override the upstream and webhook user agent.</td></tr>
+<tr><th scope="row">PURGE_GRACE_DAYS, CALL_LOG_RETENTION_DAYS</th><td>Both default to 30 days. The former delays deleted tenant purges. The latter drops older whole months of calls.</td></tr>
+<tr><th scope="row">METRICS_BIND</th><td>Separate private address for Prometheus. Check <code>/livez</code> and <code>/healthz</code> on the service listener. Set <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> without the MCP prefix for tracing.</td></tr>
+</table></div>
+<p>For operator scripts see <a href="api-access.html">API access</a>. For cluster deployment, key-provider syntax, readiness, backups and recovery see the repository’s <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a>.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/domains-and-branding.html"><span>← Previous</span>Domains and branding</a><a class="pager-next" href="../hosted/api-access.html"><span>Next →</span>API access</a></nav>
@@ -154,8 +187,10 @@ mcp-forge operator disable reader                <span class="c"># stop sign-in<
       <li><a href="#several-nodes">Several nodes</a></li>
       <li><a href="#metrics-and-traces">Metrics and traces</a></li>
       <li><a href="#errors-and-logs">Errors and logs</a></li>
+      <li><a href="#client-id-documents">Client ID documents</a></li>
       <li><a href="#not-in-this-preview">Not in this preview</a></li>
       <li><a href="#worked-example">Follow an operator change</a></li>
+      <li><a href="#configuration">Service configuration checklist</a></li>
     </ol>
   </nav>
 </div>

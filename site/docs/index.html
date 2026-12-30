@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mcp-forge guide: build MCP tools from APIs and databases</title>
-<meta name="description" content="Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator…">
+<meta name="description" content="Give an AI app tools to call and documents to read. Start with a local project, or open a workspace your team already runs. New to MCP? Meet the…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -39,19 +39,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="introduction/installation.html">Installation</a></li>
       <li><a href="introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="introduction/project-settings.html">Project settings</a></li>
       <li><a href="introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="sources/graphql.html">GraphQL</a></li>
       <li><a href="sources/sql.html">SQL</a></li>
       <li><a href="sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -60,6 +74,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="building-tools/description-quality.html">Description quality</a></li>
@@ -68,8 +83,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="operating/approvals.html">Approvals</a></li>
       <li><a href="operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="operating/logging.html">Logging</a></li>
       <li><a href="operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -88,6 +106,7 @@
       <li><a href="hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="hosted/api-access.html">API access</a></li>
+      <li><a href="hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -95,16 +114,41 @@
     <p class="crumb">Docs</p>
     <h1>Guide</h1>
 <!-- body -->
-<p class="lede">Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator console or tenant portal.</p>
-<p>For your first project, <a href="introduction/installation.html">start the binary</a>, <a href="sources/example-github-tool.html">build a repository lookup</a>, then <a href="introduction/connect-clients.html">connect a client</a>. For a team service, start with the <a href="hosted/overview.html">hosted setup and upgrade walkthrough</a>. The database exercises use sample orders, and the hosted examples use a separate Acme Studio tenant.</p>
+<p class="lede">Give an AI app tools to call and documents to read. Start with a local project, or open a workspace your team already runs.</p>
+<ol class="guide-paths">
+  <li><a href="introduction/platform-overview.html"><strong>New to MCP?</strong>Meet the builder, projects and clients</a></li>
+  <li><a href="tutorials/build-a-library-server.html"><strong>Build your first server</strong>From two local requests to a working app</a></li>
+  <li><a href="tutorials/start-a-hosted-workspace.html"><strong>Run a hosted service</strong>Set up Postgres and onboard a tenant</a></li>
+  <li><a href="hosted/portal.html"><strong>Joining a team?</strong>Open your portal and connect an app</a></li>
+</ol>
+<p>Search the full guide with <kbd>Ctrl K</kbd>, <kbd>⌘ K</kbd> or <kbd>/</kbd>. Select a screenshot to open the original at full size.</p>
 <section class="dgroup">
-  <h2>Introduction</h2>
+  <h2>Getting started</h2>
   <ul class="dcards">
+    <li><a href="introduction/platform-overview.html">Platform overview</a></li>
     <li><a href="introduction/installation.html">Installation</a></li>
     <li><a href="introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+    <li><a href="introduction/project-settings.html">Project settings</a></li>
     <li><a href="introduction/connect-clients.html">Connect clients</a></li>
-    <li><a href="introduction/cli-reference.html">CLI reference</a></li>
     <li><a href="introduction/troubleshooting.html">Troubleshooting</a></li>
+  </ul>
+</section>
+<section class="dgroup">
+  <h2>Tutorials</h2>
+  <ul class="dcards">
+    <li><a href="tutorials/build-a-library-server.html">Build a library server</a></li>
+    <li><a href="tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+    <li><a href="tutorials/publish-documentation.html">Publish documentation</a></li>
+    <li><a href="tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+    <li><a href="tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+  </ul>
+</section>
+<section class="dgroup">
+  <h2>Authentication</h2>
+  <ul class="dcards">
+    <li><a href="authentication/how-authentication-works.html">How authentication works</a></li>
+    <li><a href="authentication/client-id-documents.html">Client ID documents</a></li>
+    <li><a href="sources/auth-and-secrets.html">Auth and secrets</a></li>
   </ul>
 </section>
 <section class="dgroup">
@@ -112,7 +156,6 @@
   <ul class="dcards">
     <li><a href="sources/openapi-and-imports.html">OpenAPI and imports</a></li>
     <li><a href="sources/example-github-tool.html">Example: GitHub tool</a></li>
-    <li><a href="sources/auth-and-secrets.html">Auth and secrets</a></li>
     <li><a href="sources/graphql.html">GraphQL</a></li>
     <li><a href="sources/sql.html">SQL</a></li>
     <li><a href="sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -123,6 +166,7 @@
 <section class="dgroup">
   <h2>Building tools</h2>
   <ul class="dcards">
+    <li><a href="building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
     <li><a href="building-tools/resources-and-prompts.html">Resources and prompts</a></li>
     <li><a href="building-tools/chained-tools.html">Chained tools</a></li>
     <li><a href="building-tools/description-quality.html">Description quality</a></li>
@@ -133,8 +177,11 @@
 <section class="dgroup">
   <h2>Operating</h2>
   <ul class="dcards">
+    <li><a href="introduction/cli-reference.html">CLI reference</a></li>
+    <li><a href="operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
     <li><a href="operating/approvals.html">Approvals</a></li>
     <li><a href="operating/call-log-and-audit.html">Call log and audit</a></li>
+    <li><a href="operating/logging.html">Logging</a></li>
     <li><a href="operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
     <li><a href="operating/run-it-for-a-team.html">Run it for a team</a></li>
   </ul>
@@ -155,6 +202,7 @@
     <li><a href="hosted/domains-and-branding.html">Domains and branding</a></li>
     <li><a href="hosted/running-hosted-mode.html">Running hosted mode</a></li>
     <li><a href="hosted/api-access.html">API access</a></li>
+    <li><a href="hosted/operator-endpoints.html">Operator endpoints</a></li>
   </ul>
 </section>
 <!-- /body -->

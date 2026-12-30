@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html" aria-current="page">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -151,18 +170,27 @@ ORDER BY id DESC</code></pre>
 
 
 <h3 id="worked-example">Run the saved query with a known row</h3>
-<p>For a small local exercise, use a SQLite connection named <code>shop</code>. Put the SQLite DSN in <code>DOCS_SHOP_DB</code> and enter <code>env:DOCS_SHOP_DB</code> as its reference. In a scratch database, create and seed the table with the statements below. In Tools → New tool → SQL query, select the connection and save the query shown in the screenshot.</p>
-<p>Define <code>customer_id</code> as a required integer. Run the test with <code>42</code>. The result includes order <code>1042</code> with status <code>packed</code> and total <code>85</code>. Parameter binding lets the agent supply the customer ID while the tool author controls the query.</p>
+<p>For a small local exercise, use a SQLite connection named <code>shop</code>. Put the SQLite DSN in <code>DOCS_SHOP_DB</code> and enter <code>env:DOCS_SHOP_DB</code> as its reference. In a new scratch database, create and seed the table with the statements below, using an account that may create tables. The tool’s own login only needs to read <code>orders</code>; use a separate writable one for the <a href="allowing-writes.html">write exercise</a>. In Tools → New tool → SQL query, select the connection and save the query shown in the screenshot.</p>
+<p>Define <code>customer_id</code> as a required integer. Run the test with <code>42</code>. The result includes order <code>1042</code> with status <code>packed</code> and total <code>85</code>, then order <code>1039</code>. Parameter binding lets the agent supply the customer ID while the tool author controls the query.</p>
 <figure class="shot"><a href="../img/examples/sql.webp"><img src="../img/examples/sql.webp" width="742" height="422" alt="Saved SQL query filtering orders by the bound customer_id parameter." loading="lazy" decoding="async"></a><figcaption>The query sorts matching orders by ID, newest first.</figcaption></figure>
 <pre class="code"><code>CREATE TABLE orders (
   id INTEGER PRIMARY KEY,
   customer_id INTEGER,
   status TEXT,
-  total NUMERIC
+  total NUMERIC(10,2)
 );
 INSERT INTO orders VALUES
   (1042, 42, 'packed', 85),
   (1039, 42, 'shipped', 32.5);</code></pre><figure class="shot"><a href="../img/examples/sql-result.webp"><img src="../img/examples/sql-result.webp" width="368" height="754" alt="Test console with customer_id 42 and the returned order rows." loading="lazy" decoding="async"></a><figcaption>Actual response from the local sample database for <code>recent_orders</code>.</figcaption></figure>
+<h3 id="connection">Connection fields and maintenance</h3>
+<div class="table-wrap"><table>
+<tr><th scope="col">Step</th><th scope="col">Configuration</th></tr>
+<tr><th scope="row">Connection</th><td>On Databases choose Add database. Give the connection a project-local name, select its database driver and enter a connection string reference. Use env: or keyring: locally, sealed: on hosted servers.</td></tr>
+<tr><th scope="row">Limits and privacy</th><td>Row limit defaults to 100 (1–10,000). Time limit defaults to 10,000 ms (100–300,000). List allowed names one per line. Add masks such as <code>*.email</code>. Use database privileges to restrict the actual account.</td></tr>
+<tr><th scope="row">What agents may do</th><td>Choose Read only, Saved writes or Full access where supported. Configure the write cap and schema changes if appropriate. Full access requires confirmation. ClickHouse is read-only. Hosted mode excludes full access and local file databases.</td></tr>
+<tr><th scope="row">After saving</th><td>Test the connection before adding tools. Edit to correct the reference or limits. Review affected tools before deleting a connection.</td></tr>
+</table></div>
+<p>In SQL or NoSQL Parameters, set a name, scalar type, description and any allowed values. On hosted servers use <strong>Filled by → The tenant’s ID</strong> to bind the operator’s external tenant ID instead of accepting that argument from the agent. Make sure the query actually filters on it. See <a href="../hosted/tenants.html#controls">Tenant ID</a>.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/graphql.html"><span>← Previous</span>GraphQL</a><a class="pager-next" href="../sources/let-agents-explore-a-database.html"><span>Next →</span>Let agents explore a database</a></nav>
@@ -179,6 +207,7 @@ INSERT INTO orders VALUES
       <li><a href="#2-publish-a-saved-query">2. Publish a saved query</a></li>
       <li><a href="#3-what-the-agent-gets">3. What the agent gets</a></li>
       <li><a href="#worked-example">Run the saved query with a known row</a></li>
+      <li><a href="#connection">Connection fields and maintenance</a></li>
     </ol>
   </nav>
 </div>

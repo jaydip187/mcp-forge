@@ -86,6 +86,19 @@
 .story-consent { display: flex; flex-direction: row-reverse; align-items: center; }
 .story-consent .story-art { width: 42%; padding: 12px; background: #303129; }
 .story-consent img { border-radius: 5px; aspect-ratio: 11 / 14; object-fit: cover; object-position: left; }
+.story-trace .story-art, .story-appsite .story-art { min-height: 168px; }
+.story-trace .story-art { gap: 14px; }
+.story-fault { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; background: #f1e8d7; color: #342f28; padding: 9px 13px; border-radius: 7px; font-size: 14px; }
+.story-fault mark { padding: 0 4px; border-radius: 3px; font: 600 13px/1.5 var(--mono); }
+.story-lines { font: 12px/1.9 var(--mono); color: #a9a794; }
+.story-lines li { padding: 0 7px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-lines li:nth-child(2) { background: #57291e; color: #ffd9cc; }
+.story-appsite .story-art { background: #2f3a33; }
+.story-asks { background: #f1e8d7; color: #342f28; padding: 13px 16px; border-radius: 8px; }
+.story-asks dl { margin-top: 8px; }
+.story-asks dl div { display: flex; gap: 12px; padding: 4px 0; border-top: 1px solid #cac1b1; }
+.story-asks dt { flex: 0 0 104px; color: #6b6354; }
+.story-asks dd { font-weight: 600; }
 .story-issuer .story-art { justify-content: center; }
 .story-stamp { border: 3px double #e0b58f; border-radius: 50%; padding: 14px 22px; text-align: center; transform: rotate(-7deg); color: #e5c3a2; }
 .story-stamp strong { font: italic 25px Georgia,serif; }
@@ -431,6 +444,39 @@ fx-pan { display: block; position: relative; }
 @keyframes row-up { to { transform: translateY(-100%); } }
 @keyframes row-failed { to { background-color: #57291e; color: #ffd9cc; } }
 @keyframes open-down { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+
+/* Reference: the code from the error page is typed into a search, and its line lights up. */
+.story-trace .find { left: 0; right: 0; top: -1px; padding: 0 6px; height: 24px; border: 1px solid #f0a04b; border-radius: 4px; background: #191a17; color: #f5f0e6; font: 12px/22px var(--mono); }
+.story-trace .find fx-t { display: inline-block; }
+.story-trace .find .typed { color: #ffcfaa; }
+.is-playing.story-trace {
+  --t: 4s;
+  & .story-fault { animation: page-in .3s .1s var(--in) both; }
+  & mark { animation: seat .6s .7s; }
+  & .find { animation: fx-show .15s 1.3s both, fx-hide .2s 3.1s forwards; }
+  & .typed { animation: fx-type .5s 1.5s steps(8) both; }
+  & li { animation: row-lands .3s .3s var(--in) both; }
+  & li:nth-child(2) { animation: row-lands .3s .4s var(--in) both, not-found-yet 2.2s step-end, found .4s 2.2s; }
+  & li:nth-child(1), & li:nth-child(3) { animation: row-lands .3s .3s var(--in) both, line-dims .25s 2.2s forwards; }
+}
+@keyframes not-found-yet { from, 99% { background-color: transparent; color: #a9a794; } }
+@keyframes found { 50% { background-color: #8c4a22; color: #fff1e3; } }
+@keyframes line-dims { to { opacity: .45; } }
+
+/* App's site: the app's own document arrives, and each line is checked against it. */
+.story-appsite .doc { z-index: 2; right: 10px; top: 34px; padding: 7px 11px; border: 1px solid #8a9a86; border-radius: 6px; background: #20271f; color: #dbe5cf; font: 11px/1.6 var(--mono); }
+.story-appsite .doc fx-t { display: block; }
+.story-appsite .doc .from { color: #ffcfaa; }
+.story-appsite .tick { left: calc(100% + 7px); top: 0; color: #2f6b3f; font-weight: 700; }
+.is-playing.story-appsite {
+  --t: 4.2s;
+  & dd fx-old { animation: fx-hide 1ms forwards, fx-show .15s var(--at) forwards; }
+  & .doc { animation: fx-show .15s .4s both, token-back .45s .4s var(--in) both, fx-hide .25s 2.7s forwards; }
+  & div:nth-child(1) > dd { --at: 1.5s; }
+  & div:nth-child(2) > dd { --at: 2.1s; }
+  & .tick { animation: fx-show .1s calc(var(--at) + .15s) both, fx-pop .3s calc(var(--at) + .15s) var(--pop) both; }
+}
+@keyframes token-back { from { transform: translateX(110%); } to { transform: none; } }
 
 /* Access key: one tool is ticked, the key is issued, and later revoked. */
 .story-pass .scope { display: inline-block; }
@@ -783,6 +829,8 @@ fx-pan { display: block; position: relative; }
   .story-portal .task i { width: 10px; height: 10px; }
   .story-portal .task i:first-child { display: none; }
   .story-keys .again > fx-t { display: none; }
+  .story-appsite .doc { right: 6px; top: 5px; }
+  .story-appsite .doc fx-t + fx-t { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

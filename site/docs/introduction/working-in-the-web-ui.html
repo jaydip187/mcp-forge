@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Working in the web UI · mcp-forge docs</title>
-<meta name="description" content="Each project has tabs: Tools , Specs , Auth , Databases , Context , Quality , Calls , Audit log , Connect and Settings . Select a row to open its…">
+<meta name="description" content="Open All projects to browse servers, or use the sidebar project search. New to this workspace? Follow the Library walkthrough . For field limits see…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/introduction/working-in-the-web-ui.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html" aria-current="page">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,14 +105,16 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
   <main id="main" class="doc darticle">
-    <p class="crumb">Introduction</p>
+    <p class="crumb">Getting started</p>
     <h1>Working in the web UI</h1>
 <!-- body -->
-<section id="ui">  <p>Each project has tabs: <strong>Tools</strong>, <strong>Specs</strong>, <strong>Auth</strong>, <strong>Databases</strong>, <strong>Context</strong>, <strong>Quality</strong>, <strong>Calls</strong>, <strong>Audit log</strong>, <strong>Connect</strong> and <strong>Settings</strong>.</p>
+<section id="ui">
+<p>Open <strong>All projects</strong> to browse servers, or use the sidebar project search. New to this workspace? Follow <a href="../tutorials/build-a-library-server.html">the Library walkthrough</a>. For field limits see <a href="project-settings.html">Project settings</a>.</p>  <p>Each project has tabs: <strong>Tools</strong>, <strong>Specs</strong>, <strong>Auth</strong>, <strong>Databases</strong>, <strong>Context</strong>, <strong>Quality</strong>, <strong>Calls</strong>, <strong>Audit log</strong>, <strong>Connect</strong> and <strong>Settings</strong>.</p>
   <figure class="shot"><a href="../img/examples/tools.webp"><img src="../img/examples/tools.webp" width="1440" height="920" alt="GitHub Tools tab with get_repo visible, a write tool requiring approval and a hidden tool." loading="lazy" decoding="async"></a><figcaption>Select a row to open its editor. The Visible switch changes what agents can discover.</figcaption></figure>
   <p>The project builder uses step-by-step dialogs for new tools and configurations. <strong>New tool</strong> on the Tools tab, or <strong>Add</strong> on the Auth, Databases and Context tabs and <strong>New key</strong> on Connect, opens a dialog with numbered steps:</p>
   <ul class="plain">
@@ -111,11 +131,11 @@
 <p>Open the GitHub project and search for <code>get_repo</code>. Select its row to edit the saved tool. The test console sits beside the editor on wide screens and below it when the workspace is narrow. Save edits before testing the new definition.</p>
 <p>The sidebar button opens or collapses navigation. Use Search projects or Ctrl/Cmd+K to find a project. The breadcrumb returns to the project, and Appearance sets the theme. A member with view access can inspect shared projects. Editing controls depend on the member’s access and on whether the server is self-hosted or hosted.</p>
 <figure class="shot"><a href="../img/examples/repo-editor.webp"><img src="../img/examples/repo-editor.webp" width="1440" height="920" alt="Saved get_repo tool showing its request line, editable fields and test console." loading="lazy" decoding="async"></a><figcaption>A saved tool opens in its own editor. Use the console to compare the upstream result with what the agent receives.</figcaption></figure>
-<div class="table-wrap"><table><thead><tr><th scope="col">Project tab</th><th scope="col">What to do here</th></tr></thead><tbody><tr><th scope="row">Tools</th><td>Create HTTP, GraphQL, SQL, NoSQL or chained tools. Search by name, filter by visibility or approval, and open a saved tool to edit or test it.</td></tr><tr><th scope="row">Specs</th><td>Review imported specifications and preview changes before re-importing.</td></tr><tr><th scope="row">Auth</th><td>Create upstream credentials by reference and attach a configuration to an HTTP or GraphQL tool.</td></tr><tr><th scope="row">Databases</th><td>Configure the driver, connection reference, allowed operations and limits. Add exploration tools to the project.</td></tr><tr><th scope="row">Context</th><td>Publish resources and reusable prompt templates. Try a prompt with example arguments.</td></tr><tr><th scope="row">Quality</th><td>Review findings by tool and improve names, descriptions and parameter guidance.</td></tr><tr><th scope="row">Calls</th><td>Filter executions by tool, result, time range and caller. Inspect the activity and latency summary.</td></tr><tr><th scope="row">Audit log</th><td>Inspect database writes, affected rows and transaction outcomes.</td></tr><tr><th scope="row">Connect</th><td>Copy the endpoint or client configuration and manage the connection methods available in this mode.</td></tr><tr><th scope="row">Settings</th><td>Rename a project, change its slug, set server instructions, curate tools, configure retention and approval timeouts, manage people, and transfer a YAML bundle.</td></tr></tbody></table></div>
-<h3 id="project-settings">Project settings and access</h3><p>Changing a project slug changes its MCP URL. Update the clients that use the old address. Set a server name and instructions under How agents see this server. Set call retention in days and the approval timeout in seconds. People grants project-specific view or write privileges on a self-hosted server. Deleting a project removes its tools and related project data.</p><figure class="shot"><a href="../img/examples/settings.webp"><img src="../img/examples/settings.webp" width="1425" height="2863" alt="GitHub settings showing the project name and URL and its configuration panels." loading="lazy" decoding="async"></a><figcaption>Use GitHub → Settings to administer this project. Global accounts are under Users.</figcaption></figure>
+<div class="table-wrap"><table><thead><tr><th scope="col">Project tab</th><th scope="col">What to do here</th></tr></thead><tbody><tr><th scope="row"><a href="../building-tools/tool-editor-and-testing.html">Tools</a></th><td>Create HTTP, GraphQL, SQL, NoSQL or chained tools. Search by name, filter by visibility or approval, and open a saved tool to edit or test it.</td></tr><tr><th scope="row"><a href="../sources/openapi-and-imports.html">Specs</a></th><td>Review imported specifications and preview changes before re-importing.</td></tr><tr><th scope="row"><a href="../sources/auth-and-secrets.html">Auth</a></th><td>Create upstream credentials by reference and attach a configuration to an HTTP or GraphQL tool.</td></tr><tr><th scope="row"><a href="../sources/sql.html">Databases</a></th><td>Configure the driver, connection reference, allowed operations and limits. Add exploration tools to the project.</td></tr><tr><th scope="row"><a href="../tutorials/publish-documentation.html">Context</a></th><td>Publish resources and reusable prompt templates. Try a prompt with example arguments.</td></tr><tr><th scope="row"><a href="../building-tools/description-quality.html">Quality</a></th><td>Review findings by tool and improve names, descriptions and parameter guidance.</td></tr><tr><th scope="row"><a href="../operating/call-log-and-audit.html">Calls</a></th><td>Filter executions by tool, result, time range and caller. Inspect the activity and latency summary.</td></tr><tr><th scope="row"><a href="../operating/call-log-and-audit.html">Audit log</a></th><td>Inspect database writes, affected rows and transaction outcomes.</td></tr><tr><th scope="row"><a href="../introduction/connect-clients.html">Connect</a></th><td>Copy the endpoint or client configuration and manage the connection methods available in this mode.</td></tr><tr><th scope="row"><a href="../introduction/project-settings.html">Settings</a></th><td>Rename a project, change its slug, set server instructions, curate tools, configure retention and approval timeouts, review access, and transfer a YAML bundle.</td></tr></tbody></table></div>
+<h3 id="project-settings">Project settings and access</h3><p>Changing a project slug changes its MCP URL. Update the clients that use the old address. Set a server name and instructions under How agents see this server. Set call retention in days and the approval timeout in seconds. People displays project access. Manage it from Users. Deleting a project removes its tools and related project data.</p><figure class="shot"><a href="../img/examples/settings.webp"><img src="../img/examples/settings.webp" width="1425" height="2863" alt="GitHub settings showing the project name and URL and its configuration panels." loading="lazy" decoding="async"></a><figcaption>Use GitHub → Settings to administer this project. Global accounts are under Users.</figcaption></figure>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/installation.html"><span>← Previous</span>Installation</a><a class="pager-next" href="../introduction/connect-clients.html"><span>Next →</span>Connect clients</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/installation.html"><span>← Previous</span>Installation</a><a class="pager-next" href="../introduction/project-settings.html"><span>Next →</span>Project settings</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>

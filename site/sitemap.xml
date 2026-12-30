@@ -7,28 +7,52 @@
     <loc>https://jaydip187.github.io/mcp-forge/docs/</loc>
   </url>
   <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/platform-overview.html</loc>
+  </url>
+  <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/installation.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/working-in-the-web-ui.html</loc>
   </url>
   <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/project-settings.html</loc>
+  </url>
+  <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/connect-clients.html</loc>
   </url>
   <url>
-    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/cli-reference.html</loc>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/troubleshooting.html</loc>
   </url>
   <url>
-    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/troubleshooting.html</loc>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/tutorials/build-a-library-server.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/tutorials/chain-two-lookups.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/tutorials/publish-documentation.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/tutorials/connect-a-node-app.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/tutorials/start-a-hosted-workspace.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/authentication/how-authentication-works.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/authentication/client-id-documents.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/sources/auth-and-secrets.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html</loc>
-  </url>
-  <url>
-    <loc>https://jaydip187.github.io/mcp-forge/docs/sources/auth-and-secrets.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html</loc>
@@ -46,6 +70,9 @@
     <loc>https://jaydip187.github.io/mcp-forge/docs/sources/nosql.html</loc>
   </url>
   <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/building-tools/tool-editor-and-testing.html</loc>
+  </url>
+  <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/building-tools/resources-and-prompts.html</loc>
   </url>
   <url>
@@ -61,10 +88,19 @@
     <loc>https://jaydip187.github.io/mcp-forge/docs/building-tools/share-tools-as-yaml.html</loc>
   </url>
   <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/introduction/cli-reference.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/operating/self-hosted-rest-api.html</loc>
+  </url>
+  <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/operating/approvals.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/operating/call-log-and-audit.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/operating/logging.html</loc>
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/operating/errors-logs-and-restarts.html</loc>
@@ -110,5 +146,8 @@
   </url>
   <url>
     <loc>https://jaydip187.github.io/mcp-forge/docs/hosted/api-access.html</loc>
+  </url>
+  <url>
+    <loc>https://jaydip187.github.io/mcp-forge/docs/hosted/operator-endpoints.html</loc>
   </url>
 </urlset>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Errors, logs and restarts · mcp-forge docs</title>
-<meta name="description" content="Find the cause of an error from its reference, keep daily log files, and start the server again after a crash.">
+<meta name="description" content="When something fails inside mcp-forge, the person who hit it gets a short reference, and the same reference is in the server's log with what went…">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/operating/errors-logs-and-restarts.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html" aria-current="page">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -111,27 +130,20 @@
   <p>If a dashboard or portal page stops working, it says so and offers Reload. The page reports where in its own code it stopped, never what was on it, and shows the reference of that report.</p>
 
   <h3 id="log-files">Log files</h3>
-  <p><code>mcp-forge serve</code> writes its log to the terminal and to a file for each day (UTC), such as <code>logs/mcp-forge-2026-12-26.log</code> in the data directory.</p>
-  <ul class="plain">
-    <li>Files are deleted after 14 days. Change that with <code>--log-keep-days</code>.</li>
-    <li>A day's file stops at 100 MB; the terminal still gets everything.</li>
-    <li>Choose another folder with <code>--log-dir</code>, or turn the files off with <code>--log-files off</code>.</li>
-    <li>If the folder can't be written, the server says so once and runs without files.</li>
-  </ul>
-  <p>Tool arguments, passwords and keys are not logged. Until the first account exists, the log holds the one-time setup code, so keep the folder private. <code>RUST_LOG</code> sets how much is logged, in the files too.</p>
+  <p><code>mcp-forge serve</code> writes a file for each day to <code>logs</code> in the data directory and keeps it for 14 days. <a href="../operating/logging.html">Logging</a> explains how to move or turn off the files, choose how much is logged, and what is never in them.</p>
 
   <h3 id="restart-after-a-crash">Restart after a crash</h3>
-  <p>If the whole server stops unexpectedly, <code>mcp-forge serve --restart-on-crash</code> starts it again. A small second mcp-forge process watches the server, so you will see two.</p>
+  <p>If the whole server stops unexpectedly, <code>mcp-forge serve --restart-on-crash</code> starts it again. A small second mcp-forge process watches the server, so you will see two. Stop it with Ctrl+C or your service manager. If you end only the watching process, the server keeps running.</p>
   <ul class="plain">
     <li>It waits 2 seconds after the first crash, then 5, 15 and 30, and gives up after five crashes in ten minutes.</li>
     <li>If the server has never started, for example because its port is taken, it isn't tried again.</li>
-    <li>Stopping mcp-forge with Ctrl+C stops both. If only the watching process ends, the server keeps running.</li>
+    <li>Stopping mcp-forge with Ctrl+C, or a service manager's stop request, stops both. If only the watching process ends, the server keeps running.</li>
     <li>It doesn't start mcp-forge when the computer starts.</li>
   </ul>
   <p>Docker, Kubernetes and systemd do this themselves, so use their setting instead: <code>docker run --restart unless-stopped</code>, or <code>Restart=on-failure</code> in the unit file. They also collect the terminal output, so you may want <code>--log-files off</code>.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/call-log-and-audit.html"><span>← Previous</span>Call log and audit</a><a class="pager-next" href="../operating/run-it-for-a-team.html"><span>Next →</span>Run it for a team</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/logging.html"><span>← Previous</span>Logging</a><a class="pager-next" href="../operating/run-it-for-a-team.html"><span>Next →</span>Run it for a team</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>

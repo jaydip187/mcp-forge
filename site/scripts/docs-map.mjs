@@ -3,17 +3,29 @@
 // and docs/redirect.js are all generated from this.
 
 const RAW = [
-  ["Introduction", [
+  ["Getting started", [
+    ["Platform overview", []],
     ["Installation", ["first-run"]],
     ["Working in the web UI", ["ui"]],
+    ["Project settings", []],
     ["Connect clients", ["connect"]],
-    ["CLI reference", ["cli"]],
     ["Troubleshooting", ["troubleshooting"]],
+  ], "introduction"],
+  ["Tutorials", [
+    ["Build a library server", []],
+    ["Chain two lookups", []],
+    ["Publish documentation", []],
+    ["Connect a Node app", []],
+    ["Start a hosted workspace", []],
+  ]],
+  ["Authentication", [
+    ["How authentication works", []],
+    ["Client ID documents", []],
+    ["Auth and secrets", ["secrets"], "sources"],
   ]],
   ["Sources", [
     ["OpenAPI and imports", ["openapi"]],
     ["Example: GitHub tool", ["http-tool"]],
-    ["Auth and secrets", ["secrets"]],
     ["GraphQL", ["graphql"]],
     ["SQL", ["sql"]],
     ["Let agents explore a database", ["agent-sql"]],
@@ -21,6 +33,7 @@ const RAW = [
     ["NoSQL", ["nosql"]],
   ]],
   ["Building tools", [
+    ["Tool editor and testing", []],
     ["Resources and prompts", ["context"]],
     ["Chained tools", ["chains"]],
     ["Description quality", ["quality"]],
@@ -28,8 +41,11 @@ const RAW = [
     ["Share tools as YAML", ["yaml"]],
   ]],
   ["Operating", [
+    ["CLI reference", ["cli"], "introduction"],
+    ["Self-hosted REST API", []],
     ["Approvals", ["approvals"]],
     ["Call log and audit", ["calls"]],
+    ["Logging", []],
     ["Errors, logs and restarts", []],
     ["Run it for a team", ["team"]],
   ]],
@@ -47,17 +63,19 @@ const RAW = [
     ["Domains and branding", ["hosted-whitelabel"]],
     ["Running hosted mode", ["hosted-ops"]],
     ["API access", []],
+    ["Operator endpoints", []],
   ]],
 ];
 
 /** "Example: GitHub tool" → "example-github-tool". */
 export const kebab = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-export const DOCS = RAW.map(([group, pages]) => ({
+// Keep existing URLs stable when moving a page to a different sidebar group.
+export const DOCS = RAW.map(([group, pages, folder = kebab(group)]) => ({
   group,
-  pages: pages.map(([title, ids]) => {
+  pages: pages.map(([title, ids, directory = folder]) => {
     const slug = kebab(title);
-    return { slug, title, ids, path: `${kebab(group)}/${slug}.html` };
+    return { slug, title, ids, path: `${directory}/${slug}.html` };
   }),
 }));
 

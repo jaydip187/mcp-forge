@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html" aria-current="page">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -119,9 +138,17 @@
 <p>For a maintained API, import an OpenAPI file such as <code>orders.json</code>. Specs records the source. Re-import previews changed operations, new operations and ones that disappeared. Review the selection and apply it. Fields edited by hand keep their overrides until you reset them in the tool editor.</p>
 <figure class="shot"><a href="../img/examples/import.webp"><img src="../img/examples/import.webp" width="1440" height="920" alt="Import page with the Paste tab selected and an example curl request for order 1042." loading="lazy" decoding="async"></a><figcaption>A single pasted request is useful for previewing the generated operation before committing to a full import.</figcaption></figure>
 <figure class="shot"><a href="../img/examples/specs.webp"><img src="../img/examples/specs.webp" width="1440" height="920" alt="Specs tab listing the imported Order tracking specification." loading="lazy" decoding="async"></a><figcaption>Return to Specs to update tools from the saved source.</figcaption></figure>
+<h3 id="maintain">Refresh a specification safely</h3>
+<ol class="guide-steps">
+<li>In the import preview, confirm Base URL or Endpoint and <strong>Auth for operations that need it</strong>. For GraphQL introspection you can separately set Auth for the schema request. Use the tag, path and method filters. A disabled operation cannot be selected. Review the reason before continuing.</li>
+<li>Open <strong>Specs</strong> after import. Choose Re-import beside the original source. Fetch spec for a URL or select an updated file. If you change Base URL or Auth, choose Update preview.</li>
+<li>Read Changed and check which edited fields will be kept. Select the additions you want under New in the spec. In Gone from the spec, select removals only after checking existing clients and chains. Resolve any Can’t update entries.</li>
+<li>Choose <strong>Apply re-import</strong>. Inspect affected tools and run a known test. To let a later import control a previously customized field again, review the kept fields in the saved tool’s import notice before using its reset action.</li>
+</ol>
+<p>A spec supplies operation definitions. To let a client read the document as well, use <a href="../tutorials/publish-documentation.html#manage">Context → Share imported specs</a>. Review documents and captured requests for sensitive material before uploading or sharing them.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/troubleshooting.html"><span>← Previous</span>Troubleshooting</a><a class="pager-next" href="../sources/example-github-tool.html"><span>Next →</span>Example: GitHub tool</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/auth-and-secrets.html"><span>← Previous</span>Auth and secrets</a><a class="pager-next" href="../sources/example-github-tool.html"><span>Next →</span>Example: GitHub tool</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -133,6 +160,7 @@
     <ol>
       <li><a href="#postman-collections-har-files-and-curl-commands">Postman collections, HAR files and curl commands</a></li>
       <li><a href="#worked-example">Preview and maintain an import</a></li>
+      <li><a href="#maintain">Refresh a specification safely</a></li>
     </ol>
   </nav>
 </div>

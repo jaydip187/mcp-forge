@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -95,13 +114,14 @@
     <h1>Overview</h1>
 <!-- body -->
 <section id="hosted">  <p>Hosted mode runs mcp-forge as a multi-tenant service on Postgres: you are the operator, and each customer or team is a tenant with its own MCP servers, people, secrets and look. It is a preview since 0.4.0. Every build includes it: <code>mcp-forge serve</code> starts hosted when given a database, and a self-hosted install can upgrade itself from <strong>Upgrade to hosted</strong> in its sidebar.</p>
+<p>For a new installation <a href="../tutorials/start-a-hosted-workspace.html">prepare the database roles and environment variables</a> before running these commands.</p>
 <pre class="code"><code>mcp-forge migrate                                <span class="c"># as the Postgres owner</span>
 mcp-forge operator add alex --admin              <span class="c"># your dashboard sign-in</span>
 MCP_FORGE_BASE_DOMAIN=mcp.example.com \
 MCP_FORGE_KMS=aws-kms:arn:aws:kms:eu-west-1:111122223333:key/… \
 MCP_FORGE_UI=console+portal \
 mcp-forge serve --bind 0.0.0.0:7410</code></pre>
-  <p>Tenants are served at <code>&lt;tenant&gt;.&lt;base domain&gt;</code> (or <code>/t/&lt;tenant&gt;/</code> on the base domain, or their own verified domain). You manage them through the <a href="../hosted/api-access.html"><code>/operator/v1</code> API</a> with scoped operator tokens, or by signing in to the operator dashboard at the base domain’s root, <code>https://mcp.example.com/</code>. Old <code>/console</code> bookmarks still lead there. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
+  <p>Tenants use <code>/t/&lt;tenant&gt;/</code> on the base domain or a verified custom domain. For Acme the portal opens at <code>https://mcp.example.com/t/acme/</code>. You manage them through the <a href="../hosted/api-access.html"><code>/operator/v1</code> API</a> with scoped operator tokens, or by signing in to the operator dashboard at the base domain’s root, <code>https://mcp.example.com/</code>. Old <code>/console</code> bookmarks still lead there. The sections below walk through every part, with screenshots from a real run; the <a href="https://github.com/jaydip187/mcp-forge/blob/master/deploy/README.md">deployment guide</a> has every setting and route.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th scope="col">Who</th><th scope="col">Where</th><th scope="col">What they do</th></tr></thead>
@@ -118,9 +138,11 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
 <h3 id="worked-example">Upgrade an existing self-hosted workspace</h3>
 <p>An admin opens Upgrade to hosted and supplies a Postgres superuser URL, a new database name, the public scheme and host, and the first tenant’s name and slug. For example, use database <code>mcp_forge</code>, public host <code>mcp.example.com</code> and tenant slug <code>example-studio</code>. The host field takes a name without a port. Arrange the proxy and HTTPS endpoint before handing out hosted links.</p>
 <p>During the upgrade, follow the step list. On success, copy any replacement project keys from the report: they are shown once. Then sign in to the dashboard at the new address with the username and password you started the upgrade with. Only that account gets the dashboard; other admins keep access to the tenant’s portal at <code>/t/example-studio/</code>. Keep the SQLite data directory as a backup. Existing projects retain their short MCP addresses through the default tenant. Imported tools become manual tools, and OAuth clients must reconnect.</p>
-<p>If setup fails before the switch to hosted mode, read the failed step. When the Postgres roles already exist, the retry form offers choices for handling them. Clean up removes the database, roles and key file the upgrade itself created. Review the report for disabled tools. An unreadable secret or a SQLite or DuckDB file connection needs attention after migration.</p>
+<p>If setup fails before the switch to hosted mode, read the failed step. When the Postgres roles already exist, choose Use them with their current passwords and enter both role passwords, or Reset their passwords only when every service using those roles can switch too. Clean up removes the database, roles and key file the upgrade itself created. Review the report for disabled tools. An unreadable secret or a SQLite or DuckDB file connection needs attention after migration.</p>
 <figure class="shot"><a href="../img/examples/upgrade.webp"><img src="../img/examples/upgrade.webp" width="784" height="699" alt="Upgrade form with the public host mcp.example.com and tenant Example Studio." loading="lazy" decoding="async"></a><figcaption>The example shows the form before submission. Hosting a fresh service uses the operator setup described above.</figcaption></figure>
 
+<h3 id="new">Set up a new service</h3>
+<p>Follow <a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a> to provision the database roles, set an encryption key, invite an administrator and verify a document read. Before upgrading an existing workspace, back up its directory and review the destination. The switch is one-way. If roles already exist, using their credentials avoids resetting passwords that other databases may use. An API upgrade with an admin token needs a separate <code>operator add</code> afterward.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../operating/run-it-for-a-team.html"><span>← Previous</span>Run it for a team</a><a class="pager-next" href="../hosted/tenants.html"><span>Next →</span>Tenants</a></nav>
@@ -134,6 +156,7 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
     <p>On this page</p>
     <ol>
       <li><a href="#worked-example">Upgrade an existing self-hosted workspace</a></li>
+      <li><a href="#new">Set up a new service</a></li>
     </ol>
   </nav>
 </div>

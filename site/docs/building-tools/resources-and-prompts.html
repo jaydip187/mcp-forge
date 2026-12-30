@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html" aria-current="page">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -112,9 +131,11 @@
 <p>Add a prompt named <code>repo_brief</code> with the template <code>Summarize {{repo}} for the engineering team.</code> Review the generated argument, mark it required, and save. Choose Try, enter <code>rust-lang/rust</code>, and check that the rendered instruction contains the repository name. Resources store material to read. Prompts turn supplied arguments into reusable instructions.</p>
 <figure class="shot"><a href="../img/examples/context.webp"><img src="../img/examples/context.webp" width="1440" height="920" alt="Context tab listing the review_guide resource and repo_brief prompt." loading="lazy" decoding="async"></a><figcaption>Both items belong to the GitHub project and are exposed to clients that support the corresponding MCP feature.</figcaption></figure>
 
+<h3 id="management">Manage project documentation</h3>
+<p>Follow <a href="../tutorials/publish-documentation.html">Publish documentation</a> for a complete creation, preview, editing and removal workflow. To maintain an imported API description use <a href="../sources/openapi-and-imports.html#maintain">Specs → Re-import</a>. To set the short instructions clients receive on connection, use <a href="../introduction/project-settings.html#client">Settings</a>.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/nosql.html"><span>← Previous</span>NoSQL</a><a class="pager-next" href="../building-tools/chained-tools.html"><span>Next →</span>Chained tools</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/tool-editor-and-testing.html"><span>← Previous</span>Tool editor and testing</a><a class="pager-next" href="../building-tools/chained-tools.html"><span>Next →</span>Chained tools</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -127,6 +148,7 @@
       <li><a href="#resources">Resources</a></li>
       <li><a href="#example-a-prompt">Example: a prompt</a></li>
       <li><a href="#worked-example">Give an agent a review checklist</a></li>
+      <li><a href="#management">Manage project documentation</a></li>
     </ol>
   </nav>
 </div>

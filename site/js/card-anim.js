@@ -135,6 +135,19 @@ const scenes = {
     c.querySelector("code").classList.add("fx-host");
     add(c, ".story-pass-face", part("other", "1 of 6") + part("secret", "mcpf_7f3a…") + part("revoked", "Revoked"));
   },
+  trace(c) {
+    const lines = add(c, ".story-lines", part("find", "<fx-t>find</fx-t> <fx-t class=\"typed\">A7F3K2QX</fx-t>"));
+    lines.classList.add("fx-host");
+  },
+  appsite(c) {
+    const box = add(c, ".story-asks", part("doc", `<fx-t class="from">https://claude.ai/…</fx-t><fx-t>name: Claude</fx-t><fx-t>returns to: claude.ai</fx-t>`));
+    box.classList.add("fx-host");
+    for (const el of c.querySelectorAll("dd")) {
+      wrap(el);
+      el.classList.add("fx-host");
+      el.insertAdjacentHTML("beforeend", part("tick", "✓"));
+    }
+  },
   vaults(c) {
     const row = add(c, ".story-vault-row", part("wall") + part("why", "Acme can’t read Globex’s rows"));
     row.classList.add("fx-host");

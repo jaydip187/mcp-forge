@@ -5,9 +5,25 @@
 import { searchDocs } from "../js/closest.js";
 
 const base = new URL("./", import.meta.url);
+// A search result or bookmark can name a collapsed API operation.
+function openEndpoint() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (target?.matches("details.endpoint")) {
+    target.open = true;
+    target.scrollIntoView({ block: "start" });
+  }
+}
+openEndpoint();
+addEventListener("hashchange", openEndpoint);
 const POPULAR = ["Installation", "SQL", "Approvals", "Sign-in"];
 let index = null;
-const loadIndex = async () => (index ??= await fetch(new URL("search-index.json", base)).then((r) => r.json()));
+const loadIndex = () => (index ??= fetch(new URL("search-index.json", base)).then((r) => {
+  if (!r.ok) throw new Error("Search index unavailable");
+  return r.json();
+}).catch((error) => {
+  index = null;
+  throw error;
+}));
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 function buildDialog() {
@@ -38,9 +54,19 @@ function buildDialog() {
 
   const render = async () => {
     const q = input.value;
-    const results = searchDocs(await loadIndex(), q);
+    let results;
+    try {
+      results = searchDocs(await loadIndex(), q);
+    } catch {
+      list.hidden = true;
+      list.replaceChildren();
+      empty.hidden = false;
+      empty.querySelector("b").textContent = "Search is unavailable. Check your connection and try again.";
+      return;
+    }
+    if (q !== input.value) return;
     list.innerHTML = results
-      .map((e, i) => `<li role="none"><a role="option" id="dsr-${i}" href="${new URL(e.path, base)}">${esc(e.title)}<small>${esc(e.headings.slice(0, 3).join(" · ") || e.text.slice(0, 80))}</small></a></li>`)
+      .map((e, i) => `<li role="none"><a role="option" id="dsr-${i}" href="${new URL(e.path, base)}">${esc(e.title)}<small>${esc(e.hint || e.text.slice(0, 80))}</small></a></li>`)
       .join("");
     const none = q.trim() !== "" && !results.length;
     empty.hidden = !none;
@@ -57,9 +83,10 @@ function buildDialog() {
     else if (e.key === "Enter") {
       e.preventDefault();
       const a = list.querySelectorAll("a")[active];
-      if (a) location.href = a.href;
+      if (a) { dialog.close(); location.href = a.href; }
     }
   });
+  list.addEventListener("click", (e) => { if (e.target.closest("a")) dialog.close(); });
   empty.addEventListener("click", (e) => {
     const chip = e.target.closest("button");
     if (!chip) return;

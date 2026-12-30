@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html" aria-current="page">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -112,6 +131,9 @@
 <p>Add two steps in that order. For each use <code>{owner: .input.owner, repo: .input.repo}</code> as the arguments. If get_repo returns a shaped object with a name field, set the output to <code>{repository: .steps[0].name, tags: [.steps[1][].name]}</code>. Test with <code>rust-lang</code> and <code>rust</code>. Reordering steps also changes their indexes in the output expression.</p>
 <figure class="shot"><a href="../img/examples/chain.webp"><img src="../img/examples/chain.webp" width="742" height="539" alt="Steps editor with get_repo and list_tags and their jq argument expressions." loading="lazy" decoding="async"></a><figcaption>The two steps reuse the chain inputs. Use <code>.last</code> when the next step needs the previous result.</figcaption></figure>
 
+<h3 id="execution">Test a dependent sequence</h3>
+<p>Follow <a href="../tutorials/chain-two-lookups.html">Chain two lookups</a> to see each dialog and inspect the handoff. A step’s Arguments expression must produce a JSON object with keys matching the destination tool. Keep input types consistent. Check the Steps tab if an earlier response shape removed a field.</p>
+<p>For a chain with writes, <code>dry_run: true</code> forwards dry-run mode to writing database steps and skips other writing steps. A skipped step cannot supply its normal result. In a live run a later failure does not undo earlier committed actions. Check Calls and Audit log before trying again.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/resources-and-prompts.html"><span>← Previous</span>Resources and prompts</a><a class="pager-next" href="../building-tools/description-quality.html"><span>Next →</span>Description quality</a></nav>
@@ -125,6 +147,7 @@
     <p>On this page</p>
     <ol>
       <li><a href="#worked-example">Pass one set of inputs to two tools</a></li>
+      <li><a href="#execution">Test a dependent sequence</a></li>
     </ol>
   </nav>
 </div>

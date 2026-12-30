@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -103,6 +122,7 @@
     <figcaption>Check is a dry run: the result lists what would be created or updated. A tool outside the tenant's capabilities is refused with the capability it needs.</figcaption>
   </figure>
 
+<p>In New server, give the server a display Name and an Address name such as <code>shop</code>, then choose Create. After a successful Check, review the proposed changes and choose Import. Editing the bundle requires another check. On the server page, supply missing secrets and use the On switch to allow individual tools. Select the client tab for connection instructions. When Delete is available, confirm only to retire the whole server. Turning one tool off preserves the server.</p>
   <h3 id="members-keys-and-apps">Members, keys and apps</h3>
   <p>Adding a user, an administrator or a member asks for their email. When a server they are given has a <a href="../hosted/user-check.html">user check</a>, its product is asked whether the person exists. If it says no, or doesn't answer, nothing is saved and the form says which server it was.</p>
   <figure class="shot"><a href="../img/examples/portal-members.webp"><img src="../img/examples/portal-members.webp" width="1440" height="920" alt="Members screen listing two administrators of Acme Studio." loading="lazy" decoding="async"></a><figcaption>Members can sign in. Each row shows the role and which servers are available to that identity.</figcaption></figure>
@@ -129,10 +149,38 @@
 
 <h3 id="worked-example">Navigate the tenant portal by task</h3>
 <p>Sign in to Acme Studio and open Order desk under MCP servers. A member can copy connection details and see the servers shared with them. Admins can build a server from a bundle when the tenant policy grants the required capabilities. Check the import preview and provide missing secrets before enabling affected tools.</p>
-<p>Use Members for administrators and people from your identity provider, Users for everyone who uses keys or a username you gave them, and Access keys for the keys themselves. The Users page shows who can sign in and makes their set-password and reset links. My keys lists the keys that act for you, to read only. Access enables inbound methods. Connect supplies client configuration. Connected apps lists OAuth grants. Connections is where a person connects their own upstream account. Verify gives upstream developers the settings for identity assertions.</p>
+
 <p>Secrets holds write-only values and supports restoring a previous value during its history window. Approvals holds calls waiting for an answer. Calls shows tool activity. Domains and Branding control the tenant address, logo and colours. The sidebar only offers pages the current session may use. If you sign in with a password, <strong>Change password</strong> is at the bottom of the sidebar: it asks for the current one and signs you out everywhere else.</p>
 <figure class="shot"><a href="../img/examples/portal-home.webp"><img src="../img/examples/portal-home.webp" width="1440" height="920" alt="Acme Studio tenant portal showing the Order desk and Order tools MCP servers." loading="lazy" decoding="async"></a><figcaption>The same tenant may expose different navigation to a member and an administrator.</figcaption></figure>
 
+<h3 id="overview">Find your way around</h3>
+<p>Follow the tenant link you received, complete <a href="sign-in.html">sign-in</a> and start on Overview. Open an assigned server to see what you can use. The server chooses the sidebar pages for your role. If a page is absent, check the tenant, account, server assignment and policy with your administrator. For password accounts use Change password in the sidebar. Sign out ends the current session. Sign out everywhere ends your other sessions too.</p>
+<figure class="shot guide-shot" style="--width:1250px"><a href="../img/examples/host-ready.webp"><img src="../img/examples/host-ready.webp" width="1250" height="810" alt="Acme Studio portal Overview shows a missing CATALOG_KEY for Library" loading="lazy" decoding="async"></a><figcaption>A missing credential appears on Overview. Open Secrets to supply it.</figcaption></figure>
+<h3 id="secrets">Secrets</h3>
+<p>On <strong>Secrets</strong>, match the missing name to the server in Used by. Choose <strong>Set</strong>, enter the actual provider value and Save. For <code>sealed:CATALOG_KEY</code> the row is called <code>CATALOG_KEY</code>. Save the value without the prefix. Return to the tool and retry the call.</p>
+<figure class="shot guide-shot" style="--width:1250px"><a href="../img/examples/host-secrets.webp"><img src="../img/examples/host-secrets.webp" width="1250" height="810" alt="Secrets list with CATALOG_KEY not set for library" loading="lazy" decoding="async"></a><figcaption>Find the server using the credential before setting or replacing it.</figcaption></figure>
+<p>Use Replace to rotate a value, then test all affected tools. Use Restore previous when an earlier version is available during the seven-day window. Remove withdraws the credential. Review the affected servers before confirming.</p>
+<figure class="shot guide-shot" style="--width:1250px"><a href="../img/examples/host-saved.webp"><img src="../img/examples/host-saved.webp" width="1250" height="810" alt="Saved credential row showing when it was set and actions to replace or remove it" loading="lazy" decoding="async"></a><figcaption>The portal shows the saved state without returning the value.</figcaption></figure>
+<p>Your provider may manage some or all of a server's secrets. Those aren't listed on Secrets or Overview. A tool that needs one your provider hasn't set yet says <strong>Waiting on your provider</strong>, and there is nothing for you to fill in. You can still turn tools on and off, but you can't import into or delete such a server.</p>
+<h3 id="connections">Connections and Connected apps</h3>
+<p><strong>Connections</strong> lets a tool use your personal upstream account. Find the provider, select Connect, approve the provider request and return to the portal. Reconnect if the grant expires or Disconnect to withdraw it. An empty list means no assigned server needs that kind of login.</p>
+<figure class="shot guide-shot" style="--width:1250px"><a href="../img/examples/host-connections.webp"><img src="../img/examples/host-connections.webp" width="1250" height="810" alt="Connections explains when there is nothing to connect" loading="lazy" decoding="async"></a><figcaption>This list is personal to the signed-in account.</figcaption></figure>
+<p><strong>Connected apps</strong> lists clients you authorized to use MCP. Review the app and server before revoking a grant. To reconnect, initiate a new sign-in from that client. Removing an app leaves separately issued keys in place.</p>
+<h3 id="roles">Members and Users</h3>
+<div class="table-wrap"><table>
+<tr><th scope="col">Task</th><th scope="col">Where and how</th></tr>
+<tr><th scope="row">Invite a password admin</th><td>In Members choose Invite admin. Enter a username and email, then privately pass on the one-time link. Admins can manage all servers.</td></tr>
+<tr><th scope="row">Add an identity provider member</th><td>In Members choose Add member when available. Identify the person by email or provider subject, choose role and server access, then save. Revisit the row to adjust access or remove the member.</td></tr>
+<tr><th scope="row">Add a user</th><td>In Users choose Add user. Supply username, contact email, optional display name and allowed servers. Enable sign-in to produce a password link. Without sign-in, issue an owned key.</td></tr>
+<tr><th scope="row">Change access</th><td>Edit the user’s server list. Check existing keys after reducing access. Turning off sign-in ends user sessions and connected grants. Removing a user also deletes their keys.</td></tr>
+</table></div>
+<p>See <a href="admins-users-and-keys.html">password resets, login limits and key renewal</a> and <a href="user-check.html">checks before granting access</a>.</p>
+<h3 id="my-keys">Access, Access keys and My keys</h3>
+<p><strong>Access</strong> switches the allowed sign-in methods for the whole tenant. Turning off keys stops existing keys too. <strong>Access keys</strong> lets an admin select a server, issue a key for a permitted owner and revoke it. Check the expiry and replace it in the client before revocation. The portal form selects the server and owner. Use the operator API for a tool allowlist.</p>
+<figure class="shot guide-shot" style="--width:1250px"><a href="../img/examples/host-my-keys.webp"><img src="../img/examples/host-my-keys.webp" width="1250" height="810" alt="My keys row for catalog-reader showing server, prefix, usage and expiry" loading="lazy" decoding="async"></a><figcaption>My keys is a personal inventory. Ask an admin for a replacement if you lost the full value.</figcaption></figure>
+<h3 id="check">Connect, Verify and activity</h3>
+<p>On <strong>Connect</strong>, select the server and enabled method, then copy the instructions for your application. <strong>Verify</strong> helps backend developers check <a href="api-access.html#tokens-sent-to-your-api">identity assertions</a>. Select a configured server, compare the issuer and audience, then generate a sample. Production code must reject sample tokens.</p>
+<p>Use <strong>Approvals</strong> for a waiting request. On <strong>Calls</strong>, filter by server and status. Unknown tool indicates a name or visibility problem. Not approved points to a refusal or timeout. Limited points to a policy limit. Use <a href="domains-and-branding.html">Domains and Branding</a> to change the tenant’s public address and look.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/passing-the-person-upstream.html"><span>← Previous</span>Passing the person upstream</a><a class="pager-next" href="../hosted/your-own-brand.html"><span>Next →</span>Your own brand</a></nav>
@@ -150,6 +198,12 @@
       <li><a href="#approvals">Approvals</a></li>
       <li><a href="#calls">Calls</a></li>
       <li><a href="#worked-example">Navigate the tenant portal by task</a></li>
+      <li><a href="#overview">Find your way around</a></li>
+      <li><a href="#secrets">Secrets</a></li>
+      <li><a href="#connections">Connections and Connected apps</a></li>
+      <li><a href="#roles">Members and Users</a></li>
+      <li><a href="#my-keys">Access, Access keys and My keys</a></li>
+      <li><a href="#check">Connect, Verify and activity</a></li>
     </ol>
   </nav>
 </div>

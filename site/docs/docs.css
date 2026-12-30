@@ -1,7 +1,9 @@
 /* The docs: a top bar, a sidebar of every page, an article of up to 1080px and an
    "On this page" list from 1200px. Built on the site's tokens (style.css). */
 
+html:has(body.docs) { scroll-behavior: auto; scroll-padding-top: 0; }
 body.docs { font-size: 15px; }
+.docs :is(main, section[id]) { scroll-margin-top: 72px; }
 
 /* Top bar */
 .dtop { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
@@ -110,3 +112,80 @@ body.docs { font-size: 15px; }
 .nf .nf-search span { display: inline; }
 @media (prefers-reduced-motion: reduce) { .dside { transition: none; } }
 .keep-codes th code { white-space: nowrap; }
+
+/* Walkthroughs */
+.darticle { overflow-wrap: anywhere; }
+.darticle pre.code { overflow-wrap: normal; }
+.darticle details { margin: 1rem 0; border: 1px solid var(--border); border-radius: 8px; padding: .9rem 1rem; }
+.darticle summary { cursor: pointer; font: 500 15px/1.5 var(--body); padding-block: 3px; }
+.darticle summary::after { top: 2px; }
+.darticle :is(th, td) { overflow-wrap: normal; }
+.darticle th { min-width: 7rem; }
+.darticle td { min-width: 9rem; }
+.darticle details[open] summary { margin-bottom: 1rem; }
+.darticle .endpoint { margin: 6px 0; scroll-margin-top: 72px; }
+.endpoint summary code { color: var(--brand); display: inline-block; min-width: 4.5em; }
+.endpoint[open] { border-color: var(--brand); }
+.guide-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; list-style: none; gap: 10px; }
+.guide-paths a { display: block; height: 100%; background: var(--brand-tint); border: 1px solid var(--input); border-radius: 9px; padding: 16px; font-size: 14px; text-decoration: none; }
+.guide-paths a:hover { border-color: var(--brand); }
+.guide-paths strong { display: block; color: var(--ink); font-size: 16px; }
+.guide-steps { padding-left: 1.5rem; }
+.guide-steps li { padding: 0 0 .6rem .35rem; }
+.guide-steps li::marker { color: var(--brand); font-weight: 600; }
+.darticle .guide-shot { max-width: var(--width); background: var(--sidebar); }
+.guide-shot a { position: relative; }
+.guide-shot a span { position: absolute; border-radius: 5px; border: 2px solid #0764bb; color: transparent; pointer-events: none; }
+.guide-shot a span::before { content: attr(data-number); position: absolute; left: 0; top: 0; transform: translate(-45%, -45%); background: #075cab; color: white; font: 600 12px/1.65 var(--body); width: 1.65em; text-align: center; border-radius: 50%; box-shadow: 0 0 0 1.5px white; }
+.darticle .guide-shot figcaption { background: var(--sidebar); color: var(--muted); }
+.otp { max-height: calc(100vh - 56px); overflow-y: auto; }
+
+/* Authentication diagrams */
+.auth-flow { margin-bottom: 2rem; padding: 16px; border: 1px solid var(--input); border-radius: 10px; background: var(--sidebar); }
+.flow-player { --signal: var(--brand); }
+.denied .flow-player { --signal: light-dark(#b72020, #ff9595); }
+.flow-top, .flow-bottom, .flow-top label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.flow-player button, .flow-player select { cursor: pointer; color: var(--ink); background: var(--bg); border: 1px solid var(--input); font: 500 13px var(--body); border-radius: 6px; min-height: 36px; padding: 0 12px; }
+.flow-player button:disabled { cursor: default; opacity: .4; }
+.flow-player button:hover:enabled { border-color: var(--brand); }
+.flow-player .flow-play { color: var(--brand); background: var(--brand-tint); min-width: 82px; }
+.flow-track { display: flex; margin: 1rem 0; }
+.flow-track button { flex: 1 1 0; min-width: 0; position: relative; background: transparent; color: var(--muted); border: 0; padding: 30px 0 0; font-size: clamp(11px, 1.4vw, 14px); }
+.flow-track button::before { content: ""; position: absolute; top: 7px; left: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--input); z-index: 1; }
+.flow-track button:not(:last-child)::after { content: ""; position: absolute; height: 2px; top: 13px; left: 50%; width: 100%; background: linear-gradient(var(--brand),var(--brand)) no-repeat left / 0 100%, var(--input); transition: background-size .45s ease; }
+.flow-track .passed::before { background: var(--brand); }
+.flow-track button.passed::after { background-size: 100% 100%; }
+.flow-track [aria-current="step"] { color: var(--signal); }
+.flow-track [aria-current="step"]::before { background: var(--signal); box-shadow: 0 0 0 5px color-mix(in srgb, var(--signal) 16%, transparent); animation: signal-in .45s ease-out; }
+.flow-player ol { padding: 0; list-style: none; margin: 0 0 12px; display: grid; }
+.flow-player li { grid-area: 1 / 1; visibility: hidden; padding: 12px 16px; border-left: 3px solid var(--signal); background: var(--bg); }
+.flow-player li.active { visibility: visible; animation: signal-in .3s ease-out; }
+.flow-player strong { display: block; color: var(--signal); }
+@keyframes signal-in { from { opacity: 0; transform: translateY(5px); } }
+@media (max-width: 620px) {
+  .darticle :is(th, td) { padding: 9px 7px; }
+  .darticle .endpoint :is(table, tbody, tr, th, td) { display: block; }
+  .darticle .endpoint tr:first-child { display: none; }
+  .darticle .endpoint tr { border-bottom: 1px solid var(--border); padding-block: 8px; }
+  .darticle .endpoint :is(th, td) { padding: 2px; border: none; }
+  .darticle .endpoint td:nth-child(2) { color: var(--muted); font-size: 13px; }
+  .darticle pre.code.has-copy { padding-left: 10px; padding-right: 3.5rem; }
+  .guide-paths { grid-template-columns: 1fr; }
+  .dtop { padding-inline: 12px; gap: 8px; }
+  .dtop-docs { margin-left: 0; }
+  .dsearch li a small { overflow-wrap: anywhere; }
+  .flow-track button { font-size: 0; min-height: 31px; }
+  .flow-track { margin: 10px 0; }
+  .auth-flow { padding: 10px; }
+  .flow-player select { padding-inline: 4px; }
+  .guide-shot a span { border-width: 1px; }
+  .guide-shot a span::before { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-flow *, .auth-flow *::before, .auth-flow *::after { animation: none !important; transition: none !important; }
+}
+@media print {
+  .flow-top, .flow-track, .flow-bottom { display: none; }
+  .flow-player ol { display: block; }
+  .flow-player li { visibility: visible; }
+}

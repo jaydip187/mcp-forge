@@ -170,7 +170,7 @@ ${sidebar(root, path)}
 ${i >= 0 ? onThisPage(body) : ""}
 </div>
 <script src="${root}../site.js" defer></script>
-<script src="${root}docs.js" type="module"></script>
+${body.includes('class="auth-flow"') ? `<script src="${root}auth-flow.js" type="module"></script>\n` : ""}<script src="${root}docs.js" type="module"></script>
 </body>
 </html>
 `;
@@ -178,8 +178,14 @@ ${i >= 0 ? onThisPage(body) : ""}
 
 function landingBody() {
   return `
-<p class="lede">Build and test MCP tools from HTTP, GraphQL, SQL and NoSQL sources. Each topic includes a worked example and a screenshot from the builder, operator console or tenant portal.</p>
-<p>For your first project, <a href="introduction/installation.html">start the binary</a>, <a href="sources/example-github-tool.html">build a repository lookup</a>, then <a href="introduction/connect-clients.html">connect a client</a>. For a team service, start with the <a href="hosted/overview.html">hosted setup and upgrade walkthrough</a>. The database exercises use sample orders, and the hosted examples use a separate Acme Studio tenant.</p>
+<p class="lede">Give an AI app tools to call and documents to read. Start with a local project, or open a workspace your team already runs.</p>
+<ol class="guide-paths">
+  <li><a href="introduction/platform-overview.html"><strong>New to MCP?</strong>Meet the builder, projects and clients</a></li>
+  <li><a href="tutorials/build-a-library-server.html"><strong>Build your first server</strong>From two local requests to a working app</a></li>
+  <li><a href="tutorials/start-a-hosted-workspace.html"><strong>Run a hosted service</strong>Set up Postgres and onboard a tenant</a></li>
+  <li><a href="hosted/portal.html"><strong>Joining a team?</strong>Open your portal and connect an app</a></li>
+</ol>
+<p>Search the full guide with <kbd>Ctrl K</kbd>, <kbd>⌘ K</kbd> or <kbd>/</kbd>. Select a screenshot to open the original at full size.</p>
 ${DOCS.map(
   (g) => `<section class="dgroup">
   <h2>${esc(g.group)}</h2>

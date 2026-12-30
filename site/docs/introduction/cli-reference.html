@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html" aria-current="page">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html" aria-current="page">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,11 +105,12 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
   <main id="main" class="doc darticle">
-    <p class="crumb">Introduction</p>
+    <p class="crumb">Operating</p>
     <h1>CLI reference</h1>
 <!-- body -->
 <section id="cli"><pre class="code"><code>mcp-forge serve [--mode self-hosted|hosted] [--bind 127.0.0.1:7410] [--admin-token T]
@@ -118,14 +137,14 @@ mcp-forge operator disable NAME</code></pre>
         <tr><th scope="row"><code>MCP_FORGE_BIND</code></th><td><code>--bind</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_ADMIN_TOKEN</code></th><td><code>--admin-token</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_BLOCK_PRIVATE_EGRESS</code></th><td><code>--block-private-egress</code>: tools, OAuth token requests and spec downloads can't reach private, loopback or cloud-metadata addresses</td></tr>
-        <tr><th scope="row"><code>MCP_FORGE_CLIENT_ID_DOCUMENTS</code></th><td><code>--client-id-documents</code>: <code>on</code> (the default) lets apps such as Claude <a href="../hosted/sign-in.html#how-apps-identify-themselves">connect with a client ID document</a>; turn it off when the server can't reach the internet</td></tr>
+        <tr><th scope="row"><code>MCP_FORGE_CLIENT_ID_DOCUMENTS</code></th><td><code>--client-id-documents</code>: <code>on</code> (the default) lets apps such as Claude <a href="../authentication/client-id-documents.html">connect with a client ID document</a>; turn it off when the server can't reach the internet</td></tr>
         <tr><th scope="row"><code>MCP_FORGE_DATA_DIR</code></th><td><code>--data-dir</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_PROJECT</code></th><td><code>stdio --project</code></td></tr>
-        <tr><th scope="row"><code>MCP_FORGE_LOG_FILES</code></th><td><code>--log-files</code>: <code>on</code> (the default) also writes the log to <a href="../operating/errors-logs-and-restarts.html#log-files">daily files</a></td></tr>
+        <tr><th scope="row"><code>MCP_FORGE_LOG_FILES</code></th><td><code>--log-files</code>: <code>on</code> (the default) also writes the log to <a href="../operating/logging.html#log-files">daily files</a></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_LOG_DIR</code></th><td><code>--log-dir</code>: <code>logs</code> in the data directory unless set</td></tr>
         <tr><th scope="row"><code>MCP_FORGE_LOG_KEEP_DAYS</code></th><td><code>--log-keep-days</code></td></tr>
         <tr><th scope="row"><code>MCP_FORGE_RESTART_ON_CRASH</code></th><td><code>--restart-on-crash</code>: <code>true</code> starts the server <a href="../operating/errors-logs-and-restarts.html#restart-after-a-crash">again after a crash</a></td></tr>
-        <tr><th scope="row"><code>RUST_LOG</code></th><td>Log level, for example <code>info,mcp_forge=debug</code>. Logs go to stderr and, for <code>serve</code>, to the log files.</td></tr>
+        <tr><th scope="row"><code>RUST_LOG</code></th><td><a href="../operating/logging.html#levels">Log level</a>, for example <code>info,mcp_forge=debug</code>. Logs go to stderr and, for <code>serve</code>, to the log files.</td></tr>
       </tbody>
     </table>
   </div>
@@ -139,9 +158,11 @@ mcp-forge operator disable NAME</code></pre>
 <p>On a hosted installation, <code>mcp-forge migrate</code> prepares the Postgres schema using the database owner’s migration URL. Run <code>mcp-forge serve --help</code> to see the mode, bind and hosted options supported by your installed binary. For a project bundle, the Settings panel below provides the UI equivalent of export and import.</p>
 <figure class="shot"><a href="../img/examples/bundle.webp"><img src="../img/examples/bundle.webp" width="692" height="247" alt="Export and import card with YAML download, conflict handling and import controls." loading="lazy" decoding="async"></a><figcaption>For example, export project <code>github</code> to <code>tools.yaml</code> and use Stop, change nothing when first inspecting a transfer.</figcaption></figure>
 
+<h3 id="automation">Choose the right interface</h3>
+<p>Use <a href="../operating/self-hosted-rest-api.html">self-hosted REST</a> to automate the running builder. Use <a href="../tutorials/connect-a-node-app.html">MCP</a> to execute tools with a client key. For a hosted service, see <a href="../hosted/running-hosted-mode.html#configuration">environment variables and node roles</a> and the <a href="../hosted/api-access.html">operator API</a>. Use <code>mcp-forge help serve</code> for the flags in your build.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../introduction/connect-clients.html"><span>← Previous</span>Connect clients</a><a class="pager-next" href="../introduction/troubleshooting.html"><span>Next →</span>Troubleshooting</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../building-tools/share-tools-as-yaml.html"><span>← Previous</span>Share tools as YAML</a><a class="pager-next" href="../operating/self-hosted-rest-api.html"><span>Next →</span>Self-hosted REST API</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -153,6 +174,7 @@ mcp-forge operator disable NAME</code></pre>
     <ol>
       <li><a href="#rest-api">REST API</a></li>
       <li><a href="#worked-example">Match CLI operations to the workspace</a></li>
+      <li><a href="#automation">Choose the right interface</a></li>
     </ol>
   </nav>
 </div>

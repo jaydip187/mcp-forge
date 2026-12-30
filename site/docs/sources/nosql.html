@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -122,9 +141,19 @@
 <p>Use the body <code>{&quot;filter&quot;:{&quot;customer_id&quot;:&quot;{{customer_id}}&quot;}}</code> and declare an integer parameter named <code>customer_id</code>. With a database containing an order for customer 42, test with <code>42</code>. Redis, DynamoDB and Elasticsearch offer different operations and targets in the same editor.</p>
 <figure class="shot"><a href="../img/examples/nosql.webp"><img src="../img/examples/nosql.webp" width="742" height="521" alt="NoSQL Operation section showing the MongoDB connection, find operation, orders target and filter." loading="lazy" decoding="async"></a><figcaption>The target stays fixed while each call supplies a customer number.</figcaption></figure>
 
+<h3 id="operations">Pick an operation for the driver</h3>
+<p>First configure the <a href="sql.html#connection">database limits</a>. In the editor choose Database and Operation, then enter the target and JSON. A Redis target is the key, such as <code>user:{{id}}</code>. Its Arguments field expects a JSON array, for example <code>[]</code> for GET. Other drivers take a JSON body. Check the generated parameters after leaving the field. Set the type, description and any allowed values. Inspect Documents and Request after testing.</p>
+<div class="table-wrap"><table>
+<tr><th scope="col">Driver</th><th scope="col">Read operations</th><th scope="col">Write operations</th></tr>
+<tr><th scope="row">MongoDB</th><td>find, find_one, aggregate, count, distinct</td><td>insert_one, update_one, update_many, delete_one, delete_many</td></tr>
+<tr><th scope="row">Redis</th><td>GET, MGET, STRLEN, EXISTS, TYPE, TTL, HGET, HMGET, HGETALL, HKEYS, HLEN, LRANGE, LLEN, LINDEX, SMEMBERS, SISMEMBER, SCARD, ZRANGE, ZREVRANGE, ZRANGEBYSCORE, ZSCORE, ZCARD, XRANGE, XREVRANGE, XLEN</td><td>SET, DEL, EXPIRE, INCR, INCRBY, HSET, HDEL, HINCRBY, LPUSH, RPUSH, SADD, SREM, ZADD, ZREM</td></tr>
+<tr><th scope="row">DynamoDB</th><td>GetItem, Query, Scan</td><td>PutItem, UpdateItem, DeleteItem</td></tr>
+<tr><th scope="row">Elasticsearch</th><td>search, count, get</td><td>index, update, delete</td></tr>
+</table></div>
+<p>For discovery, choose the connection’s agent tools and select List, Describe or Run query. List returns permitted targets. Describe shows structure or key type. Run query lets the agent choose an operation subject to the connection’s policy.</p>
 </section>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/allowing-writes.html"><span>← Previous</span>Allowing writes</a><a class="pager-next" href="../building-tools/resources-and-prompts.html"><span>Next →</span>Resources and prompts</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/allowing-writes.html"><span>← Previous</span>Allowing writes</a><a class="pager-next" href="../building-tools/tool-editor-and-testing.html"><span>Next →</span>Tool editor and testing</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
@@ -136,6 +165,7 @@
     <ol>
       <li><a href="#example-orders-for-one-customer-in-mongodb">Example: orders for one customer in MongoDB</a></li>
       <li><a href="#worked-example">Configure a MongoDB find operation</a></li>
+      <li><a href="#operations">Pick an operation for the driver</a></li>
     </ol>
   </nav>
 </div>

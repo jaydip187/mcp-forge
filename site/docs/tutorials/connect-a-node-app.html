@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect a Node app · mcp-forge docs</title>
+<meta name="description" content="Call book_card from a small external program. The program only gets a project access key. The server keeps the upstream API credential. Complete Chain…">
+<link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/tutorials/connect-a-node-app.html">
+<meta name="theme-color" content="#171815">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="mcp-forge">
+<meta property="og:title" content="Connect a Node app · mcp-forge docs">
+<meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/tutorials/connect-a-node-app.html">
+<meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../docs.css">
+<script>(function(d){d.classList.add("js");var t;try{t=localStorage.getItem("theme")}catch(e){}d.dataset.theme=t==="light"?"light":"dark"})(document.documentElement)</script>
+</head>
+<body class="docs" data-root="../">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="dtop">
+  <a class="brand" href="../../" aria-label="mcp-forge home"><svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M9 22V10l7 7 7-7v12" fill="none" stroke="var(--bg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>mcp-forge</a>
+  <a class="dtop-docs" href="../">docs</a>
+  <button class="dsearch-open" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>Ctrl K</kbd></button>
+  <nav class="dtop-links" aria-label="Site">
+    <a href="../../">Home</a>
+    <a href="https://github.com/jaydip187/mcp-forge">GitHub</a>
+  </nav>
+  <button class="theme-toggle icon-btn" type="button" aria-label="Switch theme"><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  <button class="dside-open icon-btn" type="button" aria-label="Open the contents" aria-controls="dside" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</header>
+
+<div class="dlayout">
+  <nav class="dside" id="dside" aria-label="Docs">
+    <p class="side-group">Getting started</p>
+    <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
+      <li><a href="../introduction/installation.html">Installation</a></li>
+      <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
+      <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
+      <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html" aria-current="page">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
+    </ul>
+    <p class="side-group">Sources</p>
+    <ul>
+      <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
+      <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
+      <li><a href="../sources/graphql.html">GraphQL</a></li>
+      <li><a href="../sources/sql.html">SQL</a></li>
+      <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
+      <li><a href="../sources/allowing-writes.html">Allowing writes</a></li>
+      <li><a href="../sources/nosql.html">NoSQL</a></li>
+    </ul>
+    <p class="side-group">Building tools</p>
+    <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
+      <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
+      <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
+      <li><a href="../building-tools/description-quality.html">Description quality</a></li>
+      <li><a href="../building-tools/curating-large-apis.html">Curating large APIs</a></li>
+      <li><a href="../building-tools/share-tools-as-yaml.html">Share tools as YAML</a></li>
+    </ul>
+    <p class="side-group">Operating</p>
+    <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
+      <li><a href="../operating/approvals.html">Approvals</a></li>
+      <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
+      <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
+      <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
+    </ul>
+    <p class="side-group">Hosted</p>
+    <ul>
+      <li><a href="../hosted/overview.html">Overview</a></li>
+      <li><a href="../hosted/tenants.html">Tenants</a></li>
+      <li><a href="../hosted/admins-users-and-keys.html">Admins, users and keys</a></li>
+      <li><a href="../hosted/my-projects.html">My projects</a></li>
+      <li><a href="../hosted/user-check.html">User check</a></li>
+      <li><a href="../hosted/templates.html">Templates</a></li>
+      <li><a href="../hosted/sign-in.html">Sign-in</a></li>
+      <li><a href="../hosted/passing-the-person-upstream.html">Passing the person upstream</a></li>
+      <li><a href="../hosted/portal.html">Portal</a></li>
+      <li><a href="../hosted/your-own-brand.html">Your own brand</a></li>
+      <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
+      <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
+      <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
+    </ul>
+  </nav>
+
+  <main id="main" class="doc darticle">
+    <p class="crumb">Tutorials</p>
+    <h1>Connect a Node app</h1>
+<!-- body -->
+<p class="lede">Call <code>book_card</code> from a small external program. The program only gets a project access key. The server keeps the upstream API credential.</p>
+<p>Complete <a href="chain-two-lookups.html">Chain two lookups</a>. Keep the API and builder running, leave Tool search off and use a third terminal with Node.js 22+ and npm.</p>
+<h3 id="key">1. Give the app access</h3>
+<p>In <strong>Library → Connect → Access keys</strong>, choose <strong>Create the first key</strong> or <strong>New key</strong>. Enter <code>reading-app</code> and choose <strong>In 30 days</strong>. Self-hosted keys can also last 90 days, a year or indefinitely.</p>
+<figure class="shot guide-shot" style="--width:688px"><a href="../img/examples/library-key.webp"><img src="../img/examples/library-key.webp" width="688" height="395" alt="New access key with reading-app and a 30 day expiry" loading="lazy" decoding="async"></a><figcaption>Name each key after its client so you can identify it in Calls.</figcaption></figure>
+<p>Choose Next. Clear <strong>All tools agents can see</strong> and tick only <strong>book_card</strong>. Choose <strong>Create key</strong>. Copy the value beginning with <code>mcpf_</code> before closing the dialog.</p>
+<figure class="shot guide-shot" style="--width:688px"><a href="../img/examples/library-scope.webp"><img src="../img/examples/library-scope.webp" width="688" height="437" alt="Only book_card selected in the tool list" loading="lazy" decoding="async"><span aria-hidden="true" data-number="1" style="left:5%;top:65%;width:39%;height:8%"></span><span aria-hidden="true" data-number="2" style="left:81%;top:87%;width:15%;height:10%"></span></a><figcaption>① Allow the chain. ② Generate the client key.</figcaption></figure>
+<p class="callout">On a local server without an admin token, turn on <strong>Require a key on this machine too</strong> before relying on key restrictions. The tutorial server already requires authentication. A chain can still run its component tools internally.</p>
+<h3 id="program">2. Create the client</h3>
+<p>In an empty directory install the version of the MCP SDK used below.</p>
+<pre class="code"><code>npm init -y
+npm install @modelcontextprotocol/sdk@1</code></pre>
+<p>Save this file as <code>read.mjs</code>. The SDK starts a session, asks which tools the key can see, sends an argument to the chain and closes the connection.</p>
+<pre class="code"><code>import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const key = process.env.LIBRARY_KEY;
+if (!key) throw new Error("Set LIBRARY_KEY to the project access key");
+const url = new URL("http://127.0.0.1:7480/mcp/library");
+const client = new Client({ name: "reading-app", version: "1.0" });
+try {
+  await client.connect(new StreamableHTTPClientTransport(url, {
+    requestInit: { headers: { Authorization: "Bearer " + key } }
+  }));
+  const { tools } = await client.listTools();
+  console.log(tools.map(tool =&gt; tool.name));
+  const result = await client.callTool({
+    name: "book_card", arguments: { id: "7" }
+  });
+  if (result.isError) throw new Error(JSON.stringify(result.content));
+  console.log(result.content);
+} finally {
+  await client.close();
+}</code></pre>
+<h3 id="execute">3. Run and verify</h3>
+<p>Set <code>LIBRARY_KEY</code> to the copied value in this terminal. These prompts keep it out of command history. Paste the value alone, without the word Bearer.</p>
+<p><strong>PowerShell</strong></p>
+<pre class="code"><code>$env:LIBRARY_KEY = (Get-Credential -UserName reading-app -Message "Paste the access key as password").GetNetworkCredential().Password
+node read.mjs</code></pre>
+<p><strong>Bash</strong></p>
+<pre class="code"><code>read -rs -p "Access key: " LIBRARY_KEY
+export LIBRARY_KEY
+node read.mjs</code></pre>
+<p>The first line lists only <code>book_card</code>. The text result contains <code>{"title":"The Wind in the Willows","author":"Kenneth Grahame"}</code>. In <strong>Calls</strong>, look for <code>reading-app 1.0</code> with the key name. Each step also gets a row.</p>
+<details><summary>Compare client, test console and chain calls</summary><figure class="shot guide-shot" style="--width:794px"><a href="../img/examples/library-calls.webp"><img src="../img/examples/library-calls.webp" width="794" height="816" alt="Call log table showing test console, chain steps and reading-app" loading="lazy" decoding="async"></a><figcaption>Use the From column to distinguish the app from an editor test.</figcaption></figure></details>
+<p>If you <a href="publish-documentation.html">published catalog</a>, add this line inside the try block after connecting, then run again to read the Markdown.</p>
+<pre class="code"><code>console.log(await client.readResource({ uri: "forge://resources/catalog" }));</code></pre>
+<h3 id="disconnect">4. Test revocation and clean up</h3>
+<p>Delete the practice key under Connect and start the script again. It should fail to connect. For a replacement, create a new key and update the variable. Clear the variable with <code>unset LIBRARY_KEY</code> or <code>Remove-Item Env:LIBRARY_KEY</code>. Stop the two servers with Ctrl+C when finished. Starting mcp-forge with the same directory reopens your project.</p>
+<p>If the connection fails before listing tools, check the port, slug, key and expiry. If the list works but the call fails, inspect <a href="../operating/call-log-and-audit.html">Calls</a> and check the upstream terminal. See <a href="../introduction/connect-clients.html">Connect clients</a> for desktop and stdio options.</p>
+<!-- /body -->
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../tutorials/publish-documentation.html"><span>← Previous</span>Publish documentation</a><a class="pager-next" href="../tutorials/start-a-hosted-workspace.html"><span>Next →</span>Start a hosted workspace</a></nav>
+    <footer class="dfoot">
+      <p>mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
+      <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>
+    </footer>
+  </main>
+
+  <nav class="otp" aria-label="On this page">
+    <p>On this page</p>
+    <ol>
+      <li><a href="#key">1. Give the app access</a></li>
+      <li><a href="#program">2. Create the client</a></li>
+      <li><a href="#execute">3. Run and verify</a></li>
+      <li><a href="#disconnect">4. Test revocation and clean up</a></li>
+    </ol>
+  </nav>
+</div>
+<script src="../../site.js" defer></script>
+<script src="../docs.js" type="module"></script>
+</body>
+</html>

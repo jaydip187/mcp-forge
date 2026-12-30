@@ -791,7 +791,7 @@ pre.code .copy { top: .55rem; right: .55rem; font-size: .78rem; padding: .3rem .
 .shot-bar i:nth-child(1) { background: #ff6b6b; } .shot-bar i:nth-child(2) { background: #ffd23f; } .shot-bar i:nth-child(3) { background: #4ade80; }
 .shot-bar span { margin-left: .6rem; font: .74rem var(--mono); color: #a7adba; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot a { display: block; cursor: zoom-in; }
-.shot img { display: block; width: auto; max-width: 100%; height: auto; margin-inline: auto; }
+.shot img { display: block; max-width: 100%; height: auto; margin-inline: auto; }
 .shot figcaption { padding: .7rem 1rem .8rem; font-size: .88rem; color: var(--muted); background: var(--card); border-top: 1px solid var(--rule); }
 @media (prefers-reduced-motion: no-preference) {
   .shot { transition: translate .45s var(--spring), box-shadow .25s; }

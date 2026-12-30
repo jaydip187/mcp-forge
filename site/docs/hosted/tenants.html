@@ -38,19 +38,33 @@
 
 <div class="dlayout">
   <nav class="dside" id="dside" aria-label="Docs">
-    <p class="side-group">Introduction</p>
+    <p class="side-group">Getting started</p>
     <ul>
+      <li><a href="../introduction/platform-overview.html">Platform overview</a></li>
       <li><a href="../introduction/installation.html">Installation</a></li>
       <li><a href="../introduction/working-in-the-web-ui.html">Working in the web UI</a></li>
+      <li><a href="../introduction/project-settings.html">Project settings</a></li>
       <li><a href="../introduction/connect-clients.html">Connect clients</a></li>
-      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
       <li><a href="../introduction/troubleshooting.html">Troubleshooting</a></li>
+    </ul>
+    <p class="side-group">Tutorials</p>
+    <ul>
+      <li><a href="../tutorials/build-a-library-server.html">Build a library server</a></li>
+      <li><a href="../tutorials/chain-two-lookups.html">Chain two lookups</a></li>
+      <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
+      <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
+      <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+    </ul>
+    <p class="side-group">Authentication</p>
+    <ul>
+      <li><a href="../authentication/how-authentication-works.html">How authentication works</a></li>
+      <li><a href="../authentication/client-id-documents.html">Client ID documents</a></li>
+      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
     </ul>
     <p class="side-group">Sources</p>
     <ul>
       <li><a href="../sources/openapi-and-imports.html">OpenAPI and imports</a></li>
       <li><a href="../sources/example-github-tool.html">Example: GitHub tool</a></li>
-      <li><a href="../sources/auth-and-secrets.html">Auth and secrets</a></li>
       <li><a href="../sources/graphql.html">GraphQL</a></li>
       <li><a href="../sources/sql.html">SQL</a></li>
       <li><a href="../sources/let-agents-explore-a-database.html">Let agents explore a database</a></li>
@@ -59,6 +73,7 @@
     </ul>
     <p class="side-group">Building tools</p>
     <ul>
+      <li><a href="../building-tools/tool-editor-and-testing.html">Tool editor and testing</a></li>
       <li><a href="../building-tools/resources-and-prompts.html">Resources and prompts</a></li>
       <li><a href="../building-tools/chained-tools.html">Chained tools</a></li>
       <li><a href="../building-tools/description-quality.html">Description quality</a></li>
@@ -67,8 +82,11 @@
     </ul>
     <p class="side-group">Operating</p>
     <ul>
+      <li><a href="../introduction/cli-reference.html">CLI reference</a></li>
+      <li><a href="../operating/self-hosted-rest-api.html">Self-hosted REST API</a></li>
       <li><a href="../operating/approvals.html">Approvals</a></li>
       <li><a href="../operating/call-log-and-audit.html">Call log and audit</a></li>
+      <li><a href="../operating/logging.html">Logging</a></li>
       <li><a href="../operating/errors-logs-and-restarts.html">Errors, logs and restarts</a></li>
       <li><a href="../operating/run-it-for-a-team.html">Run it for a team</a></li>
     </ul>
@@ -87,6 +105,7 @@
       <li><a href="../hosted/domains-and-branding.html">Domains and branding</a></li>
       <li><a href="../hosted/running-hosted-mode.html">Running hosted mode</a></li>
       <li><a href="../hosted/api-access.html">API access</a></li>
+      <li><a href="../hosted/operator-endpoints.html">Operator endpoints</a></li>
     </ul>
   </nav>
 
@@ -117,11 +136,39 @@
 <p>The dashboard asks for the first administrator's username and email. In the API, <code>admin_email</code> is required with <code>admin_login</code>.</p>
 <h3 id="adding-a-project">Adding a project</h3>
 <p>On the tenant's page, <strong>Add project</strong> starts from one of four things: an empty project, an existing project of yours, a bundle you paste, or a template. An existing project stays linked: the tenant has its own name, slug and secrets for it, and gets your changes when you <a href="../hosted/my-projects.html#share-one-project">publish them</a>.</p>
+<h3 id="secrets">Who manages a shared project's secrets</h3>
+<p>When a project you add uses secrets, <strong>Who manages the secrets?</strong> offers <strong>Tenant</strong>, <strong>Operator</strong> (you) or <strong>Choose for each</strong>. Tenant is the default. A secret you manage belongs to this tenant and this project. You can type its value while adding the project or set it later, and the tenant never sees the name or the value. With Operator or Choose for each, secrets the project gains later are yours too.</p>
+<p>Under the chosen project on the tenant's page, <strong>Secrets</strong> lists each one with who manages it and whether it is set. Use <strong>Set</strong>, <strong>Replace</strong> or <strong>Remove</strong> on your own. The row's menu restores a previous value while one is kept, or changes who manages the secret. <strong>New secrets go to</strong> decides who gets secrets added later. Changes need the <code>secrets:write</code> scope. Values are never shown again.</p>
+<p>In a linked project, a tool that is off because its secret is missing turns on once the secret is set. In a project made from a template or a bundle, or copied, allow the tool again yourself after its secret is set.</p>
+<p>A tenant can't import into or delete a project that has a secret you manage, or whose new secrets go to you. You can't take over secrets in a project the tenant has imported tools into, so share a new one. A project renamed since that import, or an import missing from the audit log, isn't recognised after an upgrade. Check an older project's tools before you take over a secret in it.</p>
 <h3 id="worked-example">Open a customer workspace</h3>
 <p>In the dashboard choose Tenants, open <code>Acme Studio</code> (slug <code>acme</code>), and review its policy before adding a project. For an API-only tenant enable HTTP tools and allow the upstream hosts its tools require. Open builder to manage just that tenant’s projects.</p>
 <p>Use the tenant page to inspect projects, members, connected apps and keys, or create a short-lived embed link for an identified person in your own application. The policy limits what tenant admins can enable. For example, a tenant can switch off access keys in its portal even if the operator permits them.</p>
 <figure class="shot"><a href="../img/examples/tenant-list.webp"><img src="../img/examples/tenant-list.webp" width="1440" height="920" alt="Operator dashboard tenant list showing Acme Studio and Northwind with their slugs." loading="lazy" decoding="async"></a><figcaption>Open the tenant row to inspect its policy, people and projects.</figcaption></figure>
 
+<h3 id="controls">Configure the tenant page</h3>
+<p>Use <a href="../tutorials/start-a-hosted-workspace.html#tenant">New tenant</a> to create a workspace. Use Next page and First page to browse. Open a row and check its permanent slug before making changes. Suspend pauses the workspace. Resume restores service. Use Open builder to edit that tenant’s definitions.</p>
+<div class="table-wrap"><table>
+<tr><th scope="col">Section</th><th scope="col">What to do</th></tr>
+<tr><th scope="row">Projects</th><td>Choose Add project and supply Name, Address name and a starting point. For a bundle paste YAML. For Existing project choose a published source. For a template choose a published template. Check required secrets, then select the project and allow or block individual tools. Retry a failed linked update after correcting policy.</td></tr>
+<tr><th scope="row">Access</th><td>Allow OAuth sign-in, External tokens or Access keys as appropriate. Set Key lifetime cap to 1–3,650 days or leave blank for no cap. Save access. Tenant admins must also activate methods on their Access page.</td></tr>
+<tr><th scope="row">Tenant ID</th><td>Save the identifier from your own system. SQL and NoSQL parameters with Filled by set to The tenant’s ID use this value. Changing it changes the data those queries select. It differs from the internal UUID used in signed requests.</td></tr>
+<tr><th scope="row">Access keys</th><td>Select the project, New key, name and owner. Copy once. For Renew choose how long the old key should work and move the client before that period ends. Revoke ends access.</td></tr>
+<tr><th scope="row">Members and Connected apps</th><td>Use Reset link for a password member who loses access. Hand the private link to the intended recipient. Revoke a grant to disconnect an app.</td></tr>
+</table></div>
+<h3 id="policy">Edit the policy JSON</h3>
+<p>Copy the current policy before editing. Change the relevant values in Policy and choose Save policy. Retain unrelated fields. Reload the tenant and check a representative call. The following are the limit values on a new tenant.</p>
+<pre class="code"><code>{
+  "max_timeout_ms": 30000,
+  "max_response_bytes": 5242880,
+  "requests_per_sec": 20,
+  "burst": 40,
+  "concurrent_calls": 20,
+  "tool_calls_per_min": 600
+}</code></pre>
+<p>These fields belong inside <code>limits</code>. The first pair caps execution time and answer size. Request rate and burst govern sustained traffic and short spikes. The final pair limits simultaneous and per-minute tool calls. Under <code>capabilities</code>, enable <code>http_tools</code> for API tools, <code>db_connections</code> for databases, <code>curated_write</code> for saved writes or <code>run_sql</code> for agent queries. For egress use <code>{"mode":"allowlist","hosts":["api.example.com"]}</code> with your own permitted hosts. With restricted egress, include token endpoints and schema hosts as needed.</p>
+<h3 id="embed">Embed the portal</h3>
+<p>Choose Create embed link. Supply the stable subject from your product, optional contact and name fields, role and a lifetime of 1, 2 or 5 minutes. Create the link and open it once for that person. Generate a new one after expiry. In production request it from your backend through <code>POST /operator/v1/tenants/{tenant}/embed-sessions</code>. Authenticate the person in your product before choosing their subject and role. Keep the operator token on the server.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../hosted/overview.html"><span>← Previous</span>Overview</a><a class="pager-next" href="../hosted/admins-users-and-keys.html"><span>Next →</span>Admins, users and keys</a></nav>
@@ -135,7 +182,11 @@
     <p>On this page</p>
     <ol>
       <li><a href="#adding-a-project">Adding a project</a></li>
+      <li><a href="#secrets">Who manages a shared project's secrets</a></li>
       <li><a href="#worked-example">Open a customer workspace</a></li>
+      <li><a href="#controls">Configure the tenant page</a></li>
+      <li><a href="#policy">Edit the policy JSON</a></li>
+      <li><a href="#embed">Embed the portal</a></li>
     </ol>
   </nav>
 </div>

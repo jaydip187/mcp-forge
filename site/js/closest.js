@@ -8,12 +8,23 @@ export function searchDocs(index, q) {
   const needle = q.trim().toLowerCase();
   if (!needle) return [];
   const scored = [];
+  const terms = words(needle);
   index.forEach((e, i) => {
+    const body = e.text.toLowerCase();
+    const heading = e.headings.findIndex((h) => h.toLowerCase().includes(needle));
+    const offset = body.indexOf(needle);
     let score = 0;
-    if (e.title.toLowerCase().includes(needle)) score = 3;
-    else if (e.headings.some((h) => h.toLowerCase().includes(needle))) score = 2;
-    else if (e.text.toLowerCase().includes(needle)) score = 1;
-    if (score) scored.push({ e, score, i });
+    if (e.title.toLowerCase().includes(needle)) score = 4;
+    else if (heading >= 0) score = 3;
+    else if (offset >= 0) score = 2;
+    else if (terms.length > 1 && terms.every((term) => body.includes(term))) score = 1;
+    if (!score) return;
+    const section = score === 3 ? e.sections?.find((s) => s.heading === heading)
+      : score === 2 ? e.sections?.findLast((s) => s.start <= offset) : null;
+    const start = Math.max(0, offset - 32);
+    const hint = score === 2 ? (start ? "…" : "") + e.text.slice(start, start + 105) + "…"
+      : heading >= 0 ? e.headings[heading] : e.headings.slice(0, 3).join(" · ");
+    scored.push({ e: { ...e, hint, path: section ? e.path + "#" + section.id : e.path }, score, i });
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 8).map((s) => s.e);
 }
