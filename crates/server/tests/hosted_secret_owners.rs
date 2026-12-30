@@ -2053,8 +2053,11 @@ impl App {
     /// Shares `bundle` with every secret in `values` owned by `owner`.
     async fn new(h: &Hosted, owner: &str, bundle: Value, values: &[(String, String)]) -> Self {
         let (slug, ts) = new_tenant(h).await;
-        let rights =
-            json!({"policy":{"capabilities":{"db_connections":true,"curated_write":true}}});
+        // Each call connects anew, which a fast machine does quicker than the
+        // default limits allow.
+        let rights = json!({"policy":{
+            "capabilities":{"db_connections":true,"curated_write":true},
+            "limits":{"requests_per_sec":1000,"burst":1000}}});
         h.ok(Method::PATCH, &format!("/tenants/{slug}"), rights)
             .await;
         let mut secrets = serde_json::Map::new();
