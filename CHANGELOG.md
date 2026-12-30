@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.7.0 (2026-12-30)
 
 ### New everywhere
 

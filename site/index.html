@@ -34,7 +34,7 @@
       "url": "https://jaydip187.github.io/mcp-forge/",
       "downloadUrl": "https://github.com/jaydip187/mcp-forge/releases/latest",
       "codeRepository": "https://github.com/jaydip187/mcp-forge",
-      "softwareVersion": "0.6.2",
+      "softwareVersion": "0.7.0",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS, Linux, Windows",
       "license": "https://github.com/jaydip187/mcp-forge#license",
@@ -1021,6 +1021,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
   <h2 id="whatsnew">What's new</h2>
   <p class="note">Full notes for every version are on the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
   <ol class="changelog">
+    <li><time datetime="2026-12-30">Dec 30</time><p><strong>Release 0.7.0</strong>: when you share a project in hosted mode, choose who manages each secret, the tenant or you. Tenants never see yours. It also brings client ID documents and logging, below. <a href="docs/hosted/tenants.html#secrets">How it works</a> · <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.7.0">Release notes</a></p></li>
     <li><time datetime="2026-12-28">Dec 28</time><p><strong>Client ID documents</strong>: Claude, Claude Code and ChatGPT connect without registering first, and the consent page shows the site each app really belongs to. <a href="docs/authentication/client-id-documents.html">How it works</a></p></li>
     <li><time datetime="2026-12-28">Dec 28</time><p><strong>Logging</strong>: every internal error has a reference you can search for in daily log files. <code>--restart-on-crash</code> starts the server again if it stops unexpectedly. <a href="docs/operating/logging.html">Read the guide</a></p></li>
     <li><time datetime="2026-12-25">Dec 25</time><p><strong>Release 0.6.2</strong>: in hosted mode, taking database rights from a tenant now stops its existing tools on their next call. Check each tenant's rights before you update. <a href="https://github.com/jaydip187/mcp-forge/releases/tag/v0.6.2">Release notes</a></p></li>
@@ -1126,7 +1127,7 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
       <a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue</a>
     </nav>
   </div>
-  <p class="wrap foot-fine">mcp-forge 0.6.2. Licensed MIT or Apache-2.0.</p>
+  <p class="wrap foot-fine">mcp-forge 0.7.0. Licensed MIT or Apache-2.0.</p>
 </footer>
 
 <script src="site.js" defer></script>
