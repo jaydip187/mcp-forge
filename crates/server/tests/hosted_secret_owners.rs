@@ -8,7 +8,7 @@ use std::time::Duration;
 use forge_core::{ProjectInput, SecretOwner, TenantId, ToolInput};
 use forge_hosted::ownership::{SecretChoice, SecretPick};
 use forge_store::TenantStore;
-use hosted_common::{Hosted, BOOT};
+use hosted_common::{Hosted, BASE, BOOT};
 use mcp_forge::hosted::home::ensure_home;
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -369,4 +369,248 @@ async fn bundle_import_follows_the_owner() {
         .await;
     assert_eq!(code, 200, "{v}");
     assert!(!enabled(&ts, project, "call").await);
+}
+
+const SECRET: &str = "sk-very-secret";
+
+/// The operator's secret routes of the share's project, at `path` under
+/// them. No answer may hold a value.
+async fn managing(
+    h: &Hosted,
+    s: &Share,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Value,
+) -> (u16, Value) {
+    let at = format!("/tenants/{}/projects/app/secrets{path}", s.slug);
+    let (code, v) = h.api(method, &at, token, body).await;
+    assert!(!v.to_string().contains(SECRET), "{v}");
+    (code, v)
+}
+
+/// [`managing`] as the bootstrap operator, asserting success.
+async fn managed(h: &Hosted, s: &Share, method: Method, path: &str, body: Value) -> Value {
+    let (code, v) = managing(h, s, method.clone(), path, BOOT, body).await;
+    assert!((200..300).contains(&code), "{method} {path}: {code} {v}");
+    v
+}
+
+fn owned_by(owner: &str) -> Value {
+    json!({"secrets":{"ORDERS_TOKEN":{"owner":owner}}})
+}
+
+/// Every route that changes or reads one name, with the body it takes.
+fn per_name(name: &str) -> [(Method, String, Value); 3] {
+    [
+        (Method::PUT, format!("/{name}"), json!({"value":SECRET})),
+        (Method::DELETE, format!("/{name}"), Value::Null),
+        (Method::POST, format!("/{name}/restore"), Value::Null),
+    ]
+}
+
+#[tokio::test]
+async fn operator_manages_its_values() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    let v = managed(&h, &s, Method::PATCH, "", owned_by("operator")).await;
+    assert_eq!(
+        v,
+        json!({"new_secret_owner":"tenant","secrets":[{
+            "name":"ORDERS_TOKEN","owner":"operator","set":false,"used":true,
+            "version":null,"set_at":null,"restorable_until":null,
+        }]})
+    );
+    let set = json!({"value":SECRET});
+    let v = managed(&h, &s, Method::PUT, "/ORDERS_TOKEN", set.clone()).await;
+    assert_eq!(v, json!({"name":"ORDERS_TOKEN","version":1}));
+    assert!(enabled(&s.ts, s.project, "list_orders").await);
+    let v = managed(&h, &s, Method::GET, "", Value::Null).await;
+    assert_eq!(v["secrets"][0]["set"], true, "{v}");
+    assert_eq!(v["secrets"][0]["version"], 1, "{v}");
+    // Nothing to go back to yet.
+    let at = "/ORDERS_TOKEN/restore";
+    let (code, v) = managing(&h, &s, Method::POST, at, BOOT, Value::Null).await;
+    assert_eq!(code, 409, "{v}");
+
+    let v = managed(&h, &s, Method::PUT, "/ORDERS_TOKEN", set).await;
+    assert_eq!(v["version"], 2, "{v}");
+    let v = managed(&h, &s, Method::POST, at, Value::Null).await;
+    assert_eq!(v, json!({"name":"ORDERS_TOKEN","version":3}));
+    let v = managed(&h, &s, Method::GET, "/ORDERS_TOKEN/versions", Value::Null).await;
+    assert_eq!(v[0]["version"], 3, "{v}");
+    assert_eq!(v[0]["status"], "active", "{v}");
+
+    let v = managed(&h, &s, Method::DELETE, "/ORDERS_TOKEN", Value::Null).await;
+    assert_eq!(v, Value::Null);
+    assert!(!enabled(&s.ts, s.project, "list_orders").await);
+    let v = managed(&h, &s, Method::GET, "", Value::Null).await;
+    assert_eq!(v["secrets"][0]["set"], false, "{v}");
+    assert_eq!(v["secrets"][0]["owner"], "operator", "{v}");
+
+    // Not set, and a name the project doesn't know.
+    let gone = per_name("ORDERS_TOKEN").into_iter().skip(1);
+    for (method, path, body) in gone.chain(per_name("NOPE")) {
+        let (code, v) = managing(&h, &s, method, &path, BOOT, body).await;
+        assert_eq!(code, 404, "{path}: {v}");
+    }
+    for name in ["ORDERS_TOKEN", "NOPE"] {
+        let path = format!("/{name}/versions");
+        let (code, v) = managing(&h, &s, Method::GET, &path, BOOT, Value::Null).await;
+        assert_eq!(code, 404, "{path}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn tenant_owned_names_are_refused() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    tenant_secret(&h, &s.slug, "ORDERS_TOKEN").await;
+    let theirs = format!("/tenants/{}/secrets/ORDERS_TOKEN", s.slug);
+    for (method, path, body) in per_name("ORDERS_TOKEN") {
+        let (code, v) = managing(&h, &s, method, &path, BOOT, body).await;
+        assert_eq!(code, 409, "{path}: {v}");
+        let message = v["error"]["message"].as_str().unwrap();
+        assert!(message.contains(&theirs), "{path}: {v}");
+    }
+    assert!(s.ts.active_secret("ORDERS_TOKEN").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn patch_leaves_out_what_isnt_sent() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    let body = json!({"new_secret_owner":"operator"});
+    let v = managed(&h, &s, Method::PATCH, "", body).await;
+    assert_eq!(v["secrets"][0]["owner"], "tenant", "{v}");
+
+    let v = managed(&h, &s, Method::PATCH, "", owned_by("operator")).await;
+    assert_eq!(v["new_secret_owner"], "operator", "{v}");
+    assert_eq!(v["secrets"][0]["owner"], "operator", "{v}");
+
+    let body = json!({"secrets":{
+        "ORDERS_TOKEN":{"owner":"tenant"},"NOPE":{"owner":"operator"}}});
+    let (code, v) = managing(&h, &s, Method::PATCH, "", BOOT, body).await;
+    assert_eq!(code, 422, "{v}");
+    assert_eq!(v["error"]["fields"][0]["field"], "secrets.NOPE", "{v}");
+    let v = managed(&h, &s, Method::GET, "", Value::Null).await;
+    assert_eq!(v["secrets"][0]["owner"], "operator", "nothing saved: {v}");
+}
+
+#[tokio::test]
+async fn managing_needs_scopes() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    let made = h
+        .ok(
+            Method::POST,
+            "/tokens",
+            json!({"name":uniq("read"),"scopes":["tenants:read"]}),
+        )
+        .await;
+    let read = made["token"].as_str().unwrap();
+    let (code, v) = managing(&h, &s, Method::GET, "", read, Value::Null).await;
+    assert_eq!(code, 200, "{v}");
+    let at = "/ORDERS_TOKEN/versions";
+    let (code, v) = managing(&h, &s, Method::GET, at, read, Value::Null).await;
+    assert_eq!(code, 404, "allowed, and not set: {v}");
+    let patch = (Method::PATCH, String::new(), owned_by("operator"));
+    for (method, path, body) in per_name("ORDERS_TOKEN").into_iter().chain([patch]) {
+        let (code, v) = managing(&h, &s, method, &path, read, body).await;
+        assert_eq!(code, 403, "{path}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn tenant_route_ignores_operator_values() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    managed(&h, &s, Method::PATCH, "", owned_by("operator")).await;
+    let body = json!({"value":SECRET});
+    managed(&h, &s, Method::PUT, "/ORDERS_TOKEN", body).await;
+
+    let secrets = format!("/tenants/{}/secrets", s.slug);
+    let v = h.ok(Method::GET, &secrets, Value::Null).await;
+    assert_eq!(v, json!([]));
+    let at = format!("{secrets}/ORDERS_TOKEN");
+    let (code, v) = h.api(Method::DELETE, &at, BOOT, Value::Null).await;
+    assert_eq!(code, 404, "{v}");
+    // The tenant's own secret of that name isn't what the project uses.
+    tenant_secret(&h, &s.slug, "ORDERS_TOKEN").await;
+    let v = h.ok(Method::GET, &secrets, Value::Null).await;
+    assert_eq!(v[0]["used_by"], json!([]), "{v}");
+}
+
+/// The status and raw text of a body sent as it is.
+async fn send_raw(h: &Hosted, path: &str, body: &str) -> (u16, String) {
+    let r = h
+        .http(BASE)
+        .put(h.url(BASE, &format!("/operator/v1{path}")))
+        .bearer_auth(BOOT)
+        .header("content-type", "application/json")
+        .body(body.to_owned())
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.text().await.unwrap())
+}
+
+#[tokio::test]
+async fn values_never_appear() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    let body = json!({
+        "secrets":{"ORDERS_TOKEN":{"owner":"operator","value":SECRET}},
+        "new_secret_owner":"operator",
+    });
+    managed(&h, &s, Method::PATCH, "", body).await;
+    managed(&h, &s, Method::GET, "", Value::Null).await;
+    let body = json!({"value":SECRET});
+    managed(&h, &s, Method::PUT, "/ORDERS_TOKEN", body).await;
+    managed(&h, &s, Method::POST, "/ORDERS_TOKEN/restore", Value::Null).await;
+    managed(&h, &s, Method::GET, "/ORDERS_TOKEN/versions", Value::Null).await;
+    managed(&h, &s, Method::DELETE, "/ORDERS_TOKEN", Value::Null).await;
+
+    // A body of the wrong shape is refused without being repeated.
+    let new = format!("/tenants/{}/projects/app/secrets/ORDERS_TOKEN", s.slug);
+    let old = format!("/tenants/{}/secrets/ORDERS_TOKEN", s.slug);
+    for path in [new, old] {
+        for body in [r#"{"value":918273645}"#, "918273645", r#""sk-very-secret""#] {
+            let (code, text) = send_raw(&h, &path, body).await;
+            assert_eq!(code, 422, "{path} {body}: {text}");
+            assert!(!text.contains("918273645"), "{path}: {text}");
+            assert!(!text.contains(SECRET), "{path}: {text}");
+        }
+    }
+
+    let at = format!("/audit?tenant={}", s.slug);
+    let audit = h.ok(Method::GET, &at, Value::Null).await;
+    assert!(!audit.to_string().contains(SECRET), "{audit}");
+    let entries = audit.as_array().or(audit["items"].as_array()).unwrap();
+    let entry = |action: &str| {
+        let e = entries.iter().find(|e| e["action"] == action);
+        e.unwrap_or_else(|| panic!("no {action}: {audit}")).clone()
+    };
+    let owners = entry("project.secret_owners");
+    assert_eq!(owners["target"], "app", "{owners}");
+    assert_eq!(
+        owners["details"]["secrets"],
+        json!({"ORDERS_TOKEN":"operator"})
+    );
+    assert_eq!(owners["details"]["new_secret_owner"], "operator");
+    for action in [
+        "project.secret_set",
+        "project.secret_restored",
+        "project.secret_deleted",
+    ] {
+        let e = entry(action);
+        assert_eq!(e["target"], "app", "{e}");
+        assert_eq!(e["details"]["name"], "ORDERS_TOKEN", "{e}");
+    }
 }

@@ -415,7 +415,8 @@ impl TenantStore {
         Ok(gone > 0)
     }
 
-    /// Every set secret with what uses it, by name.
+    /// Every set secret with what uses it, by name. A project whose operator
+    /// supplies the name doesn't use the tenant's.
     pub async fn list_secrets(&self) -> Result<Vec<SecretInfo>, StoreError> {
         let mut tx = self.secrets_tx().await?;
         let rows: Vec<ActiveRow> = sqlx::query_as(
@@ -426,12 +427,16 @@ impl TenantStore {
         let mut out = Vec::with_capacity(rows.len());
         for (name, version, created_at, superseded) in rows {
             let used: Vec<(String,)> = sqlx::query_as(
-                "SELECT name FROM auth_configs WHERE secret_ref = $1 OR strpos(kind, $2) > 0 \
-                 UNION SELECT name FROM db_connections WHERE dsn_ref = $1 OR strpos(settings, $2) > 0 \
+                "SELECT name FROM auth_configs WHERE (secret_ref = $1 OR strpos(kind, $2) > 0) \
+                   AND project_secret_owner(project_id, $3) = 'tenant' \
+                 UNION SELECT name FROM db_connections \
+                 WHERE (dsn_ref = $1 OR strpos(settings, $2) > 0) \
+                   AND project_secret_owner(project_id, $3) = 'tenant' \
                  ORDER BY 1",
             )
             .bind(format!("sealed:{name}"))
             .bind(quoted(&name))
+            .bind(&name)
             .fetch_all(&mut *tx)
             .await?;
             out.push(SecretInfo {

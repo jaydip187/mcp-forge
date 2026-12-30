@@ -738,3 +738,23 @@ async fn dropped_secret_keeps_its_owner() {
     let added = listed(&ts, p, "ADDED").await;
     assert_eq!((added.owner, added.set), (Operator, true));
 }
+
+#[tokio::test]
+async fn used_by_leaves_out_projects_the_operator_supplies() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, theirs) = setup(&s).await;
+    let mine = project(&ts, "mine").await;
+    uses(&ts, theirs, "TOKEN").await;
+    let input = serde_json::from_value(json!({
+        "name": "operators", "kind": { "type": "bearer" }, "secret_ref": "sealed:TOKEN"
+    }))
+    .unwrap();
+    ts.create_auth_config(mine, &input).await.unwrap();
+    take(&ts, mine, "TOKEN").await;
+    put(&ts, SecretPlace::Tenant, "TOKEN", b"theirs").await;
+
+    let listed = ts.list_secrets().await.unwrap();
+    assert_eq!(listed[0].used_by, ["TOKEN"]);
+}

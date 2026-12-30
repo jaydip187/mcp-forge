@@ -875,6 +875,298 @@
         }
       }
     },
+    "/operator/v1/tenants/{tenant}/projects/{project}/secrets": {
+      "get": {
+        "operationId": "list-project-secrets",
+        "summary": "List a project’s secrets",
+        "description": "The secrets the project uses, and yours it no longer does, with who manages each. `version` and the times are told for your own values only. Values are never returned.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "tenants:read",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
+                "example": {"new_secret_owner":"operator","secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "patch": {
+        "operationId": "set-project-secret-owners",
+        "summary": "Choose who manages secrets",
+        "description": "Sets the owner of the named secrets and of secrets added later, and your values sent along. What isn’t sent stays. Giving a secret to the tenant deletes your value of it.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "secrets:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type":"object","properties":{"secrets":{"type":"object","additionalProperties":{"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}}},"new_secret_owner":{"type":"string","enum":["tenant","operator"]}}},
+              "example": {"secrets":{"DB_URL":{"owner":"operator","value":"the-secret-value"},"CRM_API_KEY":{"owner":"tenant"}},"new_secret_owner":"operator"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
+                "example": {"new_secret_owner":"operator","secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/secrets/{name}": {
+      "put": {
+        "operationId": "set-project-secret",
+        "summary": "Set your value of a secret",
+        "description": "Stores a new version of your value for this project, encrypted. Tools that use it pick it up at once. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "secrets:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The secret’s name, as in `sealed:NAME`",
+            "schema": {"type":"string"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type":"object","required":["value"],"properties":{"value":{"type":"string","minLength":1,"maxLength":16384}}},
+              "example": {"value":"the-secret-value"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"type":"object","properties":{"name":{"type":"string"},"version":{"type":"integer"}}},
+                "example": {"name":"DB_URL","version":2}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "delete-project-secret",
+        "summary": "Delete your value of a secret",
+        "description": "Removes every version of your value; the secret stays yours to manage. Tools that need it are off until it is set again. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "secrets:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The secret’s name, as in `sealed:NAME`",
+            "schema": {"type":"string"}
+          }
+        ],
+        "responses": {
+          "204": {"description":"Done"},
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/secrets/{name}/versions": {
+      "get": {
+        "operationId": "list-project-secret-versions",
+        "summary": "List versions of your value",
+        "description": "The versions of your value that are kept, newest first. Values are never returned.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "tenants:read",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The secret’s name, as in `sealed:NAME`",
+            "schema": {"type":"string"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"type":"array","items":{"type":"object","properties":{"version":{"type":"integer"},"status":{"type":"string","enum":["active","previous"]},"created_at":{"type":"string","format":"date-time"},"created_by":{"type":["string","null"]},"superseded_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}},
+                "example": [{"version":2,"status":"active","created_at":"2026-12-30T10:00:00Z","created_by":"alex","superseded_at":null,"restorable_until":null},{"version":1,"status":"previous","created_at":"2026-12-29T10:00:00Z","created_by":"alex","superseded_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/operator/v1/tenants/{tenant}/projects/{project}/secrets/{name}/restore": {
+      "post": {
+        "operationId": "restore-project-secret",
+        "summary": "Restore your previous value",
+        "description": "Makes the previous value active again, as a new version. It is kept for 7 days. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "tags": ["Secrets"],
+        "x-level": "tenant",
+        "x-scope": "secrets:write",
+        "security": [{"bearer":[]}],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant’s slug or id",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "description": "The project’s slug",
+            "schema": {"type":"string"}
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The secret’s name, as in `sealed:NAME`",
+            "schema": {"type":"string"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {"type":"object","properties":{"name":{"type":"string"},"version":{"type":"integer"}}},
+                "example": {"name":"DB_URL","version":3}
+              }
+            }
+          },
+          "401": {"$ref":"#/components/responses/Error"},
+          "403": {"$ref":"#/components/responses/Error"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Error"},
+          "422": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
     "/operator/v1/tenants/{tenant}/secrets": {
       "get": {
         "operationId": "list-secrets",

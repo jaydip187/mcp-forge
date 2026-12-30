@@ -27,6 +27,7 @@ mod operator_auth;
 pub(crate) mod pages;
 pub mod people_api;
 pub mod portal_api;
+mod project_secrets;
 pub mod resolve;
 pub mod self_service;
 mod sessions;

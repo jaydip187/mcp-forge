@@ -18,6 +18,15 @@ use crate::secrets::SealedSecretResolver;
 /// The longest value a secret may have.
 pub const MAX_SECRET_BYTES: usize = 16 * 1024;
 
+/// Whether a value may be stored as a secret. The message never quotes it.
+pub fn check_secret_value(value: &str) -> Result<(), String> {
+    if (1..=MAX_SECRET_BYTES).contains(&value.len()) {
+        Ok(())
+    } else {
+        Err(format!("must be 1 to {MAX_SECRET_BYTES} bytes"))
+    }
+}
+
 /// The owner of one secret, and the operator's value for it if sent. No
 /// `Debug`: it holds the value.
 pub struct SecretPick {
@@ -129,8 +138,8 @@ impl SecretChoice {
             let field = format!("secrets.{name}.value");
             if pick.owner == SecretOwner::Tenant {
                 errors.push(field, "only allowed for a secret you manage");
-            } else if value.is_empty() || value.len() > MAX_SECRET_BYTES {
-                errors.push(field, format!("must be 1 to {MAX_SECRET_BYTES} bytes"));
+            } else if let Err(why) = check_secret_value(value) {
+                errors.push(field, why);
             }
         }
         errors.into_result()

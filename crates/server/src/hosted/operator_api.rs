@@ -9,7 +9,7 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
-use forge_hosted::ownership::MAX_SECRET_BYTES;
+use forge_hosted::ownership::check_secret_value;
 use forge_store::{
     is_valid_secret_name, ApiKeyInput, CallFilter, KeyOwner, LinkKind, NewTenant, StoreError,
     TenantPatch, TenantStore, OPERATOR_SCOPES,
@@ -85,6 +85,7 @@ pub fn router() -> Router<HostedState> {
         .merge(super::domains::operator_router())
         .merge(super::branding::operator_router())
         .merge(super::brand_api::operator_router())
+        .merge(super::project_secrets::router())
 }
 
 /// An operator API failure, in the API's error shape.
@@ -801,9 +802,25 @@ async fn delete_tenant(
     Ok((StatusCode::ACCEPTED, Json(t)))
 }
 
-#[derive(Deserialize)]
 pub(crate) struct SecretBody {
     pub(crate) value: String,
+}
+
+// Read by hand: serde's own type errors quote what was sent, which may be the
+// secret, and a rejected request answers with that text.
+impl<'de> Deserialize<'de> for SecretBody {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Fields {
+            value: String,
+        }
+        // Any input is a `Value`, so no error is made from it here.
+        let fields: Fields = serde_json::from_value(Value::deserialize(d)?)
+            .map_err(|_| serde::de::Error::custom("send an object with a text `value`"))?;
+        Ok(Self {
+            value: fields.value,
+        })
+    }
 }
 
 async fn put_secret(
@@ -834,8 +851,8 @@ pub(crate) async fn put_secret_core(
             "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
         );
     }
-    if value.is_empty() || value.len() > MAX_SECRET_BYTES {
-        errs.push("value", format!("must be 1 to {MAX_SECRET_BYTES} bytes"));
+    if let Err(why) = check_secret_value(value) {
+        errs.push("value", why);
     }
     errs.into_result()?;
     let version = s
@@ -895,15 +912,7 @@ pub(crate) async fn restore_secret_core(
     by: &str,
 ) -> OpResult<i32> {
     let versions = secret_versions_core(s, tenant, name).await?;
-    let restorable = versions
-        .iter()
-        .any(|v| v.restorable_until.is_some_and(|u| u > Utc::now()));
-    if !restorable {
-        return Err(OpError::Store(StoreError::Conflict(format!(
-            "secret {name} has no previous version to restore (they are kept for {} days)",
-            forge_store::SECRET_RESTORE_DAYS
-        ))));
-    }
+    check_restorable(name, &versions)?;
     let version = s
         .secrets
         .restore_previous(tenant, name, Some(by))
@@ -920,6 +929,23 @@ pub(crate) async fn restore_secret_core(
     }
     tracing::info!(secret = %name, version, by = %by, "secret restored to its previous value");
     Ok(version)
+}
+
+/// 409 unless a previous version of the secret is still kept.
+pub(crate) fn check_restorable(
+    name: &str,
+    versions: &[forge_store::SecretVersion],
+) -> OpResult<()> {
+    let restorable = versions
+        .iter()
+        .any(|v| v.restorable_until.is_some_and(|u| u > Utc::now()));
+    if !restorable {
+        return Err(OpError::Store(StoreError::Conflict(format!(
+            "secret {name} has no previous version to restore (they are kept for {} days)",
+            forge_store::SECRET_RESTORE_DAYS
+        ))));
+    }
+    Ok(())
 }
 
 async fn delete_secret(
