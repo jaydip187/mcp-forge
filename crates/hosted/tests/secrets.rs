@@ -472,3 +472,85 @@ fn choice_rules() {
     let typo = json!({ "secrets": { "A": { "owner": "operator", "vaule": "v" } } });
     assert!(serde_json::from_value::<SecretChoice>(typo).is_err());
 }
+
+/// A request body that flattens the choice, as the sharing routes do.
+#[derive(serde::Deserialize)]
+struct Body {
+    name: String,
+    #[serde(flatten)]
+    choice: SecretChoice,
+}
+
+/// The errors from reading `body` in every way a request is read: none of them.
+fn read_errors(mut body: serde_json::Value) -> Vec<String> {
+    fn error<T>(r: serde_json::Result<T>) -> String {
+        match r {
+            Ok(_) => panic!("accepted"),
+            Err(e) => e.to_string(),
+        }
+    }
+    let direct = [
+        error(serde_json::from_str::<SecretChoice>(&body.to_string())),
+        error(serde_json::from_value::<SecretChoice>(body.clone())),
+    ];
+    let mut all = direct.to_vec();
+    if let Some(object) = body.as_object_mut() {
+        object.insert("name".into(), "n".into());
+        all.push(error(serde_json::from_str::<Body>(&body.to_string())));
+        all.push(error(serde_json::from_value::<Body>(body)));
+    }
+    all
+}
+
+#[test]
+fn request_errors_never_repeat_input() {
+    const SECRET: &str = "postgres://bob:pw@db/ledger";
+    let pick = |p: serde_json::Value| json!({ "secrets": { "DB_URL": p } });
+    for body in [
+        pick(json!(SECRET)),
+        pick(json!(424_242)),
+        pick(json!([SECRET])),
+        pick(json!({ "owner": "operator", "value": 424_242 })),
+        pick(json!({ "owner": "operator", "value": [SECRET] })),
+        pick(json!({ "owner": SECRET })),
+        pick(json!({ "owner": 424_242 })),
+        pick(json!({ "value": SECRET })),
+        pick(json!({ "owner": "operator", SECRET: "x" })),
+        pick(json!({ "owner": "operator", "vaule": SECRET })),
+        json!({ "secrets": [SECRET] }),
+        json!({ "secrets": SECRET }),
+        json!({ "secrets": 424_242 }),
+        json!({ "new_secret_owner": SECRET }),
+        json!({ "new_secret_owner": 424_242 }),
+        json!(SECRET),
+    ] {
+        for error in read_errors(body.clone()) {
+            assert!(
+                !error.contains("bob") && !error.contains("424"),
+                "{body}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn absent_and_null_fields_are_not_sent() {
+    for body in [
+        json!({ "name": "n" }),
+        json!({ "name": "n", "secrets": null, "new_secret_owner": null }),
+    ] {
+        assert!(choice(body.clone()).is_empty(), "{body}");
+        let read: Body = serde_json::from_str(&body.to_string()).unwrap();
+        assert!(read.choice.is_empty(), "{body}");
+    }
+    let body = json!({ "name": "n", "new_secret_owner": "tenant", "secrets": {
+        "A": { "owner": "operator", "value": "v" },
+        "B": { "owner": "tenant", "value": null },
+    } });
+    let read: Body = serde_json::from_str(&body.to_string()).unwrap();
+    assert_eq!(read.name, "n");
+    assert_eq!(read.choice.new_secret_owner, Some(Tenant));
+    let picks = read.choice.secrets.unwrap();
+    assert!(picks["A"].owner == Operator && picks["A"].value.as_deref() == Some("v"));
+    assert!(picks["B"].owner == Tenant && picks["B"].value.is_none());
+}

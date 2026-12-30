@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use forge_core::{SecretOwner, TenantId, ValidationErrors};
 use forge_store::{Seal, SecretOwners, SecretPlace};
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -18,18 +20,80 @@ pub const MAX_SECRET_BYTES: usize = 16 * 1024;
 
 /// The owner of one secret, and the operator's value for it if sent. No
 /// `Debug`: it holds the value.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SecretPick {
     pub owner: SecretOwner,
     pub value: Option<String>,
 }
 
 /// The two request fields about owners. Flattened into request bodies.
-#[derive(Default, Deserialize)]
+#[derive(Default)]
 pub struct SecretChoice {
     pub secrets: Option<BTreeMap<String, SecretPick>>,
     pub new_secret_owner: Option<SecretOwner>,
+}
+
+// Read by hand: serde's own type errors quote what was sent, which may be a
+// secret, and a rejected request answers with that text.
+const BAD_CHOICE: &str = "the request must be an object";
+const BAD_SECRETS: &str = "`secrets` must be an object of secret names";
+const BAD_PICK: &str = "each secret must be an object with `owner` (tenant or operator) \
+                        and an optional text `value`";
+const BAD_NEW_OWNER: &str = "`new_secret_owner` must be tenant or operator";
+
+impl<'de> Deserialize<'de> for SecretChoice {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Any input is a `Value`, so no error is made from it here. Flattened,
+        // this is every field the outer body didn't take.
+        Self::from_json(Value::deserialize(d)?).map_err(D::Error::custom)
+    }
+}
+
+impl SecretChoice {
+    fn from_json(body: Value) -> Result<Self, &'static str> {
+        let Value::Object(mut body) = body else {
+            return Err(BAD_CHOICE);
+        };
+        let secrets = match body.remove("secrets") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(picks)) => Some(
+                picks
+                    .into_iter()
+                    .map(|(name, pick)| Some((name, SecretPick::from_json(pick)?)))
+                    .collect::<Option<_>>()
+                    .ok_or(BAD_PICK)?,
+            ),
+            Some(_) => return Err(BAD_SECRETS),
+        };
+        let new_secret_owner = match body.remove("new_secret_owner") {
+            None | Some(Value::Null) => None,
+            Some(owner) => Some(parse_owner(&owner).ok_or(BAD_NEW_OWNER)?),
+        };
+        Ok(Self {
+            secrets,
+            new_secret_owner,
+        })
+    }
+}
+
+impl SecretPick {
+    /// `None` for anything but a pick, unknown fields included: a misspelt
+    /// `value` must not be dropped.
+    fn from_json(pick: Value) -> Option<Self> {
+        let Value::Object(mut pick) = pick else {
+            return None;
+        };
+        let owner = parse_owner(&pick.remove("owner")?)?;
+        let value = match pick.remove("value") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => Some(value),
+            Some(_) => return None,
+        };
+        pick.is_empty().then_some(Self { owner, value })
+    }
+}
+
+fn parse_owner(owner: &Value) -> Option<SecretOwner> {
+    owner.as_str()?.parse().ok()
 }
 
 impl SecretChoice {
