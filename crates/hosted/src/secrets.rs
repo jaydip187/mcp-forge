@@ -1,9 +1,16 @@
-//! Resolving `sealed:NAME` references from the tenant's sealed secrets.
+//! Resolving `sealed:NAME` references from sealed secrets: the tenant's, or
+//! the operator's for the calling project, by who owns the name there.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
-use forge_core::{SecretCtx, SecretFuture, SecretRef, SecretResolver, TenantId};
-use forge_store::Store;
+use forge_core::{
+    SecretCtx, SecretFuture, SecretOwner, SecretRef, SecretResolver, TenantId, WAITING_ON_PROVIDER,
+};
+use forge_store::{SecretPlace, Store};
+use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::dek::DekCache;
 use crate::sealing::{open, seal};
@@ -26,10 +33,10 @@ impl SecretPolicy {
 
 const NOT_SEALED: &str = "only sealed: secrets are allowed in hosted mode";
 
-/// Opens `sealed:` secrets of the tenant that owns the calling project.
+/// Opens `sealed:` secrets for the calling project.
 #[derive(Clone)]
 pub struct SealedSecretResolver {
-    store: Store,
+    pub(crate) store: Store,
     deks: Arc<DekCache>,
 }
 
@@ -54,10 +61,7 @@ impl SealedSecretResolver {
         value: &str,
         created_by: Option<&str>,
     ) -> Result<i32, String> {
-        // Writes always use the current key, never one cached from before a
-        // rotation on another node (writes are rare; one unwrap each).
-        self.deks.forget(tenant);
-        let dek = self.deks.get(tenant).await?;
+        let dek = self.current_key(tenant).await?;
         self.store
             .tenant(tenant)
             .put_secret(
@@ -69,34 +73,65 @@ impl SealedSecretResolver {
             .map_err(|e| e.to_string())
     }
 
-    async fn lookup(&self, ctx: &SecretCtx, r: &SecretRef) -> Result<String, String> {
-        SecretPolicy::check_ref(r)?;
+    /// The tenant's key to seal with. Writes always use the current one, never
+    /// one cached from before a rotation on another node (writes are rare; one
+    /// unwrap each).
+    pub(crate) async fn current_key(
+        &self,
+        tenant: TenantId,
+    ) -> Result<Arc<Zeroizing<[u8; 32]>>, String> {
+        self.deks.forget(tenant);
+        self.deks.get(tenant).await
+    }
+
+    /// The tenant of `project` and who owns `name` there.
+    async fn owner(&self, project: Uuid, name: &str) -> Result<(TenantId, SecretOwner), String> {
         let tenant = self
             .store
             .operator()
-            .project_tenant(ctx.project_id)
+            .project_tenant(project)
             .await
             .map_err(|e| e.to_string())?;
+        let owners = self
+            .store
+            .tenant(tenant)
+            .secret_owners(project)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok((tenant, owners.of(name)))
+    }
+
+    async fn lookup(&self, ctx: &SecretCtx, r: &SecretRef) -> Result<String, String> {
+        SecretPolicy::check_ref(r)?;
         let name = r.name();
+        let (tenant, owner) = self.owner(ctx.project_id, name).await?;
+        // Only the owner's place is read: neither value stands in for the other.
+        let (place, unset) = match owner {
+            SecretOwner::Tenant => (SecretPlace::Tenant, format!("secret {name} isn't set")),
+            SecretOwner::Operator => (
+                SecretPlace::Project(ctx.project_id),
+                WAITING_ON_PROVIDER.to_owned(),
+            ),
+        };
         let row = self
             .store
             .tenant(tenant)
-            .active_secret(name)
+            .active_secret_in(place, name)
             .await
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("secret {name} isn't set"))?;
+            .ok_or(unset)?;
         let value = self.open_row(tenant, name, &row).await?;
         Ok(value.as_str().to_owned())
     }
 
     /// Opens a sealed row with the tenant's key, or the key from before its
     /// last rotation (a node that still had it cached may have sealed it).
-    async fn open_row(
+    pub(crate) async fn open_row(
         &self,
         tenant: TenantId,
         name: &str,
         row: &forge_store::SecretRow,
-    ) -> Result<zeroize::Zeroizing<String>, String> {
+    ) -> Result<Zeroizing<String>, String> {
         let dek = self.deks.get(tenant).await?;
         let first = match open(&dek[..], tenant, row.id, row.version, &row.ciphertext) {
             Ok(v) => return Ok(v),
@@ -139,5 +174,19 @@ impl SealedSecretResolver {
 impl SecretResolver for SealedSecretResolver {
     fn resolve<'a>(&'a self, ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a> {
         Box::pin(self.lookup(ctx, r))
+    }
+
+    fn hides_details<'a>(
+        &'a self,
+        ctx: &'a SecretCtx,
+        r: &'a SecretRef,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            // When the owner can't be read, say no more than needed.
+            !matches!(
+                self.owner(ctx.project_id, r.name()).await,
+                Ok((_, SecretOwner::Tenant))
+            )
+        })
     }
 }

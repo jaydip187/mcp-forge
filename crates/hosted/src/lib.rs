@@ -8,6 +8,8 @@ pub mod identity;
 pub mod keys;
 pub mod limits;
 pub mod oidc;
+#[cfg(feature = "pg")]
+pub mod ownership;
 pub mod password;
 pub mod policy;
 pub mod redis;

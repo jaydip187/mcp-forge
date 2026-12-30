@@ -9,6 +9,7 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
+use forge_hosted::ownership::MAX_SECRET_BYTES;
 use forge_store::{
     is_valid_secret_name, ApiKeyInput, CallFilter, KeyOwner, LinkKind, NewTenant, StoreError,
     TenantPatch, TenantStore, OPERATOR_SCOPES,
@@ -19,9 +20,6 @@ use uuid::Uuid;
 
 use super::{error, operator_auth, HostedState};
 use crate::workspace::OperatorId;
-
-/// Largest secret value accepted.
-pub const MAX_SECRET_BYTES: usize = 16 * 1024;
 
 const OPENAPI: &str = include_str!("openapi.json");
 

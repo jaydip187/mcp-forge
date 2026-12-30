@@ -1,4 +1,6 @@
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -49,11 +51,23 @@ impl SecretRef {
 /// secret value.
 pub trait SecretResolver: Send + Sync {
     fn resolve<'a>(&'a self, ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a>;
+
+    /// Whether errors shown to the caller must not tell what `r` points to,
+    /// because someone else than the caller's side manages it.
+    fn hides_details<'a>(
+        &'a self,
+        _ctx: &'a SecretCtx,
+        _r: &'a SecretRef,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async { false })
+    }
 }
 
+/// What a call says when a secret the operator manages isn't set.
+pub const WAITING_ON_PROVIDER: &str = "this tool is waiting on your provider";
+
 /// What a resolver returns (the same shape as `futures::future::BoxFuture`).
-pub type SecretFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>>;
+pub type SecretFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>;
 
 /// Who a secret is being resolved for. Only the project: a hosted resolver
 /// looks the tenant up from the project, which callers can't forge.

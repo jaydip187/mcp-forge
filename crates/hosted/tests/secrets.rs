@@ -1,16 +1,22 @@
 //! Sealed secrets on the Postgres store: per-tenant, rotated, never shown.
 #![cfg(feature = "pg")]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
-use forge_core::{AuthConfigInput, ProjectInput, SecretCtx, SecretRef, SecretResolver, TenantId};
+use forge_core::{
+    AuthConfigInput, ProjectInput, SecretCtx, SecretOwner, SecretRef, SecretResolver, TenantId,
+    WAITING_ON_PROVIDER,
+};
 use forge_exec_http::HttpExecutor;
 use forge_hosted::dek::DekCache;
 use forge_hosted::keys::LocalKek;
+use forge_hosted::ownership::{SecretChoice, MAX_SECRET_BYTES};
+use forge_hosted::rotation::RotateError;
 use forge_hosted::secrets::{SealedSecretResolver, SecretPolicy};
-use forge_store::{pg_test, NewTenant, Store};
+use forge_store::{pg_test, NewTenant, SecretOwners, Store, StoreError};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -296,4 +302,173 @@ async fn tokens_are_per_person() {
     vault.delete(&ts, cfg.id, Some(alice)).await.unwrap();
     assert_eq!(vault.get(&ts, cfg.id, Some(alice)).await.unwrap(), None);
     assert!(vault.get(&ts, cfg.id, Some(bob)).await.unwrap().is_some());
+}
+
+use SecretOwner::{Operator, Tenant};
+
+/// Another project of `t`.
+async fn project(e: &Env, t: TenantId, name: &str) -> Uuid {
+    let input = ProjectInput {
+        name: name.into(),
+        slug: None,
+    };
+    e.store.tenant(t).create_project(&input).await.unwrap().id
+}
+
+fn choice(body: serde_json::Value) -> SecretChoice {
+    serde_json::from_value(body).unwrap()
+}
+
+/// Makes `KEY` the operator's in `p`, with `value` when given.
+async fn take(e: &Env, t: TenantId, p: Uuid, value: Option<&str>) {
+    let c = choice(json!({ "secrets": { "KEY": { "owner": "operator", "value": value } } }));
+    e.resolver.save_choice(t, p, &c, "ops").await.unwrap();
+}
+
+async fn resolve(e: &Env, project_id: Uuid) -> Result<String, String> {
+    e.resolver
+        .resolve(&SecretCtx { project_id }, &sealed("KEY"))
+        .await
+}
+
+#[tokio::test]
+async fn each_project_gets_its_owners_value() {
+    let Some(e) = env().await else { return };
+    let (t, a) = tenant(&e).await;
+    let b = project(&e, t, "Billing").await;
+    e.resolver
+        .put(t, "KEY", "tenant-value", None)
+        .await
+        .unwrap();
+    take(&e, t, a, Some("operator-value")).await;
+    assert_eq!(resolve(&e, a).await.unwrap(), "operator-value");
+    assert_eq!(resolve(&e, b).await.unwrap(), "tenant-value");
+    // The stored bytes aren't the value.
+    let row = e
+        .store
+        .tenant(t)
+        .active_secret_in(forge_store::SecretPlace::Project(a), "KEY")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&row.ciphertext).contains("operator-value"));
+}
+
+#[tokio::test]
+async fn no_fallback_either_way() {
+    let Some(e) = env().await else { return };
+    let (t, a) = tenant(&e).await;
+    let b = project(&e, t, "Billing").await;
+    e.resolver
+        .put(t, "KEY", "tenant-value", None)
+        .await
+        .unwrap();
+    take(&e, t, a, None).await;
+    assert_eq!(resolve(&e, a).await.unwrap_err(), WAITING_ON_PROVIDER);
+
+    e.store.tenant(t).delete_secret("KEY").await.unwrap();
+    e.resolver
+        .put_operator(t, a, "KEY", "operator-value", "ops")
+        .await
+        .unwrap();
+    assert_eq!(resolve(&e, b).await.unwrap_err(), "secret KEY isn't set");
+}
+
+#[tokio::test]
+async fn restore_operator_value() {
+    let Some(e) = env().await else { return };
+    let (t, p) = tenant(&e).await;
+    let r = e.resolver.put_operator(t, p, "KEY", "v1", "ops").await;
+    assert!(
+        matches!(r, Err(RotateError::Store(StoreError::Conflict(_)))),
+        "{r:?}"
+    );
+    take(&e, t, p, None).await;
+    let restore = || e.resolver.restore_operator(t, p, "KEY", "ops");
+    assert_eq!(restore().await.unwrap(), None);
+    for (value, version) in [("v1", 1), ("v2", 2)] {
+        let got = e.resolver.put_operator(t, p, "KEY", value, "ops").await;
+        assert_eq!(got.unwrap(), version);
+    }
+    assert_eq!(restore().await.unwrap(), Some(3));
+    assert_eq!(resolve(&e, p).await.unwrap(), "v1");
+}
+
+#[tokio::test]
+async fn hides_details_only_for_operator_owned() {
+    let Some(e) = env().await else { return };
+    let (t, a) = tenant(&e).await;
+    let b = project(&e, t, "Billing").await;
+    take(&e, t, a, None).await;
+    let key = sealed("KEY");
+    let hides = |project_id| {
+        let (resolver, key) = (&e.resolver, &key);
+        async move { resolver.hides_details(&SecretCtx { project_id }, key).await }
+    };
+    assert!(hides(a).await);
+    assert!(!hides(b).await);
+    // Who owns it can't be told: say no more than needed.
+    assert!(hides(Uuid::new_v4()).await);
+}
+
+#[test]
+fn choice_rules() {
+    let none = choice(json!({}));
+    assert!(none.is_empty() && !none.has_values());
+    let none = none.for_share();
+    assert!(none.is_empty() && none.new_secret_owner.is_none());
+
+    let empty = choice(json!({ "secrets": {} }));
+    assert!(!empty.is_empty());
+    assert_eq!(empty.for_share().new_secret_owner, Some(Operator));
+    let said = choice(json!({ "secrets": {}, "new_secret_owner": "tenant" }));
+    assert_eq!(said.for_share().new_secret_owner, Some(Tenant));
+    let only_new = choice(json!({ "new_secret_owner": "operator" }));
+    assert!(!only_new.is_empty() && only_new.secrets.is_none());
+
+    let used: BTreeSet<String> = ["MINE", "THEIRS", "BLANK", "BIG", "FULL"]
+        .map(String::from)
+        .into();
+    let good = choice(json!({ "secrets": {
+        "MINE": { "owner": "operator", "value": "v" },
+        "FULL": { "owner": "operator", "value": "x".repeat(MAX_SECRET_BYTES) },
+        "THEIRS": { "owner": "tenant" },
+    } }));
+    assert!(good.check(&used).is_ok());
+    assert!(good.has_values());
+    let given: BTreeSet<String> = ["FULL", "MINE"].map(String::from).into();
+    assert_eq!(good.given(), given);
+    assert!(none.check(&used).is_ok());
+
+    let bad = choice(json!({ "secrets": {
+        "NOPE": { "owner": "tenant" },
+        "THEIRS": { "owner": "tenant", "value": "v" },
+        "BLANK": { "owner": "operator", "value": "" },
+        "BIG": { "owner": "operator", "value": "x".repeat(MAX_SECRET_BYTES + 1) },
+    } }));
+    let errors = bad.check(&used).unwrap_err();
+    for field in [
+        "secrets.NOPE",
+        "secrets.THEIRS.value",
+        "secrets.BLANK.value",
+        "secrets.BIG.value",
+    ] {
+        assert!(errors.has(field), "{field}: {errors}");
+    }
+    assert_eq!(errors.errors.len(), 4, "{errors}");
+
+    let now = SecretOwners {
+        new: Operator,
+        named: [("OLD".into(), Operator), ("MINE".into(), Tenant)].into(),
+    };
+    assert_eq!(choice(json!({})).over(&now), now);
+    let after = good.over(&now);
+    assert_eq!(after.new, Operator);
+    assert_eq!(
+        (after.of("OLD"), after.of("MINE"), after.of("THEIRS")),
+        (Operator, Operator, Tenant)
+    );
+    // A misspelt field must not silently drop a value.
+    let typo = json!({ "secrets": { "A": { "owner": "operator", "vaule": "v" } } });
+    assert!(serde_json::from_value::<SecretChoice>(typo).is_err());
 }
