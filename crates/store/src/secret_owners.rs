@@ -136,6 +136,23 @@ async fn used_names(
     Ok(names.into_iter().collect())
 }
 
+/// Before the project's auth configs and connections change to refer to
+/// `after` only: gives each name that loses its last user its current owner
+/// as its own, so it comes back with it.
+pub(crate) async fn keep_dropped_owners(
+    conn: &mut PgConnection,
+    project: Uuid,
+    after: &BTreeSet<&str>,
+) -> Result<(), StoreError> {
+    for name in used_names(conn, project).await? {
+        if !after.contains(name.as_str()) {
+            let owner = owner_of(conn, project, &name).await?;
+            keep_owner(conn, project, &name, owner).await?;
+        }
+    }
+    Ok(())
+}
+
 /// The names with an active value in `place`.
 async fn active_names(
     conn: &mut PgConnection,

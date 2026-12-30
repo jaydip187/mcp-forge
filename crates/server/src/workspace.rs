@@ -129,15 +129,19 @@ impl Workspace {
         self.check(At::On(field), w)
     }
 
-    /// A bundle about to be imported, checked the way operator imports are
-    /// (`forge_hosted::policy::check_bundle`): secret references become
-    /// `sealed:` ones and tools whose secret isn't set are imported
+    /// A bundle about to be imported into `project`, checked the way operator
+    /// imports are (`forge_hosted::policy::check_bundle`): secret references
+    /// become `sealed:` ones and tools whose secret isn't set are imported
     /// disabled. Nothing is checked self-hosted.
-    pub async fn check_bundle(&self, bundle: &mut crate::bundle::Bundle) -> Result<(), ApiError> {
+    pub async fn check_bundle(
+        &self,
+        project: Uuid,
+        bundle: &mut crate::bundle::Bundle,
+    ) -> Result<(), ApiError> {
         let Some(policy) = self.policy.as_ref().filter(|_| self.mode == Mode::Hosted) else {
             return Ok(());
         };
-        bundle_problems(&self.store, policy, bundle).await
+        bundle_problems(&self.store, policy, project, bundle).await
     }
 
     /// A URL the server is about to fetch for the builder (a spec URL or a
@@ -264,14 +268,11 @@ fn policy_problems(
 async fn bundle_problems(
     store: &TenantStore,
     policy: &TenantPolicy,
+    project: Uuid,
     bundle: &mut crate::bundle::Bundle,
 ) -> Result<(), ApiError> {
-    let set: std::collections::BTreeSet<String> = store
-        .list_secrets()
-        .await?
-        .into_iter()
-        .map(|x| x.name)
-        .collect();
+    let owners = store.secret_owners(project).await?;
+    let set = store.set_secrets(Some(project), &owners).await?;
     forge_hosted::policy::check_bundle(
         &mut bundle.auth_configs,
         &mut bundle.db_connections,

@@ -59,12 +59,8 @@ pub(crate) async fn sync_instance(
     let mut bundle = render(&doc, &filled)?;
     shape_check(&bundle)?;
     let ts = state.store.tenant(tenant.id);
-    let set: BTreeSet<String> = ts
-        .list_secrets()
-        .await?
-        .into_iter()
-        .map(|x| x.name)
-        .collect();
+    let owners = ts.secret_owners(project_id).await?;
+    let set = ts.set_secrets(Some(project_id), &owners).await?;
     // The policy check turns off tools whose secret is missing; the sync
     // needs what the template says.
     let defaults: Vec<bool> = bundle.tools.iter().map(|t| t.input.enabled).collect();

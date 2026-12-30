@@ -1163,7 +1163,7 @@ async fn import_bundle(
             other => other,
         })?;
     }
-    ws.check_bundle(&mut bundle).await?;
+    ws.check_bundle(project_id, &mut bundle).await?;
     crate::bundle::check_full_access(&bundle, req.confirm_full_access)?;
     crate::bundle::check_sql_tools(&ws.store, project_id, &bundle).await?;
     let report = ws

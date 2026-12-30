@@ -153,13 +153,19 @@ impl TenantStore {
         // Linked projects keep the tenant's choice of `enabled` apart while
         // a missing secret holds a tool off.
         let (preferences, secrets) = if managed {
+            let needed: Vec<&str> = s.tools.iter().filter_map(|t| t.secret.as_deref()).collect();
             (
                 crate::managed_projects::setup_preferences(&mut tx, &pid).await?,
-                sqlx::query_scalar("SELECT name FROM tenant_secrets WHERE status = 'active'")
-                    .fetch_all(&mut *tx)
-                    .await?
-                    .into_iter()
-                    .collect::<BTreeSet<String>>(),
+                sqlx::query_scalar(
+                    "SELECT n FROM unnest($1::text[]) AS n WHERE project_secret_set($2, $3, n)",
+                )
+                .bind(needed)
+                .bind(self.tenant.0.to_string())
+                .bind(&pid)
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect::<BTreeSet<String>>(),
             )
         } else {
             Default::default()
@@ -174,6 +180,12 @@ impl TenantStore {
 
         let mut report = SyncReport::default();
         let ts = now();
+
+        // Rolled back with everything else on a dry run.
+        let refs = s.auths.iter().map(|a| a.secret_ref.as_str());
+        let refs = refs.chain(s.conns.iter().map(|c| c.dsn_ref.as_str()));
+        let after = refs.filter_map(|r| r.strip_prefix("sealed:")).collect();
+        crate::secret_owners::keep_dropped_owners(&mut tx, project_id, &after).await?;
 
         // 1. Auth configs and connections, by name, updated in place.
         let existing_auths: HashMap<String, AuthConfig> =

@@ -4,8 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
-use forge_core::{ProjectInput, SecretOwner, TenantId};
-use forge_store::{pg_test, ProjectSecret, Seal, SecretPlace, Store, StoreError, TenantStore};
+use forge_core::{ProjectInput, Rollout, SecretOwner, TenantId};
+use forge_store::{
+    pg_test, NewTemplate, ProjectSecret, Seal, SecretPlace, Store, StoreError, TemplateSync,
+    TenantStore,
+};
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
@@ -630,4 +633,108 @@ async fn migration_0029_keeps_existing_projects() {
     take(&ts, p, "KEY").await;
     put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
     assert_eq!(old.operator().sealed_rows(t).await.unwrap().len(), 1);
+}
+
+/// Makes `p` an instance of a new template.
+async fn instance(s: &Store, ts: &TenantStore, p: Uuid) -> Uuid {
+    let slug = format!("tpl{}", &Uuid::new_v4().simple().to_string()[..10]);
+    let new = NewTemplate {
+        slug,
+        name: "CRM".into(),
+        description: None,
+        rollout: Rollout::Manual,
+        stage: None,
+    };
+    let t = s.operator().create_template(&new).await.unwrap().id;
+    ts.create_instance(p, t, 1, &Default::default(), None, false)
+        .await
+        .unwrap();
+    t
+}
+
+/// Syncs a release with one auth config and one connection per `(name, secret)`.
+async fn release(
+    ts: &TenantStore,
+    p: Uuid,
+    template: Uuid,
+    auths: &[(&str, &str)],
+    conns: &[(&str, &str)],
+    dry_run: bool,
+) {
+    let auths: Vec<_> = auths
+        .iter()
+        .map(|(name, secret)| {
+            serde_json::from_value(json!({
+                "name": name, "kind": { "type": "bearer" }, "secret_ref": format!("sealed:{secret}")
+            }))
+            .unwrap()
+        })
+        .collect();
+    let conns: Vec<_> = conns
+        .iter()
+        .map(|(name, secret)| {
+            serde_json::from_value(json!({
+                "name": name, "driver": "postgres", "dsn_ref": format!("sealed:{secret}")
+            }))
+            .unwrap()
+        })
+        .collect();
+    let sync = TemplateSync {
+        template_id: template,
+        version: 1,
+        variables: &Default::default(),
+        auths: &auths,
+        conns: &conns,
+        tools: &[],
+        resources: &[],
+        prompts: &[],
+        keep_removed: false,
+        dry_run,
+        expect: None,
+    };
+    ts.sync_template(p, &sync).await.unwrap();
+}
+
+#[tokio::test]
+async fn dropped_secret_keeps_its_owner() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let t = instance(&s, &ts, p).await;
+    let auths = [("gone", "GONE"), ("moved", "OLD"), ("stays", "STAYS")];
+    let conns = [("db", "DB")];
+    release(&ts, p, t, &auths, &conns, false).await;
+
+    // `GONE` and `DB` lose their user, `OLD` is replaced.
+    let next = [("moved", "NEW"), ("stays", "STAYS")];
+    release(&ts, p, t, &next, &[], true).await;
+    assert!(ts.secret_owners(p).await.unwrap().named.is_empty());
+    release(&ts, p, t, &next, &[], false).await;
+    let kept = ts.secret_owners(p).await.unwrap().named;
+    assert_eq!(
+        kept,
+        owners(&[("DB", Tenant), ("GONE", Tenant), ("OLD", Tenant)])
+    );
+
+    // New secrets go to the operator now, and the release is rolled back.
+    ts.save_secret_owners(p, Some(Operator), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    release(&ts, p, t, &auths, &conns, false).await;
+    for name in ["DB", "GONE", "OLD", "STAYS"] {
+        assert_eq!(listed(&ts, p, name).await.owner, Tenant, "{name}");
+    }
+
+    // The other way: a name the operator got by default.
+    let more = [("gone", "GONE"), ("added", "ADDED")];
+    release(&ts, p, t, &more, &[], false).await;
+    put(&ts, SecretPlace::Project(p), "ADDED", b"mine").await;
+    release(&ts, p, t, &[("gone", "GONE")], &[], false).await;
+    ts.save_secret_owners(p, Some(Tenant), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    release(&ts, p, t, &more, &[], false).await;
+    let added = listed(&ts, p, "ADDED").await;
+    assert_eq!((added.owner, added.set), (Operator, true));
 }

@@ -230,37 +230,42 @@ fn set_input(t: &mut ToolDef, input: ToolInput) {
     t.require_approval = input.require_approval;
 }
 
-/// After a tenant's secrets changed: turns the tools of its linked projects
-/// off or back on, from the release each is on. A release its policy no
-/// longer allows only turns tools off. The secret itself is already saved,
-/// so a failure is logged and not returned.
+/// After a tenant's secrets changed: rechecks each of its projects.
 pub(crate) async fn recheck_secrets(s: &HostedState, tenant: TenantId) {
+    match s.store.tenant(tenant).list_projects().await {
+        Ok(projects) => {
+            for p in projects {
+                recheck_project(s, tenant, p.id).await;
+            }
+        }
+        Err(e) => tracing::error!(error = %e, "could not recheck linked projects"),
+    }
+}
+
+/// Turns a linked project's tools off or back on by the secrets set now,
+/// from the release it is on. A release the tenant's policy no longer allows
+/// only turns tools off. The change that led here is already saved, so a
+/// failure is logged and not returned.
+pub(crate) async fn recheck_project(s: &HostedState, tenant: TenantId, project: Uuid) {
     let ts = s.store.tenant(tenant);
-    let all = async {
-        let t = s.store.operator().get_tenant(tenant).await?;
-        OpResult::Ok((t, ts.list_projects().await?))
+    let linked = async {
+        if ts.managed_source(project).await?.is_none() {
+            return Ok(None);
+        }
+        OpResult::Ok(Some(s.store.operator().get_tenant(tenant).await?))
     };
-    let (t, projects) = match all.await {
-        Ok(found) => found,
+    let t = match linked.await {
+        Ok(Some(t)) => t,
+        Ok(None) => return,
         Err(e) => {
-            tracing::error!(error = %e.describe(), "could not recheck linked projects");
+            tracing::error!(%project, error = %e.describe(), "could not recheck a linked project");
             return;
         }
     };
-    for p in projects {
-        match ts.managed_source(p.id).await {
-            Ok(None) => continue,
-            Ok(Some(_)) => {}
-            Err(e) => {
-                tracing::error!(project = %p.id, error = %e, "could not recheck a linked project");
-                continue;
-            }
-        }
-        if let Err(e) = resync(s, &t, &ts, p.id).await {
-            tracing::warn!(tenant = %t.slug, project = %p.slug, error = %e.describe(), "linked project not re-enabled after a secret change");
-            if let Err(e) = ts.hold_tools_without_secret(p.id).await {
-                tracing::error!(project = %p.id, error = %e, "could not turn off tools without their secret");
-            }
+    if let Err(e) = resync(s, &t, &ts, project).await {
+        tracing::warn!(tenant = %t.slug, %project, error = %e.describe(), "linked project not re-enabled after a secret change");
+        if let Err(e) = ts.hold_tools_without_secret(project).await {
+            tracing::error!(%project, error = %e, "could not turn off tools without their secret");
         }
     }
 }
@@ -311,9 +316,12 @@ fn status(l: &Link) -> (&'static str, Value) {
         };
     }
     if !l.held.is_empty() {
+        let mut missing = [&l.missing_secrets[..], &l.missing_operator_secrets[..]].concat();
+        missing.sort();
         let issue = json!({
-            "error": format!("set {} to turn on {}", l.missing_secrets.join(", "), l.held.join(", ")),
+            "error": format!("set {} to turn on {}", missing.join(", "), l.held.join(", ")),
             "secrets": l.missing_secrets,
+            "operator_secrets": l.missing_operator_secrets,
             "tools": l.held,
         });
         return ("setup_required", issue);

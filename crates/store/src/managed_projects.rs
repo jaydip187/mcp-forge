@@ -57,7 +57,10 @@ pub struct Link {
     pub failure: Option<String>,
     /// Tools a missing secret holds off.
     pub held: Vec<String>,
+    /// Names it needs and the tenant has to set.
     pub missing_secrets: Vec<String>,
+    /// Names it needs and the operator has to set.
+    pub missing_operator_secrets: Vec<String>,
 }
 
 /// A stored id.
@@ -220,12 +223,12 @@ impl TenantStore {
                SELECT 1 FROM ( \
                  SELECT secret_ref AS ref FROM auth_configs WHERE id = tools.auth_ref \
                  UNION ALL SELECT dsn_ref FROM db_connections WHERE id = tools.connection_ref \
-               ) used WHERE used.ref LIKE 'sealed:%' AND NOT EXISTS ( \
-                 SELECT 1 FROM tenant_secrets s \
-                 WHERE s.status = 'active' AND used.ref = 'sealed:' || s.name))",
+               ) used WHERE used.ref LIKE 'sealed:%' \
+                 AND NOT project_secret_set($3, $1, substr(used.ref, 8)))",
         )
         .bind(project.to_string())
         .bind(now())
+        .bind(self.tenant.0.to_string())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -317,10 +320,19 @@ impl OperatorStore {
                    WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
                    UNION SELECT c.dsn_ref FROM db_connections c \
                    WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
-                 WHERE r.ref LIKE 'sealed:%' AND NOT EXISTS ( \
-                   SELECT 1 FROM tenant_secrets s WHERE s.tenant_id = i.tenant_id \
-                   AND s.status = 'active' AND 'sealed:' || s.name = r.ref) \
-                 ORDER BY 1) AS missing_secrets \
+                 WHERE r.ref LIKE 'sealed:%' \
+                   AND project_secret_owner(i.project_id, substr(r.ref, 8)) = 'tenant' \
+                   AND NOT project_secret_set(i.tenant_id, i.project_id, substr(r.ref, 8)) \
+                 ORDER BY 1) AS missing_secrets, \
+               ARRAY(SELECT DISTINCT substr(r.ref, 8) FROM ( \
+                   SELECT a.secret_ref AS ref FROM auth_configs a \
+                   WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
+                   UNION SELECT c.dsn_ref FROM db_connections c \
+                   WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
+                 WHERE r.ref LIKE 'sealed:%' \
+                   AND project_secret_owner(i.project_id, substr(r.ref, 8)) = 'operator' \
+                   AND NOT project_secret_set(i.tenant_id, i.project_id, substr(r.ref, 8)) \
+                 ORDER BY 1) AS missing_operator_secrets \
              FROM template_instances i \
              JOIN tenants t ON t.id = i.tenant_id \
              JOIN LATERAL (SELECT max(version) AS latest FROM template_versions \
