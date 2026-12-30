@@ -1,5 +1,22 @@
 # Changelog
 
+## Next
+
+### New in hosted mode
+
+- **Choose who manages each secret.** When you share a project (linked, template, bundle or copy), each secret can be the tenant's or yours. Yours are set per tenant and project, on the tenant's page or by API, and tenants never see them, their names or their values. If you choose, secrets the project gains later are yours too, unless you say otherwise. Existing shares don't change.
+- A tenant can't import into or delete a project that uses your secrets, or whose new secrets are yours.
+- You can't take over secrets in a project the tenant has imported tools into; share a new one. On upgrade, such projects are recognised from the audit log, trial imports included. A project you renamed since, or an import missing from the log, isn't recognised, so check an older project's tools before you take over a secret in it.
+- When your value is missing, tenants see that the tool is waiting on their provider. Connection errors for a database address you manage don't name the address. Errors from a query itself can still name the database or a table.
+
+### Also changed
+
+- A refused database login or an unknown database now reads as a connection error, as does a gateway or web page answering in place of Elasticsearch, ClickHouse or DynamoDB.
+
+### Before you update hosted mode
+
+- Back up the database, then run `mcp-forge migrate`.
+
 ## 0.6.2 (2026-12-25)
 
 - In hosted mode, taking database rights (`db_connections`, `curated_write`, `run_sql`) from a tenant now stops its existing tools on their next call. Before, rights were only checked when a tool was saved. Without `curated_write`, tools that read keep working. If a tenant already lacks a right its tools need, those tools stop after this update until you turn the right on.
