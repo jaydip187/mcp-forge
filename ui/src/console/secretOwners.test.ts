@@ -56,7 +56,7 @@ describe("the owner form", () => {
     expect(clearPicks(each)).toEqual({ mode: "each", picks: {} });
   });
   it("waits for the names only when choosing for each", () => {
-    expect(ownersProblem({ mode: "each", picks: {} }, null)).toBeTruthy();
+    expect(ownersProblem({ mode: "each", picks: {} }, null)).toBe("Get the secret names first, or choose Tenant.");
     expect(ownersProblem({ mode: "each", picks: {} }, [])).toBeNull();
     expect(ownersProblem({ mode: "operator", picks: {} }, null)).toBeNull();
     expect(ownersProblem(noOwners, null)).toBeNull();
@@ -69,9 +69,9 @@ describe("the owner form", () => {
   it("says what you still have to set", () => {
     expect(addedMessage({ mode: "operator", picks: {} }, ["A", "B"])).toBe("Added. You still have to set A, B on the tenant's page.");
     expect(addedMessage({ mode: "each", picks: { A: { owner: "operator", value: "" } } }, ["A", "B"])).toBe(
-      "Added. You still have to set A on the tenant's page. The tenant sets B.",
+      "Added. You still have to set A on the tenant's page. The tenant manages B.",
     );
-    expect(addedMessage(each, ["A", "B"])).toBe("Added. The tenant sets B.");
+    expect(addedMessage(each, ["A", "B"])).toBe("Added. The tenant manages B.");
     expect(addedMessage(each, ["A"])).toBeNull();
   });
 });
@@ -104,7 +104,14 @@ describe("loadNames", () => {
     const done = vi.fn();
     loadNames(async () => Promise.reject(new Error("nope")), done, 0);
     await vi.advanceTimersByTimeAsync(0);
-    expect(done).toHaveBeenCalledWith({ names: null, error: "nope" });
+    expect(done).toHaveBeenCalledWith({ names: null, error: ["nope"] });
+  });
+  it("lists the details a refusal answers with", async () => {
+    const done = vi.fn();
+    const refused = Object.assign(new Error("not allowed"), { fields: [{ field: "tools[0]", message: "host x isn't allowed" }] });
+    loadNames(async () => Promise.reject(refused), done, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toHaveBeenCalledWith({ names: null, error: ["not allowed", "tools[0]: host x isn't allowed"] });
   });
 });
 

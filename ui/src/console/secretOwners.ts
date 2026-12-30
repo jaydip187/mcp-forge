@@ -2,6 +2,8 @@
 // component state only.
 import type { SecretChoiceBody, SecretOwner } from "@/types";
 
+import { issueLines } from "./shared";
+
 export type { SecretOwner };
 export type OwnerMode = "tenant" | "operator" | "each";
 
@@ -49,7 +51,7 @@ export function ownerFields(f: OwnerForm, names: string[]): SecretChoiceBody {
 
 /** Why the form can't be sent yet, or null. Without the names, "each" would give them all to the operator. */
 export function ownersProblem(f: OwnerForm, names: string[] | null): string | null {
-  return f.mode === "each" && names === null ? "Wait for the secret names, or choose Tenant." : null;
+  return f.mode === "each" && names === null ? "Get the secret names first, or choose Tenant." : null;
 }
 
 /** The values the operator still has to set, and the names the tenant manages. */
@@ -66,14 +68,22 @@ export function addedMessage(f: OwnerForm, names: string[]): string | null {
   const left = toSet(f, names);
   const parts = [
     left.operator.length > 0 && `You still have to set ${left.operator.join(", ")} on the tenant's page.`,
-    left.tenant.length > 0 && `The tenant sets ${left.tenant.join(", ")}.`,
+    left.tenant.length > 0 && `The tenant manages ${left.tenant.join(", ")}.`,
   ].filter(Boolean);
   return parts.length > 0 ? ["Added.", ...parts].join(" ") : null;
 }
 
 export interface LoadedNames {
   names: string[] | null;
-  error: string | null;
+  /** Why they couldn't be loaded, one line each. */
+  error: string[] | null;
+}
+
+/** A failed request's message, and each field problem it lists. */
+export function errorLines(e: unknown): string[] {
+  if (!(e instanceof Error)) return [String(e)];
+  const { fields } = e as Error & { fields?: { field: string; message: string }[] };
+  return issueLines({ error: e.message, fields });
 }
 
 /** Loads names after `delay` ms. The returned cancel drops the request, or its late answer. */
@@ -82,7 +92,7 @@ export function loadNames(load: () => Promise<string[]>, done: (r: LoadedNames) 
   const timer = setTimeout(() => {
     load().then(
       (names) => live && done({ names, error: null }),
-      (e: unknown) => live && done({ names: null, error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => live && done({ names: null, error: errorLines(e) }),
     );
   }, delay);
   return () => {

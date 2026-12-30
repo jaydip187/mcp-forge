@@ -129,7 +129,6 @@ export interface Assignment {
   issue: LinkIssue | null;
 }
 
-/** A home project offered when adding a project to a tenant. */
 export type SecretOwner = "tenant" | "operator";
 
 /** The optional owner fields of the three ways to share a project. */
@@ -138,6 +137,7 @@ export interface SecretChoiceBody {
   new_secret_owner?: SecretOwner;
 }
 
+/** A home project offered when adding a project to a tenant. */
 export interface SharedChoice {
   id: string;
   name: string;

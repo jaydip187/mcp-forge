@@ -55,6 +55,7 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
   const [slug, setSlug] = useState(project.slug);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const [done, setDone] = useState<{ tenant: string; slug: string; chose: boolean; left: { operator: string[]; tenant: string[] } } | null>(null);
   const { who } = usePermissions();
   const [owners, setOwners] = useState(noOwners);
@@ -72,7 +73,8 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (ownersProblem(owners, asked.names)) return setErr(ownersProblem(owners, asked.names));
+    setTried(true);
+    if (ownersProblem(owners, asked.names)) return;
     setBusy(true);
     setErr(null);
     try {
@@ -86,6 +88,8 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
       setBusy(false);
     }
   }
+
+  const problem = (tried && ownersProblem(owners, asked.names)) || err;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -116,7 +120,7 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
             {done.left.tenant.length > 0 && (
               <Alert>
                 <AlertDescription>
-                  {done.chose ? `${done.tenant} sets these itself: ` : `Set these secrets in ${done.tenant} before its tools can call out: `}
+                  {done.chose ? `${done.tenant} manages these itself: ` : `Set these secrets in ${done.tenant} before its tools can call out: `}
                   <Names names={done.left.tenant} />
                 </AlertDescription>
               </Alert>
@@ -148,16 +152,16 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
               <SecretOwnerPicker
                 names={asked.names}
                 form={owners}
-                onChange={(f) => (setOwners(f), setErr(null))}
+                onChange={(f) => (setOwners(f), setErr(null), setTried(false))}
                 onNeedNames={asked.reload}
                 busy={asked.busy}
                 error={asked.error}
                 canSetValues={!!who?.scopes.includes("secrets:write")}
               />
             )}
-            {err && (
+            {problem && (
               <p className="text-sm text-destructive" role="alert">
-                {err}
+                {problem}
               </p>
             )}
             <DialogFooter>

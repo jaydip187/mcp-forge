@@ -65,7 +65,7 @@ export function SecretOwnerPicker({
   /** Asks for the names again after a failure. */
   onNeedNames: () => void;
   busy: boolean;
-  error: string | null;
+  error: string[] | null;
   /** Without the `secrets:write` scope there are no value fields. */
   canSetValues: boolean;
   /** Shown while there is no source to take names from. */
@@ -86,7 +86,12 @@ export function SecretOwnerPicker({
         <>
           {error ? (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-              <span>Couldn't get the secret names: {error}</span>
+              <div>
+                <p>Couldn't get the secret names:</p>
+                {error.map((l) => (
+                  <p key={l}>{l}</p>
+                ))}
+              </div>
               <Button type="button" variant="outline" size="sm" onClick={onNeedNames}>
                 Try again
               </Button>
@@ -123,6 +128,7 @@ export function SecretOwnerPicker({
                       {owner === "operator" && canSetValues && (
                         <PasswordInput
                           aria-label={`Value for ${name}`}
+                          what={`value for ${name}`}
                           placeholder="value, optional"
                           autoComplete="new-password"
                           spellCheck={false}
