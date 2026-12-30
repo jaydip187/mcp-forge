@@ -117,7 +117,9 @@ export interface LinkIssue {
   fields?: { field?: string; path?: string; message: string }[];
   /** Local values the new version no longer allows. */
   overrides?: { tool_key: string; field: string }[];
+  /** When setup is required: what the tenant has to set, and what the operator has to. */
   secrets?: string[];
+  operator_secrets?: string[];
 }
 
 /** One tenant's copy of a shared project. */
@@ -135,6 +137,26 @@ export type SecretOwner = "tenant" | "operator";
 export interface SecretChoiceBody {
   secrets?: Record<string, { owner: SecretOwner; value?: string }>;
   new_secret_owner?: SecretOwner;
+}
+
+/** One secret of a tenant's project, as the operator sees it: never its value. */
+export interface ProjectSecret {
+  name: string;
+  owner: SecretOwner;
+  set: boolean;
+  /** False when nothing in the project refers to it any more. */
+  used: boolean;
+  /** This and the two below are told for the operator's values only. */
+  version: number | null;
+  set_at: string | null;
+  restorable_until: string | null;
+}
+
+export interface ProjectSecretList {
+  new_secret_owner: SecretOwner;
+  /** The tenant imported tools of its own, so nothing here can become the operator's. */
+  tenant_changed: boolean;
+  secrets: ProjectSecret[];
 }
 
 /** A home project offered when adding a project to a tenant. */

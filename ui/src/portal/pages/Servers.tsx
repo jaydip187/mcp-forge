@@ -13,6 +13,7 @@ import { href } from "../routes";
 import { connectSnippets } from "../snippets";
 import type { ProjectDetail, ProjectSummary } from "../types";
 import { Loaded } from "./common";
+import { serverStatus, toolWait, WAITING } from "../secrets";
 import { canBuild } from "../selfService";
 import { DeleteServer, ImportBundle, NewServer } from "./SelfService";
 
@@ -47,7 +48,9 @@ export function Servers() {
                   <TableCell>
                     {p.enabled_tools} / {p.tools}
                   </TableCell>
-                  <TableCell>{p.needs_setup > 0 ? <Badge variant="outline">Needs setup</Badge> : <Badge variant="secondary">Ready</Badge>}</TableCell>
+                  <TableCell>
+                    <ServerStatus project={p} />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -56,6 +59,12 @@ export function Servers() {
       </Loaded>
     </>
   );
+}
+
+function ServerStatus({ project }: { project: ProjectSummary }) {
+  const status = serverStatus(project);
+  if (status === "ready") return <Badge variant="secondary">Ready</Badge>;
+  return <Badge variant="outline">{status === "setup" ? "Needs setup" : WAITING}</Badge>;
 }
 
 export function ServerPage({ slug }: { slug: string }) {
@@ -145,7 +154,7 @@ export function ServerPage({ slug }: { slug: string }) {
                       <TableCell className="whitespace-normal">
                         <div className="flex items-center gap-2 font-mono text-sm">
                           {t.name}
-                          {t.needs_setup && <Badge variant="outline">Needs a secret</Badge>}
+                          {toolWait(t) && <Badge variant="outline">{toolWait(t)}</Badge>}
                         </div>
                         {t.description && <p className="mt-0.5 text-sm text-muted-foreground">{t.description}</p>}
                       </TableCell>

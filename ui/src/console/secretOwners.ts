@@ -1,6 +1,7 @@
-// Who manages each secret of a project being shared. Typed values are held in
-// component state only.
-import type { SecretChoiceBody, SecretOwner } from "@/types";
+// Who manages each secret of a shared project, when sharing it and afterwards.
+// Typed values are held in component state only.
+import { canRestore } from "@/portal/secrets";
+import type { LinkIssue, ProjectSecret, SecretChoiceBody, SecretOwner } from "@/types";
 
 import { issueLines } from "./shared";
 
@@ -99,4 +100,90 @@ export function loadNames(load: () => Promise<string[]>, done: (r: LoadedNames) 
     live = false;
     clearTimeout(timer);
   };
+}
+
+// ---- managing, on the tenant's page -----------------------------------------
+
+const UNTIL_THEN = " They turn off until then.";
+
+/** What changing the owner of `name` to `to` does, said before it happens. */
+export function ownerWarning(name: string, to: SecretOwner, linked: boolean): string {
+  const what =
+    to === "tenant"
+      ? `Your value of ${name} is deleted. Tools that use it won't work until the tenant sets their own.`
+      : `The tenant's own value stays with them, but this project stops using it. Tools that use it won't work until you set ${name}.`;
+  return linked ? what + UNTIL_THEN : what;
+}
+
+export function removeWarning(row: ProjectSecret, linked: boolean): string {
+  const gone = `Your value of ${row.name} and its previous version are deleted and can't be recovered.`;
+  if (!row.used) return `${gone} No tool uses it now.`;
+  return `${gone} Tools that use it won't work until you set it again.${linked ? UNTIL_THEN : ""}`;
+}
+
+/** Why nothing in a project the tenant changed can become the operator's. */
+export const TENANT_CHANGED_NOTE =
+  "The tenant has added its own tools to this MCP server, so its secrets can't be yours. Share a new one instead.";
+
+/** When a value was set is told for the operator's own only. */
+export function secretState(row: ProjectSecret, when: (iso: string) => string): string {
+  if (!row.set) return "Not set";
+  return row.set_at ? `Set ${when(row.set_at)} (v${row.version})` : "Set";
+}
+
+export type SecretAction = "set" | "replace" | "remove" | "restore" | "to-tenant" | "to-operator";
+
+export const ACTION_LABEL: Record<SecretAction, string> = {
+  set: "Set",
+  replace: "Replace",
+  remove: "Remove",
+  restore: "Restore previous",
+  "to-tenant": "Let the tenant manage it",
+  "to-operator": "Manage it myself",
+};
+
+/** The buttons and menu entries of one row. Without `secrets:write` there are none. */
+export function rowActions(
+  row: ProjectSecret,
+  { canWrite, tenantChanged, now = new Date() }: { canWrite: boolean; tenantChanged: boolean; now?: Date },
+): { buttons: SecretAction[]; menu: { action: SecretAction; disabled: boolean }[] } {
+  if (!canWrite) return { buttons: [], menu: [] };
+  if (row.owner === "tenant") return { buttons: [], menu: [{ action: "to-operator", disabled: tenantChanged }] };
+  const menu: SecretAction[] = canRestore(row.restorable_until, now) ? ["restore", "to-tenant"] : ["to-tenant"];
+  return {
+    buttons: row.set ? ["replace", "remove"] : ["set"],
+    menu: menu.map((action) => ({ action, disabled: false })),
+  };
+}
+
+/** The request of one action; `path` follows the project's `/secrets`. */
+export function secretRequest(
+  action: SecretAction,
+  name: string,
+  value: string,
+): { method: "PUT" | "DELETE" | "POST" | "PATCH"; path: string; body?: unknown } {
+  const own = `/${encodeURIComponent(name)}`;
+  const choose = (pick: { owner: SecretOwner; value?: string }) => ({ method: "PATCH" as const, path: "", body: { secrets: { [name]: pick } } });
+  switch (action) {
+    case "set":
+    case "replace":
+      return { method: "PUT", path: own, body: { value } };
+    case "remove":
+      return { method: "DELETE", path: own };
+    case "restore":
+      return { method: "POST", path: `${own}/restore` };
+    case "to-tenant":
+      return choose({ owner: "tenant" });
+    case "to-operator":
+      return choose(value ? { owner: "operator", value } : { owner: "operator" });
+  }
+}
+
+/** Under "Needs setup": who has to set which. Only such an issue names the operator's. */
+export function setupSections(issue: LinkIssue | null): { title: string; names: string[] }[] {
+  if (!issue?.operator_secrets) return [];
+  return [
+    { title: "You need to set", names: issue.operator_secrets },
+    { title: "The tenant needs to set", names: issue.secrets ?? [] },
+  ].filter((s) => s.names.length > 0);
 }

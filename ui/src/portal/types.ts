@@ -34,6 +34,8 @@ export interface PortalTool {
   description: string;
   enabled: boolean;
   needs_setup: boolean;
+  /** The missing secret is the provider's to set; it isn't named. */
+  waiting_on_provider: boolean;
   /** Fields the template lets this workspace change; `null` for tools not from a template. */
   overridable: string[] | null;
 }

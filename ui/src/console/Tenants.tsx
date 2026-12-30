@@ -63,6 +63,7 @@ import {
   suggestSlug,
   type ProjectForm,
 } from "./addProject";
+import { ProjectSecrets } from "./ProjectSecrets";
 import { SecretOwnerPicker, useSecretNames } from "./SecretOwnerPicker";
 import {
   addedMessage,
@@ -651,6 +652,8 @@ function ProjectTools({
           </TableBody>
         </Table>
       )}
+      {/* Keyed, so that nothing typed or loaded for one project reaches another. */}
+      <ProjectSecrets key={`${base}/${project.id}`} client={client} base={base} project={project} onChanged={onChanged} />
     </div>
   );
 }

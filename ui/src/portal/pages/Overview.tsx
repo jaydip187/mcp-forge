@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { useLoad, useSession } from "../context";
 import { href } from "../routes";
 import type { ProjectSummary } from "../types";
+import { serverStatus, WAITING } from "../secrets";
 import { Loaded } from "./common";
 
 export function Overview() {
@@ -47,7 +48,11 @@ export function Overview() {
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2">
                         {p.name}
-                        {p.needs_setup > 0 && <Badge variant="outline" className="border-warning/50 text-warning">Needs setup</Badge>}
+                        {serverStatus(p) !== "ready" && (
+                          <Badge variant="outline" className="border-warning/50 text-warning">
+                            {serverStatus(p) === "setup" ? "Needs setup" : WAITING}
+                          </Badge>
+                        )}
                       </CardTitle>
                       <CardDescription>
                         {p.enabled_tools} of {p.tools} tools on

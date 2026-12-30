@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Assignment, LinkIssue, LinkStatus } from "@/types";
 
+import { setupSections } from "./secretOwners";
 import { issueLines, needsPoll, publishSummary, STATUS } from "./shared";
 import { errText } from "./useOp";
 
@@ -29,6 +30,11 @@ export function LinkIssueText({ tenant, projectId, issue }: { tenant: string; pr
     <div className="space-y-1 text-sm text-muted-foreground">
       {lines.map((l) => (
         <p key={l}>{l}</p>
+      ))}
+      {setupSections(issue).map((s) => (
+        <p key={s.title}>
+          <span className="font-medium text-foreground">{s.title}:</span> <span className="break-all font-mono text-xs">{s.names.join(", ")}</span>
+        </p>
       ))}
       {!!issue?.overrides?.length && (
         <a className="text-brand underline-offset-4 hover:underline" href={`#/t/${encodeURIComponent(tenant)}/p/${encodeURIComponent(projectId)}`}>

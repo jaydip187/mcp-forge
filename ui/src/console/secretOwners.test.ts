@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ProjectSecret } from "@/types";
+
 import { asksOwners, dryRunBody, ownersAfter, projectBody, projectErrors, type ProjectForm } from "./addProject";
 import {
   addedMessage,
@@ -8,6 +10,12 @@ import {
   noOwners,
   ownerFields,
   ownersProblem,
+  ownerWarning,
+  removeWarning,
+  rowActions,
+  secretRequest,
+  secretState,
+  setupSections,
   setMode,
   setOwner,
   setValue,
@@ -73,6 +81,94 @@ describe("the owner form", () => {
     );
     expect(addedMessage(each, ["A", "B"])).toBe("Added. The tenant manages B.");
     expect(addedMessage(each, ["A"])).toBeNull();
+  });
+});
+
+describe("ownerWarning", () => {
+  it("says the operator's value is deleted when the tenant takes over", () => {
+    expect(ownerWarning("DB_URL", "tenant", false)).toBe("Your value of DB_URL is deleted. Tools that use it won't work until the tenant sets their own.");
+  });
+  it("says the tenant keeps theirs when the operator takes over", () => {
+    expect(ownerWarning("DB_URL", "operator", false)).toBe(
+      "The tenant's own value stays with them, but this project stops using it. Tools that use it won't work until you set DB_URL.",
+    );
+  });
+  it("adds that a linked project turns tools off", () => {
+    for (const to of ["tenant", "operator"] as const)
+      expect(ownerWarning("DB_URL", to, true)).toBe(`${ownerWarning("DB_URL", to, false)} They turn off until then.`);
+  });
+});
+
+describe("a secret's row", () => {
+  const row: ProjectSecret = { name: "DB_URL", owner: "operator", set: true, used: true, version: 2, set_at: "2026-12-30T10:00:00Z", restorable_until: null };
+  const unset: ProjectSecret = { ...row, set: false, version: null, set_at: null };
+  const theirs: ProjectSecret = { ...unset, owner: "tenant" };
+  const now = new Date("2026-12-30T12:00:00Z");
+  const can = { canWrite: true, tenantChanged: false, now };
+
+  it("says whether it is set, and when only for the operator's", () => {
+    expect(secretState(row, () => "30 Dec")).toBe("Set 30 Dec (v2)");
+    expect(secretState(unset, () => "")).toBe("Not set");
+    expect(secretState({ ...theirs, set: true }, () => "")).toBe("Set");
+    expect(secretState(theirs, () => "")).toBe("Not set");
+  });
+  it("offers Set, or Replace and Remove, for the operator's", () => {
+    expect(rowActions(unset, can)).toEqual({ buttons: ["set"], menu: [{ action: "to-tenant", disabled: false }] });
+    expect(rowActions(row, can)).toEqual({ buttons: ["replace", "remove"], menu: [{ action: "to-tenant", disabled: false }] });
+  });
+  it("offers Restore only while there is a previous value", () => {
+    const restorable = { ...row, restorable_until: "2027-01-06T10:00:00Z" };
+    expect(rowActions(restorable, can).menu.map((m) => m.action)).toEqual(["restore", "to-tenant"]);
+    expect(rowActions(restorable, { ...can, now: new Date("2027-02-01T00:00:00Z") }).menu.map((m) => m.action)).toEqual(["to-tenant"]);
+  });
+  it("only lets the operator take over a tenant's", () => {
+    expect(rowActions({ ...theirs, set: true }, can)).toEqual({ buttons: [], menu: [{ action: "to-operator", disabled: false }] });
+  });
+  it("can't take over once the tenant added tools of their own", () => {
+    expect(rowActions(theirs, { ...can, tenantChanged: true }).menu).toEqual([{ action: "to-operator", disabled: true }]);
+  });
+  it("offers nothing without secrets:write", () => {
+    for (const r of [row, unset, theirs]) expect(rowActions(r, { ...can, canWrite: false })).toEqual({ buttons: [], menu: [] });
+  });
+  it("warns what removing breaks", () => {
+    expect(removeWarning(row, false)).toBe(
+      "Your value of DB_URL and its previous version are deleted and can't be recovered. Tools that use it won't work until you set it again.",
+    );
+    expect(removeWarning(row, true)).toBe(`${removeWarning(row, false)} They turn off until then.`);
+    expect(removeWarning({ ...row, used: false }, true)).toBe(
+      "Your value of DB_URL and its previous version are deleted and can't be recovered. No tool uses it now.",
+    );
+  });
+});
+
+describe("secretRequest", () => {
+  it("sends a value only to set it or to take a secret over", () => {
+    for (const action of ["set", "replace"] as const)
+      expect(secretRequest(action, "DB_URL", "v")).toEqual({ method: "PUT", path: "/DB_URL", body: { value: "v" } });
+    expect(secretRequest("remove", "DB_URL", "v")).toEqual({ method: "DELETE", path: "/DB_URL" });
+    expect(secretRequest("restore", "DB_URL", "v")).toEqual({ method: "POST", path: "/DB_URL/restore" });
+    expect(secretRequest("to-tenant", "DB_URL", "v")).toEqual({ method: "PATCH", path: "", body: { secrets: { DB_URL: { owner: "tenant" } } } });
+  });
+  it("takes a secret over with or without a value, in one request", () => {
+    expect(secretRequest("to-operator", "DB_URL", "v")).toEqual({ method: "PATCH", path: "", body: { secrets: { DB_URL: { owner: "operator", value: "v" } } } });
+    expect(secretRequest("to-operator", "DB_URL", "")).toEqual({ method: "PATCH", path: "", body: { secrets: { DB_URL: { owner: "operator" } } } });
+  });
+  it("escapes the name in the path", () => {
+    expect(secretRequest("remove", "a/b", "").path).toBe("/a%2Fb");
+  });
+});
+
+describe("setupSections", () => {
+  it("says who has to set which", () => {
+    expect(setupSections({ error: "e", operator_secrets: ["A"], secrets: ["B", "C"] })).toEqual([
+      { title: "You need to set", names: ["A"] },
+      { title: "The tenant needs to set", names: ["B", "C"] },
+    ]);
+    expect(setupSections({ error: "e", operator_secrets: [], secrets: ["B"] })).toEqual([{ title: "The tenant needs to set", names: ["B"] }]);
+  });
+  it("says nothing for another kind of problem", () => {
+    expect(setupSections(null)).toEqual([]);
+    expect(setupSections({ error: "not allowed", secrets: ["B"] })).toEqual([]);
   });
 });
 
