@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use forge_core::{
-    method_allowed, InboundChoice, MemberRole, Project, TenantId, TokenKind, ToolDef,
+    method_allowed, InboundChoice, MemberRole, Project, SecretOwner, TenantId, TokenKind, ToolDef,
     ValidationErrors,
 };
 use forge_store::{
@@ -331,7 +331,10 @@ struct Summary {
     tools: Vec<ToolDef>,
     /// Tool name → it can't work until a secret is set.
     blocked: BTreeSet<String>,
-    /// Secret name → set?
+    /// The blocked tools whose secret is the operator's to set.
+    waiting_on_provider: BTreeSet<String>,
+    /// The tenant's own secrets the project uses: name → set? The
+    /// operator's are never named to the tenant.
     secrets: BTreeMap<String, bool>,
     /// From the template: secret descriptions and per-tool overridable fields.
     template: Option<(String, i32, super::templates::doc::TemplateDoc)>,
@@ -339,38 +342,39 @@ struct Summary {
 
 async fn summarize(s: &HostedState, ts: &TenantStore, p: &Project) -> PortalResult<Summary> {
     let tools = ts.list_tools(p.id).await?;
-    let set: BTreeSet<String> = ts
-        .list_secrets()
-        .await?
-        .into_iter()
-        .map(|x| x.name)
-        .collect();
+    let owners = ts.secret_owners(p.id).await?;
+    let set = ts.set_secrets(Some(p.id), &owners).await?;
     let sealed = |r: &forge_core::SecretRef| (r.scheme() == "sealed").then(|| r.name().to_owned());
     let mut by_auth = BTreeMap::new();
-    let mut secrets = BTreeMap::new();
     for a in ts.list_auth_configs(p.id).await? {
         if let Some(n) = sealed(&a.secret_ref) {
-            secrets.insert(n.clone(), set.contains(&n));
             by_auth.insert(a.id, n);
         }
     }
     for c in ts.list_connections(p.id).await? {
         if let Some(n) = sealed(&c.dsn_ref) {
-            secrets.insert(n.clone(), set.contains(&n));
             by_auth.insert(c.id, n);
         }
     }
-    let blocked = tools
-        .iter()
-        .filter(|t| {
-            t.kind
-                .auth_ref()
-                .or(t.kind.connection_ref())
-                .and_then(|id| by_auth.get(&id))
-                .is_some_and(|n| !set.contains(n))
-        })
-        .map(|t| t.name.clone())
+    let secrets = by_auth
+        .values()
+        .filter(|n| owners.of(n) == SecretOwner::Tenant)
+        .map(|n| (n.clone(), set.contains(n)))
         .collect();
+    let mut blocked = BTreeSet::new();
+    let mut waiting_on_provider = BTreeSet::new();
+    for t in &tools {
+        let needs = t.kind.auth_ref().or(t.kind.connection_ref());
+        let Some(n) = needs.and_then(|id| by_auth.get(&id)) else {
+            continue;
+        };
+        if !set.contains(n) {
+            blocked.insert(t.name.clone());
+            if owners.of(n) == SecretOwner::Operator {
+                waiting_on_provider.insert(t.name.clone());
+            }
+        }
+    }
     let template = match ts.instance_for_project(p.id).await? {
         None => None,
         // Its first sync hasn't finished: no release to read yet.
@@ -393,6 +397,7 @@ async fn summarize(s: &HostedState, ts: &TenantStore, p: &Project) -> PortalResu
     Ok(Summary {
         tools,
         blocked,
+        waiting_on_provider,
         secrets,
         template,
     })
@@ -447,6 +452,7 @@ async fn project(
                 "description": t.description,
                 "enabled": t.enabled,
                 "needs_setup": sum.blocked.contains(&t.name),
+                "waiting_on_provider": sum.waiting_on_provider.contains(&t.name),
                 "overridable": overridable,
             })
         })

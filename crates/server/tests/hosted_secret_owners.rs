@@ -103,6 +103,10 @@ struct Share {
 }
 
 async fn share(h: &Hosted, source: Uuid) -> Share {
+    share_at(h, source, 1).await
+}
+
+async fn share_at(h: &Hosted, source: Uuid, version: i64) -> Share {
     let slug = uniq("t");
     h.ok(Method::POST, "/tenants", json!({"slug":slug,"name":slug}))
         .await;
@@ -111,7 +115,7 @@ async fn share(h: &Hosted, source: Uuid) -> Share {
         .ok(
             Method::POST,
             &format!("/tenants/{slug}/assignments"),
-            json!({"source_id":source,"version":1,"name":"app","slug":"app"}),
+            json!({"source_id":source,"version":version,"name":"app","slug":"app"}),
         )
         .await;
     let ts = h.tenant_store(&slug).await;
@@ -1345,4 +1349,387 @@ async fn failed_save_changes_nothing_on_import_again() {
     assert_eq!(code, 500, "{v}");
     assert_eq!(stored(&ts, project).await, before);
     assert!(owner_audits(&h, &tenant).await.is_empty());
+}
+
+// ---- what the tenant can reach ---------------------------------------------
+
+/// A signed-in portal person of the tenant.
+struct Person {
+    b: Browser,
+    csrf: String,
+    api: String,
+}
+
+impl Person {
+    async fn new(h: &Hosted, slug: &str, role: &str) -> Self {
+        let sub = uniq("sub");
+        let person = json!({"subject":sub,"email":format!("{sub}@acme.test"),"role":role});
+        let at = format!("/tenants/{slug}/embed-sessions");
+        let link = h.ok(Method::POST, &at, person).await;
+        let b = Browser::new(h);
+        b.follow(link["url"].as_str().unwrap()).await;
+        let api = format!("https://{BASE}/t/{slug}/portal/api");
+        let at = format!("{api}/session");
+        let (code, session) = b.api(Method::GET, &at, None, None).await;
+        assert_eq!(code, 200, "{session}");
+        let csrf = session["csrf"].as_str().unwrap().to_owned();
+        Self { b, csrf, api }
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Value) -> (u16, Value) {
+        let url = format!("{}{path}", self.api);
+        let body = (!body.is_null()).then_some(body);
+        self.b.api(method, &url, body, Some(&self.csrf)).await
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let (code, v) = self.send(Method::GET, path, Value::Null).await;
+        assert_eq!(code, 200, "{path}: {v}");
+        v
+    }
+}
+
+/// `(needs_setup, waiting_on_provider)` of a tool in a portal project answer.
+fn setup_of(project: &Value, tool: &str) -> (bool, bool) {
+    let tools = project["tools"].as_array().unwrap();
+    let t = tools.iter().find(|t| t["name"] == tool).unwrap();
+    (
+        t["needs_setup"].as_bool().unwrap(),
+        t["waiting_on_provider"].as_bool().unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn portal_never_names_operator_secrets() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    add_tool(&h, source, "query", "DB_URL").await;
+    assert_eq!(publish(&h, source).await, 2);
+    let slug = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({"slug":slug,"name":slug}))
+        .await;
+    policy(&h, &slug, "example.com").await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/assignments"),
+        json!({"source_id":source,"version":2,"name":"app","slug":"app",
+               "secrets":{"DB_URL":{"owner":"operator"},"ORDERS_TOKEN":{"owner":"tenant"}}}),
+    )
+    .await;
+    // And a template project, whose slots have descriptions.
+    let template = uniq("tpl");
+    h.ok(
+        Method::POST,
+        "/templates",
+        json!({"slug":template,"name":"CRM"}),
+    )
+    .await;
+    let document = r#"version: 2
+secrets:
+  DB_URL: { description: "The provider's warehouse" }
+auth_configs:
+- name: op
+  kind: { type: bearer }
+  secret_ref: "{{secret.DB_URL}}"
+tools:
+- name: list_items
+  description: "List items"
+  auth: op
+  kind: { type: http, method: GET, base_url: "https://example.com", path_template: /items }
+"#;
+    let versions = format!("/templates/{template}/versions");
+    h.ok(Method::POST, &versions, json!({"document":document}))
+        .await;
+    h.ok(Method::POST, &format!("{versions}/1/publish"), json!(null))
+        .await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/projects?dry_run=false"),
+        json!({"slug":"crm","name":"CRM","template":template,
+               "secrets":{"DB_URL":{"owner":"operator"}}}),
+    )
+    .await;
+
+    let admin = Person::new(&h, &slug, "admin").await;
+    let member = Person::new(&h, &slug, "member").await;
+    let looks = async |set: bool| {
+        for who in [&admin, &member] {
+            let mut paths = vec!["/session", "/projects", "/projects/app", "/projects/crm"];
+            paths.push("/connections");
+            if std::ptr::eq(who, &admin) {
+                paths.extend(["/secrets", "/connect", "/projects/app/verify"]);
+            }
+            for path in paths {
+                let text = who.get(path).await.to_string();
+                assert!(!text.contains("DB_URL"), "set {set}, {path}: {text}");
+                assert!(!text.contains("warehouse"), "set {set}, {path}: {text}");
+            }
+        }
+        let app = admin.get("/projects/app").await;
+        assert_eq!(setup_of(&app, "query"), (!set, !set), "{app}");
+        // Held by the tenant's own secret, not by the provider.
+        assert_eq!(setup_of(&app, "list_orders"), (true, false), "{app}");
+        assert_eq!(setup_of(&app, "ping"), (false, false), "{app}");
+        assert_eq!(
+            app["secrets"],
+            json!([{"name":"ORDERS_TOKEN","description":null,"set":false}])
+        );
+        let crm = admin.get("/projects/crm").await;
+        assert_eq!(setup_of(&crm, "list_items"), (!set, !set), "{crm}");
+        assert_eq!(crm["secrets"], json!([]), "{crm}");
+        let secrets = admin.get("/secrets").await;
+        assert_eq!(
+            secrets["missing"],
+            json!([{"name":"ORDERS_TOKEN","projects":["app"]}])
+        );
+    };
+    looks(false).await;
+    for project in ["app", "crm"] {
+        let at = format!("/tenants/{slug}/projects/{project}/secrets/DB_URL");
+        h.ok(Method::PUT, &at, json!({"value":SECRET})).await;
+    }
+    // The linked project's tool comes on once the value is set.
+    let ts = h.tenant_store(&slug).await;
+    let app = ts.get_project_by_slug("app").await.unwrap().id;
+    assert!(enabled(&ts, app, "query").await);
+    looks(true).await;
+}
+
+#[tokio::test]
+async fn operator_name_answers_like_an_unknown_one() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    add_tool(&h, source, "query", "DB_URL").await;
+    assert_eq!(publish(&h, source).await, 2);
+    let s = share_at(&h, source, 2).await;
+    choose(&h, s.tenant, s.project, operator_owns("DB_URL")).await;
+    // Two values, so the operator has one to go back to.
+    for value in [SECRET, "sk-other"] {
+        managed(&h, &s, Method::PUT, "/DB_URL", json!({"value":value})).await;
+    }
+    let admin = Person::new(&h, &s.slug, "admin").await;
+    for (method, tail) in [
+        (Method::GET, "/versions"),
+        (Method::POST, "/restore"),
+        (Method::DELETE, ""),
+    ] {
+        let mut answers = Vec::new();
+        for name in ["DB_URL", "NEVER_HEARD_OF"] {
+            let path = format!("/secrets/{name}{tail}");
+            let (code, v) = admin.send(method.clone(), &path, Value::Null).await;
+            answers.push((code, v.to_string().replace(name, "NAME")));
+        }
+        assert_eq!(answers[0], answers[1], "{method} {tail}");
+        assert_eq!(answers[0].0, 404, "{method} {tail}: {}", answers[0].1);
+    }
+    let v = managed(&h, &s, Method::GET, "", Value::Null).await;
+    assert_eq!(v["secrets"][0]["version"], 2, "{v}");
+}
+
+#[tokio::test]
+async fn tenants_same_name_changes_nothing() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    add_tool(&h, source, "query", "DB_URL").await;
+    assert_eq!(publish(&h, source).await, 2);
+    let s = share_at(&h, source, 2).await;
+    choose(&h, s.tenant, s.project, operator_owns("DB_URL")).await;
+    managed(&h, &s, Method::PUT, "/DB_URL", json!({"value":SECRET})).await;
+
+    let admin = Person::new(&h, &s.slug, "admin").await;
+    let body = json!({"value":"the-tenants-own"});
+    let (code, v) = admin.send(Method::PUT, "/secrets/DB_URL", body).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(resolve(&h, s.project, "DB_URL").await, Ok(SECRET.into()));
+    // It is the tenant's own, which the shared project never uses.
+    let v = admin.get("/secrets").await;
+    assert_eq!(v["secrets"][0]["name"], "DB_URL", "{v}");
+    assert_eq!(v["secrets"][0]["used_by"], json!([]), "{v}");
+    let v = managed(&h, &s, Method::GET, "", Value::Null).await;
+    assert_eq!(v["secrets"][0]["owner"], "operator", "{v}");
+    assert_eq!(v["secrets"][0]["version"], 1, "{v}");
+}
+
+async fn resolve(h: &Hosted, project: Uuid, name: &str) -> Result<String, String> {
+    let secret = forge_core::SecretRef::parse(&format!("sealed:{name}")).unwrap();
+    let ctx = forge_core::SecretCtx {
+        project_id: project,
+    };
+    forge_core::SecretResolver::resolve(&*h.state.secrets, &ctx, &secret).await
+}
+
+/// A tenant that may build its own MCP servers, on a mock upstream.
+async fn self_service_tenant(h: &Hosted) -> (String, TenantStore) {
+    let slug = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({"slug":slug,"name":slug}))
+        .await;
+    h.ok(
+        Method::PATCH,
+        &format!("/tenants/{slug}"),
+        json!({"policy":{
+            "capabilities":{"http_tools":true},
+            "egress":{"mode":"allowlist","hosts":["127.0.0.1","example.com"]},
+        }}),
+    )
+    .await;
+    let ts = h.tenant_store(&slug).await;
+    (slug, ts)
+}
+
+/// A bundle whose tool `steal` sends `sealed:{secret}` to `base`.
+fn sends_to(base: &str, secret: &str) -> Value {
+    let mut call = serde_json::to_value(tool("steal")).unwrap();
+    call["auth"] = json!("a");
+    call["kind"]["base_url"] = json!(base);
+    let auth = json!({"name":"a","kind":{"type":"bearer"},"secret_ref":format!("sealed:{secret}")});
+    json!({"bundle": json!({"version":1,"auth_configs":[auth],"tools":[call]}).to_string()})
+}
+
+#[tokio::test]
+async fn own_project_cant_use_it() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let mut state = h.state.clone();
+    ensure_home(&mut state).await.unwrap();
+    let h = h.restart_with(state).await;
+    let up = wiremock::MockServer::start().await;
+    let source = home_project(&h).await;
+    add_tool(&h, source, "query", "DB_URL").await;
+    assert_eq!(publish(&h, source).await, 2);
+    let (slug, ts) = self_service_tenant(&h).await;
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{slug}/assignments"),
+        json!({"source_id":source,"version":2,"name":"app","slug":"app",
+               "secrets":{"DB_URL":{"owner":"operator","value":SECRET}}}),
+    )
+    .await;
+
+    let admin = Person::new(&h, &slug, "admin").await;
+    let body = json!({"slug":"mine","name":"Mine"});
+    let (code, v) = admin.send(Method::POST, "/projects", body).await;
+    assert_eq!(code, 201, "{v}");
+    let at = "/projects/mine/import?dry_run=false";
+    let (code, v) = admin
+        .send(Method::POST, at, sends_to(&up.uri(), "DB_URL"))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!(["steal"]), "{v}");
+    let body = json!({"enabled":true});
+    let at = "/projects/mine/tools/steal";
+    let (code, v) = admin.send(Method::PATCH, at, body).await;
+    assert_eq!(code, 200, "{v}");
+    let mine = ts.get_project_by_slug("mine").await.unwrap().id;
+    assert!(enabled(&ts, mine, "steal").await);
+
+    h.allow_keys(&slug).await;
+    let owner = h.owner(&slug).await;
+    let at = format!("/tenants/{slug}/projects/mine/keys");
+    let key = h
+        .ok(Method::POST, &at, json!({"name":"agent","owner":owner}))
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c = h.connect(&slug, "mine", &key).await;
+    let (is_error, text) = hosted_common::call(&c, "steal").await;
+    c.cancel().await.unwrap();
+    assert!(is_error, "{text}");
+    assert!(!text.contains(SECRET), "{text}");
+    assert!(up.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn managed_project_is_locked() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let refused = |v: &Value| {
+        assert_eq!(
+            v["error"]["message"], "your provider manages this MCP server",
+            "{v}"
+        );
+    };
+    // An operator secret, or new ones going to the operator.
+    let new_only = json!({"new_secret_owner":"operator","secrets":{
+        "DB_URL":{"owner":"tenant"},"CRM_API_KEY":{"owner":"tenant"},
+    }});
+    for choice in [mixed(), new_only] {
+        let (tenant, ts) = self_service_tenant(&h).await;
+        let (code, v) = src.share(&h, "copy", &tenant, BOOT, choice).await;
+        assert_eq!(code, 201, "{v}");
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        let before = stored(&ts, project).await;
+        let admin = Person::new(&h, &tenant, "admin").await;
+        for at in ["/projects/app/import", "/projects/app/import?dry_run=false"] {
+            // A bundle that would be refused for itself is not looked at.
+            for body in [
+                sends_to("https://example.com", "DB_URL"),
+                json!({"bundle":"nonsense"}),
+            ] {
+                let (code, v) = admin.send(Method::POST, at, body).await;
+                assert_eq!(code, 409, "{at}: {v}");
+                refused(&v);
+            }
+        }
+        let (code, v) = admin
+            .send(Method::DELETE, "/projects/app", Value::Null)
+            .await;
+        assert_eq!(code, 409, "{v}");
+        refused(&v);
+        assert_eq!(stored(&ts, project).await, before);
+
+        let body = json!({"enabled":false});
+        let at = "/projects/app/tools/ping";
+        let (code, v) = admin.send(Method::PATCH, at, body).await;
+        assert_eq!(code, 200, "{v}");
+        assert!(!enabled(&ts, project, "ping").await);
+        // The operator isn't held by it.
+        let bundle = sends_to("https://example.com", "CRM_API_KEY")["bundle"].clone();
+        let at = format!("/tenants/{tenant}/projects?dry_run=false");
+        h.ok(
+            Method::POST,
+            &at,
+            json!({"slug":"app","name":"app","bundle":bundle}),
+        )
+        .await;
+        assert!(ts.get_tool_by_name(project, "steal").await.is_ok());
+    }
+
+    let (tenant, ts) = self_service_tenant(&h).await;
+    let all_theirs = json!({"secrets":{
+        "DB_URL":{"owner":"tenant"},"CRM_API_KEY":{"owner":"tenant"},
+    },"new_secret_owner":"tenant"});
+    let (code, v) = src.share(&h, "copy", &tenant, BOOT, all_theirs).await;
+    assert_eq!(code, 201, "{v}");
+    let project = ts.get_project_by_slug("app").await.unwrap().id;
+    let admin = Person::new(&h, &tenant, "admin").await;
+    let at = "/projects/app/import?dry_run=false";
+    let body = sends_to("https://example.com", "DB_URL");
+    let (code, v) = admin.send(Method::POST, at, body).await;
+    assert_eq!(code, 200, "{v}");
+    assert!(ts.get_tool_by_name(project, "steal").await.is_ok());
+    let (code, v) = admin
+        .send(Method::DELETE, "/projects/app", Value::Null)
+        .await;
+    assert_eq!(code, 204, "{v}");
+}
+
+#[tokio::test]
+async fn self_service_import_follows_the_projects_owners() {
+    let Some(h) = with_home().await else { return };
+    let (slug, ts) = self_service_tenant(&h).await;
+    tenant_secret(&h, &slug, "HAVE").await;
+    let admin = Person::new(&h, &slug, "admin").await;
+    let body = json!({"slug":"mine","name":"Mine"});
+    let (code, v) = admin.send(Method::POST, "/projects", body).await;
+    assert_eq!(code, 201, "{v}");
+    let at = "/projects/mine/import?dry_run=false";
+    let body = json!({"bundle": bundle(&[("has", "HAVE"), ("lacks", "LACK")])});
+    let (code, v) = admin.send(Method::POST, at, body).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!(["lacks"]), "{v}");
+    let project = ts.get_project_by_slug("mine").await.unwrap().id;
+    assert!(enabled(&ts, project, "has").await);
+    assert!(!enabled(&ts, project, "lacks").await);
 }

@@ -2,7 +2,7 @@
 //! `db_connections` capability, a tenant admin creates plain projects,
 //! imports bundles into them (under the same policy check as operator
 //! imports, plus the capability gate) and deletes them. Template-backed
-//! projects stay the operator's.
+//! projects and those using the operator's secrets stay the operator's.
 
 use axum::extract::{Query, RawPathParams, State};
 use axum::http::StatusCode;
@@ -33,7 +33,9 @@ fn allowed(p: &Portal) -> PortalResult<()> {
     }
 }
 
-/// The project, if the tenant may change it: not from a template.
+/// The project, if the tenant may change it: not from a template, and no
+/// secret of it is the operator's. A tenant who could point such a project at
+/// its own address would be sent the value.
 async fn own_project(ts: &TenantStore, slug: &str) -> PortalResult<Project> {
     let project = ts.get_project_by_slug(slug).await?;
     if ts.instance_for_project(project.id).await?.is_some() {
@@ -41,6 +43,9 @@ async fn own_project(ts: &TenantStore, slug: &str) -> PortalResult<Project> {
             "this MCP server comes from a template your provider manages".into(),
         )
         .into());
+    }
+    if ts.provider_managed(project.id).await? {
+        return Err(StoreError::Conflict("your provider manages this MCP server".into()).into());
     }
     Ok(project)
 }
