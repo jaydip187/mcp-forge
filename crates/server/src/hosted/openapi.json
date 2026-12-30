@@ -943,7 +943,7 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"type":"object","properties":{"secrets":{"type":"object","additionalProperties":{"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}}},"new_secret_owner":{"type":"string","enum":["tenant","operator"]}}},
+              "schema": {"type":"object","properties":{"secrets":{"type":"object","description":"The owner of each secret named here; the others stay as they are. A `value` is for one you manage.","additionalProperties":{"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}}},"new_secret_owner":{"type":"string","enum":["tenant","operator"]}}},
               "example": {"secrets":{"DB_URL":{"owner":"operator","value":"the-secret-value"},"CRM_API_KEY":{"owner":"tenant"}},"new_secret_owner":"operator"}
             }
           }

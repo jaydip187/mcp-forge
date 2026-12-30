@@ -2,6 +2,14 @@
 
 ## Next
 
+### New everywhere
+
+- **Apps connect without registering first.** Claude, Claude Code and ChatGPT identify themselves with a client ID document on their own site, and the consent page shows that site. The server needs direct outbound HTTPS for this; `--client-id-documents off` turns it off, and apps then register as before.
+- **Every internal error has a reference.** People see a short code instead of the details. Search the log for it to find the cause.
+- **Daily log files.** `serve` also writes its log to a file for each day in the data directory and keeps 14 days. `--log-files off`, `--log-dir` and `--log-keep-days` change that.
+- **Restart after a crash.** `--restart-on-crash` starts the server again if it stops unexpectedly.
+- The dashboard and the portal show a crash screen instead of a blank page.
+
 ### New in hosted mode
 
 - **Choose who manages each secret.** When you share a project (linked, template, bundle or copy), each secret can be the tenant's or yours. Yours are set per tenant and project, on the tenant's page or by API, and tenants never see them, their names or their values. With Operator or Choose for each (or `secrets` in the API), secrets the project gains later are yours too, unless you say otherwise. Existing shares don't change.
