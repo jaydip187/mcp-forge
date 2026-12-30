@@ -19,7 +19,7 @@ use mcp_forge::hosted::home::ensure_home;
 use mcp_forge::hosted::templates::rollout;
 use reqwest::Method;
 use serde_json::{json, Value};
-use tokio::sync::Notify;
+use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -713,14 +713,22 @@ struct Shareable {
     bundle: String,
 }
 
+/// The tests share the home tenant: only one sets its secrets.
+static SEED: Mutex<()> = Mutex::const_new(());
+
 async fn shareable(h: &Hosted) -> Shareable {
     let home = h.state.cfg.default_tenant.clone().unwrap();
     let (slug, template) = (uniq("p"), uniq("tpl"));
     let bundle = bundle(&[("query", "DB_URL"), ("contacts", "CRM_API_KEY")]);
     // Set at home, so the tools are on there and in every release.
+    let seeding = SEED.lock().await;
     for name in ["DB_URL", "CRM_API_KEY"] {
-        tenant_secret(h, &home, name).await;
+        let store = home_store(h).await;
+        if store.active_secret(name).await.unwrap().is_none() {
+            tenant_secret(h, &home, name).await;
+        }
     }
+    drop(seeding);
     let made = h
         .ok(
             Method::POST,
