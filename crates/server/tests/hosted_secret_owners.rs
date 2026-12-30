@@ -225,8 +225,8 @@ async fn new_release_follows_new_secret_owner() {
         new_secret_owner: Some(SecretOwner::Operator),
     };
     choose(&h, chosen.tenant, chosen.project, choice).await;
-    // The tenant has a secret of the new name; it counts only for `plain`
-    // once it is the tenant's to set, and is not set there yet.
+    // `chosen`'s tenant has its own `EXTRA`, which must not count, because the
+    // operator owns that name there.
     tenant_secret(&h, &chosen.slug, "EXTRA").await;
 
     add_tool(&h, source, "extra", "EXTRA").await;
@@ -245,6 +245,28 @@ async fn new_release_follows_new_secret_owner() {
     assert_eq!(held["issue"]["secrets"], json!(["EXTRA"]));
     assert_eq!(held["issue"]["operator_secrets"], json!([]));
     assert_eq!(held["issue"]["error"], "set EXTRA to turn on extra");
+}
+
+#[tokio::test]
+async fn setup_issue_names_both_owners_missing_secrets() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    choose(&h, s.tenant, s.project, operator_owns("ORDERS_TOKEN")).await;
+    add_tool(&h, source, "zed", "ZED_TOKEN").await;
+    assert_eq!(publish(&h, source).await, 2);
+
+    let held = row(&h, source, &s).await;
+    assert_eq!(held["status"], "setup_required", "{held}");
+    assert_eq!(
+        held["issue"],
+        json!({
+            "error": "set ORDERS_TOKEN, ZED_TOKEN to turn on list_orders, zed",
+            "secrets": ["ZED_TOKEN"],
+            "operator_secrets": ["ORDERS_TOKEN"],
+            "tools": ["list_orders", "zed"],
+        })
+    );
 }
 
 #[tokio::test]

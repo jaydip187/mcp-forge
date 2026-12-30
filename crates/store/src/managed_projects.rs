@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use forge_core::{
     AuthConfig, DbConnection, Project, ProjectInput, ProjectSettings, PromptDef, ResourceDef,
-    TemplateVersion, TenantId, ToolDef,
+    SecretOwner, TemplateVersion, TenantId, ToolDef,
 };
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -264,6 +264,23 @@ pub(crate) async fn set_setup_preference(
     Ok(())
 }
 
+/// The SQL array of the names project `i` refers to, that `owner` manages and
+/// hasn't set.
+fn missing_names(owner: SecretOwner) -> String {
+    format!(
+        "ARRAY(SELECT DISTINCT substr(r.ref, 8) FROM ( \
+             SELECT a.secret_ref AS ref FROM auth_configs a \
+             WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
+             UNION SELECT c.dsn_ref FROM db_connections c \
+             WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
+           WHERE r.ref LIKE 'sealed:%' \
+             AND project_secret_owner(i.project_id, substr(r.ref, 8)) = '{}' \
+             AND NOT project_secret_set(i.tenant_id, i.project_id, substr(r.ref, 8)) \
+           ORDER BY 1)",
+        owner.as_str()
+    )
+}
+
 impl OperatorStore {
     /// The home tenant's projects; `tenant` marks the ones it already has.
     pub async fn shared_projects(
@@ -315,31 +332,17 @@ impl OperatorStore {
                ARRAY(SELECT x.name FROM tools x WHERE x.tenant_id = i.tenant_id \
                  AND x.project_id = i.project_id AND x.setup_enabled IS NOT NULL \
                  ORDER BY x.name) AS held, \
-               ARRAY(SELECT DISTINCT substr(r.ref, 8) FROM ( \
-                   SELECT a.secret_ref AS ref FROM auth_configs a \
-                   WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
-                   UNION SELECT c.dsn_ref FROM db_connections c \
-                   WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
-                 WHERE r.ref LIKE 'sealed:%' \
-                   AND project_secret_owner(i.project_id, substr(r.ref, 8)) = 'tenant' \
-                   AND NOT project_secret_set(i.tenant_id, i.project_id, substr(r.ref, 8)) \
-                 ORDER BY 1) AS missing_secrets, \
-               ARRAY(SELECT DISTINCT substr(r.ref, 8) FROM ( \
-                   SELECT a.secret_ref AS ref FROM auth_configs a \
-                   WHERE a.tenant_id = i.tenant_id AND a.project_id = i.project_id \
-                   UNION SELECT c.dsn_ref FROM db_connections c \
-                   WHERE c.tenant_id = i.tenant_id AND c.project_id = i.project_id) r \
-                 WHERE r.ref LIKE 'sealed:%' \
-                   AND project_secret_owner(i.project_id, substr(r.ref, 8)) = 'operator' \
-                   AND NOT project_secret_set(i.tenant_id, i.project_id, substr(r.ref, 8)) \
-                 ORDER BY 1) AS missing_operator_secrets \
+               {tenants} AS missing_secrets, \
+               {operators} AS missing_operator_secrets \
              FROM template_instances i \
              JOIN tenants t ON t.id = i.tenant_id \
              JOIN LATERAL (SELECT max(version) AS latest FROM template_versions \
                WHERE template_id = i.template_id AND status = 'published') l ON true \
              LEFT JOIN LATERAL (SELECT ok, to_version, report FROM instance_updates \
                WHERE instance_id = i.id ORDER BY at DESC, id LIMIT 1) u ON true \
-             WHERE i.managed_source_id IS NOT NULL AND {column} = $1 ORDER BY t.slug, i.created_at"
+             WHERE i.managed_source_id IS NOT NULL AND {column} = $1 ORDER BY t.slug, i.created_at",
+            tenants = missing_names(SecretOwner::Tenant),
+            operators = missing_names(SecretOwner::Operator),
         ))
         .bind(id)
         .fetch_all(self.pool())
