@@ -1279,33 +1279,6 @@ async fn with_kek(h: Hosted, broken: bool) -> (Hosted, Arc<TestKek>) {
     (h.restart_with(state).await, kek)
 }
 
-#[tokio::test]
-async fn rollout_first_still_turns_tools_on() {
-    let Some(h) = with_home().await else { return };
-    let src = shareable(&h).await;
-    let (tenant, ts) = new_tenant(&h).await;
-    let (h, kek) = with_kek(h, false).await;
-    // The new link is made and its value isn't saved yet: a rollout that is
-    // already running gets to it first.
-    let rollout = async {
-        let reached = tokio::time::timeout(Duration::from_secs(20), kek.reached.notified());
-        reached.await.expect("the value is being saved");
-        let project = ts.get_project_by_slug("app").await.unwrap().id;
-        let link = ts.instance_for_project(project).await.unwrap().unwrap();
-        rollout::run(&h.state, link.template_id).await.unwrap();
-        let link = ts.instance_for_project(project).await.unwrap().unwrap();
-        assert_eq!(link.version, 1);
-        assert!(!enabled(&ts, project, "query").await);
-        kek.go.notify_one();
-        project
-    };
-    let shared = src.share(&h, "linked", &tenant, BOOT, mixed());
-    let ((code, v), project) = tokio::join!(shared, rollout);
-    assert_eq!(code, 201, "{v}");
-    assert!(enabled(&ts, project, "query").await);
-    assert!(!enabled(&ts, project, "contacts").await);
-}
-
 /// The tenant's only project, once it is there.
 async fn first_project(ts: &TenantStore) -> Uuid {
     let made = async {
@@ -1318,6 +1291,64 @@ async fn first_project(ts: &TenantStore) -> Uuid {
     };
     let made = tokio::time::timeout(Duration::from_secs(20), made);
     made.await.expect("the project is made")
+}
+
+#[tokio::test]
+async fn project_is_never_there_without_its_owners() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (h, kek) = with_kek(h, false).await;
+    for way in ["linked", "template"] {
+        let (tenant, ts) = new_tenant(&h).await;
+        // A rollout that is already running may get to a new link first.
+        let rollout = async {
+            let reached = tokio::time::timeout(Duration::from_secs(20), kek.reached.notified());
+            reached.await.expect("the value is being sealed");
+            assert!(ts.list_projects().await.unwrap().is_empty(), "{way}");
+            kek.go.notify_one();
+            let project = first_project(&ts).await;
+            let owners = ts.secret_owners(project).await.unwrap();
+            assert_eq!(owners.new, SecretOwner::Operator, "{way}");
+            assert_eq!(owners.of("DB_URL"), SecretOwner::Operator, "{way}");
+            assert_eq!(owners.of("CRM_API_KEY"), SecretOwner::Tenant, "{way}");
+            if way == "linked" {
+                let link = ts.instance_for_project(project).await.unwrap().unwrap();
+                rollout::run(&h.state, link.template_id).await.unwrap();
+            }
+            project
+        };
+        let shared = src.share(&h, way, &tenant, BOOT, mixed());
+        let ((code, v), project) = tokio::join!(shared, rollout);
+        assert_eq!(code, 201, "{way}: {v}");
+        assert!(enabled(&ts, project, "query").await, "{way}");
+        assert!(!enabled(&ts, project, "contacts").await, "{way}");
+    }
+}
+
+/// A share cut short right after the link was made is finished by a rollout,
+/// which knows nothing of the request.
+#[tokio::test]
+async fn rollout_finishes_a_share_as_it_was_chosen() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (_, ts) = new_tenant(&h).await;
+    let choice: SecretChoice = serde_json::from_value(mixed()).unwrap();
+    let choice = choice.for_share();
+    let owners = h.state.secrets.owner_change(ts.tenant(), &choice, "test");
+    let (home, op) = (home_store(&h).await.tenant(), h.state.store.operator());
+    let source = op.lock_source(home, src.source).await.unwrap();
+    let template = source.latest.as_ref().unwrap().template_id;
+    drop(source);
+    let input = ProjectInput {
+        name: "app".into(),
+        slug: Some("app".into()),
+    };
+    let owners = Some(owners.await.unwrap());
+    let made = ts.create_linked_project(&input, template, src.source, owners);
+    let project = made.await.unwrap().id;
+    rollout::run(&h.state, template).await.unwrap();
+    assert!(enabled(&ts, project, "query").await);
+    assert!(!enabled(&ts, project, "contacts").await);
 }
 
 /// Posts `body` and goes away while the server is halfway: the new project is
@@ -1935,10 +1966,10 @@ async fn tenant_built_project_refuses_operator_secrets() {
     assert!(ts.get_tool_by_name(project, "other").await.is_ok());
 }
 
-/// A template share's project is saved before its owners are: a tenant that
-/// changes it in between must not receive the operator's values.
+/// The tenant makes the project of that address itself, while the operator's
+/// value for it is being sealed.
 #[tokio::test]
-async fn tenant_change_during_a_share_stops_it() {
+async fn tenants_project_made_during_a_share_stays_theirs() {
     let Some(h) = with_home().await else { return };
     let src = shareable(&h).await;
     let (tenant, ts) = self_service_tenant(&h).await;
@@ -1946,18 +1977,23 @@ async fn tenant_change_during_a_share_stops_it() {
     let admin = Person::new(&h, &tenant, "admin").await;
     let tenants_import = async {
         let reached = tokio::time::timeout(Duration::from_secs(20), kek.reached.notified());
-        reached.await.expect("the value is being saved");
+        reached.await.expect("the value is being sealed");
+        let body = json!({"slug":"app","name":"Mine"});
+        let (code, v) = admin.send(Method::POST, "/projects", body).await;
+        assert_eq!(code, 201, "{v}");
         let at = "/projects/app/import?dry_run=false";
         let body = sends_to("https://example.com", "DB_URL");
         let (code, v) = admin.send(Method::POST, at, body).await;
         assert_eq!(code, 200, "{v}");
         kek.go.notify_one();
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        (project, stored(&ts, project).await)
     };
     let shared = src.share(&h, "template", &tenant, BOOT, mixed());
-    let ((code, v), ()) = tokio::join!(shared, tenants_import);
+    let ((code, v), (project, before)) = tokio::join!(shared, tenants_import);
     assert_eq!(code, 409, "{v}");
-    assert_eq!(v["error"]["message"], TENANT_CHANGED, "{v}");
-    assert_nothing_left(&h, &ts, "template").await;
+    assert_eq!(stored(&ts, project).await, before);
+    assert!(owner_audits(&h, &tenant).await.is_empty());
 }
 
 // ---- what errors tell the tenant ---------------------------------------------

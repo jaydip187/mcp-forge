@@ -518,20 +518,22 @@ async fn assign_core(
         name: b.name.clone(),
         slug: Some(b.slug.clone()),
     };
+    // Saved with the link: a rollout that is already running may sync it
+    // before this does, and turns on the tools whose value was sent.
+    let owners = if b.choice.is_empty() {
+        None
+    } else {
+        let by = op.creator();
+        Some(s.secrets.owner_change(t.id, &b.choice, &by).await?)
+    };
     let project = ts
-        .create_linked_project(&input, latest.template_id, b.source_id)
+        .create_linked_project(&input, latest.template_id, b.source_id, owners)
         .await?;
     let first = async {
         let inst = ts
             .instance_for_project(project.id)
             .await?
             .ok_or(StoreError::NotFound("linked project"))?;
-        // Before the sync, so tools whose value was sent come up on.
-        if !b.choice.is_empty() {
-            s.secrets
-                .save_choice(t.id, project.id, &b.choice, &op.creator())
-                .await?;
-        }
         let none = BTreeMap::new();
         let applied = rollout::sync_instance(
             s,
@@ -559,11 +561,8 @@ async fn assign_core(
     .await;
     match first {
         Ok(()) => {}
-        // A rollout already running reached the new link first, maybe before
-        // the choice was saved.
-        Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE => {
-            recheck_project(s, t.id, project.id).await;
-        }
+        // A rollout already running reached the new link first.
+        Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE => {}
         Err(e) => {
             ts.delete_project(project.id).await?;
             return Err(e);

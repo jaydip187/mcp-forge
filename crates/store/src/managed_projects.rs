@@ -10,6 +10,7 @@ use forge_core::{
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::secret_owners::{OwnerChange, SaveOwners};
 use crate::{
     auth, connections, context, now, parse_id, templates, tools, OperatorStore, StoreError,
     TenantStore,
@@ -82,7 +83,54 @@ pub struct Definitions {
     pub prompts: Vec<PromptDef>,
 }
 
+/// Makes an empty project in the caller's transaction.
+async fn insert_project(
+    conn: &mut PgConnection,
+    input: &ProjectInput,
+) -> Result<Project, StoreError> {
+    let (name, slug) = input.validate()?;
+    let ts = now();
+    let project = Project {
+        id: Uuid::new_v4(),
+        name,
+        slug,
+        settings: ProjectSettings::default(),
+        created_at: ts,
+        updated_at: ts,
+    };
+    sqlx::query(
+        "INSERT INTO projects (id, name, slug, settings, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(project.id.to_string())
+    .bind(&project.name)
+    .bind(&project.slug)
+    .bind(crate::to_json(&project.settings))
+    .bind(ts)
+    .execute(conn)
+    .await
+    .map_err(|e| {
+        crate::on_unique(e, || {
+            format!("a project with slug `{}` already exists", project.slug)
+        })
+    })?;
+    Ok(project)
+}
+
 impl TenantStore {
+    /// Makes an empty project that has its secret `owners` from the start.
+    pub async fn create_project_with_owners(
+        &self,
+        input: &ProjectInput,
+        owners: OwnerChange,
+    ) -> Result<Project, StoreError> {
+        let mut tx = self.pg_tx().await?;
+        let project = insert_project(&mut tx, input).await?;
+        tx.save_owners(project.id, owners).await?;
+        tx.commit().await?;
+        Ok(project)
+    }
+
     pub async fn managed_source(&self, project: Uuid) -> Result<Option<Uuid>, StoreError> {
         let mut tx = self.pg_tx().await?;
         let id: Option<String> = sqlx::query_scalar(
@@ -94,40 +142,20 @@ impl TenantStore {
 
     /// Makes a project linked to `source`, in one step. It starts at version
     /// 0, before every release, so if its first sync never finishes the
-    /// rollout catch-up completes it.
+    /// rollout catch-up completes it. A choice of secret `owners` is there
+    /// from the start, so whoever syncs it first goes by it.
     pub async fn create_linked_project(
         &self,
         input: &ProjectInput,
         template: Uuid,
         source: Uuid,
+        owners: Option<OwnerChange>,
     ) -> Result<Project, StoreError> {
-        let (name, slug) = input.validate()?;
-        let ts = now();
-        let project = Project {
-            id: Uuid::new_v4(),
-            name,
-            slug,
-            settings: ProjectSettings::default(),
-            created_at: ts,
-            updated_at: ts,
-        };
         let mut tx = self.pg_tx().await?;
-        sqlx::query(
-            "INSERT INTO projects (id, name, slug, settings, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $5)",
-        )
-        .bind(project.id.to_string())
-        .bind(&project.name)
-        .bind(&project.slug)
-        .bind(crate::to_json(&project.settings))
-        .bind(ts)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            crate::on_unique(e, || {
-                format!("a project with slug `{}` already exists", project.slug)
-            })
-        })?;
+        let project = insert_project(&mut tx, input).await?;
+        if let Some(change) = owners {
+            tx.save_owners(project.id, change).await?;
+        }
         sqlx::query(
             "INSERT INTO template_instances (id, project_id, template_id, version, variables, \
              rollout, keep_removed, created_at, updated_at, managed_source_id) \
@@ -136,7 +164,7 @@ impl TenantStore {
         .bind(Uuid::new_v4().to_string())
         .bind(project.id.to_string())
         .bind(template.to_string())
-        .bind(ts)
+        .bind(project.created_at)
         .bind(source.to_string())
         .execute(&mut *tx)
         .await

@@ -333,7 +333,7 @@ async fn two_tenant_release() {
     let cut = h.state.store.tenant(op_suspended.id);
     let template = op.list_templates().await.unwrap().pop().unwrap().id;
     let half = cut
-        .create_linked_project(&input, template, source)
+        .create_linked_project(&input, template, source, None)
         .await
         .unwrap();
     assert_eq!(rows(&h, source).await[2]["status"], "pending");

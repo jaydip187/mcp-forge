@@ -867,6 +867,55 @@ async fn import_and_owners_are_saved_together() {
     assert_eq!(read(&ts, place, "NEXT").await.unwrap(), b"mine");
 }
 
+#[tokio::test]
+async fn new_project_and_its_owners_are_saved_together() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, _) = setup(&s).await;
+    let (home, _, src) = setup(&s).await;
+    let lock = s.operator().lock_source(home, src).await.unwrap();
+    let (template, _) = lock
+        .publish(&Uuid::new_v4().to_string(), "{}")
+        .await
+        .unwrap();
+    let change = |owner| OwnerChange {
+        new: Some(Operator),
+        named: owners(&[("KEY", owner), ("OTHER", Tenant)]),
+        values: value("KEY", b"mine"),
+        by: None,
+    };
+    for linked in [true, false] {
+        let input = ProjectInput {
+            name: format!("linked {linked}"),
+            slug: None,
+        };
+        let make = async |change| {
+            if linked {
+                ts.create_linked_project(&input, template, src, Some(change))
+                    .await
+            } else {
+                ts.create_project_with_owners(&input, change).await
+            }
+        };
+        // Refused: a value for a name the tenant owns.
+        let refused = make(change(Tenant)).await;
+        assert!(
+            matches!(refused, Err(StoreError::Validation(_))),
+            "{refused:?}"
+        );
+        let there = ts.list_projects().await.unwrap();
+        assert!(there.iter().all(|x| x.name != input.name), "{there:?}");
+
+        let made = make(change(Operator)).await.unwrap().id;
+        let after = ts.secret_owners(made).await.unwrap();
+        assert_eq!(after.new, Operator);
+        assert_eq!(after.named, change(Operator).named);
+        let place = SecretPlace::Project(made);
+        assert_eq!(read(&ts, place, "KEY").await.unwrap(), b"mine");
+    }
+}
+
 /// An import a tenant admin made, of one auth config using `sealed:{secret}`.
 async fn tenant_imports(ts: &TenantStore, p: Uuid, secret: &str) -> Result<(), StoreError> {
     let auth = serde_json::from_value(json!({

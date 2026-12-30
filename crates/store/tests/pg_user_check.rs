@@ -43,7 +43,9 @@ async fn linked(s: &Store, (home, src): (TenantId, Uuid), name: &str) -> (Tenant
     let rev = Uuid::new_v4().to_string();
     let (template, _) = lock.publish(&rev, "{}").await.unwrap();
     let ts = s.tenant(t);
-    let p = ts.create_linked_project(&input(name), template, src).await;
+    let p = ts
+        .create_linked_project(&input(name), template, src, None)
+        .await;
     (t, p.unwrap().id)
 }
 

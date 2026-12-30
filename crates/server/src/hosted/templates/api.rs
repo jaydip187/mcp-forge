@@ -292,19 +292,20 @@ pub(crate) async fn instantiate(
         Err(StoreError::NotFound(_)) => {}
         Err(e) => return Err(e.into()),
     }
-    let project = ts
-        .create_project(&forge_core::ProjectInput {
-            name: b.name.clone(),
-            slug: Some(b.slug.clone()),
-        })
-        .await?;
+    let input = forge_core::ProjectInput {
+        name: b.name.clone(),
+        slug: Some(b.slug.clone()),
+    };
+    // Its owners come with it: the tenant can't change it in between, and
+    // tools whose value was sent come up on.
+    let project = if choice.is_empty() {
+        ts.create_project(&input).await?
+    } else {
+        let by = op.creator();
+        let owners = s.secrets.owner_change(t.id, &choice, &by).await?;
+        ts.create_project_with_owners(&input, owners).await?
+    };
     let result = async {
-        // Before the sync, so tools whose value was sent come up on.
-        if !choice.is_empty() {
-            s.secrets
-                .save_choice(t.id, project.id, &choice, &op.creator())
-                .await?;
-        }
         let inst = ts
             .create_instance(
                 project.id,
