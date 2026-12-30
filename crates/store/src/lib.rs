@@ -218,7 +218,7 @@ pub use pg::PgRoles;
 #[cfg(feature = "pg")]
 pub use rotation::{SealedRow, TenantKeys};
 #[cfg(feature = "pg")]
-pub use secret_owners::{ProjectSecret, Seal, SecretOwners};
+pub use secret_owners::{OwnerChange, ProjectSecret, Seal, SecretOwners};
 #[cfg(feature = "pg")]
 pub use secrets::{
     is_valid_secret_name, SecretInfo, SecretPlace, SecretRow, SecretVersion, SECRET_RESTORE_DAYS,

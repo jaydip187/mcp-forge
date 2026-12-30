@@ -1311,3 +1311,38 @@ async fn failed_save_leaves_no_project() {
         assert_nothing_left(&h, &ts, way).await;
     }
 }
+
+/// The project's tools and auth configs as stored, and its owners and values.
+async fn stored(ts: &TenantStore, project: Uuid) -> Value {
+    json!([
+        ts.list_tools(project).await.unwrap(),
+        ts.list_auth_configs(project).await.unwrap(),
+        ts.project_secrets(project).await.unwrap(),
+        ts.secret_owners(project).await.unwrap().new,
+    ])
+}
+
+#[tokio::test]
+async fn failed_save_changes_nothing_on_import_again() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = new_tenant(&h).await;
+    tenant_secret(&h, &tenant, "DB_URL").await;
+    let (code, v) = src.share(&h, "bundle", &tenant, BOOT, json!({})).await;
+    assert_eq!(code, 201, "{v}");
+    let project = ts.get_project_by_slug("app").await.unwrap().id;
+    let before = stored(&ts, project).await;
+
+    // Moves an auth config that is there, and adds a tool, both on `DB_URL`.
+    let tools = [
+        ("query", "DB_URL"),
+        ("contacts", "DB_URL"),
+        ("more", "DB_URL"),
+    ];
+    let (h, _) = with_kek(h, true).await;
+    let choice = json!({"secrets":{"DB_URL":{"owner":"operator","value":SECRET}}});
+    let (code, v) = import_over(&h, &tenant, bundle(&tools), choice).await;
+    assert_eq!(code, 500, "{v}");
+    assert_eq!(stored(&ts, project).await, before);
+    assert!(owner_audits(&h, &tenant).await.is_empty());
+}

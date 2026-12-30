@@ -1473,6 +1473,11 @@ pub(crate) async fn import_bundle(
         &set,
     )
     .map_err(OpError::Policy)?;
+    let change = if dry_run || choice.is_empty() {
+        None
+    } else {
+        Some(s.secrets.owner_change(t.id, &choice, by).await?)
+    };
     let created = existing.is_none();
     let project = match existing {
         Some(p) => p,
@@ -1484,24 +1489,21 @@ pub(crate) async fn import_bundle(
             .await?
         }
     };
-    let save = || async {
-        if !choice.is_empty() {
-            s.secrets.save_choice(t.id, project.id, &choice, by).await?;
-        }
-        OpResult::Ok(())
-    };
     let result = async {
-        // Before the import, which would leave the names it brings with the
-        // owner they have by then.
-        if created {
-            save().await?;
-        }
         crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
         let parts = bundle.parts();
-        OpResult::Ok(
-            ts.import_bundle_parts(project.id, &parts, conflict, dry_run)
-                .await?,
-        )
+        // One transaction, so no tool runs with an owner the import didn't
+        // choose, and a failure changes neither.
+        match change {
+            Some(change) => {
+                ts.import_bundle_with_owners(project.id, &parts, conflict, change)
+                    .await
+            }
+            None => {
+                ts.import_bundle_parts(project.id, &parts, conflict, dry_run)
+                    .await
+            }
+        }
     }
     .await;
     // A dry run (or a failed import) leaves no new project behind.
@@ -1510,10 +1512,7 @@ pub(crate) async fn import_bundle(
     }
     let report = result?;
     if !dry_run {
-        // After the import, so a failed one changes no owner or value.
-        let saved = if created { Ok(()) } else { save().await };
         s.changes.notify(project.id);
-        saved?;
         tracing::info!(tenant = %t.slug, project = %project.slug, by = %by, "bundle imported");
     }
     let status = if created && !dry_run {

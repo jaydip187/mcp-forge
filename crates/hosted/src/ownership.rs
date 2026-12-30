@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use forge_core::{SecretOwner, TenantId, ValidationErrors};
-use forge_store::{is_valid_secret_name, Seal, SecretOwners, SecretPlace};
+use forge_store::{is_valid_secret_name, OwnerChange, Seal, SecretOwners, SecretPlace};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -205,15 +205,14 @@ impl SecretChoice {
 }
 
 impl SealedSecretResolver {
-    /// Saves the chosen owners and values of a project, all or nothing. The
-    /// caller has checked the choice.
-    pub async fn save_choice(
+    /// What saving the choice changes, ready to be stored: this gets the key
+    /// its values are sealed with. The caller has checked the choice.
+    pub async fn owner_change(
         &self,
         tenant: TenantId,
-        project: Uuid,
         c: &SecretChoice,
         by: &str,
-    ) -> Result<(), RotateError> {
+    ) -> Result<OwnerChange, RotateError> {
         let mut values: Vec<(String, Seal)> = Vec::new();
         if c.has_values() {
             let dek = self.current_key(tenant).await.map_err(RotateError::Key)?;
@@ -226,10 +225,26 @@ impl SealedSecretResolver {
                 ));
             }
         }
-        self.store
-            .tenant(tenant)
-            .save_secret_owners(project, c.new_secret_owner, &c.named(), values, Some(by))
-            .await?;
+        Ok(OwnerChange {
+            new: c.new_secret_owner,
+            named: c.named(),
+            values,
+            by: Some(by.to_owned()),
+        })
+    }
+
+    /// Saves the chosen owners and values of a project, all or nothing. The
+    /// caller has checked the choice.
+    pub async fn save_choice(
+        &self,
+        tenant: TenantId,
+        project: Uuid,
+        c: &SecretChoice,
+        by: &str,
+    ) -> Result<(), RotateError> {
+        let change = self.owner_change(tenant, c, by).await?;
+        let ts = self.store.tenant(tenant);
+        ts.change_secret_owners(project, change).await?;
         Ok(())
     }
 

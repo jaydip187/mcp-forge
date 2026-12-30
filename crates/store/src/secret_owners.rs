@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use forge_core::{SecretOwner, ValidationErrors};
 use serde::Serialize;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, SqliteConnection};
 use uuid::Uuid;
 
 use crate::secrets::{check_secret_name_at, put_version, touch_users};
@@ -171,6 +171,100 @@ async fn active_names(
     Ok(query.fetch_all(conn).await?)
 }
 
+/// A change of a project's owners and operator values. A new owner for new
+/// secrets leaves the names in use with the owner they had. A name given to
+/// the tenant loses the operator's value and its previous version.
+pub struct OwnerChange {
+    /// The owner for new secrets, if it changes.
+    pub new: Option<SecretOwner>,
+    pub named: BTreeMap<String, SecretOwner>,
+    /// Only for names the operator owns after the change.
+    pub values: Vec<(String, Seal)>,
+    pub by: Option<String>,
+}
+
+/// Applies `change` in the caller's transaction, locking the project first.
+async fn save_owners(
+    conn: &mut PgConnection,
+    project: Uuid,
+    change: OwnerChange,
+) -> Result<(), StoreError> {
+    let OwnerChange {
+        new,
+        named,
+        values,
+        by,
+    } = change;
+    for name in named.keys().chain(values.iter().map(|(n, _)| n)) {
+        check_secret_name_at(&format!("secrets.{name}"), name)?;
+    }
+    let was = lock_project(&mut *conn, project).await?;
+    let ts = now();
+    if let Some(new) = new.filter(|new| *new != was) {
+        for name in used_names(&mut *conn, project).await? {
+            keep_owner(&mut *conn, project, &name, was).await?;
+        }
+        sqlx::query("UPDATE projects SET new_secret_owner = $1 WHERE id = $2")
+            .bind(new.as_str())
+            .bind(project.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    let place = SecretPlace::Project(project);
+    for (name, owner) in &named {
+        let before = owner_of(&mut *conn, project, name).await?;
+        sqlx::query(
+            "INSERT INTO project_secret_owners (project_id, name, owner) VALUES ($1, $2, $3) \
+             ON CONFLICT (project_id, name) DO UPDATE SET owner = $3",
+        )
+        .bind(project.to_string())
+        .bind(name)
+        .bind(owner.as_str())
+        .execute(&mut *conn)
+        .await?;
+        if *owner == SecretOwner::Tenant {
+            sqlx::query("DELETE FROM operator_secrets WHERE project_id = $1 AND name = $2")
+                .bind(project.to_string())
+                .bind(name)
+                .execute(&mut *conn)
+                .await?;
+        }
+        // The value the project reads changed.
+        if before != *owner {
+            touch_users(&mut *conn, place, name, ts).await?;
+        }
+    }
+    for (name, seal) in values {
+        if owner_of(&mut *conn, project, &name).await? != SecretOwner::Operator {
+            return Err(ValidationErrors::single(
+                format!("secrets.{name}.value"),
+                "only allowed for a secret you manage",
+            )
+            .into());
+        }
+        keep_owner(&mut *conn, project, &name, SecretOwner::Operator).await?;
+        put_version(&mut *conn, place, &name, seal, by.as_deref()).await?;
+    }
+    Ok(())
+}
+
+/// [`save_owners`] from code written for both databases.
+pub(crate) trait SaveOwners {
+    async fn save_owners(&mut self, project: Uuid, change: OwnerChange) -> Result<(), StoreError>;
+}
+
+impl SaveOwners for PgConnection {
+    async fn save_owners(&mut self, project: Uuid, change: OwnerChange) -> Result<(), StoreError> {
+        save_owners(self, project, change).await
+    }
+}
+
+impl SaveOwners for SqliteConnection {
+    async fn save_owners(&mut self, _: Uuid, _: OwnerChange) -> Result<(), StoreError> {
+        Err(StoreError::Unsupported("secret owners"))
+    }
+}
+
 impl TenantStore {
     pub async fn secret_owners(&self, project: Uuid) -> Result<SecretOwners, StoreError> {
         let mut tx = self.secrets_tx().await?;
@@ -256,11 +350,7 @@ impl TenantStore {
         Ok(set)
     }
 
-    /// Changes the project's owners and sets operator values, all or nothing.
-    /// A new owner for new secrets leaves the names in use with the owner
-    /// they had. A name given to the tenant loses the operator's value and
-    /// its previous version. `values` are only for names the operator owns
-    /// after the change.
+    /// [`change_secret_owners`](Self::change_secret_owners), field by field.
     pub async fn save_secret_owners(
         &self,
         project: Uuid,
@@ -269,57 +359,23 @@ impl TenantStore {
         values: Vec<(String, Seal)>,
         by: Option<&str>,
     ) -> Result<(), StoreError> {
-        for name in named.keys().chain(values.iter().map(|(n, _)| n)) {
-            check_secret_name_at(&format!("secrets.{name}"), name)?;
-        }
+        let change = OwnerChange {
+            new,
+            named: named.clone(),
+            values,
+            by: by.map(str::to_owned),
+        };
+        self.change_secret_owners(project, change).await
+    }
+
+    /// Applies `change`, all or nothing.
+    pub async fn change_secret_owners(
+        &self,
+        project: Uuid,
+        change: OwnerChange,
+    ) -> Result<(), StoreError> {
         let mut tx = self.secrets_tx().await?;
-        let was = lock_project(&mut tx, project).await?;
-        let ts = now();
-        if let Some(new) = new.filter(|new| *new != was) {
-            for name in used_names(&mut tx, project).await? {
-                keep_owner(&mut tx, project, &name, was).await?;
-            }
-            sqlx::query("UPDATE projects SET new_secret_owner = $1 WHERE id = $2")
-                .bind(new.as_str())
-                .bind(project.to_string())
-                .execute(&mut *tx)
-                .await?;
-        }
-        let place = SecretPlace::Project(project);
-        for (name, owner) in named {
-            let before = owner_of(&mut tx, project, name).await?;
-            sqlx::query(
-                "INSERT INTO project_secret_owners (project_id, name, owner) VALUES ($1, $2, $3) \
-                 ON CONFLICT (project_id, name) DO UPDATE SET owner = $3",
-            )
-            .bind(project.to_string())
-            .bind(name)
-            .bind(owner.as_str())
-            .execute(&mut *tx)
-            .await?;
-            if *owner == SecretOwner::Tenant {
-                sqlx::query("DELETE FROM operator_secrets WHERE project_id = $1 AND name = $2")
-                    .bind(project.to_string())
-                    .bind(name)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            // The value the project reads changed.
-            if before != *owner {
-                touch_users(&mut tx, place, name, ts).await?;
-            }
-        }
-        for (name, seal) in values {
-            if owner_of(&mut tx, project, &name).await? != SecretOwner::Operator {
-                return Err(ValidationErrors::single(
-                    format!("secrets.{name}.value"),
-                    "only allowed for a secret you manage",
-                )
-                .into());
-            }
-            keep_owner(&mut tx, project, &name, SecretOwner::Operator).await?;
-            put_version(&mut tx, place, &name, seal, by).await?;
-        }
+        save_owners(&mut tx, project, change).await?;
         tx.commit().await?;
         Ok(())
     }

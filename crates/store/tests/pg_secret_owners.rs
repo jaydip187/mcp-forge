@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use forge_core::{ProjectInput, Rollout, SecretOwner, TenantId};
 use forge_store::{
-    pg_test, NewTemplate, ProjectSecret, Seal, SecretPlace, Store, StoreError, TemplateSync,
-    TenantStore,
+    pg_test, BundleParts, ConflictPolicy, NewTemplate, OwnerChange, ProjectSecret, Seal,
+    SecretPlace, Store, StoreError, TemplateSync, TenantStore,
 };
 use serde_json::json;
 use sqlx::{Connection, PgConnection};
@@ -757,4 +757,75 @@ async fn used_by_leaves_out_projects_the_operator_supplies() {
 
     let listed = ts.list_secrets().await.unwrap();
     assert_eq!(listed[0].used_by, ["TOKEN"]);
+}
+
+#[tokio::test]
+async fn import_and_owners_are_saved_together() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    uses(&ts, p, "KEY").await;
+    let change = || OwnerChange {
+        new: Some(Operator),
+        named: owners(&[("NEXT", Operator)]),
+        values: value("NEXT", b"mine"),
+        by: None,
+    };
+    let import = |kept: &str, policy, change| {
+        let auth = |name: &str, secret: &str| {
+            serde_json::from_value(json!({
+                "name": name, "kind": { "type": "bearer" },
+                "secret_ref": format!("sealed:{secret}")
+            }))
+            .unwrap()
+        };
+        let auths = [auth("next", "NEXT"), auth("KEY", kept)];
+        let ts = &ts;
+        async move {
+            let parts = BundleParts {
+                auths: &auths,
+                conns: &[],
+                tools: &[],
+                resources: &[],
+                prompts: &[],
+            };
+            ts.import_bundle_with_owners(p, &parts, policy, change)
+                .await
+        }
+    };
+    let before = ts.secret_owners(p).await.unwrap();
+    let unchanged = async || {
+        assert_eq!(ts.secret_owners(p).await.unwrap(), before);
+        assert_eq!(operator_rows(&s, p).await, 0);
+        assert_eq!(ts.list_auth_configs(p).await.unwrap().len(), 1);
+    };
+
+    // The import is refused: `KEY` is there with another secret.
+    let refused = import("OTHER", ConflictPolicy::Fail, change()).await;
+    assert!(
+        matches!(refused, Err(StoreError::Conflict(_))),
+        "{refused:?}"
+    );
+    unchanged().await;
+
+    // The change is refused: a value for a name the tenant owns.
+    let theirs = OwnerChange {
+        named: owners(&[("NEXT", Tenant)]),
+        ..change()
+    };
+    let refused = import("KEY", ConflictPolicy::Fail, theirs).await;
+    assert!(
+        matches!(refused, Err(StoreError::Validation(_))),
+        "{refused:?}"
+    );
+    unchanged().await;
+
+    // The name in use before keeps its owner.
+    import("KEY", ConflictPolicy::Fail, change()).await.unwrap();
+    let after = ts.secret_owners(p).await.unwrap();
+    assert_eq!(after.new, Operator);
+    assert_eq!(after.named, owners(&[("KEY", Tenant), ("NEXT", Operator)]));
+    let place = SecretPlace::Project(p);
+    assert_eq!(read(&ts, place, "NEXT").await.unwrap(), b"mine");
 }

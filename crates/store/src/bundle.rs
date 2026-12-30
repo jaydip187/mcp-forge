@@ -14,6 +14,12 @@ use crate::connections::new_connection;
 use crate::tools::{apply_input, new_tool_def};
 use crate::{now, to_json, StoreError};
 
+#[cfg(feature = "pg")]
+use crate::secret_owners::{OwnerChange, SaveOwners};
+/// Only hosted mode has secret owners.
+#[cfg(not(feature = "pg"))]
+type OwnerChange = std::convert::Infallible;
+
 /// What to do when an item with the same name already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -122,6 +128,35 @@ impl TenantStore {
         policy: ConflictPolicy,
         dry_run: bool,
     ) -> Result<BundleReport, StoreError> {
+        self.import_parts(project_id, parts, policy, dry_run, None)
+            .await
+    }
+
+    /// Imports every part of a bundle and changes the project's secret
+    /// owners, both or neither. The change comes first, so the names in use
+    /// are those from before the import. Hosted mode only.
+    #[cfg(feature = "pg")]
+    pub async fn import_bundle_with_owners(
+        &self,
+        project_id: Uuid,
+        parts: &BundleParts<'_>,
+        policy: ConflictPolicy,
+        change: OwnerChange,
+    ) -> Result<BundleReport, StoreError> {
+        self.import_parts(project_id, parts, policy, false, Some(change))
+            .await
+    }
+
+    async fn import_parts(
+        &self,
+        project_id: Uuid,
+        parts: &BundleParts<'_>,
+        policy: ConflictPolicy,
+        dry_run: bool,
+        owners: Option<OwnerChange>,
+    ) -> Result<BundleReport, StoreError> {
+        #[cfg(not(feature = "pg"))]
+        let _ = owners;
         let BundleParts {
             auths,
             conns,
@@ -197,6 +232,10 @@ impl TenantStore {
             .map(|(n, a)| (n.clone(), a.id))
             .collect();
         with_db!(self, |tx| {
+            #[cfg(feature = "pg")]
+            if let Some(change) = owners {
+                tx.save_owners(project_id, change).await?;
+            }
             for a in auths {
                 match existing_auth.get(&a.name) {
                     Some(cur) if cur.kind == a.kind && cur.secret_ref == a.secret_ref => {
