@@ -451,6 +451,22 @@ impl TenantStore {
         Ok(owners.any_operator())
     }
 
+    /// The refusal that saving `after` as the project's owners would get for
+    /// the tenant's own content, told ahead for a dry run.
+    pub async fn check_owners_allowed(
+        &self,
+        project: Uuid,
+        after: &SecretOwners,
+    ) -> Result<(), StoreError> {
+        if !after.any_operator() {
+            return Ok(());
+        }
+        let mut tx = self.secrets_tx().await?;
+        refuse_tenants_own(&mut tx, project).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Whether the tenant put content of its own into the project.
     pub async fn tenant_changed(&self, project: Uuid) -> Result<bool, StoreError> {
         let mut tx = self.secrets_tx().await?;

@@ -1461,6 +1461,10 @@ pub(crate) async fn import_bundle(
             (choice, owners)
         }
     };
+    // A dry run saves no choice, so it asks whether the real one could.
+    if let Some(p) = existing.as_ref().filter(|_| dry_run && !choice.is_empty()) {
+        ts.check_owners_allowed(p.id, &owners).await?;
+    }
     let mut set = ts
         .set_secrets(existing.as_ref().map(|p| p.id), &owners)
         .await?;

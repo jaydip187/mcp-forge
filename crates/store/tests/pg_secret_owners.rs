@@ -643,6 +643,7 @@ async fn migration_0029_keeps_existing_projects() {
         "GRANT ALL ON SCHEMA public TO forge_app; \
          ALTER TABLE tenants OWNER TO forge_app; \
          ALTER TABLE projects OWNER TO forge_app; \
+         ALTER TABLE admin_audit OWNER TO forge_app; \
          SET ROLE forge_app;",
     )
     .execute(&mut c)
@@ -949,4 +950,82 @@ async fn a_tenants_import_refuses_a_managed_project() {
         assert!(ts.list_auth_configs(p).await.unwrap().is_empty());
         assert!(!ts.tenant_changed(p).await.unwrap());
     }
+}
+
+/// Projects a tenant may have imported into before 0030, as the audit log has
+/// it, are marked; 0030 is run by a schema owner with no special rights.
+#[tokio::test]
+async fn migration_0030_marks_what_tenants_imported_into() {
+    let Some((old, owner)) = pg_test::store_until(NAME, 29).await else {
+        return;
+    };
+    let (a, b) = (
+        pg_test::new_tenant(&old).await,
+        pg_test::new_tenant(&old).await,
+    );
+    let (ats, bts) = (old.tenant(a), old.tenant(b));
+    let mut ids = BTreeMap::new();
+    for slug in ["crm", "crm-2", "billing", "shop", "shop-2", "ops"] {
+        ids.insert(slug, project(&ats, slug).await);
+    }
+    let theirs = project(&bts, "crm").await;
+
+    let mut c = PgConnection::connect(&owner).await.unwrap();
+    let portal = "portal POST /portal/api/projects/{project}/import";
+    for (action, target) in [
+        (portal, "/portal/api/projects/crm/import"),
+        (portal, "/t/acme/portal/api/projects/billing/import"),
+        (portal, "/t/acme/portal/api/projects/shop-2/import"),
+        // The operator's own imports don't count.
+        (
+            "POST /tenants/{tenant}/api/projects/{project_id}/import/bundle",
+            "/tenants/acme/api/projects/ops/import/bundle",
+        ),
+        ("POST /tenants/{tenant}/projects", "/tenants/acme/projects"),
+    ] {
+        sqlx::query(
+            "INSERT INTO admin_audit (id, at, actor, action, tenant_id, target, details) \
+             VALUES ($1, now(), 'someone', $2, $3, $4, '{}')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(action)
+        .bind(a.0.to_string())
+        .bind(target)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    }
+    // Row-level security is forced, so it binds a plain owner too.
+    sqlx::raw_sql(
+        "GRANT ALL ON SCHEMA public TO forge_app; \
+         ALTER TABLE projects OWNER TO forge_app; \
+         ALTER TABLE admin_audit OWNER TO forge_app; \
+         SET ROLE forge_app;",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations-pg/0030_tenant_changed.sql"
+    ))
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::raw_sql("RESET ROLE").execute(&mut c).await.unwrap();
+
+    let mut marked = Vec::new();
+    for (slug, id) in &ids {
+        if ats.tenant_changed(*id).await.unwrap() {
+            marked.push(*slug);
+        }
+    }
+    assert_eq!(marked, ["billing", "crm", "shop-2"]);
+    assert!(!bts.tenant_changed(theirs).await.unwrap());
+    // And row-level security is forced again.
+    let forced: bool =
+        sqlx::query_scalar("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'projects'")
+            .fetch_one(&mut c)
+            .await
+            .unwrap();
+    assert!(forced);
 }

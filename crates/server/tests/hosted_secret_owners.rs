@@ -1786,9 +1786,20 @@ async fn tenant_built_project_refuses_operator_secrets() {
     assert_eq!(code, 200, "{v}");
     let project = ts.get_project_by_slug("mine").await.unwrap().id;
     let before = stored(&ts, project).await;
+    // What migration 0030 looks for in the audit log of older servers.
+    let audit = h
+        .ok(Method::GET, &format!("/audit?tenant={slug}"), Value::Null)
+        .await;
+    let entries = audit.as_array().or(audit["items"].as_array()).unwrap();
+    let logged = entries.iter().any(|e| {
+        e["action"] == "portal POST /portal/api/projects/{project}/import"
+            && e["target"] == format!("/t/{slug}/portal/api/projects/mine/import")
+    });
+    assert!(logged, "{audit}");
 
     let theirs = json!({"DB_URL":{"owner":"operator","value":SECRET}});
     let import = format!("/tenants/{slug}/projects?dry_run=false");
+    let preview = format!("/tenants/{slug}/projects?dry_run=true");
     let over = json!({"slug":"mine","name":"Mine","bundle":bundle(&[("other", "DB_URL")])});
     for (method, at, body) in [
         (Method::PATCH, &secrets, json!({"secrets":theirs})),
@@ -1807,6 +1818,17 @@ async fn tenant_built_project_refuses_operator_secrets() {
             &import,
             merged(over.clone(), json!({"new_secret_owner":"operator"})),
         ),
+        // A dry run says what the real import would.
+        (
+            Method::POST,
+            &preview,
+            merged(over.clone(), json!({"secrets":theirs})),
+        ),
+        (
+            Method::POST,
+            &preview,
+            merged(over.clone(), json!({"new_secret_owner":"operator"})),
+        ),
     ] {
         let (code, v) = h.api(method, at, BOOT, body).await;
         assert_eq!(code, 409, "{at}: {v}");
@@ -1822,6 +1844,11 @@ async fn tenant_built_project_refuses_operator_secrets() {
     assert_eq!(v["tenant_changed"], true, "{v}");
 
     // Without a choice, or keeping it all the tenant's, the operator may.
+    let kept = json!({"new_secret_owner":"tenant"});
+    for body in [over.clone(), merged(over.clone(), kept)] {
+        let (code, v) = h.api(Method::POST, &preview, BOOT, body).await;
+        assert_eq!(code, 200, "{v}");
+    }
     let body = json!({"new_secret_owner":"tenant"});
     h.ok(Method::PATCH, &secrets, body).await;
     let (code, v) = h.api(Method::POST, &import, BOOT, over).await;
