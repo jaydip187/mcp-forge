@@ -136,15 +136,35 @@ impl SecretChoice {
         errors.into_result()
     }
 
-    /// `now` with the picks and the new default. It can't tell which names
-    /// are in use, which saving a new default leaves with their owner.
-    pub fn over(&self, now: &SecretOwners) -> SecretOwners {
+    /// The owners after [`save_choice`](SealedSecretResolver::save_choice)
+    /// on a project with owners `now` that uses the names `in_use`. A new
+    /// default for new secrets leaves those with the owner they had.
+    pub fn over(&self, now: &SecretOwners, in_use: &BTreeSet<String>) -> SecretOwners {
+        let new = self.new_secret_owner.unwrap_or(now.new);
         let mut named = now.named.clone();
-        named.extend(self.named());
-        SecretOwners {
-            new: self.new_secret_owner.unwrap_or(now.new),
-            named,
+        if new != now.new {
+            for name in in_use {
+                named.entry(name.clone()).or_insert(now.new);
+            }
         }
+        named.extend(self.named());
+        SecretOwners { new, named }
+    }
+
+    /// For sharing a bundle: every name in `used` that is neither picked nor
+    /// already in use goes to the new owner too, if one is set. Saving alone
+    /// would leave the ones the import brought with the old owner.
+    pub fn with_defaults(mut self, used: &BTreeSet<String>, in_use: &BTreeSet<String>) -> Self {
+        let Some(owner) = self.new_secret_owner else {
+            return self;
+        };
+        for name in used.difference(in_use) {
+            self.secrets
+                .get_or_insert_with(BTreeMap::new)
+                .entry(name.clone())
+                .or_insert(SecretPick { owner, value: None });
+        }
+        self
     }
 
     /// The names with a value.

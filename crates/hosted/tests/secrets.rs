@@ -461,8 +461,8 @@ fn choice_rules() {
         new: Operator,
         named: [("OLD".into(), Operator), ("MINE".into(), Tenant)].into(),
     };
-    assert_eq!(choice(json!({})).over(&now), now);
-    let after = good.over(&now);
+    assert_eq!(choice(json!({})).over(&now, &BTreeSet::new()), now);
+    let after = good.over(&now, &BTreeSet::new());
     assert_eq!(after.new, Operator);
     assert_eq!(
         (after.of("OLD"), after.of("MINE"), after.of("THEIRS")),
@@ -553,4 +553,106 @@ fn absent_and_null_fields_are_not_sent() {
     let picks = read.choice.secrets.unwrap();
     assert!(picks["A"].owner == Operator && picks["A"].value.as_deref() == Some("v"));
     assert!(picks["B"].owner == Tenant && picks["B"].value.is_none());
+}
+
+/// An auth config of `p` that uses `sealed:{secret}`.
+async fn uses(e: &Env, t: TenantId, p: Uuid, secret: &str) {
+    let input = serde_json::from_value(json!({
+        "name": secret, "kind": { "type": "bearer" }, "secret_ref": format!("sealed:{secret}")
+    }))
+    .unwrap();
+    e.store
+        .tenant(t)
+        .create_auth_config(p, &input)
+        .await
+        .unwrap();
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|n| (*n).to_owned()).collect()
+}
+
+#[tokio::test]
+async fn over_is_what_saving_stores() {
+    let Some(e) = env().await else { return };
+    let (t, p) = tenant(&e).await;
+    let ts = e.store.tenant(t);
+    let mut in_use = names(&["KEY", "OLD"]);
+    for name in &in_use {
+        uses(&e, t, p, name).await;
+    }
+    // Each builds on the one before.
+    for (step, body) in [
+        // Only the default changes, with names in use.
+        json!({ "new_secret_owner": "operator" }),
+        json!({ "new_secret_owner": "tenant" }),
+        json!({ "secrets": { "OLD": { "owner": "operator", "value": "v" } } }),
+        json!({ "new_secret_owner": "operator", "secrets": { "KEY": { "owner": "operator" } } }),
+        json!({ "new_secret_owner": "operator" }),
+        json!({ "new_secret_owner": "tenant", "secrets": { "OLD": { "owner": "tenant" } } }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let c = choice(body.clone());
+        let predicted = c.over(&ts.secret_owners(p).await.unwrap(), &in_use);
+        e.resolver.save_choice(t, p, &c, "ops").await.unwrap();
+        let stored = ts.secret_owners(p).await.unwrap();
+        for name in in_use.iter().map(String::as_str).chain(["UNKNOWN"]) {
+            assert_eq!(predicted.of(name), stored.of(name), "{body}: {name}");
+        }
+        assert_eq!(predicted, stored, "{body}");
+        // A name that comes into use under the operator default.
+        if step == 0 {
+            uses(&e, t, p, "LATER").await;
+            in_use.insert("LATER".into());
+        }
+    }
+}
+
+#[tokio::test]
+async fn with_defaults_gives_left_out_names_to_the_new_owner() {
+    let Some(e) = env().await else { return };
+    let (t, fresh) = tenant(&e).await;
+    let existing = project(&e, t, "Billing").await;
+    let ts = e.store.tenant(t);
+    let used = names(&["A", "B", "C"]);
+    // By the time a share is saved, the import has made the configs.
+    for name in &used {
+        uses(&e, t, fresh, name).await;
+        uses(&e, t, existing, name).await;
+    }
+
+    let c = choice(json!({ "secrets": {} }))
+        .for_share()
+        .with_defaults(&used, &BTreeSet::new());
+    assert!(!c.has_values());
+    e.resolver.save_choice(t, fresh, &c, "ops").await.unwrap();
+    let stored = ts.secret_owners(fresh).await.unwrap();
+    for name in ["A", "B", "C", "UNKNOWN"] {
+        assert_eq!(stored.of(name), Operator, "{name}");
+    }
+
+    // A name already in use keeps its owner, a pick keeps what it says.
+    let in_use = names(&["A"]);
+    let c = choice(json!({ "secrets": { "B": { "owner": "tenant" } } }))
+        .for_share()
+        .with_defaults(&used, &in_use);
+    let picked: Vec<&String> = c.secrets.as_ref().unwrap().keys().collect();
+    assert_eq!(picked, ["B", "C"]);
+    e.resolver
+        .save_choice(t, existing, &c, "ops")
+        .await
+        .unwrap();
+    let stored = ts.secret_owners(existing).await.unwrap();
+    assert_eq!(
+        (stored.of("A"), stored.of("B"), stored.of("C")),
+        (Tenant, Tenant, Operator)
+    );
+
+    // Without a new owner there is nothing to add.
+    let none = choice(json!({})).with_defaults(&used, &BTreeSet::new());
+    assert!(none.is_empty());
+    let all_in_use = choice(json!({ "new_secret_owner": "operator" })).with_defaults(&used, &used);
+    assert!(all_in_use.secrets.is_none());
 }
