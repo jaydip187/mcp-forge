@@ -130,6 +130,14 @@ export interface Assignment {
 }
 
 /** A home project offered when adding a project to a tenant. */
+export type SecretOwner = "tenant" | "operator";
+
+/** The optional owner fields of the three ways to share a project. */
+export interface SecretChoiceBody {
+  secrets?: Record<string, { owner: SecretOwner; value?: string }>;
+  new_secret_owner?: SecretOwner;
+}
+
 export interface SharedChoice {
   id: string;
   name: string;

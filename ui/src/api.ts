@@ -43,6 +43,7 @@ import type {
   Tool,
   ToolInput,
   User,
+  SecretChoiceBody,
 } from "./types";
 import { apiUrl, authHeaders, getTarget, isOperatorMode, NOT_JSON_MESSAGE, targetGeneration, type Target } from "./lib/target";
 import type { CrashReport } from "./lib/crashReport";
@@ -292,12 +293,19 @@ export const operator = {
   tenants: () => operatorGet<{ items: { slug: string; name: string }[] }>("/tenants?limit=100"),
   mcpEndpoints: (tenant: string) => operatorGet<McpEndpoint[]>(`/tenants/${encodeURIComponent(tenant)}/mcp-endpoints`),
   /** Copies a My projects project into `input.tenant`; returns the copy and the secret names that tenant must set. */
-  copyProject: (home: string, project: string, input: { tenant: string; slug?: string }) =>
+  copyProject: (home: string, project: string, input: { tenant: string; slug?: string } & SecretChoiceBody) =>
     operatorRequest<{ project: { id: string; slug: string; name: string }; secrets: string[] }>(
       "POST",
       `/tenants/${encodeURIComponent(home)}/projects/${encodeURIComponent(project)}/copy`,
       input,
     ),
+  /** The secret names a copy would bring; nothing is written. */
+  copySecrets: (home: string, project: string, input: { tenant: string; slug: string }) =>
+    operatorRequest<{ secrets: string[] }>(
+      "POST",
+      `/tenants/${encodeURIComponent(home)}/projects/${encodeURIComponent(project)}/copy?dry_run=true`,
+      input,
+    ).then((r) => r.secrets),
   /** Publishes a My projects project as the next version of template `input.template` (made if new). */
   makeTemplate: (home: string, project: string, input: { template: string; name?: string; changelog?: string }) =>
     operatorRequest<{ template: { slug: string; name: string }; version: { version: number } }>(

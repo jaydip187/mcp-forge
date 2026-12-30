@@ -1,6 +1,8 @@
 import { slugify } from "@/lib/template";
 import type { SharedChoice } from "@/types";
 
+import { clearPicks, noOwners, type OwnerForm } from "./secretOwners";
+
 export interface ProjectForm {
   name: string;
   slug: string;
@@ -41,6 +43,26 @@ export function projectBody(f: ProjectForm) {
   const base = { slug: f.slug, name: f.name.trim() };
   if (f.source === "template") return { ...base, template: f.template };
   return { ...base, bundle: f.source === "bundle" ? f.bundle : EMPTY_BUNDLE };
+}
+
+/** Whether to ask who manages the secrets; `shared` is the picked linked project's names. */
+export function asksOwners(f: ProjectForm, shared: string[] | undefined): boolean {
+  return f.source === "bundle" || f.source === "template" || (f.source === "existing" && !!shared?.length);
+}
+
+/**
+ * The dry run that lists a bundle's or template's secrets. It has its own name
+ * and address, so it works before the form is filled and imports over nothing.
+ */
+export function dryRunBody(f: ProjectForm, suffix: string) {
+  return projectBody({ ...f, name: "Secret names", slug: `secret-names-${suffix}` });
+}
+
+/** The owner choices after the form changes: values belong to one source. */
+export function ownersAfter(owners: OwnerForm, form: ProjectForm, patch: Partial<ProjectForm>): OwnerForm {
+  const changed = (k: keyof ProjectForm) => k in patch && patch[k] !== form[k];
+  if (changed("source")) return noOwners;
+  return changed("bundle") || changed("template") || changed("sourceId") ? clearPicks(owners) : owners;
 }
 
 export function assignmentBody(f: ProjectForm): {

@@ -10,6 +10,7 @@ import { EmailField } from "@/components/EmailField";
 import { PageHeader } from "@/components/PageHeader";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { emailError } from "@/lib/email";
+import { usePermissions } from "@/lib/permissions";
 import { UsernameField } from "@/components/UsernameField";
 import { slugWarning } from "@/lib/username";
 import { Badge } from "@/components/ui/badge";
@@ -54,11 +55,21 @@ import type { ConsoleClient } from "./client";
 import {
   assignmentBody,
   choiceProblem,
+  asksOwners,
+  dryRunBody,
+  ownersAfter,
   projectBody,
   projectErrors,
   suggestSlug,
   type ProjectForm,
 } from "./addProject";
+import { SecretOwnerPicker, useSecretNames } from "./SecretOwnerPicker";
+import {
+  addedMessage,
+  noOwners,
+  ownerFields,
+  ownersProblem,
+} from "./secretOwners";
 import { ConsoleError } from "./client";
 import { embedBody, embedErrors, type EmbedForm } from "./embed";
 import {
@@ -162,8 +173,42 @@ function AddProject({
   const [notice, setNotice] = useState<string[]>([]);
   const choice = shared.data?.items.find((p) => p.id === f.sourceId);
   const errs = projectErrors(f, taken);
-  const set = (p: Partial<ProjectForm>) => setF((x) => ({ ...x, ...p }));
+  const { who } = usePermissions();
+  const [owners, setOwners] = useState(noOwners);
+  // A bundle or template tells its secrets in a dry run, once the operator
+  // wants to choose; a shared project lists them itself.
+  const dryRun =
+    (f.source === "bundle" && !!f.bundle.trim()) ||
+    (f.source === "template" && !!f.template);
+  const asked = useSecretNames(
+    open && owners.mode !== "tenant" && dryRun
+      ? `${f.source}:${f.source === "bundle" ? f.bundle : f.template}`
+      : null,
+    async () => {
+      const r = await client.send<{
+        policy: { secrets_to_provide: string[] };
+      }>(
+        "POST",
+        `${base}/projects?dry_run=true`,
+        dryRunBody(f, Date.now().toString(36)),
+      );
+      return r.policy.secrets_to_provide;
+    },
+    // Not on every key typed into the bundle.
+    f.source === "bundle" ? 600 : 0,
+  );
+  const names =
+    f.source === "existing" ? (choice?.secret_names ?? null) : asked.names;
+  const picker = asksOwners(f, choice?.secret_names);
+  // A hidden picker's choice isn't sent.
+  const chosen = picker ? owners : noOwners;
+  const set = (p: Partial<ProjectForm>) => {
+    setOwners((o) => ownersAfter(o, f, p));
+    setF((x) => ({ ...x, ...p }));
+  };
   function close() {
+    setOwners(noOwners);
+    asked.reload();
     setOpen(false);
     setF(blank);
     setSlugEdited(false);
@@ -188,10 +233,14 @@ function AddProject({
         Pick<Assignment, "project_id" | "version" | "status"> & {
           secret_names: string[];
         }
-      >("POST", `${base}/assignments`, assignmentBody(f));
+      >("POST", `${base}/assignments`, {
+        ...assignmentBody(f),
+        ...ownerFields(chosen, names ?? []),
+      });
       if (made.status === "setup_required")
         toast.success(
-          `Added. Set ${made.secret_names.join(", ")} for this tenant to turn on every tool.`,
+          addedMessage(chosen, made.secret_names) ??
+            `Added. Set ${made.secret_names.join(", ")} for this tenant to turn on every tool.`,
         );
       else toast.success(`Added at version ${made.version}`);
       onAdded(f.slug);
@@ -220,17 +269,21 @@ function AddProject({
     e.preventDefault();
     setShown(true);
     if (Object.keys(errs).length > 0) return;
+    if (ownersProblem(chosen, names)) return;
     setBusy(true);
     try {
       if (f.source === "existing") {
         await assign();
         return;
       }
-      await client.send(
-        "POST",
-        `${base}/projects?dry_run=false`,
-        projectBody(f),
-      );
+      const made = await client.send<{
+        policy: { secrets_to_provide: string[] };
+      }>("POST", `${base}/projects?dry_run=false`, {
+        ...projectBody(f),
+        ...ownerFields(chosen, names ?? []),
+      });
+      const say = addedMessage(chosen, made.policy.secrets_to_provide);
+      if (say) toast.success(say);
       onAdded(f.slug);
       close();
     } catch (err) {
@@ -352,7 +405,7 @@ function AddProject({
                 {choice && f.version !== null && (
                   <p className="text-sm">
                     Adds version {f.version}.
-                    {choice.secret_names.length > 0 && (
+                    {owners.mode === "tenant" && choice.secret_names.length > 0 && (
                       <>
                         {" "}
                         This tenant needs its own{" "}
@@ -366,7 +419,7 @@ function AddProject({
                 )}
                 <p className="text-xs text-muted-foreground">
                   The tenant gets each version you publish, with its own
-                  secrets and overrides.
+                  {chosen.mode === "tenant" ? " secrets and " : " "}overrides.
                 </p>
               </div>
             )}
@@ -414,6 +467,27 @@ function AddProject({
                 </Select>
                 {msg("template")}
               </div>
+            )}
+            {picker && (
+              <SecretOwnerPicker
+                names={names}
+                form={owners}
+                onChange={setOwners}
+                onNeedNames={asked.reload}
+                busy={asked.busy}
+                error={asked.error}
+                canSetValues={!!who?.scopes.includes("secrets:write")}
+                waiting={
+                  f.source === "bundle"
+                    ? "Paste the bundle to list its secrets."
+                    : "Pick a template to list its secrets."
+                }
+              />
+            )}
+            {shown && ownersProblem(chosen, names) && (
+              <p className="text-sm text-destructive" role="alert">
+                {ownersProblem(chosen, names)}
+              </p>
             )}
             <DialogFooter>
               <Button type="submit" disabled={busy}>
