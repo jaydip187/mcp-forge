@@ -58,6 +58,35 @@ impl FromStr for TenantStatus {
     }
 }
 
+/// Who sets and manages a secret a project uses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretOwner {
+    #[default]
+    Tenant,
+    Operator,
+}
+
+impl SecretOwner {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tenant => "tenant",
+            Self::Operator => "operator",
+        }
+    }
+}
+
+impl FromStr for SecretOwner {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "tenant" => Ok(Self::Tenant),
+            "operator" => Ok(Self::Operator),
+            other => Err(format!("unknown secret owner {other:?}")),
+        }
+    }
+}
+
 /// What a tenant may do. Everything optional is off by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

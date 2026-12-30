@@ -159,6 +159,8 @@ mod projects;
 #[cfg(feature = "pg")]
 mod rotation;
 #[cfg(feature = "pg")]
+mod secret_owners;
+#[cfg(feature = "pg")]
 mod secrets;
 #[cfg(feature = "pg")]
 mod signing;
@@ -216,8 +218,10 @@ pub use pg::PgRoles;
 #[cfg(feature = "pg")]
 pub use rotation::{SealedRow, TenantKeys};
 #[cfg(feature = "pg")]
+pub use secret_owners::{ProjectSecret, Seal, SecretOwners};
+#[cfg(feature = "pg")]
 pub use secrets::{
-    is_valid_secret_name, SecretInfo, SecretRow, SecretVersion, SECRET_RESTORE_DAYS,
+    is_valid_secret_name, SecretInfo, SecretPlace, SecretRow, SecretVersion, SECRET_RESTORE_DAYS,
 };
 #[cfg(feature = "pg")]
 pub use signing::SigningKeyRow;

@@ -1,0 +1,533 @@
+//! Who owns each secret of a project on Postgres, and the operator's values.
+#![cfg(feature = "pg")]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::{DateTime, Utc};
+use forge_core::{ProjectInput, SecretOwner, TenantId};
+use forge_store::{pg_test, ProjectSecret, Seal, SecretPlace, Store, StoreError, TenantStore};
+use serde_json::json;
+use sqlx::{Connection, PgConnection};
+use uuid::Uuid;
+
+use SecretOwner::{Operator, Tenant};
+
+const NAME: &str = env!("CARGO_CRATE_NAME");
+
+/// A new tenant with one project: tenant, its store, the project.
+async fn setup(s: &Store) -> (TenantId, TenantStore, Uuid) {
+    let t = pg_test::new_tenant(s).await;
+    let ts = s.tenant(t);
+    let p = project(&ts, "Orders").await;
+    (t, ts, p)
+}
+
+async fn project(ts: &TenantStore, name: &str) -> Uuid {
+    let input = ProjectInput {
+        name: name.into(),
+        slug: None,
+    };
+    ts.create_project(&input).await.unwrap().id
+}
+
+/// An auth config of `p` that uses `sealed:{secret}`.
+async fn uses(ts: &TenantStore, p: Uuid, secret: &str) -> Uuid {
+    let input = serde_json::from_value(json!({
+        "name": secret, "kind": { "type": "bearer" }, "secret_ref": format!("sealed:{secret}")
+    }))
+    .unwrap();
+    ts.create_auth_config(p, &input).await.unwrap().id
+}
+
+fn owners(list: &[(&str, SecretOwner)]) -> BTreeMap<String, SecretOwner> {
+    list.iter().map(|(n, o)| ((*n).to_owned(), *o)).collect()
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|n| (*n).to_owned()).collect()
+}
+
+fn value(name: &str, bytes: &'static [u8]) -> Vec<(String, Seal)> {
+    vec![(name.to_owned(), Box::new(move |_, _| bytes.to_vec()))]
+}
+
+async fn put(ts: &TenantStore, place: SecretPlace, name: &str, bytes: &[u8]) -> i32 {
+    ts.put_secret_in(place, name, |_, _| bytes.to_vec(), Some("t"))
+        .await
+        .unwrap()
+}
+
+async fn read(ts: &TenantStore, place: SecretPlace, name: &str) -> Option<Vec<u8>> {
+    let row = ts.active_secret_in(place, name).await.unwrap();
+    row.map(|r| r.ciphertext)
+}
+
+/// Makes `name` the operator's in `p`.
+async fn take(ts: &TenantStore, p: Uuid, name: &str) {
+    ts.save_secret_owners(p, None, &owners(&[(name, Operator)]), vec![], None)
+        .await
+        .unwrap();
+}
+
+async fn listed(ts: &TenantStore, p: Uuid, name: &str) -> ProjectSecret {
+    let all = ts.project_secrets(p).await.unwrap();
+    all.into_iter().find(|s| s.name == name).unwrap()
+}
+
+/// Rows of the operator's values of `p`, of any status.
+async fn operator_rows(s: &Store, p: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM operator_secrets WHERE project_id = $1")
+        .bind(p.to_string())
+        .fetch_one(pg_test::operator_pool(s))
+        .await
+        .unwrap()
+}
+
+fn is_no_project<T: std::fmt::Debug>(r: Result<T, StoreError>) {
+    assert!(matches!(r, Err(StoreError::NotFound("project"))), "{r:?}");
+}
+
+#[tokio::test]
+async fn projects_default_to_tenant_owned() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.new, o.named.len()), (Tenant, 0));
+    assert_eq!(o.of("ANY"), Tenant);
+    assert!(!ts.provider_managed(p).await.unwrap());
+
+    uses(&ts, p, "KEY").await;
+    uses(&ts, p, "OTHER").await;
+    put(&ts, SecretPlace::Tenant, "KEY", b"t").await;
+    put(&ts, SecretPlace::Tenant, "UNRELATED", b"t").await;
+    let set = listed(&ts, p, "KEY").await;
+    assert_eq!((set.owner, set.set, set.used), (Tenant, true, true));
+    // Only whether the tenant's own secret is set is told.
+    assert_eq!(
+        (set.version, set.set_at, set.restorable_until),
+        (None, None, None)
+    );
+    assert!(!listed(&ts, p, "OTHER").await.set);
+    assert_eq!(ts.project_secrets(p).await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn same_name_two_places() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let (tenant, own) = (SecretPlace::Tenant, SecretPlace::Project(p));
+    take(&ts, p, "KEY").await;
+    assert_eq!(put(&ts, tenant, "KEY", b"theirs").await, 1);
+    assert_eq!(read(&ts, own, "KEY").await, None);
+    assert_eq!(put(&ts, own, "KEY", b"mine").await, 1);
+    assert_eq!(read(&ts, tenant, "KEY").await.unwrap(), b"theirs");
+    assert_eq!(read(&ts, own, "KEY").await.unwrap(), b"mine");
+    // The old methods mean the tenant's place.
+    assert_eq!(
+        ts.active_secret("KEY").await.unwrap().unwrap().ciphertext,
+        b"theirs"
+    );
+
+    assert_eq!(put(&ts, own, "KEY", b"mine2").await, 2);
+    let prev = ts.previous_secret_in(own, "KEY").await.unwrap().unwrap();
+    assert_eq!((prev.version, &*prev.ciphertext), (1, &b"mine"[..]));
+    assert!(ts
+        .previous_secret_in(tenant, "KEY")
+        .await
+        .unwrap()
+        .is_none());
+    let versions = ts.secret_versions_in(own, "KEY").await.unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].created_by.as_deref(), Some("t"));
+    assert!(versions[1].restorable_until.is_some());
+    assert_eq!(ts.secret_versions_in(tenant, "KEY").await.unwrap().len(), 1);
+
+    assert!(ts.delete_secret_in(own, "KEY").await.unwrap());
+    assert!(!ts.delete_secret_in(own, "KEY").await.unwrap());
+    assert_eq!(read(&ts, tenant, "KEY").await.unwrap(), b"theirs");
+    put(&ts, own, "KEY", b"mine3").await;
+    assert!(ts.delete_secret_in(tenant, "KEY").await.unwrap());
+    assert_eq!(read(&ts, own, "KEY").await.unwrap(), b"mine3");
+}
+
+#[tokio::test]
+async fn operator_value_needs_an_operator_owner() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let r = ts
+        .put_secret_in(SecretPlace::Project(p), "KEY", |_, _| vec![1], None)
+        .await;
+    assert!(matches!(r, Err(StoreError::Conflict(_))), "{r:?}");
+    assert_eq!(operator_rows(&s, p).await, 0);
+    let r = ts
+        .put_secret_in(SecretPlace::Project(p), "bad name", |_, _| vec![1], None)
+        .await;
+    assert!(matches!(r, Err(StoreError::Validation(_))), "{r:?}");
+}
+
+#[tokio::test]
+async fn owner_and_value_are_saved_together() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    uses(&ts, p, "DB_URL").await;
+    ts.save_secret_owners(
+        p,
+        None,
+        &owners(&[("DB_URL", Operator)]),
+        value("DB_URL", b"mine"),
+        Some("ops"),
+    )
+    .await
+    .unwrap();
+    let got = listed(&ts, p, "DB_URL").await;
+    assert_eq!((got.owner, got.set, got.version), (Operator, true, Some(1)));
+    assert!(got.set_at.is_some());
+    assert_eq!(got.restorable_until, None);
+    assert!(ts.provider_managed(p).await.unwrap());
+    put(&ts, SecretPlace::Project(p), "DB_URL", b"next").await;
+    let got = listed(&ts, p, "DB_URL").await;
+    assert_eq!(got.version, Some(2));
+    assert!(got.restorable_until.is_some());
+
+    // A value for a tenant-owned name saves nothing.
+    let r = ts
+        .save_secret_owners(
+            p,
+            Some(Operator),
+            &owners(&[("CRM", Tenant), ("DB_URL", Tenant)]),
+            value("CRM", b"x"),
+            None,
+        )
+        .await;
+    assert!(matches!(r, Err(StoreError::Validation(_))), "{r:?}");
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.new, o.named), (Tenant, owners(&[("DB_URL", Operator)])));
+    assert_eq!(operator_rows(&s, p).await, 2);
+}
+
+#[tokio::test]
+async fn giving_it_to_the_tenant_deletes_every_version() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let auth = uses(&ts, p, "KEY").await;
+    let own = SecretPlace::Project(p);
+    take(&ts, p, "KEY").await;
+    put(&ts, own, "KEY", b"one").await;
+    put(&ts, own, "KEY", b"two").await;
+    assert_eq!(operator_rows(&s, p).await, 2);
+    let before = updated(&ts, p, auth).await;
+    tick().await;
+    ts.save_secret_owners(p, None, &owners(&[("KEY", Tenant)]), vec![], None)
+        .await
+        .unwrap();
+    assert_eq!(operator_rows(&s, p).await, 0);
+    // What was built from the operator's value goes too.
+    assert!(updated(&ts, p, auth).await > before);
+    take(&ts, p, "KEY").await;
+    let got = listed(&ts, p, "KEY").await;
+    assert_eq!((got.owner, got.set), (Operator, false));
+}
+
+#[tokio::test]
+async fn taking_it_over_keeps_the_tenants_value() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let auth = uses(&ts, p, "KEY").await;
+    put(&ts, SecretPlace::Tenant, "KEY", b"theirs").await;
+    let before = updated(&ts, p, auth).await;
+    tick().await;
+    take(&ts, p, "KEY").await;
+    assert!(updated(&ts, p, auth).await > before);
+    assert_eq!(
+        ts.active_secret("KEY").await.unwrap().unwrap().ciphertext,
+        b"theirs"
+    );
+    let got = listed(&ts, p, "KEY").await;
+    assert_eq!((got.owner, got.set, got.version), (Operator, false, None));
+
+    let stored = ts.secret_owners(p).await.unwrap();
+    let set = ts.set_secrets(Some(p), &stored).await.unwrap();
+    assert_eq!(set, names(&[]));
+    put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
+    let set = ts.set_secrets(Some(p), &stored).await.unwrap();
+    assert_eq!(set, names(&["KEY"]));
+    // Without a project there are no operator values.
+    let set = ts.set_secrets(None, &stored).await.unwrap();
+    assert_eq!(set, names(&[]));
+    let set = ts.set_secrets(None, &Default::default()).await.unwrap();
+    assert_eq!(set, names(&["KEY"]));
+}
+
+#[tokio::test]
+async fn changing_new_keeps_owners_in_use() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    uses(&ts, p, "OLD").await;
+    let conn = serde_json::from_value(
+        json!({ "name": "shop", "driver": "postgres", "dsn_ref": "sealed:DSN" }),
+    )
+    .unwrap();
+    ts.create_connection(p, &conn).await.unwrap();
+    ts.save_secret_owners(p, Some(Operator), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.of("OLD"), o.of("DSN")), (Tenant, Tenant));
+    assert_eq!((o.new, o.of("LATER")), (Operator, Operator));
+    assert!(ts.provider_managed(p).await.unwrap());
+
+    // And back: what was the operator's stays the operator's.
+    uses(&ts, p, "LATER").await;
+    ts.save_secret_owners(p, Some(Tenant), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.of("LATER"), o.of("NEWEST")), (Operator, Tenant));
+}
+
+#[tokio::test]
+async fn unused_operator_secret_is_listed() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    // Put while new secrets went to the operator, never named.
+    ts.save_secret_owners(p, Some(Operator), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    put(&ts, SecretPlace::Project(p), "GONE", b"mine").await;
+    let got = listed(&ts, p, "GONE").await;
+    assert_eq!((got.owner, got.set, got.used), (Operator, true, false));
+    // It keeps its owner and value when new secrets go to the tenant.
+    ts.save_secret_owners(p, Some(Tenant), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    let got = listed(&ts, p, "GONE").await;
+    assert_eq!((got.owner, got.set, got.used), (Operator, true, false));
+}
+
+async fn tick() {
+    // Timestamps are kept to the millisecond.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+}
+
+async fn updated(ts: &TenantStore, p: Uuid, auth: Uuid) -> DateTime<Utc> {
+    ts.get_auth_config(p, auth).await.unwrap().updated_at
+}
+
+#[tokio::test]
+async fn putting_touches_only_its_project() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    let q = project(&ts, "Billing").await;
+    let (a, b) = (uses(&ts, p, "KEY").await, uses(&ts, q, "KEY").await);
+    take(&ts, p, "KEY").await;
+    let (was_a, was_b) = (updated(&ts, p, a).await, updated(&ts, q, b).await);
+    tick().await;
+    put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
+    let put_a = updated(&ts, p, a).await;
+    assert!(put_a > was_a);
+    assert_eq!(updated(&ts, q, b).await, was_b);
+    tick().await;
+    ts.delete_secret_in(SecretPlace::Project(p), "KEY")
+        .await
+        .unwrap();
+    assert!(updated(&ts, p, a).await > put_a);
+    assert_eq!(updated(&ts, q, b).await, was_b);
+}
+
+#[tokio::test]
+async fn another_tenant_sees_nothing() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, a, p) = setup(&s).await;
+    let (_, b, _) = setup(&s).await;
+    uses(&a, p, "KEY").await;
+    a.save_secret_owners(
+        p,
+        Some(Operator),
+        &owners(&[("KEY", Operator)]),
+        value("KEY", b"mine"),
+        None,
+    )
+    .await
+    .unwrap();
+    let own = SecretPlace::Project(p);
+
+    let o = b.secret_owners(p).await.unwrap();
+    assert_eq!((o.new, o.named.len()), (Tenant, 0));
+    assert!(!b.provider_managed(p).await.unwrap());
+    assert!(b.project_secrets(p).await.unwrap().is_empty());
+    let mine = a.secret_owners(p).await.unwrap();
+    assert!(b.set_secrets(Some(p), &mine).await.unwrap().is_empty());
+    assert_eq!(read(&b, own, "KEY").await, None);
+    assert!(b.previous_secret_in(own, "KEY").await.unwrap().is_none());
+    assert!(b.secret_versions_in(own, "KEY").await.unwrap().is_empty());
+    for table in ["operator_secrets", "project_secret_owners"] {
+        let mut tx = pg_test::app_pool(&s).begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(b.tenant().0.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
+
+    is_no_project(b.put_secret_in(own, "KEY", |_, _| vec![1], None).await);
+    is_no_project(b.delete_secret_in(own, "KEY").await);
+    is_no_project(
+        b.save_secret_owners(p, None, &owners(&[("KEY", Tenant)]), vec![], None)
+            .await,
+    );
+    is_no_project(
+        a.save_secret_owners(Uuid::new_v4(), None, &BTreeMap::new(), vec![], None)
+            .await,
+    );
+    assert_eq!(read(&a, own, "KEY").await.unwrap(), b"mine");
+}
+
+#[tokio::test]
+async fn sql_functions_follow_the_owner() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (t, ts, p) = setup(&s).await;
+    let ask = || async {
+        sqlx::query_as::<_, (String, bool)>(
+            "SELECT project_secret_owner($2, $3), project_secret_set($1, $2, $3)",
+        )
+        .bind(t.0.to_string())
+        .bind(p.to_string())
+        .bind("KEY")
+        .fetch_one(pg_test::operator_pool(&s))
+        .await
+        .unwrap()
+    };
+    assert_eq!(ask().await, ("tenant".into(), false));
+    put(&ts, SecretPlace::Tenant, "KEY", b"theirs").await;
+    assert_eq!(ask().await, ("tenant".into(), true));
+    ts.save_secret_owners(p, Some(Operator), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    // No fallback to the tenant's value.
+    assert_eq!(ask().await, ("operator".into(), false));
+    put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
+    ts.delete_secret("KEY").await.unwrap();
+    assert_eq!(ask().await, ("operator".into(), true));
+    ts.save_secret_owners(p, None, &owners(&[("KEY", Tenant)]), vec![], None)
+        .await
+        .unwrap();
+    assert_eq!(ask().await, ("tenant".into(), false));
+}
+
+#[tokio::test]
+async fn rotation_covers_operator_values() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (t, ts, p) = setup(&s).await;
+    let own = SecretPlace::Project(p);
+    take(&ts, p, "MINE").await;
+    put(&ts, SecretPlace::Tenant, "THEIRS", b"a").await;
+    put(&ts, own, "MINE", b"b").await;
+    let op = s.operator();
+    let rows = op.sealed_rows(t).await.unwrap();
+    let found: BTreeSet<String> = rows.iter().map(|r| r.name.clone()).collect();
+    assert_eq!(found, names(&["MINE", "THEIRS"]));
+    let resealed: Vec<_> = rows
+        .iter()
+        .map(|r| (r.id, r.ciphertext.clone(), b"new".to_vec()))
+        .collect();
+    let new = (vec![1u8; 32], "test".to_owned());
+    for (row, left) in rows.iter().zip(&resealed) {
+        let without: Vec<_> = resealed.iter().filter(|r| r.0 != left.0).cloned().collect();
+        let r = op.rotate_data_key(t, &[0; 32], &new, &without).await;
+        assert!(matches!(r, Err(StoreError::Conflict(_))), "{}", row.name);
+    }
+    assert_eq!(read(&ts, own, "MINE").await.unwrap(), b"b");
+    op.rotate_data_key(t, &[0; 32], &new, &resealed)
+        .await
+        .unwrap();
+    assert_eq!(read(&ts, own, "MINE").await.unwrap(), b"new");
+    assert_eq!(
+        read(&ts, SecretPlace::Tenant, "THEIRS").await.unwrap(),
+        b"new"
+    );
+}
+
+#[tokio::test]
+async fn prune_covers_operator_values() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    take(&ts, p, "KEY").await;
+    let places = [SecretPlace::Tenant, SecretPlace::Project(p)];
+    for place in places {
+        put(&ts, place, "KEY", b"one").await;
+        put(&ts, place, "KEY", b"two").await;
+    }
+    let later = Utc::now() + chrono::Duration::minutes(1);
+    assert!(s.operator().prune_superseded_secrets(later).await.unwrap() >= 2);
+    for place in places {
+        assert!(ts.previous_secret_in(place, "KEY").await.unwrap().is_none());
+        assert_eq!(read(&ts, place, "KEY").await.unwrap(), b"two");
+    }
+}
+
+/// A tenant and project made before 0029; then 0029, run by a schema owner
+/// with no special rights.
+#[tokio::test]
+async fn migration_0029_keeps_existing_projects() {
+    let Some((old, owner)) = pg_test::store_until(NAME, 28).await else {
+        return;
+    };
+    let (t, ts, p) = setup(&old).await;
+    uses(&ts, p, "KEY").await;
+    let mut c = PgConnection::connect(&owner).await.unwrap();
+    // Row-level security is forced, so it binds a plain owner too.
+    sqlx::raw_sql(
+        "GRANT ALL ON SCHEMA public TO forge_app; \
+         ALTER TABLE tenants OWNER TO forge_app; \
+         ALTER TABLE projects OWNER TO forge_app; \
+         SET ROLE forge_app;",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations-pg/0029_secret_owners.sql"
+    ))
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::raw_sql("RESET ROLE").execute(&mut c).await.unwrap();
+
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.new, o.named.len()), (Tenant, 0));
+    assert!(!listed(&ts, p, "KEY").await.set);
+    take(&ts, p, "KEY").await;
+    put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
+    assert_eq!(old.operator().sealed_rows(t).await.unwrap().len(), 1);
+}

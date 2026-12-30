@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 use crate::{parse_id, OperatorStore, StoreError};
 
+/// The tables holding values sealed with tenants' data keys.
+const SEALED_TABLES: [&str; 2] = ["tenant_secrets", "operator_secrets"];
+
 /// A tenant's wrapped data keys.
 #[derive(Clone)]
 pub struct TenantKeys {
@@ -90,10 +93,13 @@ impl OperatorStore {
         Ok(n == 1)
     }
 
-    /// Every sealed secret row of the tenant, active and previous.
+    /// Every sealed secret row of the tenant, active and previous, its own
+    /// and the operator's.
     pub async fn sealed_rows(&self, id: TenantId) -> Result<Vec<SealedRow>, StoreError> {
         let rows: Vec<(String, String, i64, Vec<u8>)> = sqlx::query_as(
-            "SELECT id, name, version, ciphertext FROM tenant_secrets WHERE tenant_id = $1",
+            "SELECT id, name, version, ciphertext FROM tenant_secrets WHERE tenant_id = $1 \
+             UNION ALL \
+             SELECT id, name, version, ciphertext FROM operator_secrets WHERE tenant_id = $1",
         )
         .bind(id.0.to_string())
         .fetch_all(self.pool())
@@ -138,31 +144,37 @@ impl OperatorStore {
             return Err(conflict());
         }
         for (rid, old, sealed) in resealed {
-            let n = sqlx::query(
-                "UPDATE tenant_secrets SET ciphertext = $4 \
-                 WHERE tenant_id = $1 AND id = $2 AND ciphertext = $3",
-            )
-            .bind(&t)
-            .bind(rid.to_string())
-            .bind(old)
-            .bind(sealed)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+            let mut n = 0;
+            // Row ids are unique across both tables.
+            for table in SEALED_TABLES {
+                n += sqlx::query(&format!(
+                    "UPDATE {table} SET ciphertext = $4 \
+                     WHERE tenant_id = $1 AND id = $2 AND ciphertext = $3"
+                ))
+                .bind(&t)
+                .bind(rid.to_string())
+                .bind(old)
+                .bind(sealed)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            }
             if n != 1 {
                 return Err(conflict());
             }
         }
         let ids: Vec<String> = resealed.iter().map(|r| r.0.to_string()).collect();
-        let (others,): (i64,) = sqlx::query_as(
-            "SELECT count(*) FROM tenant_secrets WHERE tenant_id = $1 AND NOT (id = ANY($2))",
-        )
-        .bind(&t)
-        .bind(&ids)
-        .fetch_one(&mut *tx)
-        .await?;
-        if others != 0 {
-            return Err(conflict());
+        for table in SEALED_TABLES {
+            let (others,): (i64,) = sqlx::query_as(&format!(
+                "SELECT count(*) FROM {table} WHERE tenant_id = $1 AND NOT (id = ANY($2))"
+            ))
+            .bind(&t)
+            .bind(&ids)
+            .fetch_one(&mut *tx)
+            .await?;
+            if others != 0 {
+                return Err(conflict());
+            }
         }
         sqlx::query(
             "UPDATE tenants SET previous_data_key = data_key, previous_data_key_kek = data_key_kek, \
@@ -184,12 +196,16 @@ impl OperatorStore {
         &self,
         before: chrono::DateTime<chrono::Utc>,
     ) -> Result<u64, StoreError> {
-        Ok(sqlx::query(
-            "DELETE FROM tenant_secrets WHERE status = 'previous' AND superseded_at < $1",
-        )
-        .bind(before)
-        .execute(self.pool())
-        .await?
-        .rows_affected())
+        let mut gone = 0;
+        for table in SEALED_TABLES {
+            gone += sqlx::query(&format!(
+                "DELETE FROM {table} WHERE status = 'previous' AND superseded_at < $1"
+            ))
+            .bind(before)
+            .execute(self.pool())
+            .await?
+            .rows_affected();
+        }
+        Ok(gone)
     }
 }
