@@ -8,6 +8,7 @@ import { useMissingPage, useRememberPage } from "@/lib/missingPage";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { EmailField } from "@/components/EmailField";
 import { PageHeader } from "@/components/PageHeader";
+import { ErrorBanner } from "@/components/ErrorBanner";
 import { ShownOnce, type Once } from "@/components/ShownOnce";
 import { emailError } from "@/lib/email";
 import { usePermissions } from "@/lib/permissions";
@@ -1733,7 +1734,9 @@ export function TenantPage({
           />
           <section className="space-y-2">
             <h2 className="text-lg font-bold">Projects</h2>
-            <Loaded data={projects.data} error={projects.error}>
+            {/* A failed refresh keeps the list, and whatever is being typed in it. */}
+            {projects.data && projects.error && <ErrorBanner error={projects.error} onRetry={projects.reload} />}
+            <Loaded data={projects.data} error={projects.data ? null : projects.error}>
               {(list) => (
                 <ProjectTools
                   client={client}

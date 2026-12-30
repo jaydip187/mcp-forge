@@ -120,6 +120,8 @@ export interface LinkIssue {
   /** When setup is required: what the tenant has to set, and what the operator has to. */
   secrets?: string[];
   operator_secrets?: string[];
+  /** When setup is required: the tools that are off until then. */
+  tools?: string[];
 }
 
 /** One tenant's copy of a shared project. */

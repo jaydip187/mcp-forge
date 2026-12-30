@@ -18,7 +18,10 @@ import type { LinkStatus, ProjectSecret, ProjectSecretList, SecretOwner } from "
 import type { ConsoleClient } from "./client";
 import {
   ACTION_LABEL,
+  buttonId,
   errorLines,
+  focusOrder,
+  moreId,
   ownerWarning,
   removeWarning,
   rowActions,
@@ -30,9 +33,6 @@ import {
 import { errText, useOp } from "./useOp";
 
 type Ask = { action: SecretAction; row: ProjectSecret };
-
-const moreId = (name: string) => `secret-more-${name}`;
-const buttonId = (action: SecretAction, name: string) => `secret-${action}-${name}`;
 
 const DONE: Record<SecretAction, (name: string) => string> = {
   set: (n) => `${n} saved`,
@@ -60,12 +60,13 @@ export function ProjectSecrets({
   onChanged: () => void;
 }) {
   const path = `${base}/projects/${encodeURIComponent(project.slug)}/secrets`;
-  const { data, error, reload } = useOp<ProjectSecretList>(client, path);
+  const { data, error, reload, put } = useOp<ProjectSecretList>(client, path);
   const { who } = usePermissions();
   const canWrite = !!who?.scopes.includes("secrets:write");
   const linked = !!project.linked;
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [busy, setBusy] = useState(false);
+  // The owner for new secrets being saved, shown until the server has answered.
+  const [saving, setSaving] = useState<SecretOwner | null>(null);
 
   // A release or an import can change which secrets the project uses.
   const stamp = JSON.stringify([project.linked?.version, project.linked?.status, project.tools.map((t) => t.name)]);
@@ -79,7 +80,7 @@ export function ProjectSecrets({
   /** Sends a change, then reloads this table and the projects, whatever came of it. */
   async function send({ method, path: rest, body }: ReturnType<typeof secretRequest>) {
     try {
-      await client.send(method, `${path}${rest}`, body);
+      return await client.send(method, `${path}${rest}`, body);
     } finally {
       reload();
       onChanged();
@@ -87,13 +88,17 @@ export function ProjectSecrets({
   }
 
   async function chooseNew(owner: SecretOwner) {
-    setBusy(true);
+    // The picker stays enabled, so that it keeps keyboard focus.
+    if (saving) return;
+    setSaving(owner);
     try {
-      await send({ method: "PATCH", path: "", body: { new_secret_owner: owner } });
+      // The PATCH answers with the whole listing.
+      put((await send({ method: "PATCH", path: "", body: { new_secret_owner: owner } })) as ProjectSecretList);
+      toast.success(`New secrets go to the ${owner}`);
     } catch (e) {
       toast.error(errText(e));
     } finally {
-      setBusy(false);
+      setSaving(null);
     }
   }
 
@@ -109,8 +114,8 @@ export function ProjectSecrets({
         {canWrite ? (
           <div className="flex items-center gap-2 text-sm">
             <span aria-hidden="true">New secrets go to</span>
-            <Select value={data.new_secret_owner} onValueChange={(v) => void chooseNew(v as SecretOwner)} disabled={busy}>
-              <SelectTrigger className="w-32" aria-label="New secrets go to">
+            <Select value={saving ?? data.new_secret_owner} onValueChange={(v) => void chooseNew(v as SecretOwner)}>
+              <SelectTrigger className="w-32" aria-label="New secrets go to" aria-busy={!!saving}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -126,7 +131,7 @@ export function ProjectSecrets({
         )}
       </div>
       {canWrite && data.tenant_changed && <p className="text-sm text-muted-foreground">{TENANT_CHANGED_NOTE}</p>}
-      {error && <ErrorBanner error={error} />}
+      {error && <ErrorBanner error={error} onRetry={reload} />}
       <Table>
         <TableHeader>
           <TableRow>
@@ -174,11 +179,17 @@ export function ProjectSecrets({
                       <DropdownMenuContent align="end" className="w-56">
                         {menu.map(({ action, disabled }) => (
                           <div key={action}>
-                            <DropdownMenuItem disabled={disabled} onSelect={() => setAsk({ action, row })}>
+                            <DropdownMenuItem
+                              disabled={disabled}
+                              aria-describedby={disabled ? `secret-why-${row.name}` : undefined}
+                              onSelect={() => setAsk({ action, row })}
+                            >
                               {ACTION_LABEL[action]}
                             </DropdownMenuItem>
                             {disabled && (
-                              <p className="px-1.5 pb-1 text-xs text-muted-foreground">Not possible: the tenant added its own tools to this MCP server.</p>
+                              <p id={`secret-why-${row.name}`} className="px-1.5 pb-1 text-xs text-muted-foreground">
+                                Not possible: the tenant added its own tools to this MCP server.
+                              </p>
                             )}
                           </div>
                         ))}
@@ -205,13 +216,14 @@ function SecretDialog({
 }: {
   ask: Ask;
   linked: boolean;
-  send: (request: ReturnType<typeof secretRequest>) => Promise<void>;
+  send: (request: ReturnType<typeof secretRequest>) => Promise<unknown>;
   onClose: () => void;
 }) {
   const { name } = row;
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
+  const done = useRef(false);
   const needsValue = action === "set" || action === "replace";
   const { title, text } = {
     set: { title: `Set ${name}`, text: "It's encrypted when saved. Nobody can read it back, including you." },
@@ -221,8 +233,8 @@ function SecretDialog({
       title: `Restore the previous value of ${name}?`,
       text: `The value set before v${row.version} becomes active again. The current value is kept as the previous one, so you can switch back.`,
     },
-    "to-tenant": { title: `Let the tenant manage ${name}?`, text: ownerWarning(name, "tenant", linked) },
-    "to-operator": { title: `Manage ${name} yourself?`, text: ownerWarning(name, "operator", linked) },
+    "to-tenant": { title: `Let the tenant manage ${name}?`, text: ownerWarning(row, "tenant", linked) },
+    "to-operator": { title: `Manage ${name} yourself?`, text: ownerWarning(row, "operator", linked) },
   }[action];
 
   async function submit(e: FormEvent) {
@@ -231,6 +243,7 @@ function SecretDialog({
     setFailed([]);
     try {
       await send(secretRequest(action, name, value));
+      done.current = true;
       toast.success(DONE[action](name));
       setValue("");
       onClose();
@@ -245,8 +258,10 @@ function SecretDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent
         onCloseAutoFocus={(e) => {
-          // Back to what opened it; a button the change replaced hands over to the row's menu.
-          const back = document.getElementById(buttonId(action, name)) ?? document.getElementById(moreId(name));
+          // Back to what opened it, or to the row's menu if the change takes that away.
+          const back = focusOrder(action, name, done.current)
+            .map((id) => document.getElementById(id))
+            .find((el) => el !== null);
           if (!back) return;
           e.preventDefault();
           back.focus();

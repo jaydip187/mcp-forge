@@ -11,8 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Assignment, LinkIssue, LinkStatus } from "@/types";
 
-import { setupSections } from "./secretOwners";
-import { issueLines, needsPoll, publishSummary, STATUS } from "./shared";
+import { setupLines, setupSections } from "./secretOwners";
+import { needsPoll, publishSummary, STATUS } from "./shared";
 import { errText } from "./useOp";
 
 const POLL_MS = 2000;
@@ -24,7 +24,7 @@ export function LinkBadge({ status }: { status: LinkStatus }) {
 
 /** Why a tenant isn't up to date, and where to clear a conflicting local value. */
 export function LinkIssueText({ tenant, projectId, issue }: { tenant: string; projectId: string; issue: LinkIssue | null }) {
-  const lines = issueLines(issue);
+  const lines = setupLines(issue);
   if (lines.length === 0) return null;
   return (
     <div className="space-y-1 text-sm text-muted-foreground">

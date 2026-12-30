@@ -106,13 +106,16 @@ export function loadNames(load: () => Promise<string[]>, done: (r: LoadedNames) 
 
 const UNTIL_THEN = " They turn off until then.";
 
-/** What changing the owner of `name` to `to` does, said before it happens. */
-export function ownerWarning(name: string, to: SecretOwner, linked: boolean): string {
-  const what =
-    to === "tenant"
-      ? `Your value of ${name} is deleted. Tools that use it won't work until the tenant sets their own.`
-      : `The tenant's own value stays with them, but this project stops using it. Tools that use it won't work until you set ${name}.`;
-  return linked ? what + UNTIL_THEN : what;
+/** What changing the owner of a secret to `to` does, said before it happens. */
+export function ownerWarning(row: Pick<ProjectSecret, "name" | "set" | "used">, to: SecretOwner, linked: boolean): string {
+  const { name, set, used } = row;
+  // A value that was never set is neither deleted nor left behind.
+  const value = !set
+    ? []
+    : [to === "tenant" ? `Your value of ${name} is deleted.` : "The tenant's own value stays with them, but this project stops using it."];
+  const until = to === "tenant" ? "the tenant sets their own" : `you set ${name}`;
+  const tools = used ? `Tools that use it won't work until ${until}.${linked ? UNTIL_THEN : ""}` : "No tool uses it now.";
+  return [...value, tools].join(" ");
 }
 
 export function removeWarning(row: ProjectSecret, linked: boolean): string {
@@ -132,6 +135,18 @@ export function secretState(row: ProjectSecret, when: (iso: string) => string): 
 }
 
 export type SecretAction = "set" | "replace" | "remove" | "restore" | "to-tenant" | "to-operator";
+
+export const moreId = (name: string) => `secret-more-${name}`;
+export const buttonId = (action: SecretAction, name: string) => `secret-${action}-${name}`;
+
+/**
+ * Where focus goes when an action's dialog closes, first one on the page wins.
+ * A set or remove that worked replaces its button, so it goes to the row's menu.
+ */
+export function focusOrder(action: SecretAction, name: string, done: boolean): string[] {
+  const replaced = done && (action === "set" || action === "remove");
+  return replaced ? [moreId(name)] : [buttonId(action, name), moreId(name)];
+}
 
 export const ACTION_LABEL: Record<SecretAction, string> = {
   set: "Set",
@@ -186,4 +201,10 @@ export function setupSections(issue: LinkIssue | null): { title: string; names: 
     { title: "You need to set", names: issue.operator_secrets },
     { title: "The tenant needs to set", names: issue.secrets ?? [] },
   ].filter((s) => s.names.length > 0);
+}
+
+/** An issue's lines. Where the sections name the secrets, only the held tools are named. */
+export function setupLines(issue: LinkIssue | null): string[] {
+  if (!issue?.tools?.length || setupSections(issue).length === 0) return issueLines(issue);
+  return issueLines({ ...issue, error: `Turned off until set: ${issue.tools.join(", ")}` });
 }

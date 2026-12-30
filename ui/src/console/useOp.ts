@@ -18,7 +18,9 @@ export function useOp<T>(client: ConsoleClient, path: string | null) {
       live = false;
     };
   }, [client, path, tick]);
-  return { data, error: failure?.message ?? null, status: failure?.status, reload: useCallback(() => setTick((t) => t + 1), []) };
+  // For a change that answers with the new state.
+  const put = useCallback((d: T) => (setData(() => d), setFailure(null)), []);
+  return { data, error: failure?.message ?? null, status: failure?.status, put, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 export function errText(e: unknown): string {

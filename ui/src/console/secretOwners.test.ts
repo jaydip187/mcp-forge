@@ -6,6 +6,7 @@ import { asksOwners, dryRunBody, ownersAfter, projectBody, projectErrors, type P
 import {
   addedMessage,
   clearPicks,
+  focusOrder,
   loadNames,
   noOwners,
   ownerFields,
@@ -15,6 +16,7 @@ import {
   rowActions,
   secretRequest,
   secretState,
+  setupLines,
   setupSections,
   setMode,
   setOwner,
@@ -85,17 +87,54 @@ describe("the owner form", () => {
 });
 
 describe("ownerWarning", () => {
+  const used = { name: "DB_URL", used: true, set: true };
   it("says the operator's value is deleted when the tenant takes over", () => {
-    expect(ownerWarning("DB_URL", "tenant", false)).toBe("Your value of DB_URL is deleted. Tools that use it won't work until the tenant sets their own.");
+    expect(ownerWarning(used, "tenant", false)).toBe("Your value of DB_URL is deleted. Tools that use it won't work until the tenant sets their own.");
   });
   it("says the tenant keeps theirs when the operator takes over", () => {
-    expect(ownerWarning("DB_URL", "operator", false)).toBe(
+    expect(ownerWarning(used, "operator", false)).toBe(
       "The tenant's own value stays with them, but this project stops using it. Tools that use it won't work until you set DB_URL.",
     );
   });
   it("adds that a linked project turns tools off", () => {
     for (const to of ["tenant", "operator"] as const)
-      expect(ownerWarning("DB_URL", to, true)).toBe(`${ownerWarning("DB_URL", to, false)} They turn off until then.`);
+      expect(ownerWarning(used, to, true)).toBe(`${ownerWarning(used, to, false)} They turn off until then.`);
+  });
+  it("says nothing about tools for one no tool uses", () => {
+    const unused = { ...used, used: false };
+    expect(ownerWarning(unused, "tenant", true)).toBe("Your value of DB_URL is deleted. No tool uses it now.");
+    expect(ownerWarning(unused, "operator", true)).toBe("The tenant's own value stays with them, but this project stops using it. No tool uses it now.");
+  });
+  it("mentions no value where none was set", () => {
+    const unset = { ...used, set: false };
+    expect(ownerWarning(unset, "tenant", false)).toBe("Tools that use it won't work until the tenant sets their own.");
+    expect(ownerWarning(unset, "operator", true)).toBe("Tools that use it won't work until you set DB_URL. They turn off until then.");
+    expect(ownerWarning({ ...unset, used: false }, "tenant", true)).toBe("No tool uses it now.");
+  });
+});
+
+describe("focusOrder", () => {
+  it("returns to the button that opened the dialog when nothing changed", () => {
+    expect(focusOrder("set", "DB_URL", false)).toEqual(["secret-set-DB_URL", "secret-more-DB_URL"]);
+    expect(focusOrder("remove", "DB_URL", false)).toEqual(["secret-remove-DB_URL", "secret-more-DB_URL"]);
+  });
+  it("goes to the row's menu after a set or remove, whose button goes away", () => {
+    for (const action of ["set", "remove"] as const) expect(focusOrder(action, "DB_URL", true)).toEqual(["secret-more-DB_URL"]);
+  });
+  it("stays on Replace, which remains", () => {
+    expect(focusOrder("replace", "DB_URL", true)).toEqual(["secret-replace-DB_URL", "secret-more-DB_URL"]);
+  });
+});
+
+describe("setupLines", () => {
+  const error = "set A, B to turn on get, list";
+  it("names only the held tools where the sections name the secrets", () => {
+    expect(setupLines({ error, operator_secrets: ["A"], secrets: ["B"], tools: ["get", "list"] })).toEqual(["Turned off until set: get, list"]);
+  });
+  it("keeps any other message", () => {
+    expect(setupLines(null)).toEqual([]);
+    expect(setupLines({ error: "not allowed", secrets: ["B"] })).toEqual(["not allowed"]);
+    expect(setupLines({ error, operator_secrets: ["A"] })).toEqual([error]);
   });
 });
 
