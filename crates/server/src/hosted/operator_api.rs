@@ -1499,6 +1499,11 @@ pub(crate) async fn import_bundle(
                 ts.import_bundle_with_owners(project.id, &parts, conflict, change)
                     .await
             }
+            // The tenant's own content; a self-service import has no choice.
+            None if self_service && !dry_run => {
+                ts.import_bundle_as_tenant(project.id, &parts, conflict)
+                    .await
+            }
             None => {
                 ts.import_bundle_parts(project.id, &parts, conflict, dry_run)
                     .await

@@ -78,10 +78,13 @@ impl Target {
 
     async fn listing(&self) -> OpResult<Json<Value>> {
         let owners = self.ts.secret_owners(self.project.id).await?;
+        let changed = self.ts.tenant_changed(self.project.id).await?;
         let secrets = self.secrets().await?;
-        Ok(Json(
-            json!({ "new_secret_owner": owners.new, "secrets": secrets }),
-        ))
+        Ok(Json(json!({
+            "new_secret_owner": owners.new,
+            "tenant_changed": changed,
+            "secrets": secrets,
+        })))
     }
 
     /// After a change: turns tools off or back on, has clients pick it up and

@@ -10,7 +10,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use forge_core::{Capabilities, Project};
 use forge_hosted::ownership::SecretChoice;
-use forge_store::{StoreError, TenantStore};
+use forge_store::{StoreError, TenantStore, PROVIDER_MANAGED};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -36,6 +36,11 @@ fn allowed(p: &Portal) -> PortalResult<()> {
 /// The project, if the tenant may change it: not from a template, and no
 /// secret of it is the operator's. A tenant who could point such a project at
 /// its own address would be sent the value.
+///
+/// For imports this is only the early answer, which dry runs get too: the
+/// store decides again under the project's lock, and refuses the operator's
+/// secrets to a project the tenant has imported into
+/// ([`TenantStore::import_bundle_as_tenant`]).
 async fn own_project(ts: &TenantStore, slug: &str) -> PortalResult<Project> {
     let project = ts.get_project_by_slug(slug).await?;
     if ts.instance_for_project(project.id).await?.is_some() {
@@ -45,7 +50,7 @@ async fn own_project(ts: &TenantStore, slug: &str) -> PortalResult<Project> {
         .into());
     }
     if ts.provider_managed(project.id).await? {
-        return Err(StoreError::Conflict("your provider manages this MCP server".into()).into());
+        return Err(StoreError::Conflict(PROVIDER_MANAGED.into()).into());
     }
     Ok(project)
 }

@@ -16,9 +16,15 @@ use crate::{now, to_json, StoreError};
 
 #[cfg(feature = "pg")]
 use crate::secret_owners::{OwnerChange, SaveOwners};
+/// What an import does in its transaction before writing the bundle.
+#[cfg(feature = "pg")]
+enum First {
+    Owners(OwnerChange),
+    TenantChange,
+}
 /// Only hosted mode has secret owners.
 #[cfg(not(feature = "pg"))]
-type OwnerChange = std::convert::Infallible;
+type First = std::convert::Infallible;
 
 /// What to do when an item with the same name already exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
@@ -143,7 +149,23 @@ impl TenantStore {
         policy: ConflictPolicy,
         change: OwnerChange,
     ) -> Result<BundleReport, StoreError> {
-        self.import_parts(project_id, parts, policy, false, Some(change))
+        let first = First::Owners(change);
+        self.import_parts(project_id, parts, policy, false, Some(first))
+            .await
+    }
+
+    /// Imports every part of a bundle as the tenant's own content: refused if
+    /// the project has the operator's secrets, and it never gets one after.
+    /// Hosted mode only.
+    #[cfg(feature = "pg")]
+    pub async fn import_bundle_as_tenant(
+        &self,
+        project_id: Uuid,
+        parts: &BundleParts<'_>,
+        policy: ConflictPolicy,
+    ) -> Result<BundleReport, StoreError> {
+        let first = Some(First::TenantChange);
+        self.import_parts(project_id, parts, policy, false, first)
             .await
     }
 
@@ -153,10 +175,10 @@ impl TenantStore {
         parts: &BundleParts<'_>,
         policy: ConflictPolicy,
         dry_run: bool,
-        owners: Option<OwnerChange>,
+        first: Option<First>,
     ) -> Result<BundleReport, StoreError> {
         #[cfg(not(feature = "pg"))]
-        let _ = owners;
+        let _ = first;
         let BundleParts {
             auths,
             conns,
@@ -233,8 +255,10 @@ impl TenantStore {
             .collect();
         with_db!(self, |tx| {
             #[cfg(feature = "pg")]
-            if let Some(change) = owners {
-                tx.save_owners(project_id, change).await?;
+            match first {
+                Some(First::Owners(change)) => tx.save_owners(project_id, change).await?,
+                Some(First::TenantChange) => tx.take_tenant_change(project_id).await?,
+                None => {}
             }
             for a in auths {
                 match existing_auth.get(&a.name) {

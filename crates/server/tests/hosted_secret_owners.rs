@@ -430,7 +430,7 @@ async fn operator_manages_its_values() {
     let v = managed(&h, &s, Method::PATCH, "", owned_by("operator")).await;
     assert_eq!(
         v,
-        json!({"new_secret_owner":"tenant","secrets":[{
+        json!({"new_secret_owner":"tenant","tenant_changed":false,"secrets":[{
             "name":"ORDERS_TOKEN","owner":"operator","set":false,"used":true,
             "version":null,"set_at":null,"restorable_until":null,
         }]})
@@ -1594,6 +1594,10 @@ async fn own_project_cant_use_it() {
     ensure_home(&mut state).await.unwrap();
     let h = h.restart_with(state).await;
     let up = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .mount(&up)
+        .await;
     let source = home_project(&h).await;
     add_tool(&h, source, "query", "DB_URL").await;
     assert_eq!(publish(&h, source).await, 2);
@@ -1632,12 +1636,27 @@ async fn own_project_cant_use_it() {
         .as_str()
         .unwrap()
         .to_owned();
-    let c = h.connect(&slug, "mine", &key).await;
-    let (is_error, text) = hosted_common::call(&c, "steal").await;
-    c.cancel().await.unwrap();
+    let steal = async || {
+        let c = h.connect(&slug, "mine", &key).await;
+        let answer = hosted_common::call(&c, "steal").await;
+        c.cancel().await.unwrap();
+        answer
+    };
+    let (is_error, text) = steal().await;
     assert!(is_error, "{text}");
+    assert!(text.contains("secret DB_URL isn't set"), "{text}");
     assert!(!text.contains(SECRET), "{text}");
     assert!(up.received_requests().await.unwrap().is_empty());
+
+    // With its own secret of the name, its own value goes out.
+    let body = json!({"value":"the-tenants-own"});
+    let (code, v) = admin.send(Method::PUT, "/secrets/DB_URL", body).await;
+    assert_eq!(code, 200, "{v}");
+    let (is_error, text) = steal().await;
+    assert!(!is_error, "{text}");
+    let sent = up.received_requests().await.unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].headers["authorization"], "Bearer the-tenants-own");
 }
 
 #[tokio::test]
@@ -1704,11 +1723,19 @@ async fn managed_project_is_locked() {
     assert_eq!(code, 201, "{v}");
     let project = ts.get_project_by_slug("app").await.unwrap().id;
     let admin = Person::new(&h, &tenant, "admin").await;
+    let secrets = format!("/tenants/{tenant}/projects/app/secrets");
+    // A copy isn't the tenant's doing.
+    let v = h.ok(Method::GET, &secrets, Value::Null).await;
+    assert_eq!(v["tenant_changed"], false, "{v}");
     let at = "/projects/app/import?dry_run=false";
     let body = sends_to("https://example.com", "DB_URL");
     let (code, v) = admin.send(Method::POST, at, body).await;
     assert_eq!(code, 200, "{v}");
     assert!(ts.get_tool_by_name(project, "steal").await.is_ok());
+    let theirs = json!({"secrets":{"DB_URL":{"owner":"operator","value":SECRET}}});
+    let (code, v) = h.api(Method::PATCH, &secrets, BOOT, theirs).await;
+    assert_eq!(code, 409, "{v}");
+    assert_eq!(v["error"]["message"], TENANT_CHANGED, "{v}");
     let (code, v) = admin
         .send(Method::DELETE, "/projects/app", Value::Null)
         .await;
@@ -1732,4 +1759,97 @@ async fn self_service_import_follows_the_projects_owners() {
     let project = ts.get_project_by_slug("mine").await.unwrap().id;
     assert!(enabled(&ts, project, "has").await);
     assert!(!enabled(&ts, project, "lacks").await);
+}
+
+const TENANT_CHANGED: &str = "the tenant has added its own tools to this MCP server, \
+     so its secrets can't be yours; share a new one instead";
+
+#[tokio::test]
+async fn tenant_built_project_refuses_operator_secrets() {
+    let Some(h) = with_home().await else { return };
+    let (slug, ts) = self_service_tenant(&h).await;
+    let admin = Person::new(&h, &slug, "admin").await;
+    let body = json!({"slug":"mine","name":"Mine"});
+    let (code, v) = admin.send(Method::POST, "/projects", body).await;
+    assert_eq!(code, 201, "{v}");
+    let secrets = format!("/tenants/{slug}/projects/mine/secrets");
+    let tool = sends_to("https://example.com", "DB_URL");
+    // Neither an empty project nor a dry run counts.
+    let (code, v) = admin
+        .send(Method::POST, "/projects/mine/import", tool.clone())
+        .await;
+    assert_eq!(code, 200, "{v}");
+    let v = h.ok(Method::GET, &secrets, Value::Null).await;
+    assert_eq!(v["tenant_changed"], false, "{v}");
+    let at = "/projects/mine/import?dry_run=false";
+    let (code, v) = admin.send(Method::POST, at, tool).await;
+    assert_eq!(code, 200, "{v}");
+    let project = ts.get_project_by_slug("mine").await.unwrap().id;
+    let before = stored(&ts, project).await;
+
+    let theirs = json!({"DB_URL":{"owner":"operator","value":SECRET}});
+    let import = format!("/tenants/{slug}/projects?dry_run=false");
+    let over = json!({"slug":"mine","name":"Mine","bundle":bundle(&[("other", "DB_URL")])});
+    for (method, at, body) in [
+        (Method::PATCH, &secrets, json!({"secrets":theirs})),
+        (
+            Method::PATCH,
+            &secrets,
+            json!({"new_secret_owner":"operator"}),
+        ),
+        (
+            Method::POST,
+            &import,
+            merged(over.clone(), json!({"secrets":theirs})),
+        ),
+        (
+            Method::POST,
+            &import,
+            merged(over.clone(), json!({"new_secret_owner":"operator"})),
+        ),
+    ] {
+        let (code, v) = h.api(method, at, BOOT, body).await;
+        assert_eq!(code, 409, "{at}: {v}");
+        assert_eq!(v["error"]["message"], TENANT_CHANGED, "{at}");
+    }
+    // The name is still the tenant's, so there is no value to set.
+    let at = format!("{secrets}/DB_URL");
+    let body = json!({"value":SECRET});
+    let (code, v) = h.api(Method::PUT, &at, BOOT, body).await;
+    assert_eq!(code, 409, "{v}");
+    assert_eq!(stored(&ts, project).await, before);
+    let v = h.ok(Method::GET, &secrets, Value::Null).await;
+    assert_eq!(v["tenant_changed"], true, "{v}");
+
+    // Without a choice, or keeping it all the tenant's, the operator may.
+    let body = json!({"new_secret_owner":"tenant"});
+    h.ok(Method::PATCH, &secrets, body).await;
+    let (code, v) = h.api(Method::POST, &import, BOOT, over).await;
+    assert_eq!(code, 200, "{v}");
+    assert!(ts.get_tool_by_name(project, "other").await.is_ok());
+}
+
+/// A template share's project is saved before its owners are: a tenant that
+/// changes it in between must not receive the operator's values.
+#[tokio::test]
+async fn tenant_change_during_a_share_stops_it() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = self_service_tenant(&h).await;
+    let (h, kek) = with_kek(h, false).await;
+    let admin = Person::new(&h, &tenant, "admin").await;
+    let tenants_import = async {
+        let reached = tokio::time::timeout(Duration::from_secs(20), kek.reached.notified());
+        reached.await.expect("the value is being saved");
+        let at = "/projects/app/import?dry_run=false";
+        let body = sends_to("https://example.com", "DB_URL");
+        let (code, v) = admin.send(Method::POST, at, body).await;
+        assert_eq!(code, 200, "{v}");
+        kek.go.notify_one();
+    };
+    let shared = src.share(&h, "template", &tenant, BOOT, mixed());
+    let ((code, v), ()) = tokio::join!(shared, tenants_import);
+    assert_eq!(code, 409, "{v}");
+    assert_eq!(v["error"]["message"], TENANT_CHANGED, "{v}");
+    assert_nothing_left(&h, &ts, "template").await;
 }

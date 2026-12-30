@@ -7,7 +7,7 @@ use serde::Serialize;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::secret_owners::{keep_owner, lock_project, owner_of};
+use crate::secret_owners::{keep_owner, lock_project, owner_of, refuse_tenants_own};
 use crate::{now, parse_id, Db, StoreError, TenantStore};
 
 /// The active version of a secret, still sealed.
@@ -283,6 +283,7 @@ impl TenantStore {
                     "secret `{name}` of this project is managed by the tenant"
                 )));
             }
+            refuse_tenants_own(&mut tx, project).await?;
             keep_owner(&mut tx, project, name, SecretOwner::Operator).await?;
         }
         let version = put_version(&mut tx, place, name, seal, created_by).await?;

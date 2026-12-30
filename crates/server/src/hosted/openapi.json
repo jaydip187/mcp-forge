@@ -905,8 +905,8 @@
             "description": "Done",
             "content": {
               "application/json": {
-                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
-                "example": {"new_secret_owner":"operator","secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
+                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"tenant_changed":{"type":"boolean","description":"The tenant has imported its own content, so no secret here can be yours."},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
+                "example": {"new_secret_owner":"operator","tenant_changed":false,"secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
               }
             }
           },
@@ -918,7 +918,7 @@
       "patch": {
         "operationId": "set-project-secret-owners",
         "summary": "Choose who manages secrets",
-        "description": "Sets the owner of the named secrets and of secrets added later, and your values sent along. What isn’t sent stays. Giving a secret to the tenant deletes your value of it.",
+        "description": "Sets the owner of the named secrets and of secrets added later, and your values sent along. What isn’t sent stays. Giving a secret to the tenant deletes your value of it. A project the tenant has imported its own tools into (`tenant_changed`) answers 409 to anything that would make a secret yours.",
         "tags": ["Secrets"],
         "x-level": "tenant",
         "x-scope": "secrets:write",
@@ -953,8 +953,8 @@
             "description": "Done",
             "content": {
               "application/json": {
-                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
-                "example": {"new_secret_owner":"operator","secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
+                "schema": {"type":"object","properties":{"new_secret_owner":{"type":"string","enum":["tenant","operator"]},"tenant_changed":{"type":"boolean","description":"The tenant has imported its own content, so no secret here can be yours."},"secrets":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"owner":{"type":"string","enum":["tenant","operator"]},"set":{"type":"boolean"},"used":{"type":"boolean"},"version":{"type":["integer","null"]},"set_at":{"type":["string","null"],"format":"date-time"},"restorable_until":{"type":["string","null"],"format":"date-time"}}}}}},
+                "example": {"new_secret_owner":"operator","tenant_changed":false,"secrets":[{"name":"CRM_API_KEY","owner":"tenant","set":false,"used":true,"version":null,"set_at":null,"restorable_until":null},{"name":"DB_URL","owner":"operator","set":true,"used":true,"version":2,"set_at":"2026-12-30T10:00:00Z","restorable_until":"2027-01-06T10:00:00Z"}]}
               }
             }
           },

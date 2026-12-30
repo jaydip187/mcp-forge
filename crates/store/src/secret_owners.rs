@@ -25,7 +25,21 @@ impl SecretOwners {
     pub fn of(&self, name: &str) -> SecretOwner {
         self.named.get(name).copied().unwrap_or(self.new)
     }
+
+    /// An operator-owned secret, or new ones go to the operator.
+    fn any_operator(&self) -> bool {
+        std::iter::once(&self.new)
+            .chain(self.named.values())
+            .any(|o| *o == SecretOwner::Operator)
+    }
 }
+
+/// Why a tenant can't change a project that has the operator's secrets.
+pub const PROVIDER_MANAGED: &str = "your provider manages this MCP server";
+
+/// Why a project the tenant changed can't have the operator's secrets.
+const TENANT_CHANGED: &str = "the tenant has added its own tools to this MCP server, \
+     so its secrets can't be yours; share a new one instead";
 
 /// A secret of a project, as listed: never its value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -74,6 +88,41 @@ pub(crate) async fn owner_of(
         .fetch_one(conn)
         .await?;
     parse_owner(&owner)
+}
+
+async fn read_tenant_changed(conn: &mut PgConnection, project: Uuid) -> Result<bool, StoreError> {
+    let changed: Option<bool> =
+        sqlx::query_scalar("SELECT tenant_changed FROM projects WHERE id = $1")
+            .bind(project.to_string())
+            .fetch_optional(conn)
+            .await?;
+    changed.ok_or(StoreError::NotFound("project"))
+}
+
+/// Refuses an operator's secret for a project the tenant changed. The caller
+/// holds the project's lock.
+pub(crate) async fn refuse_tenants_own(
+    conn: &mut PgConnection,
+    project: Uuid,
+) -> Result<(), StoreError> {
+    if read_tenant_changed(conn, project).await? {
+        return Err(StoreError::Conflict(TENANT_CHANGED.into()));
+    }
+    Ok(())
+}
+
+/// Marks the project as changed by the tenant, unless it has the operator's
+/// secrets. Locks it, so this and an owner change can't both go through.
+async fn take_tenant_change(conn: &mut PgConnection, project: Uuid) -> Result<(), StoreError> {
+    lock_project(&mut *conn, project).await?;
+    if read_owners(&mut *conn, project).await?.any_operator() {
+        return Err(StoreError::Conflict(PROVIDER_MANAGED.into()));
+    }
+    sqlx::query("UPDATE projects SET tenant_changed = true WHERE id = $1")
+        .bind(project.to_string())
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Writes `owner` as the name's own, unless it has one already.
@@ -245,22 +294,36 @@ async fn save_owners(
         keep_owner(&mut *conn, project, &name, SecretOwner::Operator).await?;
         put_version(&mut *conn, place, &name, seal, by.as_deref()).await?;
     }
+    // Judged by the result: giving names back to the tenant stays allowed.
+    if read_owners(&mut *conn, project).await?.any_operator() {
+        refuse_tenants_own(conn, project).await?;
+    }
     Ok(())
 }
 
-/// [`save_owners`] from code written for both databases.
+/// [`save_owners`] and [`take_tenant_change`] from code written for both
+/// databases.
 pub(crate) trait SaveOwners {
     async fn save_owners(&mut self, project: Uuid, change: OwnerChange) -> Result<(), StoreError>;
+    async fn take_tenant_change(&mut self, project: Uuid) -> Result<(), StoreError>;
 }
 
 impl SaveOwners for PgConnection {
     async fn save_owners(&mut self, project: Uuid, change: OwnerChange) -> Result<(), StoreError> {
         save_owners(self, project, change).await
     }
+
+    async fn take_tenant_change(&mut self, project: Uuid) -> Result<(), StoreError> {
+        take_tenant_change(self, project).await
+    }
 }
 
 impl SaveOwners for SqliteConnection {
     async fn save_owners(&mut self, _: Uuid, _: OwnerChange) -> Result<(), StoreError> {
+        Err(StoreError::Unsupported("secret owners"))
+    }
+
+    async fn take_tenant_change(&mut self, _: Uuid) -> Result<(), StoreError> {
         Err(StoreError::Unsupported("secret owners"))
     }
 }
@@ -385,8 +448,14 @@ impl TenantStore {
         let mut tx = self.secrets_tx().await?;
         let owners = read_owners(&mut tx, project).await?;
         tx.commit().await?;
-        Ok(std::iter::once(&owners.new)
-            .chain(owners.named.values())
-            .any(|o| *o == SecretOwner::Operator))
+        Ok(owners.any_operator())
+    }
+
+    /// Whether the tenant put content of its own into the project.
+    pub async fn tenant_changed(&self, project: Uuid) -> Result<bool, StoreError> {
+        let mut tx = self.secrets_tx().await?;
+        let changed = read_tenant_changed(&mut tx, project).await?;
+        tx.commit().await?;
+        Ok(changed)
     }
 }

@@ -654,10 +654,17 @@ async fn migration_0029_keeps_existing_projects() {
     .execute(&mut c)
     .await
     .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations-pg/0030_tenant_changed.sql"
+    ))
+    .execute(&mut c)
+    .await
+    .unwrap();
     sqlx::raw_sql("RESET ROLE").execute(&mut c).await.unwrap();
 
     let o = ts.secret_owners(p).await.unwrap();
     assert_eq!((o.new, o.named.len()), (Tenant, 0));
+    assert!(!ts.tenant_changed(p).await.unwrap());
     assert!(!listed(&ts, p, "KEY").await.set);
     take(&ts, p, "KEY").await;
     put(&ts, SecretPlace::Project(p), "KEY", b"mine").await;
@@ -857,4 +864,89 @@ async fn import_and_owners_are_saved_together() {
     assert_eq!(after.named, owners(&[("KEY", Tenant), ("NEXT", Operator)]));
     let place = SecretPlace::Project(p);
     assert_eq!(read(&ts, place, "NEXT").await.unwrap(), b"mine");
+}
+
+/// An import a tenant admin made, of one auth config using `sealed:{secret}`.
+async fn tenant_imports(ts: &TenantStore, p: Uuid, secret: &str) -> Result<(), StoreError> {
+    let auth = serde_json::from_value(json!({
+        "name": secret, "kind": { "type": "bearer" }, "secret_ref": format!("sealed:{secret}")
+    }))
+    .unwrap();
+    let parts = BundleParts {
+        auths: &[auth],
+        conns: &[],
+        tools: &[],
+        resources: &[],
+        prompts: &[],
+    };
+    ts.import_bundle_as_tenant(p, &parts, ConflictPolicy::Fail)
+        .await
+        .map(drop)
+}
+
+fn refused<T: std::fmt::Debug>(r: Result<T, StoreError>, why: &str) {
+    assert!(
+        matches!(&r, Err(StoreError::Conflict(m)) if m == why),
+        "{r:?}"
+    );
+}
+
+const TENANT_CHANGED: &str = "the tenant has added its own tools to this MCP server, \
+     so its secrets can't be yours; share a new one instead";
+
+#[tokio::test]
+async fn a_tenants_project_takes_no_operator_secret() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, p) = setup(&s).await;
+    assert!(!ts.tenant_changed(p).await.unwrap());
+    tenant_imports(&ts, p, "KEY").await.unwrap();
+    assert!(ts.tenant_changed(p).await.unwrap());
+
+    let none = BTreeMap::new();
+    let mine = owners(&[("KEY", Operator)]);
+    let save = |new, named, values| ts.save_secret_owners(p, new, named, values, None);
+    refused(save(None, &mine, vec![]).await, TENANT_CHANGED);
+    refused(save(Some(Operator), &none, vec![]).await, TENANT_CHANGED);
+    refused(save(None, &mine, value("KEY", b"v")).await, TENANT_CHANGED);
+    let o = ts.secret_owners(p).await.unwrap();
+    assert_eq!((o.new, o.named.len()), (Tenant, 0));
+    assert_eq!(operator_rows(&s, p).await, 0);
+    let theirs = owners(&[("KEY", Tenant)]);
+    save(Some(Tenant), &theirs, vec![]).await.unwrap();
+
+    // A value is refused whatever the owners say: they can't come to name
+    // the operator through the store, so they are set by hand.
+    sqlx::query(
+        "UPDATE project_secret_owners SET owner = 'operator' WHERE project_id = $1 AND name = 'KEY'",
+    )
+    .bind(p.to_string())
+    .execute(pg_test::operator_pool(&s))
+    .await
+    .unwrap();
+    let put = ts.put_secret_in(SecretPlace::Project(p), "KEY", |_, _| b"v".to_vec(), None);
+    refused(put.await, TENANT_CHANGED);
+    assert_eq!(operator_rows(&s, p).await, 0);
+}
+
+/// The import decides for itself: the project may have become the
+/// provider's after the caller looked.
+#[tokio::test]
+async fn a_tenants_import_refuses_a_managed_project() {
+    let Some(s) = pg_test::store(NAME).await else {
+        return;
+    };
+    let (_, ts, named) = setup(&s).await;
+    let by_default = project(&ts, "Invoices").await;
+    take(&ts, named, "KEY").await;
+    ts.save_secret_owners(by_default, Some(Operator), &BTreeMap::new(), vec![], None)
+        .await
+        .unwrap();
+    for p in [named, by_default] {
+        let r = tenant_imports(&ts, p, "KEY").await;
+        refused(r, "your provider manages this MCP server");
+        assert!(ts.list_auth_configs(p).await.unwrap().is_empty());
+        assert!(!ts.tenant_changed(p).await.unwrap());
+    }
 }
