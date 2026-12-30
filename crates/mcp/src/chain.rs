@@ -28,7 +28,8 @@ pub struct StepTrace {
     pub skipped: bool,
 }
 
-/// Every step of a chain run, the final output and, on failure, why.
+/// Every step of a chain run, the final output and, on failure, why. Has
+/// the whole error of a step ([`ToolRun::full_error`]): not for the caller.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ChainTrace {
     pub steps: Vec<StepTrace>,
@@ -195,6 +196,7 @@ fn failed(trace: ChainTrace, text: String) -> ToolRun {
         outcome: RunOutcome::Chain(trace),
         is_error: true,
         text,
+        full_error: None,
         shaped: None,
     }
 }
@@ -299,8 +301,8 @@ pub(crate) async fn run(
         step_caller.parent = Some(call_id);
         step_caller.depth = caller.depth + 1;
         let run = Box::pin(run_tool(store, exec, t, &a, settings, &step_caller)).await?;
-        let value =
-            serde_json::from_str(&run.text).unwrap_or_else(|_| Value::String(run.text.clone()));
+        let result = run.full_error.as_ref().unwrap_or(&run.text);
+        let value = serde_json::from_str(result).unwrap_or_else(|_| Value::String(result.clone()));
         trace.steps.push(StepTrace {
             tool: t.name.clone(),
             args: Value::Object(a),
@@ -309,9 +311,13 @@ pub(crate) async fn run(
             skipped: false,
         });
         if run.is_error {
-            let e = format!("{label} failed: {}", run.text);
-            trace.error = Some(e.clone());
-            return Ok(failed(trace, e));
+            let full_error = run.full_error.map(|e| format!("{label} failed: {e}"));
+            let text = format!("{label} failed: {}", run.text);
+            trace.error = Some(full_error.as_ref().unwrap_or(&text).clone());
+            return Ok(ToolRun {
+                full_error,
+                ..failed(trace, text)
+            });
         }
         results.push(value);
     }
@@ -335,6 +341,7 @@ pub(crate) async fn run(
     Ok(ToolRun {
         outcome: RunOutcome::Chain(trace),
         is_error: a.withheld,
+        full_error: None,
         shaped: a.changed.then(|| a.text.clone()),
         text: a.text,
     })

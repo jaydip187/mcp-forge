@@ -683,3 +683,54 @@ async fn token_changes_elsewhere_beat_the_cache() {
     assert!(is_error);
     assert!(text.contains("isn't connected yet"), "{text}");
 }
+
+/// A client secret the operator manages and that can't be opened: neither
+/// the page the provider sends the browser to nor a token refresh names it.
+#[tokio::test]
+async fn operator_client_secret_isnt_named() {
+    let Some(w) = world().await else { return };
+    let alice = w.person().await;
+    let auth = w.connections(&alice).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Connected with a token that is due for a refresh right away.
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "old", "refresh_token": "again", "token_type": "Bearer", "expires_in": 0
+        })))
+        .mount(&w.provider)
+        .await;
+    let go = w.start(&alice, &auth).await;
+    let back = alice.b.get(&callback(&go, "code-1")).await;
+    assert_eq!(back.status, 303, "{}", back.body);
+
+    let choice =
+        json!({ "secrets": { "GH_SECRET": { "owner": "operator", "value": "sk-theirs" } } });
+    let at = format!("/tenants/{}/projects/shop/secrets", w.t);
+    w.h.ok(Method::PATCH, &at, choice).await;
+    sqlx::query("UPDATE operator_secrets SET ciphertext = 'junk'::bytea WHERE tenant_id = $1")
+        .bind(w.tid.0.to_string())
+        .execute(forge_store::pg_test::operator_pool(&w.h.state.store))
+        .await
+        .unwrap();
+
+    let c = w.h.connect(&w.t, "shop", &alice.mcp).await;
+    let (is_error, text) = call(&c, "repos").await;
+    c.cancel().await.unwrap();
+    assert!(is_error, "{text}");
+    assert_eq!(text, forge_core::WAITING_ON_PROVIDER);
+
+    let go = w.start(&alice, &auth).await;
+    let page = alice.b.get(&callback(&go, "code-2")).await;
+    assert_eq!(page.status, 502, "{}", page.body);
+    assert!(
+        page.body.contains(forge_core::WAITING_ON_PROVIDER),
+        "{}",
+        page.body
+    );
+    for word in ["GH_SECRET", "couldn't be opened", "sk-theirs"] {
+        assert!(!page.body.contains(word), "{word}: {}", page.body);
+    }
+}

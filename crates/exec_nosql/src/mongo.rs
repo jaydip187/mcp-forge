@@ -23,9 +23,10 @@ pub struct Db {
 fn db_err(e: mongodb::error::Error) -> SqlError {
     use mongodb::error::ErrorKind;
     match *e.kind {
-        ErrorKind::ServerSelection { .. } | ErrorKind::Io(_) | ErrorKind::DnsResolve { .. } => {
-            SqlError::Connect(e.to_string())
-        }
+        ErrorKind::ServerSelection { .. }
+        | ErrorKind::Io(_)
+        | ErrorKind::DnsResolve { .. }
+        | ErrorKind::ConnectionPoolCleared { .. } => SqlError::Connect(e.to_string()),
         ErrorKind::Authentication { .. } => SqlError::Connect(e.to_string()),
         // MaxTimeMSExpired.
         ErrorKind::Command(ref c) if c.code == 50 => SqlError::Timeout(0),

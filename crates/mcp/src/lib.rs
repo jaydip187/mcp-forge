@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use forge_core::{
     logged_arguments, logged_error, ApprovalDecision, ApprovalRecord, AuditEntry, CallEntry,
     CallStatus, DbConnection, HttpMethod, ProjectSettings, SecretResolver, SqlMode, SqlSpec,
-    ToolDef, ToolKind,
+    ToolDef, ToolKind, WAITING_ON_PROVIDER,
 };
 use forge_exec_http::shape::{shape_body, ShapeOptions};
 use forge_exec_http::{ExecError, HttpExecutor, HttpOutcome};
@@ -879,6 +879,9 @@ pub struct ToolRun {
     pub outcome: RunOutcome,
     pub is_error: bool,
     pub text: String,
+    /// The whole error when `text` doesn't tell it all. Only for the
+    /// operator's test run, never for the caller or the call log.
+    pub full_error: Option<String>,
     /// Set when shaping (jq, null stripping or the size cap) changed the body.
     pub shaped: Option<String>,
 }
@@ -1325,10 +1328,14 @@ async fn execute(
                 }
             };
             let run = exec.sql.run_with(&conn, spec, args, &server).await;
+            let told = match &run.result {
+                Err(e) => vague_error(exec, &conn, &tool.name, e).await,
+                Ok(_) => None,
+            };
             if let Some(a) = run.audit {
-                record_audit(store, tool, &conn, origin, a).await;
+                record_audit(store, tool, &conn, origin, a, told).await;
             }
-            return Ok(ToolRun::from_sql(run.result, tool, settings));
+            return Ok(ToolRun::from_sql(run.result, tool, settings).telling(told));
         }
         ToolKind::Nosql(spec) => {
             let conn = match store
@@ -1359,10 +1366,14 @@ async fn execute(
                 }
             };
             let run = exec.nosql.run_with(&conn, spec, args, &server).await;
+            let told = match &run.result {
+                Err(e) => vague_error(exec, &conn, &tool.name, e).await,
+                Ok(_) => None,
+            };
             if let Some(a) = run.audit {
-                record_audit(store, tool, &conn, origin, a).await;
+                record_audit(store, tool, &conn, origin, a, told).await;
             }
-            return Ok(ToolRun::from_nosql(run.result, tool, settings));
+            return Ok(ToolRun::from_nosql(run.result, tool, settings).telling(told));
         }
     };
     let auth = match spec.auth_ref {
@@ -1394,6 +1405,32 @@ async fn execute(
         _ => exec.http.execute(spec, auth.as_ref(), args).await,
     };
     Ok(ToolRun::from_outcome(outcome, tool, settings))
+}
+
+/// What the caller is told instead of `e`, an error of `what` on `conn`, when
+/// the connection's address isn't the caller's to know. The error, which the
+/// executor has redacted, is logged then. Errors of a query itself are told.
+pub(crate) async fn vague_error(
+    exec: &Executors,
+    conn: &DbConnection,
+    what: &str,
+    e: &SqlError,
+) -> Option<&'static str> {
+    let (SqlError::Config(m) | SqlError::Connect(m)) = e else {
+        return None;
+    };
+    let ctx = forge_core::SecretCtx {
+        project_id: conn.project_id,
+    };
+    if !exec.http.secrets().hides_details(&ctx, &conn.dsn_ref).await {
+        return None;
+    }
+    tracing::warn!(project = %conn.project_id, tool = what, error = %e, "can't use a database");
+    Some(if m.contains(WAITING_ON_PROVIDER) {
+        WAITING_ON_PROVIDER
+    } else {
+        "couldn't connect to the database"
+    })
 }
 
 /// The person behind the call, if one signed in.
@@ -1522,14 +1559,16 @@ fn within_rights(mut conn: DbConnection, run_sql: bool) -> Result<DbConnection, 
     Ok(conn)
 }
 
-/// Records a database write in the audit log. The write already happened;
-/// a failed insert is logged, not turned into a tool error.
+/// Records a database write in the audit log, with `told` for its error when
+/// that is all the tenant may know. The write already happened; a failed
+/// insert is logged, not turned into a tool error.
 async fn record_audit(
     store: &TenantStore,
     tool: &ToolDef,
     conn: &DbConnection,
     origin: &str,
     a: forge_exec_sql::AuditDraft,
+    told: Option<&str>,
 ) {
     let entry = AuditEntry {
         id: Uuid::new_v4(),
@@ -1545,7 +1584,7 @@ async fn record_audit(
         params: a.params,
         rows_affected: a.rows_affected,
         outcome: a.outcome,
-        error: a.error,
+        error: told.map(str::to_owned).or(a.error),
     };
     if let Err(e) = store.append_audit(&entry).await {
         tracing::error!(error = %e, tool = %tool.name, "could not write audit entry");
@@ -1647,6 +1686,7 @@ async fn run_graphql(
                 outcome: RunOutcome::Http(Ok(out)),
                 is_error: true,
                 text,
+                full_error: None,
                 shaped: None,
             }
         }
@@ -1693,6 +1733,14 @@ fn invalid_args_text(errs: &forge_core::ValidationErrors) -> String {
 }
 
 impl ToolRun {
+    /// Tells the caller `told` instead of the error, if there is one.
+    fn telling(mut self, told: Option<&str>) -> Self {
+        if let Some(told) = told {
+            self.full_error = Some(std::mem::replace(&mut self.text, told.to_owned()));
+        }
+        self
+    }
+
     fn from_sql(
         outcome: Result<SqlOutcome, SqlError>,
         tool: &ToolDef,
@@ -1729,6 +1777,7 @@ impl ToolRun {
             outcome: RunOutcome::Sql(outcome),
             is_error,
             text,
+            full_error: None,
             shaped,
         }
     }
@@ -1769,6 +1818,7 @@ impl ToolRun {
             outcome: RunOutcome::Nosql(outcome),
             is_error,
             text,
+            full_error: None,
             shaped,
         }
     }
@@ -1797,11 +1847,13 @@ impl ToolRun {
             Err(ExecError::InvalidArgs(errs)) => (true, invalid_args_text(errs)),
             Err(ExecError::Config(m)) => (true, format!("Configuration error: {m}")),
             Err(ExecError::Request(m)) => (true, format!("Request failed: {m}")),
+            Err(e @ ExecError::WaitingOnProvider) => (true, e.to_string()),
         };
         Self {
             outcome: RunOutcome::Http(outcome),
             is_error,
             text,
+            full_error: None,
             shaped,
         }
     }

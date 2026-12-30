@@ -510,3 +510,43 @@ async fn mysql_layers() {
         "{e:?}"
     );
 }
+
+/// A refused login or an unknown database is a connection problem, both when
+/// a tool runs and when a bare driver error is converted.
+#[tokio::test]
+#[ignore = "needs Docker"]
+async fn login_refused_is_a_connect_error() {
+    async fn check(driver: &str, dsn: &str) {
+        let e = match driver {
+            "postgres" => sqlx::PgConnection::connect(dsn).await.unwrap_err(),
+            _ => sqlx::MySqlConnection::connect(dsn).await.unwrap_err(),
+        };
+        let bare = SqlError::from(e);
+        assert!(matches!(bare, SqlError::Connect(_)), "{dsn}: {bare:?}");
+        let (exec, conn) = setup(driver, dsn, json!({}));
+        let spec = query("SELECT 1", json!([]));
+        let run = exec.run_query(&conn, &spec, &args(json!({}))).await;
+        let e = run.unwrap_err();
+        assert!(matches!(e, SqlError::Connect(_)), "{dsn}: {e:?}");
+    }
+    let node = Postgres::default()
+        .with_tag("16-alpine")
+        .start()
+        .await
+        .unwrap();
+    let port = node.get_host_port_ipv4(5432).await.unwrap();
+    // The image trusts local logins only, so the password counts here.
+    for (user, database) in [
+        ("postgres:wrong_pw", "postgres"),
+        ("postgres:postgres", "nope"),
+    ] {
+        let dsn = format!("postgres://{user}@127.0.0.1:{port}/{database}");
+        check("postgres", &dsn).await;
+    }
+    let node = Mysql::default().with_tag("8.4").start().await.unwrap();
+    let port = node.get_host_port_ipv4(3306).await.unwrap();
+    for (user, database) in [("root:wrong_pw", "test"), ("root", "nope")] {
+        let dsn = format!("mysql://{user}@127.0.0.1:{port}/{database}");
+        check("mysql", &dsn).await;
+    }
+}

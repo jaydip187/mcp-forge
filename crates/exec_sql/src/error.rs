@@ -56,7 +56,18 @@ impl From<sqlx::Error> for SqlError {
             {
                 return SqlError::Timeout(0);
             }
-            return SqlError::Database(d.message().to_owned());
+            let refused = match d.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {
+                Some(p) => pg_refused(p.code()),
+                None => d
+                    .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                    .is_some_and(|m| mysql_refused(m.number())),
+            };
+            let message = d.message().to_owned();
+            return if refused {
+                SqlError::Connect(message)
+            } else {
+                SqlError::Database(message)
+            };
         }
         match e {
             sqlx::Error::PoolTimedOut
@@ -66,6 +77,17 @@ impl From<sqlx::Error> for SqlError {
             other => SqlError::Database(other.to_string()),
         }
     }
+}
+
+/// Whether Postgres refused the login (class 28) or doesn't know the
+/// database.
+pub(crate) fn pg_refused(code: &str) -> bool {
+    code.starts_with("28") || code == "3D000"
+}
+
+/// Whether MySQL refused the login or the database, or doesn't know it.
+pub(crate) fn mysql_refused(number: u16) -> bool {
+    matches!(number, 1044 | 1045 | 1049)
 }
 
 /// Strips the DSN and its password from messages before they leave the executor.

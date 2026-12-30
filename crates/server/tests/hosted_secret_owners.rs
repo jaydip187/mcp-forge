@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_core::{ProjectInput, SecretOwner, TenantId, ToolInput};
+use forge_core::{ProjectInput, SecretOwner, TenantId, ToolInput, WAITING_ON_PROVIDER};
 use forge_hosted::dek::DekCache;
 use forge_hosted::keys::KeyProvider;
 use forge_hosted::ownership::{SecretChoice, SecretPick};
@@ -1258,7 +1258,7 @@ impl KeyProvider for TestKek {
     }
 }
 
-/// The server again, sealing secrets with a [`TestKek`].
+/// The server again, sealing and opening secrets with a [`TestKek`].
 async fn with_kek(h: Hosted, broken: bool) -> (Hosted, Arc<TestKek>) {
     let mut state = h.state.clone();
     let kek = Arc::new(TestKek {
@@ -1273,6 +1273,9 @@ async fn with_kek(h: Hosted, broken: bool) -> (Hosted, Arc<TestKek>) {
         state.store.clone(),
         Arc::new(deks),
     ));
+    let (gate, approvals) = (state.exec.gate.clone().unwrap(), state.exec.approvals);
+    state.exec = forge_mcp::Executors::hosted(state.secrets.clone()).with_gate(gate);
+    state.exec.approvals = approvals;
     (h.restart_with(state).await, kek)
 }
 
@@ -1879,4 +1882,451 @@ async fn tenant_change_during_a_share_stops_it() {
     assert_eq!(code, 409, "{v}");
     assert_eq!(v["error"]["message"], TENANT_CHANGED, "{v}");
     assert_nothing_left(&h, &ts, "template").await;
+}
+
+// ---- what errors tell the tenant ---------------------------------------------
+
+const NO_DATABASE: &str = "couldn't connect to the database";
+const PASSWORD: &str = "hunter22";
+
+/// Lines logged on this thread, where the test's server runs too.
+#[derive(Clone, Default)]
+struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logs {
+    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let logs = Self::default();
+        let sink = logs.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_env_filter("warn")
+            .with_ansi(false)
+            .with_writer(move || sink.clone())
+            .finish();
+        (logs, tracing::subscriber::set_default(subscriber))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// Project `app` of a new tenant, with an access key.
+struct App {
+    slug: String,
+    project: Uuid,
+    ts: TenantStore,
+    key: String,
+}
+
+impl App {
+    /// Shares `bundle` with every secret in `values` owned by `owner`.
+    async fn new(h: &Hosted, owner: &str, bundle: Value, values: &[(String, String)]) -> Self {
+        let (slug, ts) = new_tenant(h).await;
+        let rights =
+            json!({"policy":{"capabilities":{"db_connections":true,"curated_write":true}}});
+        h.ok(Method::PATCH, &format!("/tenants/{slug}"), rights)
+            .await;
+        let mut secrets = serde_json::Map::new();
+        for (name, value) in values {
+            let mut pick = json!({"owner":owner});
+            if owner == "operator" {
+                pick["value"] = json!(value);
+            } else {
+                let at = format!("/tenants/{slug}/secrets/{name}");
+                h.ok(Method::PUT, &at, json!({"value":value})).await;
+            }
+            secrets.insert(name.clone(), pick);
+        }
+        let body = json!({"slug":"app","name":"app","bundle":bundle.to_string(),
+                          "secrets":secrets,"new_secret_owner":owner});
+        let at = format!("/tenants/{slug}/projects?dry_run=false");
+        let v = h.ok(Method::POST, &at, body).await;
+        assert_eq!(v["policy"]["needs_setup"], json!([]), "{v}");
+        h.allow_keys(&slug).await;
+        let body = json!({"name":"agent","owner":h.owner(&slug).await});
+        let at = format!("/tenants/{slug}/projects/app/keys");
+        let key = h.ok(Method::POST, &at, body).await["key"].clone();
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        Self {
+            slug,
+            project,
+            ts,
+            key: key.as_str().unwrap().to_owned(),
+        }
+    }
+
+    /// Databases `(name, driver, address)`, each with a tool `q_{name}`, a
+    /// chain `c_{name}` around it, and its address in secret `{NAME}_URL`.
+    async fn databases(h: &Hosted, owner: &str, databases: &[(&str, &str, &str)]) -> Self {
+        let secret = |name: &str| format!("{}_URL", name.to_uppercase());
+        let (mut conns, mut tools, mut values) = (vec![], vec![], vec![]);
+        for (name, driver, dsn) in databases {
+            values.push((secret(name), (*dsn).to_owned()));
+            conns.push(
+                json!({"name":name,"driver":driver,"access_mode":"curated_write",
+                              "dsn_ref":format!("sealed:{}", secret(name))}),
+            );
+            let sql =
+                |sql: &str| json!({"type":"sql","mode":{"type":"query","sql":sql,"params":[]}});
+            let kind = match *driver {
+                "postgres" => sql("SELECT 1 AS n"),
+                "redis" => json!({"type":"nosql","operation":"get","target":"k"}),
+                _ => json!({"type":"nosql","operation":"find","target":"products"}),
+            };
+            let steps = json!({"type":"chain","steps":[{"tool":format!("q_{name}")}]});
+            tools.push(json!({"name":format!("q_{name}"),"description":"Ask",
+                              "connection":name,"kind":kind}));
+            tools.push(json!({"name":format!("c_{name}"),"description":"Ask","kind":steps}));
+            if *driver == "postgres" {
+                tools.push(json!({"name":format!("w_{name}"),"description":"Change",
+                                  "connection":name,"kind":sql("UPDATE t SET n = 1 WHERE n = 2")}));
+                tools.push(json!({"name":format!("d_{name}"),"description":"Describe",
+                                  "connection":name,"kind":{"type":"sql","mode":{"type":"describe_table"}}}));
+            }
+        }
+        let bundle = json!({"version":1,"db_connections":conns,"tools":tools});
+        Self::new(h, owner, bundle, &values).await
+    }
+
+    /// The text of a call that must fail.
+    async fn fails(&self, h: &Hosted, tool: &str) -> String {
+        let c = h.connect(&self.slug, "app", &self.key).await;
+        let (is_error, text) = hosted_common::call(&c, tool).await;
+        c.cancel().await.unwrap();
+        assert!(is_error, "{tool}: {text}");
+        text
+    }
+
+    async fn schema(&self, h: &Hosted, name: &str) -> String {
+        let c = h.connect(&self.slug, "app", &self.key).await;
+        let uri = format!("schema://{name}");
+        let read = rmcp::model::ReadResourceRequestParams::new(uri);
+        let text = format!("{:?}", c.read_resource(read).await.unwrap());
+        c.cancel().await.unwrap();
+        text
+    }
+
+    /// The operator's test run of `tool` in the builder.
+    async fn test_run(&self, h: &Hosted, tool: &str) -> Value {
+        let id = self
+            .ts
+            .get_tool_by_name(self.project, tool)
+            .await
+            .unwrap()
+            .id;
+        let at = format!(
+            "/tenants/{}/api/projects/{}/tools/{id}/test",
+            self.slug, self.project
+        );
+        h.ok(Method::POST, &at, json!({"arguments":{}})).await
+    }
+
+    /// `(tool, error)` of the calls the portal shows.
+    async fn logged(&self, h: &Hosted) -> Vec<(String, String)> {
+        let admin = Person::new(h, &self.slug, "admin").await;
+        let calls = admin.get("/calls?project=app").await;
+        let calls = calls.as_array().unwrap().iter();
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        calls
+            .map(|c| (text(&c["tool_name"]), text(&c["error"])))
+            .collect()
+    }
+
+    /// Leaves the operator's values out, as if never set, but the tools on.
+    async fn lose_values(&self, h: &Hosted) {
+        sqlx::query("DELETE FROM operator_secrets WHERE tenant_id = $1")
+            .bind(self.ts.tenant().0.to_string())
+            .execute(forge_store::pg_test::operator_pool(&h.state.store))
+            .await
+            .unwrap();
+    }
+}
+
+/// None of `text` tells which database it is, or which secret names it.
+fn tells_nothing(what: &str, text: &str) {
+    for word in [
+        "bob",
+        "db.internal",
+        "127.0.0.1",
+        "10.0.0.1",
+        "5999",
+        "ledger",
+        "_URL",
+        PASSWORD,
+    ] {
+        assert!(!text.contains(word), "{what} has {word}: {text}");
+    }
+}
+
+/// Addresses that can't be used: an unknown host, private ones refused by
+/// the host check, and one that can't be read.
+fn unusable() -> [(&'static str, &'static str, String); 5] {
+    let at = |scheme: &str, host: &str| format!("{scheme}://bob:{PASSWORD}@{host}:5999/ledger");
+    [
+        ("far", "postgres", at("postgres", "db.internal.example")),
+        ("near", "postgres", at("postgres", "127.0.0.1")),
+        (
+            "odd",
+            "postgres",
+            at("postgres", "db.internal.example") + "?sslmode=bob",
+        ),
+        ("docs", "mongodb", at("mongodb", "10.0.0.1")),
+        (
+            "cache",
+            "redis",
+            format!("redis://bob:{PASSWORD}@127.0.0.1:5999/0"),
+        ),
+    ]
+}
+
+fn borrowed<'a>(all: &'a [(&'a str, &'a str, String)]) -> Vec<(&'a str, &'a str, &'a str)> {
+    all.iter().map(|(n, d, a)| (*n, *d, a.as_str())).collect()
+}
+
+#[tokio::test]
+async fn connection_errors_are_vague() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let all = unusable();
+    let app = App::databases(&h, "operator", &borrowed(&all)).await;
+    let (logs, _guard) = Logs::capture();
+    for (name, driver, _) in &all {
+        assert_eq!(
+            app.fails(&h, &format!("q_{name}")).await,
+            NO_DATABASE,
+            "{name}"
+        );
+        if *driver == "postgres" {
+            assert_eq!(
+                app.fails(&h, &format!("w_{name}")).await,
+                NO_DATABASE,
+                "{name}"
+            );
+            let schema = app.schema(&h, name).await;
+            assert!(schema.contains(NO_DATABASE), "{name}: {schema}");
+            tells_nothing(name, &schema);
+        }
+    }
+    let logged = app.logged(&h).await;
+    assert_eq!(logged.len(), 8, "{logged:?}");
+    for (tool, error) in logged {
+        assert_eq!(error, NO_DATABASE, "{tool}");
+    }
+    // Failed writes are audited too.
+    let at = format!("/tenants/{}/api/projects/{}/audit", app.slug, app.project);
+    let audit = h.ok(Method::GET, &at, Value::Null).await;
+    let audit = audit.as_array().unwrap();
+    assert_eq!(audit.len(), 3, "{audit:?}");
+    for entry in audit {
+        assert_eq!(entry["error"], NO_DATABASE, "{entry}");
+    }
+    // The server's log has the reason, without the password.
+    let log = logs.text();
+    let reason = log
+        .lines()
+        .find(|l| l.contains("127.0.0.1 is a private"))
+        .unwrap_or_else(|| panic!("no reason in {log}"));
+    assert!(reason.contains("q_near"), "{reason}");
+    assert!(reason.contains(&app.project.to_string()), "{reason}");
+    assert!(!log.contains(PASSWORD), "{log}");
+}
+
+/// A database that answers and refuses the login.
+#[tokio::test]
+async fn refused_logins_are_vague() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let admin = std::env::var("MCP_FORGE_PG_ADMIN_URL").unwrap();
+    let mut wrong_user = url::Url::parse(&admin).unwrap();
+    wrong_user.set_username("bob").unwrap();
+    wrong_user.set_password(Some(PASSWORD)).unwrap();
+    let mut no_such = url::Url::parse(&admin).unwrap();
+    no_such.set_path("ledger");
+    let all = [
+        ("login", "postgres", wrong_user.to_string()),
+        ("name", "postgres", no_such.to_string()),
+    ];
+    for (name, _, dsn) in &all {
+        use sqlx::Connection as _;
+        let e = sqlx::PgConnection::connect(dsn).await.unwrap_err();
+        let e = forge_exec_sql::SqlError::from(e);
+        assert!(
+            matches!(e, forge_exec_sql::SqlError::Connect(_)),
+            "{name}: {e:?}"
+        );
+    }
+    let app = App::databases(&h, "operator", &borrowed(&all)).await;
+    let theirs = App::databases(&h, "tenant", &borrowed(&all)).await;
+    for (name, reason) in [("login", "\"bob\""), ("name", "\"ledger\"")] {
+        for tool in ["q", "w"] {
+            let tool = format!("{tool}_{name}");
+            assert_eq!(app.fails(&h, &tool).await, NO_DATABASE);
+            let text = theirs.fails(&h, &tool).await;
+            assert!(text.starts_with("Database connection failed: "), "{text}");
+            assert!(text.contains(reason), "{text}");
+        }
+    }
+    for (tool, error) in app.logged(&h).await {
+        assert_eq!(error, NO_DATABASE, "{tool}");
+    }
+}
+
+/// What the database says about a query is still told.
+#[tokio::test]
+async fn query_errors_stay() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let admin = std::env::var("MCP_FORGE_PG_ADMIN_URL").unwrap();
+    let app = App::databases(&h, "operator", &[("live", "postgres", &admin)]).await;
+    let text = app.fails(&h, "w_live").await;
+    assert_eq!(text, "Database error: relation \"t\" does not exist");
+}
+
+#[tokio::test]
+async fn tenant_owned_errors_stay() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let all = unusable();
+    let app = App::databases(&h, "tenant", &borrowed(&all)).await;
+    let text = app.fails(&h, "q_far").await;
+    assert!(text.starts_with("Database connection failed: "), "{text}");
+    for name in ["near", "docs", "cache"] {
+        let text = app.fails(&h, &format!("q_{name}")).await;
+        let start = "Configuration error: destination not allowed: ";
+        assert!(text.starts_with(start), "{name}: {text}");
+        assert!(text.contains(".0.0.1"), "{name}: {text}");
+        let (_, logged) = app.logged(&h).await.remove(0);
+        assert_eq!(logged, text, "{name}");
+        let schema = app.schema(&h, "near").await;
+        assert!(schema.contains("127.0.0.1"), "{schema}");
+    }
+}
+
+#[tokio::test]
+async fn chain_and_test_run_are_vague_too() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let all = unusable();
+    let app = App::databases(&h, "operator", &borrowed(&all)).await;
+    for (name, reason) in [("near", "127.0.0.1"), ("docs", "10.0.0.1")] {
+        let (tool, chain) = (format!("q_{name}"), format!("c_{name}"));
+        let failed = format!("Step 1 of 1 (`{tool}`) failed: {NO_DATABASE}");
+        assert_eq!(app.fails(&h, &chain).await, failed);
+
+        // The operator reads why, and what the agent is told.
+        let v = app.test_run(&h, &tool).await;
+        assert!(v["error"]["message"].to_string().contains(reason), "{v}");
+        assert_eq!(v["agent_view"]["text"], NO_DATABASE, "{v}");
+        let v = app.test_run(&h, &chain).await;
+        assert!(v["error"]["message"].to_string().contains(reason), "{v}");
+        let step = &v["response"]["steps"][0]["result"];
+        assert!(step.to_string().contains(reason), "{v}");
+        assert_eq!(v["agent_view"]["text"], failed, "{v}");
+    }
+    let logged = app.logged(&h).await;
+    // Two chain runs of two entries and one plain run, for each.
+    assert_eq!(logged.len(), 10, "{logged:?}");
+    for (tool, error) in logged {
+        assert!(error.ends_with(NO_DATABASE), "{tool}: {error}");
+        tells_nothing(&tool, &error);
+    }
+}
+
+/// Tools of each kind on secrets named `*_KEY` and `*_URL`: every way a
+/// secret is read for a call.
+async fn every_kind(h: &Hosted, owner: &str) -> (App, [&'static str; 5]) {
+    let http =
+        json!({"type":"http","method":"GET","base_url":"https://example.com","path_template":"/x"});
+    let graphql = json!({"type":"graphql","endpoint":"https://example.com/graphql","operation":"query",
+                         "document":"query Me { me { id } }"});
+    let client = json!({"type":"oauth2_client_credentials","token_url":"https://example.com/token",
+                        "client_id":"forge"});
+    let bundle = json!({
+        "version": 1,
+        "auth_configs": [
+            {"name":"plain","kind":{"type":"bearer"},"secret_ref":"sealed:PLAIN_KEY"},
+            {"name":"client","kind":client,"secret_ref":"sealed:CLIENT_KEY"},
+        ],
+        "db_connections": [
+            {"name":"rows","driver":"postgres","dsn_ref":"sealed:ROWS_URL"},
+            {"name":"docs","driver":"mongodb","dsn_ref":"sealed:DOCS_URL"},
+        ],
+        "tools": [
+            {"name":"http","description":"Get","auth":"plain","kind":http},
+            {"name":"oauth","description":"Get","auth":"client","kind":http},
+            {"name":"graphql","description":"Get","auth":"plain","kind":graphql},
+            {"name":"sql","description":"Get","connection":"rows",
+             "kind":{"type":"sql","mode":{"type":"query","sql":"SELECT 1","params":[]}}},
+            {"name":"nosql","description":"Get","connection":"docs",
+             "kind":{"type":"nosql","operation":"find","target":"products"}},
+        ],
+    });
+    let values = ["PLAIN_KEY", "CLIENT_KEY", "ROWS_URL", "DOCS_URL"];
+    let values = values.map(|name| (name.to_owned(), "a-value".to_owned()));
+    let app = App::new(h, owner, bundle, &values).await;
+    (app, ["http", "oauth", "graphql", "sql", "nosql"])
+}
+
+#[tokio::test]
+async fn missing_operator_secret_message() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let (app, tools) = every_kind(&h, "operator").await;
+    app.lose_values(&h).await;
+    let (logs, _guard) = Logs::capture();
+    for tool in tools {
+        assert_eq!(app.fails(&h, tool).await, WAITING_ON_PROVIDER, "{tool}");
+        let v = app.test_run(&h, tool).await;
+        let message = v["error"]["message"].as_str().unwrap();
+        assert!(message.contains(WAITING_ON_PROVIDER), "{tool}: {v}");
+    }
+    for (tool, error) in app.logged(&h).await {
+        assert_eq!(error, WAITING_ON_PROVIDER, "{tool}");
+    }
+    let log = logs.text();
+    for name in ["PLAIN_KEY", "CLIENT_KEY", "ROWS_URL", "DOCS_URL"] {
+        assert!(log.contains(&format!("{name} isn't set")), "{name}: {log}");
+    }
+}
+
+#[tokio::test]
+async fn unopenable_operator_secret_message() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), false).await else {
+        return;
+    };
+    let (app, tools) = every_kind(&h, "operator").await;
+    let (theirs, _) = every_kind(&h, "tenant").await;
+    let (h, _) = with_kek(h, true).await;
+    let (logs, _guard) = Logs::capture();
+    for tool in tools {
+        assert_eq!(app.fails(&h, tool).await, WAITING_ON_PROVIDER, "{tool}");
+    }
+    for (tool, error) in app.logged(&h).await {
+        assert_eq!(error, WAITING_ON_PROVIDER, "{tool}");
+    }
+    let log = logs.text();
+    assert!(
+        log.contains("no answer") && log.contains("PLAIN_KEY"),
+        "{log}"
+    );
+    for tool in tools {
+        let text = theirs.fails(&h, tool).await;
+        assert!(text.contains("no answer"), "{tool}: {text}");
+    }
 }

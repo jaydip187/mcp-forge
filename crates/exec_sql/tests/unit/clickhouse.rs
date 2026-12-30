@@ -86,6 +86,13 @@ async fn errors_and_timeouts() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
+        .and(query_param("param_p1", "lost"))
+        .respond_with(ResponseTemplate::new(404).set_body_string(
+            "Code: 81. DB::Exception: Database nope does not exist. (UNKNOWN_DATABASE)",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(500).set_body_string(
             "Code: 164. DB::Exception: Cannot execute query in readonly mode. (READONLY) (version 24.8)\n",
         ))
@@ -96,6 +103,18 @@ async fn errors_and_timeouts() {
         row_limit: 10,
         timeout_ms: 1000,
     };
+    let e = run_read_only(
+        &pool,
+        "SELECT {p1:String}",
+        &[Bind::Text("lost".into())],
+        limits,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        e,
+        SqlError::Connect("Database nope does not exist. (UNKNOWN_DATABASE)".into())
+    );
     let e = run_read_only(
         &pool,
         "SELECT {p1:String}",

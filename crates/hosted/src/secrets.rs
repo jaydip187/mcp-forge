@@ -101,25 +101,39 @@ impl SealedSecretResolver {
         Ok((tenant, owners.of(name)))
     }
 
+    /// Errors reach the tenant: about a secret that isn't the tenant's, they
+    /// say no more than who to wait for, and the reason is logged.
     async fn lookup(&self, ctx: &SecretCtx, r: &SecretRef) -> Result<String, String> {
         SecretPolicy::check_ref(r)?;
         let name = r.name();
-        let (tenant, owner) = self.owner(ctx.project_id, name).await?;
-        // Only the owner's place is read: neither value stands in for the other.
-        let (place, unset) = match owner {
-            SecretOwner::Tenant => (SecretPlace::Tenant, format!("secret {name} isn't set")),
-            SecretOwner::Operator => (
-                SecretPlace::Project(ctx.project_id),
-                WAITING_ON_PROVIDER.to_owned(),
-            ),
+        let withheld = |why: String| {
+            tracing::warn!(project = %ctx.project_id, error = why, "can't read secret {name}");
+            WAITING_ON_PROVIDER.to_owned()
         };
+        let (tenant, owner) = self.owner(ctx.project_id, name).await.map_err(withheld)?;
+        // Only the owner's place is read: neither value stands in for the other.
+        match owner {
+            SecretOwner::Tenant => self.value(tenant, SecretPlace::Tenant, name).await,
+            SecretOwner::Operator => {
+                let place = SecretPlace::Project(ctx.project_id);
+                self.value(tenant, place, name).await.map_err(withheld)
+            }
+        }
+    }
+
+    async fn value(
+        &self,
+        tenant: TenantId,
+        place: SecretPlace,
+        name: &str,
+    ) -> Result<String, String> {
         let row = self
             .store
             .tenant(tenant)
             .active_secret_in(place, name)
             .await
             .map_err(|e| e.to_string())?
-            .ok_or(unset)?;
+            .ok_or_else(|| format!("secret {name} isn't set"))?;
         let value = self.open_row(tenant, name, &row).await?;
         Ok(value.as_str().to_owned())
     }

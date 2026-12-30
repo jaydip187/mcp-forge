@@ -90,9 +90,13 @@ impl SqlExecutor {
             .await
             .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
         if let Some(check) = &self.host_check {
-            check(dsn_hosts(conn.driver, &dsn)?)
-                .await
-                .map_err(SqlError::Config)?;
+            async {
+                check(dsn_hosts(conn.driver, &dsn)?)
+                    .await
+                    .map_err(SqlError::Config)
+            }
+            .await
+            .map_err(|e| e.redact(&Redactor::new(&dsn)))?;
         }
         Ok(dsn)
     }

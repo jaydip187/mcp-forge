@@ -16,7 +16,7 @@ use forge_hosted::keys::LocalKek;
 use forge_hosted::ownership::{SecretChoice, MAX_SECRET_BYTES};
 use forge_hosted::rotation::RotateError;
 use forge_hosted::secrets::{SealedSecretResolver, SecretPolicy};
-use forge_store::{pg_test, NewTenant, SecretOwners, Store, StoreError};
+use forge_store::{pg_test, NewTenant, SecretOwners, SecretPlace, Store, StoreError};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -372,6 +372,28 @@ async fn no_fallback_either_way() {
         .await
         .unwrap();
     assert_eq!(resolve(&e, b).await.unwrap_err(), "secret KEY isn't set");
+}
+
+#[tokio::test]
+async fn unopenable_operator_value_isnt_named() {
+    let Some(e) = env().await else { return };
+    let (t, a) = tenant(&e).await;
+    let b = project(&e, t, "Billing").await;
+    e.resolver
+        .put(t, "KEY", "tenant-value", None)
+        .await
+        .unwrap();
+    take(&e, t, a, Some("operator-value")).await;
+    for place in [SecretPlace::Tenant, SecretPlace::Project(a)] {
+        let ts = e.store.tenant(t);
+        ts.put_secret_in(place, "KEY", |_, _| b"junk".to_vec(), None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(resolve(&e, a).await.unwrap_err(), WAITING_ON_PROVIDER);
+    // The tenant still reads which of its own secrets it is.
+    let theirs = resolve(&e, b).await.unwrap_err();
+    assert!(theirs.starts_with("secret KEY: "), "{theirs}");
 }
 
 #[tokio::test]

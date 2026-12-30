@@ -111,7 +111,11 @@ impl ClickhousePool {
             .split_once("DB::Exception: ")
             .map_or(first, |(_, m)| m)
             .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-        if matches!(status.as_u16(), 401 | 403) || text.contains("Code: 516.") {
+        // AUTHENTICATION_FAILED, UNKNOWN_DATABASE.
+        if matches!(status.as_u16(), 401 | 403)
+            || text.contains("Code: 516.")
+            || text.contains("Code: 81.")
+        {
             return Err(SqlError::Connect(msg.to_owned()));
         }
         Err(SqlError::Database(msg.to_owned()))

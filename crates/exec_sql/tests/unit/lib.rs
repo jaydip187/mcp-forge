@@ -1,5 +1,5 @@
 use super::*;
-use crate::error::Redactor;
+use crate::error::{mysql_refused, pg_refused, Redactor};
 use crate::policy::{apply_masks, binds_for};
 use crate::pool::{build_pool, mysql_write_grants};
 
@@ -245,4 +245,24 @@ fn redacts_sql_server_passwords() {
     assert!(!r.apply("login failed (hunter22)").contains("hunter22"));
     let r = Redactor::new("jdbc:sqlserver://db:1433;databaseName=shop;user=app;pwd={s3cret!}");
     assert!(!r.apply("bad s3cret!").contains("s3cret!"));
+}
+
+#[test]
+fn refused_logins_by_code() {
+    // Wrong password, no such role, unknown database.
+    for code in ["28P01", "28000", "3D000"] {
+        assert!(pg_refused(code), "{code}");
+    }
+    // Permission denied on a table, unknown table, unknown schema.
+    for code in ["42501", "42P01", "3F000"] {
+        assert!(!pg_refused(code), "{code}");
+    }
+    // No access to the database, wrong password, unknown database.
+    for number in [1044, 1045, 1049] {
+        assert!(mysql_refused(number), "{number}");
+    }
+    // Command denied on a table, unknown table.
+    for number in [1142, 1146] {
+        assert!(!mysql_refused(number), "{number}");
+    }
 }

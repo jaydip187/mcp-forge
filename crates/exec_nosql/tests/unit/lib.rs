@@ -425,3 +425,16 @@ async fn redis_reconnects_after_the_connection_is_lost() {
     assert_eq!(sets, 1);
     assert!(exec.test_connection(&conn).await.ok);
 }
+
+/// An error that names a server is about the connection.
+#[test]
+fn errors_naming_a_server_are_connect_errors() {
+    use redis::{ErrorKind, ServerErrorKind};
+    let moved = ErrorKind::Server(ServerErrorKind::Moved);
+    let e = redis::RedisError::from((moved, "moved", "3999 10.0.0.1:6381".into()));
+    let e = crate::redis_db::db_err(e);
+    assert!(matches!(e, SqlError::Connect(_)), "{e:?}");
+    let wrong = ErrorKind::Server(ServerErrorKind::ResponseError);
+    let e = crate::redis_db::db_err((wrong, "wrong kind of value").into());
+    assert!(matches!(e, SqlError::Database(_)), "{e:?}");
+}

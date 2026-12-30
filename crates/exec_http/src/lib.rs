@@ -94,6 +94,10 @@ pub enum ExecError {
     /// The request could not be completed (connect, timeout, TLS…).
     #[error("request failed: {0}")]
     Request(String),
+    /// A secret someone else than the caller's side manages can't be used;
+    /// why is only logged.
+    #[error("{}", forge_core::WAITING_ON_PROVIDER)]
+    WaitingOnProvider,
 }
 
 /// What was sent and what came back.
@@ -487,18 +491,16 @@ impl HttpExecutor {
         let ctx = SecretCtx {
             project_id: cfg.project_id,
         };
-        let value = self
-            .secrets
-            .resolve(&ctx, &cfg.secret_ref)
-            .await
-            .map_err(|e| ExecError::Config(format!("auth config `{name}`: {e}")))?;
-        if value.is_empty() {
-            return Err(ExecError::Config(format!(
-                "auth config `{name}`: secret `{}` is empty",
-                cfg.secret_ref
-            )));
+        let why = match self.secrets.resolve(&ctx, &cfg.secret_ref).await {
+            Ok(value) if !value.is_empty() => return Ok(value),
+            Ok(_) => format!("auth config `{name}`: secret `{}` is empty", cfg.secret_ref),
+            Err(e) => format!("auth config `{name}`: {e}"),
+        };
+        if self.secrets.hides_details(&ctx, &cfg.secret_ref).await {
+            tracing::warn!(project = %cfg.project_id, error = why, "a tool's secret can't be used");
+            return Err(ExecError::WaitingOnProvider);
         }
-        Ok(value)
+        Err(ExecError::Config(why))
     }
 }
 

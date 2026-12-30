@@ -1080,6 +1080,9 @@ async fn test_tool(
                 }),
                 ExecError::Config(m) => json!({ "kind": "config", "message": m }),
                 ExecError::Request(m) => json!({ "kind": "request", "message": m }),
+                e @ ExecError::WaitingOnProvider => {
+                    json!({ "kind": "config", "message": e.to_string() })
+                }
             };
             (Value::Null, Value::Null, err)
         }

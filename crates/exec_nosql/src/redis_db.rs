@@ -18,8 +18,13 @@ pub struct Conn {
     conn: MultiplexedConnection,
 }
 
-fn db_err(e: redis::RedisError) -> SqlError {
-    if e.is_io_error() || e.is_connection_refusal() || e.is_connection_dropped() {
+pub(crate) fn db_err(e: redis::RedisError) -> SqlError {
+    // A cluster answers with the address of the node to ask instead.
+    if e.is_io_error()
+        || e.is_connection_refusal()
+        || e.is_connection_dropped()
+        || e.is_cluster_error()
+    {
         SqlError::Connect(e.to_string())
     } else if e.is_timeout() {
         SqlError::Timeout(0)

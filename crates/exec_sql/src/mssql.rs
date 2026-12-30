@@ -94,6 +94,10 @@ pub(crate) fn parse_dsn(dsn: &str) -> Result<Config, SqlError> {
 
 fn db_err(e: tiberius::error::Error) -> SqlError {
     match e {
+        // Login failed; no access to the database, or it isn't there.
+        tiberius::error::Error::Server(t) if matches!(t.code(), 18456 | 4060) => {
+            SqlError::Connect(t.message().to_owned())
+        }
         tiberius::error::Error::Server(t) => SqlError::Database(t.message().to_owned()),
         tiberius::error::Error::Io { message, .. } => SqlError::Connect(message),
         tiberius::error::Error::Tls(m) => SqlError::Connect(m),

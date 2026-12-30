@@ -10,6 +10,7 @@ use forge_core::{
     DbConnection, NosqlSpec, ProjectSettings, SqlMode, SqlSpec, ToolDef, ToolKind, DESCRIBE_TARGET,
     LIST_TARGETS, RESOURCE_URI_PREFIX,
 };
+use forge_exec_sql::SqlError;
 use forge_store::{StoreError, TenantStore};
 use rmcp::model::{Prompt, PromptArgument, Resource};
 use serde_json::{json, Map, Value};
@@ -185,6 +186,15 @@ fn table(columns: &[String], rows: &[Vec<Value>]) -> String {
     t
 }
 
+/// What the reader of a schema is told of an error.
+async fn told(exec: &Executors, conn: &DbConnection, e: SqlError) -> String {
+    let what = format!("{SCHEMA_PREFIX}{}", conn.name);
+    match crate::vague_error(exec, conn, &what, &e).await {
+        Some(told) => told.to_owned(),
+        None => e.to_string(),
+    }
+}
+
 /// The schema of a connection, through its exploration queries (so the
 /// allowlist, system-catalog rules and masks apply).
 async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
@@ -206,7 +216,10 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
             .result
         {
             Ok(o) => o.rows,
-            Err(e) => return format!("{md}Couldn't list tables: {e}\n"),
+            Err(e) => {
+                let e = told(exec, conn, e).await;
+                return format!("{md}Couldn't list tables: {e}\n");
+            }
         };
         for t in tables.iter().take(MAX_DESCRIBED) {
             let name = format!("{}.{}", cell(&t[0]), cell(&t[1]));
@@ -223,6 +236,7 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
             {
                 Ok(o) => md.push_str(&table(&o.columns, &o.rows)),
                 Err(e) => {
+                    let e = told(exec, conn, e).await;
                     let _ = writeln!(md, "Couldn't describe it: {e}");
                 }
             }
@@ -254,7 +268,10 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
                 .iter()
                 .filter_map(|d| d["name"].as_str().map(str::to_owned))
                 .collect(),
-            Err(e) => return format!("{md}Couldn't list what's there: {e}\n"),
+            Err(e) => {
+                let e = told(exec, conn, e).await;
+                return format!("{md}Couldn't list what's there: {e}\n");
+            }
         };
         for n in names.iter().take(MAX_DESCRIBED) {
             let _ = writeln!(md, "## {n}\n");
@@ -275,6 +292,7 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
                     }
                 }
                 Err(e) => {
+                    let e = told(exec, conn, e).await;
                     let _ = writeln!(md, "Couldn't describe it: {e}");
                 }
             }
