@@ -109,6 +109,21 @@ async fn list(
     Target::find(&s, &t, &p).await?.listing().await
 }
 
+/// What the audit log records of a choice: names and owners, never values.
+fn choice_details(choice: &SecretChoice) -> Value {
+    let owners: serde_json::Map<String, Value> = choice
+        .secrets
+        .iter()
+        .flatten()
+        .map(|(name, pick)| (name.clone(), json!(pick.owner)))
+        .collect();
+    json!({
+        "secrets": owners,
+        "new_secret_owner": choice.new_secret_owner,
+        "values_set": choice.given(),
+    })
+}
+
 /// Changes owners, and sets the values sent along. What isn't sent stays.
 async fn choose(
     op: Operator,
@@ -118,6 +133,10 @@ async fn choose(
 ) -> OpResult<Json<Value>> {
     op.need("secrets:write")?;
     let target = Target::find(&s, &t, &p).await?;
+    if choice.is_empty() {
+        let nothing = "nothing to change: send `secrets`, `new_secret_owner` or both";
+        return Err(ValidationErrors::single("secrets", nothing).into());
+    }
     let known = target
         .secrets()
         .await?
@@ -129,15 +148,8 @@ async fn choose(
         .save_choice(target.tenant.id, target.project.id, &choice, &op.creator())
         .await
         .map_err(rotate_error)?;
-    let owners: serde_json::Map<String, Value> = choice
-        .secrets
-        .iter()
-        .flatten()
-        .map(|(name, pick)| (name.clone(), json!(pick.owner)))
-        .collect();
-    let details = json!({ "secrets": owners, "new_secret_owner": choice.new_secret_owner });
     target
-        .changed(&s, &op, "project.secret_owners", details)
+        .changed(&s, &op, "project.secret_owners", choice_details(&choice))
         .await;
     target.listing().await
 }

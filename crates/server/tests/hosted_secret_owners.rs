@@ -8,6 +8,7 @@ use std::time::Duration;
 use forge_core::{ProjectInput, SecretOwner, TenantId, ToolInput};
 use forge_hosted::ownership::{SecretChoice, SecretPick};
 use forge_store::TenantStore;
+use hosted_common::browser::Browser;
 use hosted_common::{Hosted, BASE, BOOT};
 use mcp_forge::hosted::home::ensure_home;
 use reqwest::Method;
@@ -501,6 +502,25 @@ async fn patch_leaves_out_what_isnt_sent() {
 }
 
 #[tokio::test]
+async fn patch_without_a_change_is_refused() {
+    let Some(h) = with_home().await else { return };
+    let source = home_project(&h).await;
+    let s = share(&h, source).await;
+    for body in [json!({}), json!({"new_owner":"operator"})] {
+        let (code, v) = managing(&h, &s, Method::PATCH, "", BOOT, body).await;
+        assert_eq!(code, 422, "{v}");
+        let message = v["error"]["message"].as_str().unwrap();
+        assert!(message.contains("new_secret_owner"), "{v}");
+    }
+    let at = format!("/audit?tenant={}", s.slug);
+    let audit = h.ok(Method::GET, &at, Value::Null).await;
+    assert!(
+        !audit.to_string().contains("project.secret_owners"),
+        "{audit}"
+    );
+}
+
+#[tokio::test]
 async fn managing_needs_scopes() {
     let Some(h) = with_home().await else { return };
     let source = home_project(&h).await;
@@ -546,18 +566,41 @@ async fn tenant_route_ignores_operator_values() {
     assert_eq!(v[0]["used_by"], json!([]), "{v}");
 }
 
-/// The status and raw text of a body sent as it is.
-async fn send_raw(h: &Hosted, path: &str, body: &str) -> (u16, String) {
-    let r = h
-        .http(BASE)
-        .put(h.url(BASE, &format!("/operator/v1{path}")))
-        .bearer_auth(BOOT)
+/// The status and raw text of a body sent as it is, signed in by `headers`.
+async fn send_raw(
+    h: &Hosted,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (u16, String) {
+    let mut req = h.http(BASE).request(method, h.url(BASE, path));
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    let r = req
         .header("content-type", "application/json")
         .body(body.to_owned())
         .send()
         .await
         .unwrap();
     (r.status().as_u16(), r.text().await.unwrap())
+}
+
+/// A portal admin's session cookie and CSRF token.
+async fn portal_admin(h: &Hosted, slug: &str) -> (String, String) {
+    let person = json!({"subject":uniq("sub"),"email":"ann@acme.test","role":"admin"});
+    let at = format!("/tenants/{slug}/embed-sessions");
+    let link = h.ok(Method::POST, &at, person).await;
+    let b = Browser::new(h);
+    b.follow(link["url"].as_str().unwrap()).await;
+    let site = format!("{BASE}/t/{slug}");
+    let at = format!("https://{site}/portal/api/session");
+    let (code, session) = b.api(Method::GET, &at, None, None).await;
+    assert_eq!(code, 200, "{session}");
+    let cookie = b.cookie(&site, "forge_session").unwrap();
+    let csrf = session["csrf"].as_str().unwrap().to_owned();
+    (format!("forge_session={cookie}"), csrf)
 }
 
 #[tokio::test]
@@ -578,11 +621,24 @@ async fn values_never_appear() {
     managed(&h, &s, Method::DELETE, "/ORDERS_TOKEN", Value::Null).await;
 
     // A body of the wrong shape is refused without being repeated.
-    let new = format!("/tenants/{}/projects/app/secrets/ORDERS_TOKEN", s.slug);
-    let old = format!("/tenants/{}/secrets/ORDERS_TOKEN", s.slug);
-    for path in [new, old] {
+    let tenant = format!("/operator/v1/tenants/{}", s.slug);
+    let bearer = format!("Bearer {BOOT}");
+    let operator = vec![("authorization", bearer.as_str())];
+    let (cookie, csrf) = portal_admin(&h, &s.slug).await;
+    let admin = vec![("cookie", cookie.as_str()), ("x-csrf-token", csrf.as_str())];
+    for (path, headers) in [
+        (
+            format!("{tenant}/projects/app/secrets/ORDERS_TOKEN"),
+            &operator,
+        ),
+        (format!("{tenant}/secrets/ORDERS_TOKEN"), &operator),
+        (
+            format!("/t/{}/portal/api/secrets/ORDERS_TOKEN", s.slug),
+            &admin,
+        ),
+    ] {
         for body in [r#"{"value":918273645}"#, "918273645", r#""sk-very-secret""#] {
-            let (code, text) = send_raw(&h, &path, body).await;
+            let (code, text) = send_raw(&h, Method::PUT, &path, headers, body).await;
             assert_eq!(code, 422, "{path} {body}: {text}");
             assert!(!text.contains("918273645"), "{path}: {text}");
             assert!(!text.contains(SECRET), "{path}: {text}");
@@ -604,6 +660,7 @@ async fn values_never_appear() {
         json!({"ORDERS_TOKEN":"operator"})
     );
     assert_eq!(owners["details"]["new_secret_owner"], "operator");
+    assert_eq!(owners["details"]["values_set"], json!(["ORDERS_TOKEN"]));
     for action in [
         "project.secret_set",
         "project.secret_restored",

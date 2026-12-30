@@ -912,9 +912,7 @@
           },
           "401": {"$ref":"#/components/responses/Error"},
           "403": {"$ref":"#/components/responses/Error"},
-          "404": {"$ref":"#/components/responses/Error"},
-          "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "404": {"$ref":"#/components/responses/Error"}
         }
       },
       "patch": {
@@ -1029,7 +1027,7 @@
       "delete": {
         "operationId": "delete-project-secret",
         "summary": "Delete your value of a secret",
-        "description": "Removes every version of your value; the secret stays yours to manage. Tools that need it are off until it is set again. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "description": "Removes every version of your value; the secret stays yours to manage. Tools that need it are off until it is set again. A name the tenant manages is refused with 409: delete it under `/tenants/{tenant}/secrets/{name}`.",
         "tags": ["Secrets"],
         "x-level": "tenant",
         "x-scope": "secrets:write",
@@ -1062,8 +1060,7 @@
           "401": {"$ref":"#/components/responses/Error"},
           "403": {"$ref":"#/components/responses/Error"},
           "404": {"$ref":"#/components/responses/Error"},
-          "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "409": {"$ref":"#/components/responses/Error"}
         }
       }
     },
@@ -1111,9 +1108,7 @@
           },
           "401": {"$ref":"#/components/responses/Error"},
           "403": {"$ref":"#/components/responses/Error"},
-          "404": {"$ref":"#/components/responses/Error"},
-          "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "404": {"$ref":"#/components/responses/Error"}
         }
       }
     },
@@ -1121,7 +1116,7 @@
       "post": {
         "operationId": "restore-project-secret",
         "summary": "Restore your previous value",
-        "description": "Makes the previous value active again, as a new version. It is kept for 7 days. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "description": "Makes the previous value active again, as a new version. It is kept for 7 days. A name the tenant manages is refused with 409: restore it under `/tenants/{tenant}/secrets/{name}/restore`.",
         "tags": ["Secrets"],
         "x-level": "tenant",
         "x-scope": "secrets:write",
@@ -1162,8 +1157,7 @@
           "401": {"$ref":"#/components/responses/Error"},
           "403": {"$ref":"#/components/responses/Error"},
           "404": {"$ref":"#/components/responses/Error"},
-          "409": {"$ref":"#/components/responses/Error"},
-          "422": {"$ref":"#/components/responses/Error"}
+          "409": {"$ref":"#/components/responses/Error"}
         }
       }
     },
