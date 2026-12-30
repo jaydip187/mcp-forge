@@ -165,6 +165,14 @@ pub fn check_sealed(reference: &str, path: &str) -> Option<PolicyError> {
     })
 }
 
+/// The secret names these refer to.
+pub fn secret_names(auths: &[AuthConfigInput], conns: &[DbConnectionInput]) -> BTreeSet<String> {
+    let refs = auths.iter().map(|a| &a.secret_ref);
+    refs.chain(conns.iter().map(|c| &c.dsn_ref))
+        .map(|r| r.name().to_owned())
+        .collect()
+}
+
 /// Checks `policy` and rewrites secret references to `sealed:`. Tools whose
 /// secret isn't in `set_secrets` are disabled and listed in the report.
 pub fn check_bundle(
@@ -188,17 +196,14 @@ pub fn check_bundle(
         return Err(errs);
     }
 
-    let mut names = BTreeSet::new();
     let mut auth_secret = HashMap::new();
     for a in auths.iter_mut() {
         a.secret_ref = sealed(&a.secret_ref);
-        names.insert(a.secret_ref.name().to_owned());
         auth_secret.insert(a.name.clone(), a.secret_ref.name().to_owned());
     }
     let mut conn_secret = HashMap::new();
     for c in conns.iter_mut() {
         c.dsn_ref = sealed(&c.dsn_ref);
-        names.insert(c.dsn_ref.name().to_owned());
         conn_secret.insert(c.name.clone(), c.dsn_ref.name().to_owned());
     }
     let mut needs_setup = Vec::new();
@@ -215,7 +220,7 @@ pub fn check_bundle(
     }
     needs_setup.sort();
     Ok(PolicyReport {
-        secrets_to_provide: names.into_iter().collect(),
+        secrets_to_provide: secret_names(auths, conns).into_iter().collect(),
         needs_setup,
     })
 }

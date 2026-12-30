@@ -8,13 +8,13 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use forge_core::{Project, SecretOwner, Tenant, ValidationErrors};
 use forge_hosted::ownership::{check_secret_value, SecretChoice};
-use forge_hosted::rotation::RotateError;
 use forge_store::{ProjectSecret, SecretPlace, StoreError, TenantStore};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
-use super::operator_api::{
-    audit, check_restorable, tenant, OpError, OpResult, Operator, SecretBody,
-};
+use super::managed_projects::recheck_project;
+use super::operator_api::{audit, check_restorable, tenant, OpResult, Operator, SecretBody};
 use super::HostedState;
 
 pub fn router() -> Router<HostedState> {
@@ -87,18 +87,58 @@ impl Target {
     /// After a change: turns tools off or back on, has clients pick it up and
     /// records it.
     async fn changed(&self, s: &HostedState, op: &Operator, action: &str, details: Value) {
-        super::managed_projects::recheck_project(s, self.tenant.id, self.project.id).await;
+        recheck_project(s, self.tenant.id, self.project.id).await;
         s.changes.notify(self.project.id);
         audit(s, op, action, self.tenant.id, &self.project.slug, details).await;
     }
 }
 
-fn rotate_error(e: RotateError) -> OpError {
-    match e {
-        RotateError::Store(e) => e.into(),
-        RotateError::Key(m) => OpError::Internal(m),
+/// The body of a request that shares a project, with a [`SecretChoice`].
+pub(super) struct ShareBody<T>(pub(super) T);
+
+// Read by hand: serde's own type errors quote what was sent, which may be a
+// secret put in the wrong place, and a rejected request answers with that text.
+impl<'de, T: DeserializeOwned> Deserialize<'de> for ShareBody<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Any input is a `Value`, so no error is made from it here.
+        let body = Value::deserialize(d)?;
+        // These errors are safe, and say which of the two fields is wrong.
+        SecretChoice::deserialize(&body).map_err(D::Error::custom)?;
+        serde_json::from_value(body).map(Self).map_err(|e| {
+            let why = e.to_string();
+            // Names a field of ours, nothing that was sent.
+            if why.starts_with("missing field") {
+                D::Error::custom(why)
+            } else {
+                D::Error::custom("a field has the wrong type or value")
+            }
+        })
     }
 }
+
+/// Setting values needs its own scope, on top of the route's.
+pub(super) fn need_values(op: &Operator, choice: &SecretChoice) -> OpResult<()> {
+    if choice.has_values() {
+        op.need("secrets:write")?;
+    }
+    Ok(())
+}
+
+/// Records the choice a project was shared with, if one was made.
+pub(super) async fn audit_choice(
+    s: &HostedState,
+    op: &Operator,
+    tenant: &Tenant,
+    project: &str,
+    choice: &SecretChoice,
+) {
+    if !choice.is_empty() {
+        let details = choice_details(choice);
+        audit(s, op, OWNERS_CHANGED, tenant.id, project, details).await;
+    }
+}
+
+const OWNERS_CHANGED: &str = "project.secret_owners";
 
 async fn list(
     op: Operator,
@@ -146,10 +186,9 @@ async fn choose(
     choice.check(&known)?;
     s.secrets
         .save_choice(target.tenant.id, target.project.id, &choice, &op.creator())
-        .await
-        .map_err(rotate_error)?;
+        .await?;
     target
-        .changed(&s, &op, "project.secret_owners", choice_details(&choice))
+        .changed(&s, &op, OWNERS_CHANGED, choice_details(&choice))
         .await;
     target.listing().await
 }
@@ -168,8 +207,7 @@ async fn set(
     let version = s
         .secrets
         .put_operator(tenant, project, &name, &b.value, &op.creator())
-        .await
-        .map_err(rotate_error)?;
+        .await?;
     let details = json!({ "name": name });
     target.changed(&s, &op, "project.secret_set", details).await;
     Ok(Json(json!({ "name": name, "version": version })))
@@ -229,8 +267,7 @@ async fn restore(
     let version = s
         .secrets
         .restore_operator(target.tenant.id, target.project.id, &name, &op.creator())
-        .await
-        .map_err(rotate_error)?
+        .await?
         .ok_or_else(|| {
             StoreError::Conflict(format!("secret {name} has no previous version to restore"))
         })?;

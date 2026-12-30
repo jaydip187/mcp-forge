@@ -3,17 +3,19 @@
 
 use std::collections::BTreeSet;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use forge_core::Tenant;
 use forge_core::ValidationErrors;
+use forge_hosted::ownership::SecretChoice;
 use forge_store::{NewTemplate, StoreError, HOME_REF};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::operator_api::{import_bundle, tenant, OpError, OpResult, Operator};
+use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::HostedState;
 
 pub fn router() -> Router<HostedState> {
@@ -65,15 +67,26 @@ fn sealed_names(bundle_yaml: &str) -> Vec<String> {
 struct CopyBody {
     tenant: String,
     slug: Option<String>,
+    #[serde(flatten)]
+    choice: SecretChoice,
+}
+
+#[derive(Deserialize)]
+struct CopyQuery {
+    /// Only tells the secrets and what the policy says.
+    #[serde(default)]
+    dry_run: bool,
 }
 
 async fn copy(
     op: Operator,
     State(s): State<HostedState>,
     Path((from, project)): Path<(String, String)>,
-    Json(b): Json<CopyBody>,
+    Query(q): Query<CopyQuery>,
+    Json(ShareBody(b)): Json<ShareBody<CopyBody>>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("projects:write")?;
+    need_values(&op, &b.choice)?;
     let home = home(&s, &from).await?;
     let target = tenant(&s, &b.tenant).await?;
     if target.id == home.id {
@@ -107,28 +120,38 @@ async fn copy(
         Err(e) => return Err(e.into()),
     }
     let yaml = crate::bundle::export_project(&hs, src.id).await?;
-    let (_, out) = import_bundle(
+    let (_, out, choice) = import_bundle(
         &s,
         &target,
         &slug,
         &src.name,
         &yaml,
         forge_store::ConflictPolicy::Fail,
+        q.dry_run,
+        &op.creator(),
         false,
-        &op.name,
-        false,
+        b.choice,
     )
     .await?;
+    let secrets = sealed_names(&yaml);
+    if q.dry_run {
+        let found = json!({ "secrets": secrets, "policy": out["policy"] });
+        return Ok((StatusCode::OK, Json(found)));
+    }
     let id: uuid::Uuid = serde_json::from_value(out["project"]["id"].clone())
         .map_err(|e| OpError::Internal(e.to_string()))?;
-    ts.update_project_settings(id, &src.settings).await?;
+    if let Err(e) = ts.update_project_settings(id, &src.settings).await {
+        ts.delete_project(id).await?;
+        return Err(e.into());
+    }
     let copied = ts.get_project(id).await?;
+    audit_choice(&s, &op, &target, &copied.slug, &choice).await;
     tracing::info!(from = %src.slug, tenant = %target.slug, project = %copied.slug, by = %op.name, "My projects copy");
     Ok((
         StatusCode::CREATED,
         Json(json!({
             "project": copied,
-            "secrets": sealed_names(&yaml),
+            "secrets": secrets,
             "policy": out["policy"],
         })),
     ))

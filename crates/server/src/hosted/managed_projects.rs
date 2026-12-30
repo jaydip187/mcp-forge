@@ -10,6 +10,7 @@ use forge_core::{
     is_secret_name, merge_overrides, AuthKind, ParamLocation, ProjectInput, Tenant, TenantId,
     TenantStatus, ToolDef, ToolInput, ToolKind, ValidationErrors,
 };
+use forge_hosted::ownership::SecretChoice;
 use forge_store::{
     managed_projects::{Link, Links, SourceLock},
     StoreError, TenantStore, STALE_INSTANCE,
@@ -20,6 +21,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::operator_api::{audit, shape_check, tenant, OpError, OpResult, Operator};
+use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::templates::{doc, rollout};
 use super::HostedState;
 
@@ -366,7 +368,8 @@ pub(crate) async fn catch_up_tenant(s: &HostedState, t: TenantId) {
     }
 }
 
-fn secret_names(document: &str) -> OpResult<Vec<String>> {
+/// The secrets a release or template version uses.
+pub(crate) fn secret_names(document: &str) -> OpResult<Vec<String>> {
     let doc = doc::parse_template(document)
         .map_err(|e| OpError::Internal(format!("stored release doesn't parse: {e}")))?;
     Ok(doc.secrets.into_keys().collect())
@@ -426,6 +429,8 @@ struct AssignBody {
     version: i32,
     name: String,
     slug: String,
+    #[serde(flatten)]
+    choice: SecretChoice,
 }
 
 async fn active_tenant(s: &HostedState, key: &str) -> OpResult<Tenant> {
@@ -441,9 +446,14 @@ async fn assign(
     op: Operator,
     State(s): State<HostedState>,
     Path(t): Path<String>,
-    Json(b): Json<AssignBody>,
+    Json(ShareBody(b)): Json<ShareBody<AssignBody>>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     need_override(&op)?;
+    need_values(&op, &b.choice)?;
+    let b = AssignBody {
+        choice: b.choice.for_share(),
+        ..b
+    };
     let t = active_tenant(&s, &t).await?;
     let made = assign_core(&s, &op, &t, &b).await;
     let (action, target, details) = match &made {
@@ -459,7 +469,9 @@ async fn assign(
         ),
     };
     audit(&s, &op, action, t.id, &target, details).await;
-    Ok((StatusCode::CREATED, Json(made?)))
+    let made = made?;
+    audit_choice(&s, &op, &t, &b.slug, &b.choice).await;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 async fn assign_core(
@@ -489,6 +501,7 @@ async fn assign_core(
         .into());
     }
     let secrets = secret_names(latest.document.as_deref().unwrap_or_default())?;
+    b.choice.check(&secrets.iter().cloned().collect())?;
     let ts = s.store.tenant(t.id);
     let input = ProjectInput {
         name: b.name.clone(),
@@ -502,6 +515,12 @@ async fn assign_core(
             .instance_for_project(project.id)
             .await?
             .ok_or(StoreError::NotFound("linked project"))?;
+        // Before the sync, so tools whose value was sent come up on.
+        if !b.choice.is_empty() {
+            s.secrets
+                .save_choice(t.id, project.id, &b.choice, &op.creator())
+                .await?;
+        }
         let none = BTreeMap::new();
         let applied = rollout::sync_instance(
             s,
@@ -529,8 +548,11 @@ async fn assign_core(
     .await;
     match first {
         Ok(()) => {}
-        // A rollout already running reached the new link first.
-        Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE => {}
+        // A rollout already running reached the new link first, maybe before
+        // the choice was saved.
+        Err(OpError::Store(StoreError::Conflict(m))) if m == STALE_INSTANCE => {
+            recheck_project(s, t.id, project.id).await;
+        }
         Err(e) => {
             ts.delete_project(project.id).await?;
             return Err(e);

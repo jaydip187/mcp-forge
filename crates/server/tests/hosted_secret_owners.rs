@@ -3,17 +3,25 @@
 mod hosted_common;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use forge_core::{ProjectInput, SecretOwner, TenantId, ToolInput};
+use forge_hosted::dek::DekCache;
+use forge_hosted::keys::KeyProvider;
 use forge_hosted::ownership::{SecretChoice, SecretPick};
+use forge_hosted::secrets::SealedSecretResolver;
+use forge_hosted::BoxFuture;
 use forge_store::TenantStore;
 use hosted_common::browser::Browser;
 use hosted_common::{Hosted, BASE, BOOT};
 use mcp_forge::hosted::home::ensure_home;
+use mcp_forge::hosted::templates::rollout;
 use reqwest::Method;
 use serde_json::{json, Value};
+use tokio::sync::Notify;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 fn tool(name: &str) -> ToolInput {
     serde_json::from_value(json!({
@@ -669,5 +677,629 @@ async fn values_never_appear() {
         let e = entry(action);
         assert_eq!(e["target"], "app", "{e}");
         assert_eq!(e["details"]["name"], "ORDERS_TOKEN", "{e}");
+    }
+}
+
+/// The four ways to share a project.
+const WAYS: [&str; 4] = ["linked", "template", "bundle", "copy"];
+
+/// A bundle with one tool per `(tool, secret reference)`, each behind an auth
+/// config named after the tool, and `ping`.
+fn bundle(tools: &[(&str, &str)]) -> String {
+    let auths = tools.iter().map(|(name, secret)| {
+        json!({"name":name,"kind":{"type":"bearer"},"secret_ref":format!("sealed:{secret}")})
+    });
+    let calls = tools.iter().map(|(name, _)| {
+        let mut call = serde_json::to_value(tool(name)).unwrap();
+        call["auth"] = json!(name);
+        call
+    });
+    let ping = serde_json::to_value(tool("ping")).unwrap();
+    json!({
+        "version": 1,
+        "auth_configs": auths.collect::<Vec<_>>(),
+        "tools": calls.chain([ping]).collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// One project, ready to be shared in each way: `query` needs `DB_URL` and
+/// `contacts` needs `CRM_API_KEY`.
+struct Shareable {
+    home: String,
+    slug: String,
+    source: Uuid,
+    template: String,
+    bundle: String,
+}
+
+async fn shareable(h: &Hosted) -> Shareable {
+    let home = h.state.cfg.default_tenant.clone().unwrap();
+    let (slug, template) = (uniq("p"), uniq("tpl"));
+    let bundle = bundle(&[("query", "DB_URL"), ("contacts", "CRM_API_KEY")]);
+    // Set at home, so the tools are on there and in every release.
+    for name in ["DB_URL", "CRM_API_KEY"] {
+        tenant_secret(h, &home, name).await;
+    }
+    let made = h
+        .ok(
+            Method::POST,
+            &format!("/tenants/{home}/projects?dry_run=false"),
+            json!({"slug":slug,"name":slug,"bundle":bundle}),
+        )
+        .await;
+    let source = made["project"]["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(publish(h, source).await, 1);
+    h.ok(
+        Method::POST,
+        &format!("/tenants/{home}/projects/{slug}/template"),
+        json!({"template":template}),
+    )
+    .await;
+    Shareable {
+        home,
+        slug,
+        source,
+        template,
+        bundle,
+    }
+}
+
+impl Shareable {
+    /// Where `way` posts to, and its body without the owner fields, for
+    /// project `app` of `tenant`.
+    fn request(&self, way: &str, tenant: &str) -> (String, Value) {
+        let projects = format!("/tenants/{tenant}/projects?dry_run=false");
+        match way {
+            "linked" => (
+                format!("/tenants/{tenant}/assignments"),
+                json!({"source_id":self.source,"version":1,"name":"app","slug":"app"}),
+            ),
+            "template" => (
+                projects,
+                json!({"slug":"app","name":"app","template":self.template}),
+            ),
+            "bundle" => (
+                projects,
+                json!({"slug":"app","name":"app","bundle":self.bundle}),
+            ),
+            "copy" => (
+                format!("/tenants/{}/projects/{}/copy", self.home, self.slug),
+                json!({"tenant":tenant,"slug":"app"}),
+            ),
+            _ => unreachable!("{way}"),
+        }
+    }
+
+    /// Shares with the owner fields `choice`. No answer may hold a value.
+    async fn share(
+        &self,
+        h: &Hosted,
+        way: &str,
+        tenant: &str,
+        token: &str,
+        choice: Value,
+    ) -> (u16, Value) {
+        let (path, body) = self.request(way, tenant);
+        let (code, v) = h
+            .api(Method::POST, &path, token, merged(body, choice))
+            .await;
+        assert!(!v.to_string().contains(SECRET), "{way}: {v}");
+        (code, v)
+    }
+}
+
+/// `body` with the fields of `more`.
+fn merged(mut body: Value, more: Value) -> Value {
+    let Value::Object(more) = more else {
+        unreachable!("{more}")
+    };
+    body.as_object_mut().unwrap().extend(more);
+    body
+}
+
+async fn new_tenant(h: &Hosted) -> (String, TenantStore) {
+    let slug = uniq("t");
+    h.ok(Method::POST, "/tenants", json!({"slug":slug,"name":slug}))
+        .await;
+    policy(h, &slug, "example.com").await;
+    let ts = h.tenant_store(&slug).await;
+    (slug, ts)
+}
+
+/// `DB_URL` managed and set by the operator, `CRM_API_KEY` by the tenant.
+fn mixed() -> Value {
+    json!({"secrets":{
+        "DB_URL":{"owner":"operator","value":SECRET},
+        "CRM_API_KEY":{"owner":"tenant"},
+    }})
+}
+
+/// The secrets of project `app`: `new_secret_owner`, and `(owner, set)` by
+/// name.
+async fn owners(h: &Hosted, tenant: &str) -> (String, BTreeMap<String, (String, bool)>) {
+    let at = format!("/tenants/{tenant}/projects/app/secrets");
+    let v = h.ok(Method::GET, &at, Value::Null).await;
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let secrets = v["secrets"].as_array().unwrap().iter();
+    let secrets = secrets.map(|s| {
+        let state = (text(&s["owner"]), s["set"] == true);
+        (text(&s["name"]), state)
+    });
+    (text(&v["new_secret_owner"]), secrets.collect())
+}
+
+fn state(owner: &str, set: bool) -> (String, bool) {
+    (owner.to_owned(), set)
+}
+
+/// What the audit log has of owner choices for the tenant, newest first.
+async fn owner_audits(h: &Hosted, tenant: &str) -> Vec<Value> {
+    let at = format!("/audit?tenant={tenant}");
+    let v = h.ok(Method::GET, &at, Value::Null).await;
+    assert!(!v.to_string().contains(SECRET), "{v}");
+    let entries = v.as_array().or(v["items"].as_array()).unwrap().iter();
+    entries
+        .filter(|e| e["action"] == "project.secret_owners")
+        .cloned()
+        .collect()
+}
+
+/// No project of the tenant, and no owner or operator value of one.
+async fn assert_nothing_left(h: &Hosted, ts: &TenantStore, what: &str) {
+    assert!(ts.list_projects().await.unwrap().is_empty(), "{what}");
+    for table in ["project_secret_owners", "operator_secrets"] {
+        let sql = format!("SELECT count(*) FROM {table} WHERE tenant_id = $1");
+        let rows: i64 = sqlx::query_scalar(&sql)
+            .bind(ts.tenant().0.to_string())
+            .fetch_one(forge_store::pg_test::operator_pool(&h.state.store))
+            .await
+            .unwrap();
+        assert_eq!(rows, 0, "{what}: {table}");
+    }
+}
+
+#[tokio::test]
+async fn share_with_owners_all_four_ways() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        let (code, v) = src.share(&h, way, &tenant, BOOT, mixed()).await;
+        assert_eq!(code, 201, "{way}: {v}");
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        assert!(enabled(&ts, project, "query").await, "{way}");
+        assert!(!enabled(&ts, project, "contacts").await, "{way}");
+        assert!(enabled(&ts, project, "ping").await, "{way}");
+        let (new, secrets) = owners(&h, &tenant).await;
+        assert_eq!(new, "operator", "{way}");
+        assert_eq!(secrets["DB_URL"], state("operator", true), "{way}");
+        assert_eq!(secrets["CRM_API_KEY"], state("tenant", false), "{way}");
+        if way != "linked" {
+            assert_eq!(v["policy"]["needs_setup"], json!(["contacts"]), "{way}");
+        }
+
+        let audits = owner_audits(&h, &tenant).await;
+        assert_eq!(audits.len(), 1, "{way}: {audits:?}");
+        assert_eq!(audits[0]["target"], "app", "{way}");
+        let details = &audits[0]["details"];
+        assert_eq!(
+            details["secrets"],
+            json!({"DB_URL":"operator","CRM_API_KEY":"tenant"}),
+            "{way}"
+        );
+        assert_eq!(details["new_secret_owner"], "operator", "{way}");
+        assert_eq!(details["values_set"], json!(["DB_URL"]), "{way}");
+    }
+}
+
+#[tokio::test]
+async fn share_without_owners_is_unchanged() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        tenant_secret(&h, &tenant, "DB_URL").await;
+        let (code, v) = src.share(&h, way, &tenant, BOOT, json!({})).await;
+        assert_eq!(code, 201, "{way}: {v}");
+        let mut fields: Vec<&str> = v.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        fields.sort();
+        let before: &[&str] = match way {
+            "linked" => &["project_id", "secret_names", "status", "version"],
+            "template" => &["dry_run", "instance", "policy", "project", "report"],
+            "bundle" => &["dry_run", "policy", "project", "report"],
+            _ => &["policy", "project", "secrets"],
+        };
+        assert_eq!(fields, before, "{way}");
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        let stored = ts.secret_owners(project).await.unwrap();
+        assert_eq!(stored.new, SecretOwner::Tenant, "{way}");
+        assert!(stored.named.is_empty(), "{way}");
+        assert!(enabled(&ts, project, "query").await, "{way}");
+        assert!(!enabled(&ts, project, "contacts").await, "{way}");
+        assert!(owner_audits(&h, &tenant).await.is_empty(), "{way}");
+    }
+}
+
+#[tokio::test]
+async fn left_out_names_go_to_the_operator() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        // The tenant's own secrets of these names must not count.
+        tenant_secret(&h, &tenant, "DB_URL").await;
+        tenant_secret(&h, &tenant, "CRM_API_KEY").await;
+        let choice = json!({"secrets":{}});
+        let (code, v) = src.share(&h, way, &tenant, BOOT, choice).await;
+        assert_eq!(code, 201, "{way}: {v}");
+        let (new, secrets) = owners(&h, &tenant).await;
+        assert_eq!(new, "operator", "{way}");
+        for name in ["DB_URL", "CRM_API_KEY"] {
+            assert_eq!(secrets[name], state("operator", false), "{way}");
+        }
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        assert!(!enabled(&ts, project, "query").await, "{way}");
+        assert!(!enabled(&ts, project, "contacts").await, "{way}");
+    }
+}
+
+#[tokio::test]
+async fn value_needs_secrets_write() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let scopes = match way {
+            "linked" => json!(["tenants:read", "projects:write"]),
+            "template" => json!(["tenants:write", "templates:read"]),
+            "bundle" => json!(["tenants:write"]),
+            _ => json!(["projects:write"]),
+        };
+        let made = json!({"name":uniq("share"),"scopes":scopes});
+        let made = h.ok(Method::POST, "/tokens", made).await;
+        let token = made["token"].as_str().unwrap();
+        let (tenant, ts) = new_tenant(&h).await;
+        let (code, v) = src.share(&h, way, &tenant, token, mixed()).await;
+        assert_eq!(code, 403, "{way}: {v}");
+        let message = v["error"]["message"].as_str().unwrap();
+        assert!(message.contains("secrets:write"), "{way}: {v}");
+        assert_nothing_left(&h, &ts, way).await;
+
+        let choice = json!({"secrets":{"DB_URL":{"owner":"operator"}}});
+        let (code, v) = src.share(&h, way, &tenant, token, choice).await;
+        assert_eq!(code, 201, "{way}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn unknown_name_is_refused() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        let choice = json!({"secrets":{"NOPE":{"owner":"operator","value":SECRET}}});
+        let (code, v) = src.share(&h, way, &tenant, BOOT, choice).await;
+        assert_eq!(code, 422, "{way}: {v}");
+        assert_eq!(v["error"]["fields"][0]["field"], "secrets.NOPE", "{way}");
+        assert_nothing_left(&h, &ts, way).await;
+        assert!(owner_audits(&h, &tenant).await.is_empty(), "{way}");
+    }
+}
+
+#[tokio::test]
+async fn refused_share_leaves_nothing() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        policy(&h, &tenant, "elsewhere.example").await;
+        let (code, v) = src.share(&h, way, &tenant, BOOT, mixed()).await;
+        assert_eq!(code, 422, "{way}: {v}");
+        assert_eq!(v["error"]["code"], "policy", "{way}: {v}");
+        assert_nothing_left(&h, &ts, way).await;
+        assert!(owner_audits(&h, &tenant).await.is_empty(), "{way}");
+    }
+}
+
+#[tokio::test]
+async fn dry_run_saves_nothing() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    for way in ["template", "bundle", "copy"] {
+        let (tenant, ts) = new_tenant(&h).await;
+        let (path, body) = src.request(way, &tenant);
+        let path = path.split('?').next().unwrap();
+        let dry = format!("{path}?dry_run=true");
+        let v = h.ok(Method::POST, &dry, merged(body, mixed())).await;
+        assert!(!v.to_string().contains(SECRET), "{way}: {v}");
+        assert_eq!(v["policy"]["needs_setup"], json!(["contacts"]), "{way}");
+        if way == "copy" {
+            assert_eq!(v.as_object().unwrap().len(), 2, "{v}");
+            assert_eq!(v["secrets"], json!(["CRM_API_KEY", "DB_URL"]), "{v}");
+        }
+        assert_nothing_left(&h, &ts, way).await;
+        assert!(owner_audits(&h, &tenant).await.is_empty(), "{way}");
+    }
+
+    // Over a project that is there already.
+    let (tenant, _) = new_tenant(&h).await;
+    let (code, v) = src.share(&h, "bundle", &tenant, BOOT, mixed()).await;
+    assert_eq!(code, 201, "{v}");
+    let before = owners(&h, &tenant).await;
+    let choice = json!({"secrets":{
+        "DB_URL":{"owner":"tenant"},
+        "CRM_API_KEY":{"owner":"operator","value":SECRET},
+    }});
+    let (_, body) = src.request("bundle", &tenant);
+    let body = merged(merged(body, choice), json!({"conflict":"replace"}));
+    let at = format!("/tenants/{tenant}/projects");
+    let v = h.ok(Method::POST, &at, body).await;
+    assert_eq!(v["dry_run"], true, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!(["query"]), "{v}");
+    assert_eq!(owners(&h, &tenant).await, before);
+    assert_eq!(owner_audits(&h, &tenant).await.len(), 1);
+}
+
+/// Imports `bundle` over project `app`, with `more` fields.
+async fn import_over(h: &Hosted, tenant: &str, bundle: String, more: Value) -> (u16, Value) {
+    let body = json!({"slug":"app","name":"app","bundle":bundle,"conflict":"replace"});
+    let at = format!("/tenants/{tenant}/projects?dry_run=false");
+    let (code, v) = h.api(Method::POST, &at, BOOT, merged(body, more)).await;
+    assert!(!v.to_string().contains(SECRET), "{v}");
+    (code, v)
+}
+
+#[tokio::test]
+async fn import_again_keeps_owners() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = new_tenant(&h).await;
+    let (code, v) = src.share(&h, "bundle", &tenant, BOOT, mixed()).await;
+    assert_eq!(code, 201, "{v}");
+    let before = owners(&h, &tenant).await;
+
+    let (code, v) = import_over(&h, &tenant, src.bundle.clone(), json!({})).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(owners(&h, &tenant).await, before);
+    let project = ts.get_project_by_slug("app").await.unwrap().id;
+    assert!(enabled(&ts, project, "query").await);
+    assert!(!enabled(&ts, project, "contacts").await);
+    assert_eq!(owner_audits(&h, &tenant).await.len(), 1);
+}
+
+#[tokio::test]
+async fn import_over_gives_new_names_the_default() {
+    let Some(h) = with_home().await else { return };
+    let (tenant, ts) = new_tenant(&h).await;
+    // The tenant has every one of these, so only the owner turns a tool off.
+    for name in ["ONE", "TWO", "THREE"] {
+        tenant_secret(&h, &tenant, name).await;
+    }
+    let mut tools = vec![("one", "ONE")];
+    let (code, v) = import_over(&h, &tenant, bundle(&tools), json!({})).await;
+    assert_eq!(code, 201, "{v}");
+    let project = ts.get_project_by_slug("app").await.unwrap().id;
+
+    // The default this request sends goes to the new name only.
+    tools.push(("two", "TWO"));
+    let choice = json!({"new_secret_owner":"operator"});
+    let (code, v) = import_over(&h, &tenant, bundle(&tools), choice).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!(["two"]), "{v}");
+    assert!(enabled(&ts, project, "one").await);
+    assert!(!enabled(&ts, project, "two").await);
+
+    // And so does the project's own default when nothing is sent.
+    tools.push(("three", "THREE"));
+    let (code, v) = import_over(&h, &tenant, bundle(&tools), json!({})).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!(["three", "two"]), "{v}");
+    assert!(!enabled(&ts, project, "three").await);
+    let (new, secrets) = owners(&h, &tenant).await;
+    assert_eq!(new, "operator");
+    assert_eq!(secrets["ONE"], state("tenant", true));
+    assert_eq!(secrets["TWO"], state("operator", false));
+    assert_eq!(secrets["THREE"], state("operator", false));
+
+    let choice = json!({"secrets":{"THREE":{"owner":"operator","value":SECRET}}});
+    let (code, v) = import_over(&h, &tenant, bundle(&tools), choice).await;
+    assert_eq!(code, 200, "{v}");
+    assert!(enabled(&ts, project, "three").await);
+    assert!(!enabled(&ts, project, "two").await);
+}
+
+#[tokio::test]
+async fn import_over_keeps_the_owner_of_an_unused_name() {
+    let Some(h) = with_home().await else { return };
+    let (tenant, _) = new_tenant(&h).await;
+    let choice = json!({
+        "secrets":{"ONE":{"owner":"operator","value":SECRET}},
+        "new_secret_owner":"tenant",
+    });
+    let one = bundle(&[("call", "ONE")]);
+    let (code, v) = import_over(&h, &tenant, one.clone(), choice).await;
+    assert_eq!(code, 201, "{v}");
+    let two = bundle(&[("call", "TWO")]);
+    let (code, v) = import_over(&h, &tenant, two, json!({})).await;
+    assert_eq!(code, 200, "{v}");
+
+    // Back again: it isn't new to the project.
+    let choice = json!({"new_secret_owner":"tenant"});
+    let (code, v) = import_over(&h, &tenant, one, choice).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["policy"]["needs_setup"], json!([]), "{v}");
+    let (_, secrets) = owners(&h, &tenant).await;
+    assert_eq!(secrets["ONE"], state("operator", true));
+}
+
+#[tokio::test]
+async fn failed_import_changes_no_owner() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = new_tenant(&h).await;
+    let (code, v) = src.share(&h, "bundle", &tenant, BOOT, mixed()).await;
+    assert_eq!(code, 201, "{v}");
+    let before = owners(&h, &tenant).await;
+    let choice = json!({"secrets":{
+        "DB_URL":{"owner":"tenant"},
+        "CRM_API_KEY":{"owner":"operator","value":SECRET},
+    }});
+
+    // The tools exist, and conflicts fail unless asked otherwise.
+    let (code, v) = src.share(&h, "bundle", &tenant, BOOT, choice).await;
+    assert_eq!(code, 409, "{v}");
+    assert_eq!(owners(&h, &tenant).await, before);
+
+    // A name no secret can have is found before the import, not after it.
+    let odd = bundle(&[("odd", "not/a/name")]);
+    let choice = json!({"new_secret_owner":"operator"});
+    let (code, v) = import_over(&h, &tenant, odd, choice).await;
+    assert_eq!(code, 422, "{v}");
+    assert_eq!(v["error"]["fields"][0]["field"], "secrets.not/a/name");
+    assert_eq!(owners(&h, &tenant).await, before);
+    let project = ts.get_project_by_slug("app").await.unwrap().id;
+    assert!(ts.get_tool_by_name(project, "odd").await.is_err());
+    assert_eq!(owner_audits(&h, &tenant).await.len(), 1);
+}
+
+#[tokio::test]
+async fn sharing_never_repeats_a_wrong_body() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = new_tenant(&h).await;
+    let bearer = format!("Bearer {BOOT}");
+    let headers = [("authorization", bearer.as_str())];
+    for way in WAYS {
+        let (path, body) = src.request(way, &tenant);
+        let path = format!("/operator/v1{path}");
+        let mut bodies = vec![
+            json!(SECRET),
+            json!(918273645),
+            json!([SECRET]),
+            merged(body.clone(), json!({"secrets":SECRET})),
+            merged(body.clone(), json!({"secrets":{"DB_URL":SECRET}})),
+            merged(body.clone(), json!({"new_secret_owner":SECRET})),
+            merged(body.clone(), json!({"slug":918273645})),
+        ];
+        // Fields next to the new ones, by a slip of the pen.
+        let near: &[&str] = match way {
+            "linked" => &["source_id", "version"],
+            "copy" => &[],
+            _ => &[
+                "variables",
+                "version",
+                "conflict",
+                "rollout",
+                "keep_removed",
+            ],
+        };
+        bodies.extend(
+            near.iter()
+                .map(|field| merged(body.clone(), json!({*field:SECRET}))),
+        );
+        if way == "template" {
+            let variables = json!({"variables":{"DB_URL":918273645}});
+            bodies.push(merged(body.clone(), variables));
+        }
+        for body in bodies {
+            let body = body.to_string();
+            let (code, text) = send_raw(&h, Method::POST, &path, &headers, &body).await;
+            assert_eq!(code, 422, "{way} {body}: {text}");
+            assert!(!text.contains("918273645"), "{way}: {text}");
+            assert!(!text.contains(SECRET), "{way}: {text}");
+        }
+        // What is safe to say is still said.
+        let (code, text) = send_raw(&h, Method::POST, &path, &headers, "{}").await;
+        assert_eq!(code, 422, "{way}: {text}");
+        assert!(text.contains("missing field"), "{way}: {text}");
+        assert_nothing_left(&h, &ts, way).await;
+    }
+}
+
+/// The server's key for data keys, which waits for `go` before it opens one,
+/// or never does when `broken`.
+struct TestKek {
+    inner: Arc<dyn KeyProvider>,
+    broken: bool,
+    reached: Notify,
+    go: Notify,
+}
+
+impl KeyProvider for TestKek {
+    fn wrap<'a>(&'a self, dek: &'a [u8]) -> BoxFuture<'a, Result<(Vec<u8>, String), String>> {
+        self.inner.wrap(dek)
+    }
+
+    fn unwrap<'a>(
+        &'a self,
+        wrapped: &'a [u8],
+        kek_id: &'a str,
+    ) -> BoxFuture<'a, Result<Zeroizing<Vec<u8>>, String>> {
+        Box::pin(async move {
+            if self.broken {
+                return Err("no answer".into());
+            }
+            self.reached.notify_one();
+            self.go.notified().await;
+            self.inner.unwrap(wrapped, kek_id).await
+        })
+    }
+}
+
+/// The server again, sealing secrets with a [`TestKek`].
+async fn with_kek(h: Hosted, broken: bool) -> (Hosted, Arc<TestKek>) {
+    let mut state = h.state.clone();
+    let kek = Arc::new(TestKek {
+        inner: state.deks.provider().clone(),
+        broken,
+        reached: Notify::new(),
+        go: Notify::new(),
+    });
+    let ttl = Duration::from_secs(60);
+    let deks = DekCache::new(kek.clone(), state.store.operator(), ttl);
+    state.secrets = Arc::new(SealedSecretResolver::new(
+        state.store.clone(),
+        Arc::new(deks),
+    ));
+    (h.restart_with(state).await, kek)
+}
+
+#[tokio::test]
+async fn rollout_first_still_turns_tools_on() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (tenant, ts) = new_tenant(&h).await;
+    let (h, kek) = with_kek(h, false).await;
+    // The new link is made and its value isn't saved yet: a rollout that is
+    // already running gets to it first.
+    let rollout = async {
+        let reached = tokio::time::timeout(Duration::from_secs(20), kek.reached.notified());
+        reached.await.expect("the value is being saved");
+        let project = ts.get_project_by_slug("app").await.unwrap().id;
+        let link = ts.instance_for_project(project).await.unwrap().unwrap();
+        rollout::run(&h.state, link.template_id).await.unwrap();
+        let link = ts.instance_for_project(project).await.unwrap().unwrap();
+        assert_eq!(link.version, 1);
+        assert!(!enabled(&ts, project, "query").await);
+        kek.go.notify_one();
+        project
+    };
+    let shared = src.share(&h, "linked", &tenant, BOOT, mixed());
+    let ((code, v), project) = tokio::join!(shared, rollout);
+    assert_eq!(code, 201, "{v}");
+    assert!(enabled(&ts, project, "query").await);
+    assert!(!enabled(&ts, project, "contacts").await);
+}
+
+#[tokio::test]
+async fn failed_save_leaves_no_project() {
+    let Some(h) = with_home().await else { return };
+    let src = shareable(&h).await;
+    let (h, _) = with_kek(h, true).await;
+    for way in WAYS {
+        let (tenant, ts) = new_tenant(&h).await;
+        let (code, v) = src.share(&h, way, &tenant, BOOT, mixed()).await;
+        assert_eq!(code, 500, "{way}: {v}");
+        assert_nothing_left(&h, &ts, way).await;
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use forge_core::{SecretOwner, TenantId, ValidationErrors};
-use forge_store::{Seal, SecretOwners, SecretPlace};
+use forge_store::{is_valid_secret_name, Seal, SecretOwners, SecretPlace};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -123,7 +123,8 @@ impl SecretChoice {
         self
     }
 
-    /// Checks the picks against the names the project uses.
+    /// Checks the picks against the names the project uses, so that saving
+    /// them isn't refused.
     pub fn check(&self, used: &BTreeSet<String>) -> Result<(), ValidationErrors> {
         let mut errors = ValidationErrors::default();
         for (name, pick) in self.picks() {
@@ -131,6 +132,13 @@ impl SecretChoice {
                 errors.push(
                     format!("secrets.{name}"),
                     "the project doesn't use this secret",
+                );
+                continue;
+            }
+            if !is_valid_secret_name(name) {
+                errors.push(
+                    format!("secrets.{name}"),
+                    "must be 1–64 characters of letters, digits, `_`, `.` or `-`",
                 );
                 continue;
             }
@@ -160,9 +168,10 @@ impl SecretChoice {
         SecretOwners { new, named }
     }
 
-    /// For sharing a bundle: every name in `used` that is neither picked nor
-    /// already in use goes to the new owner too, if one is set. Saving alone
-    /// would leave the ones the import brought with the old owner.
+    /// For importing over a project: every name in `used` that is neither
+    /// picked nor already in use goes to the new owner too, if one is set.
+    /// Saving alone would leave the ones the import brought with the old
+    /// owner.
     pub fn with_defaults(mut self, used: &BTreeSet<String>, in_use: &BTreeSet<String>) -> Self {
         let Some(owner) = self.new_secret_owner else {
             return self;

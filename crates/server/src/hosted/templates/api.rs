@@ -14,7 +14,9 @@ use uuid::Uuid;
 
 use super::doc::{parse_template, tool_overridable};
 use super::rollout::{apply_update, require_published, sync_instance};
+use crate::hosted::managed_projects::secret_names;
 use crate::hosted::operator_api::{tenant, ImportBody, OpError, OpResult, Operator};
+use crate::hosted::project_secrets::audit_choice;
 use crate::hosted::HostedState;
 
 pub fn router() -> Router<HostedState> {
@@ -257,7 +259,7 @@ pub(crate) async fn instantiate(
     op: &Operator,
     s: &HostedState,
     t: &Tenant,
-    b: &ImportBody,
+    b: ImportBody,
     dry_run: bool,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("templates:read")?;
@@ -273,6 +275,11 @@ pub(crate) async fn instantiate(
             .ok_or_else(|| StoreError::Conflict("the template has no published version".into()))?,
     };
     let version = require_published(version)?;
+    let choice = b.choice.for_share();
+    if !choice.is_empty() {
+        let used = secret_names(version.document.as_deref().unwrap_or_default())?;
+        choice.check(&used.into_iter().collect())?;
+    }
     let ts = s.store.tenant(t.id);
     match ts.get_project_by_slug(&b.slug).await {
         Ok(_) => {
@@ -292,6 +299,12 @@ pub(crate) async fn instantiate(
         })
         .await?;
     let result = async {
+        // Before the sync, so tools whose value was sent come up on.
+        if !choice.is_empty() {
+            s.secrets
+                .save_choice(t.id, project.id, &choice, &op.creator())
+                .await?;
+        }
         let inst = ts
             .create_instance(
                 project.id,
@@ -334,6 +347,7 @@ pub(crate) async fn instantiate(
     }
     let (inst, applied) = result?;
     if !dry_run {
+        audit_choice(s, op, t, &project.slug, &choice).await;
         tracing::info!(tenant = %t.slug, project = %project.slug, template = %tpl.slug, version = version.version, by = %op.name, "template instantiated");
     }
     Ok((

@@ -3700,7 +3700,7 @@
       "post": {
         "operationId": "import-project",
         "summary": "Create a project from a file",
-        "description": "Creates or updates a project from an exported bundle, or from a template (which also needs `templates:read`). It is a dry run unless `dry_run=false`: read `report` and `policy` first. `policy.needs_setup` lists tools that stay off until their secrets are set.",
+        "description": "Creates or updates a project from an exported bundle, or from a template (which also needs `templates:read`). It is a dry run unless `dry_run=false`: read `report` and `policy` first. `policy.needs_setup` lists tools that stay off until their secrets are set. The tenant manages the secrets of a new project unless you send `secrets` or `new_secret_owner`; an existing one keeps its owners unless they change them.",
         "tags": ["Projects"],
         "x-level": "project",
         "x-scope": "tenants:write",
@@ -3745,14 +3745,25 @@
                     "enum": ["manual","auto"],
                     "description": "Overrides the template's rollout for this instance"
                   },
-                  "keep_removed": {"type":"boolean","description":"Disable, instead of delete, tools a later version removes"}
+                  "keep_removed": {"type":"boolean","description":"Disable, instead of delete, tools a later version removes"},
+                  "secrets": {
+                    "type": "object",
+                    "additionalProperties": {"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}},
+                    "description": "Who manages each secret. A `value` is for one you manage, and needs `secrets:write` too. Names new to the project that are left out follow `new_secret_owner`."
+                  },
+                  "new_secret_owner": {
+                    "type": "string",
+                    "enum": ["tenant","operator"],
+                    "description": "Who manages secrets added later. `operator` when `secrets` is sent without it, `tenant` when neither is. An existing project keeps its own unless this is sent"
+                  }
                 },
                 "description": "Send either `bundle` or `template`"
               },
               "example": {
                 "slug": "status",
                 "name": "Status",
-                "bundle": "version: 2\ntools:\n- name: get_status\n  description: Get the service status\n  kind: { type: http, method: GET, base_url: \"https://api.acme.example\", path_template: /status }\n"
+                "bundle": "version: 2\ntools:\n- name: get_status\n  description: Get the service status\n  kind: { type: http, method: GET, base_url: \"https://api.acme.example\", path_template: /status }\n",
+                "new_secret_owner": "operator"
               }
             }
           }
@@ -4655,7 +4666,7 @@
       "post": {
         "operationId": "copy-project",
         "summary": "Copy a project to a tenant",
-        "description": "Copies one of your home projects to a tenant as an independent project. Later changes do not follow; to keep tenants up to date, publish and assign it instead. The `{tenant}` in the address is your home tenant.",
+        "description": "Copies one of your home projects to a tenant as an independent project. Later changes do not follow; to keep tenants up to date, publish and assign it instead. The tenant manages the secrets unless you send `secrets` or `new_secret_owner`. The `{tenant}` in the address is your home tenant.",
         "tags": ["Projects"],
         "x-level": "project",
         "x-scope": "projects:write",
@@ -4674,6 +4685,13 @@
             "required": true,
             "description": "The project’s slug",
             "schema": {"type":"string"}
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "description": "Set to true to only see the secrets and the policy’s verdict",
+            "schema": {"type":"boolean","default":false}
           }
         ],
         "requestBody": {
@@ -4685,14 +4703,48 @@
                 "required": ["tenant"],
                 "properties": {
                   "tenant": {"type":"string","description":"The tenant that gets the copy"},
-                  "slug": {"type":"string","description":"Slug there; the same as here when left out"}
+                  "slug": {"type":"string","description":"Slug there; the same as here when left out"},
+                  "secrets": {
+                    "type": "object",
+                    "additionalProperties": {"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}},
+                    "description": "Who manages each secret. A `value` is for one you manage, and needs `secrets:write` too. Names left out follow `new_secret_owner`."
+                  },
+                  "new_secret_owner": {
+                    "type": "string",
+                    "enum": ["tenant","operator"],
+                    "description": "Who manages secrets added later. `operator` when `secrets` is sent without it, `tenant` when neither is"
+                  }
                 }
               },
-              "example": {"tenant":"globex","slug":"weather-copy"}
+              "example": {"tenant":"globex","slug":"weather-copy","new_secret_owner":"operator"}
             }
           }
         },
         "responses": {
+          "200": {
+            "description": "A dry run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secrets": {"type":"array","items":{"type":"string"}},
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "secrets_to_provide": {"type":"array","items":{"type":"string"}},
+                        "needs_setup": {"type":"array","items":{"type":"string"}}
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "secrets": ["WEATHER_KEY"],
+                  "policy": {"secrets_to_provide":["WEATHER_KEY"],"needs_setup":["get_forecast"]}
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created",
             "content": {
@@ -9549,7 +9601,7 @@
       "post": {
         "operationId": "assign-project",
         "summary": "Give a shared project to a tenant",
-        "description": "Links the tenant to the published version. It follows later versions and keeps its own secrets and allowed changes.",
+        "description": "Links the tenant to the published version. It follows later versions and keeps its own secrets and allowed changes. The tenant manages the secrets unless you send `secrets` or `new_secret_owner`.",
         "tags": ["Publishing and updates"],
         "x-level": "project",
         "x-scope": ["tenants:read","projects:write"],
@@ -9574,14 +9626,26 @@
                   "source_id": {"type":"string","format":"uuid","description":"The id of the project in your home tenant"},
                   "version": {"type":"integer","description":"The published version"},
                   "name": {"type":"string"},
-                  "slug": {"type":"string"}
+                  "slug": {"type":"string"},
+                  "secrets": {
+                    "type": "object",
+                    "additionalProperties": {"type":"object","required":["owner"],"properties":{"owner":{"type":"string","enum":["tenant","operator"]},"value":{"type":"string","minLength":1,"maxLength":16384}}},
+                    "description": "Who manages each secret. A `value` is for one you manage, and needs `secrets:write` too. Names left out follow `new_secret_owner`."
+                  },
+                  "new_secret_owner": {
+                    "type": "string",
+                    "enum": ["tenant","operator"],
+                    "description": "Who manages secrets added later. `operator` when `secrets` is sent without it, `tenant` when neither is"
+                  }
                 }
               },
               "example": {
                 "source_id": "f11ca2b8-17b2-4f0f-a93c-590b0302fb17",
                 "version": 1,
                 "name": "Weather",
-                "slug": "weather"
+                "slug": "weather",
+                "secrets": {"DB_URL":{"owner":"operator"},"CRM_API_KEY":{"owner":"tenant"}},
+                "new_secret_owner": "operator"
               }
             }
           }
@@ -9603,8 +9667,8 @@
                 "example": {
                   "project_id": "5efacc63-0942-4ba1-8b2f-3aef9d9e85fc",
                   "version": 1,
-                  "status": "applied",
-                  "secret_names": []
+                  "status": "setup_required",
+                  "secret_names": ["CRM_API_KEY","DB_URL"]
                 }
               }
             }

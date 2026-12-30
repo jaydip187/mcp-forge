@@ -1,6 +1,8 @@
 //! `/operator/v1` serves the dashboard and bearer API clients. Both use
 //! the same per-route scope checks.
 
+use std::collections::BTreeSet;
+
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{header::AUTHORIZATION, HeaderMap, Method, StatusCode};
@@ -9,15 +11,18 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use forge_core::{CallStatus, Tenant, TenantId, TenantPolicy, TenantStatus, ValidationErrors};
-use forge_hosted::ownership::check_secret_value;
+use forge_hosted::ownership::{check_secret_value, SecretChoice};
+use forge_hosted::policy::secret_names;
+use forge_hosted::rotation::{rotate_data_key, RotateError};
 use forge_store::{
-    is_valid_secret_name, ApiKeyInput, CallFilter, KeyOwner, LinkKind, NewTenant, StoreError,
-    TenantPatch, TenantStore, OPERATOR_SCOPES,
+    is_valid_secret_name, ApiKeyInput, CallFilter, KeyOwner, LinkKind, NewTenant, SecretOwners,
+    StoreError, TenantPatch, TenantStore, OPERATOR_SCOPES,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::project_secrets::{audit_choice, need_values, ShareBody};
 use super::{error, operator_auth, HostedState};
 use crate::workspace::OperatorId;
 
@@ -162,6 +167,15 @@ pub(crate) fn op_error_text(e: &OpError) -> String {
 impl From<StoreError> for OpError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)
+    }
+}
+
+impl From<RotateError> for OpError {
+    fn from(e: RotateError) -> Self {
+        match e {
+            RotateError::Store(e) => Self::Store(e),
+            RotateError::Key(m) => Self::Internal(m),
+        }
     }
 }
 
@@ -771,13 +785,7 @@ async fn rotate_key(
 ) -> OpResult<Json<Value>> {
     op.need("tenants:write")?;
     let t = tenant(&s, &t).await?;
-    use forge_hosted::rotation::{rotate_data_key, RotateError};
-    let n = rotate_data_key(&s.store.operator(), &s.deks, t.id)
-        .await
-        .map_err(|e| match e {
-            RotateError::Store(e) => OpError::Store(e),
-            RotateError::Key(m) => OpError::Internal(m),
-        })?;
+    let n = rotate_data_key(&s.store.operator(), &s.deks, t.id).await?;
     tracing::info!(tenant = %t.slug, by = %op.name, secrets = n, "workspace key rotated");
     Ok(Json(json!({ "tenant": t.slug, "secrets": n })))
 }
@@ -1385,6 +1393,8 @@ pub(crate) struct ImportBody {
     pub rollout: Option<forge_core::Rollout>,
     #[serde(default)]
     pub keep_removed: bool,
+    #[serde(flatten)]
+    pub choice: SecretChoice,
 }
 
 #[derive(Deserialize)]
@@ -1395,6 +1405,8 @@ struct ImportQuery {
 
 /// Imports `bundle_text` into project `slug` (created when missing) under
 /// the tenant's policy. `self_service` adds the portal's capability gate.
+/// `choice` says who manages the project's secrets; the caller has checked
+/// the scope for its values. Also returns the choice as it was saved.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn import_bundle(
     s: &HostedState,
@@ -1406,13 +1418,15 @@ pub(crate) async fn import_bundle(
     dry_run: bool,
     by: &str,
     self_service: bool,
-) -> OpResult<(StatusCode, Value)> {
+    choice: SecretChoice,
+) -> OpResult<(StatusCode, Value, SecretChoice)> {
     let ts = s.store.tenant(t.id);
-    match ts.get_project_by_slug(slug).await {
+    let existing = match ts.get_project_by_slug(slug).await {
         Ok(p) if ts.managed_source(p.id).await?.is_some() => return Err(OpError::Linked),
-        Ok(_) | Err(StoreError::NotFound(_)) => {}
+        Ok(p) => Some(p),
+        Err(StoreError::NotFound(_)) => None,
         Err(e) => return Err(e.into()),
-    }
+    };
     let mut bundle = crate::bundle::parse_bundle(bundle_text)?;
     shape_check(&bundle)?;
     if self_service {
@@ -1425,12 +1439,32 @@ pub(crate) async fn import_bundle(
             return Err(OpError::Policy(errs));
         }
     }
-    let set: std::collections::BTreeSet<String> = ts
-        .list_secrets()
-        .await?
-        .into_iter()
-        .map(|x| x.name)
-        .collect();
+    let mut used = secret_names(&bundle.auth_configs, &bundle.db_connections);
+    let (choice, owners) = match &existing {
+        None => {
+            let choice = choice.for_share();
+            choice.check(&used)?;
+            let owners = choice.over(&SecretOwners::default(), &BTreeSet::new());
+            (choice, owners)
+        }
+        Some(p) => {
+            let now = ts.secret_owners(p.id).await?;
+            let secrets = ts.project_secrets(p.id).await?;
+            let listed: BTreeSet<String> = secrets.into_iter().map(|x| x.name).collect();
+            // A name with an owner isn't new, even when nothing uses it now.
+            let mut known = listed.clone();
+            known.extend(now.named.keys().cloned());
+            let choice = choice.with_defaults(&used, &known);
+            used.extend(listed);
+            choice.check(&used)?;
+            let owners = choice.over(&now, &known);
+            (choice, owners)
+        }
+    };
+    let mut set = ts
+        .set_secrets(existing.as_ref().map(|p| p.id), &owners)
+        .await?;
+    set.extend(choice.given());
     let policy = forge_hosted::policy::check_bundle(
         &mut bundle.auth_configs,
         &mut bundle.db_connections,
@@ -1439,22 +1473,35 @@ pub(crate) async fn import_bundle(
         &set,
     )
     .map_err(OpError::Policy)?;
-    let (project, created) = match ts.get_project_by_slug(slug).await {
-        Ok(p) => (p, false),
-        Err(StoreError::NotFound(_)) => (
+    let created = existing.is_none();
+    let project = match existing {
+        Some(p) => p,
+        None => {
             ts.create_project(&forge_core::ProjectInput {
                 name: name.to_owned(),
                 slug: Some(slug.to_owned()),
             })
-            .await?,
-            true,
-        ),
-        Err(e) => return Err(e.into()),
+            .await?
+        }
+    };
+    let save = || async {
+        if !choice.is_empty() {
+            s.secrets.save_choice(t.id, project.id, &choice, by).await?;
+        }
+        OpResult::Ok(())
     };
     let result = async {
+        // Before the import, which would leave the names it brings with the
+        // owner they have by then.
+        if created {
+            save().await?;
+        }
         crate::bundle::check_sql_tools(&ts, project.id, &bundle).await?;
-        ts.import_bundle_parts(project.id, &bundle.parts(), conflict, dry_run)
-            .await
+        let parts = bundle.parts();
+        OpResult::Ok(
+            ts.import_bundle_parts(project.id, &parts, conflict, dry_run)
+                .await?,
+        )
     }
     .await;
     // A dry run (or a failed import) leaves no new project behind.
@@ -1463,7 +1510,10 @@ pub(crate) async fn import_bundle(
     }
     let report = result?;
     if !dry_run {
+        // After the import, so a failed one changes no owner or value.
+        let saved = if created { Ok(()) } else { save().await };
         s.changes.notify(project.id);
+        saved?;
         tracing::info!(tenant = %t.slug, project = %project.slug, by = %by, "bundle imported");
     }
     let status = if created && !dry_run {
@@ -1479,6 +1529,7 @@ pub(crate) async fn import_bundle(
             "policy": policy,
             "dry_run": dry_run,
         }),
+        choice,
     ))
 }
 
@@ -1488,15 +1539,16 @@ async fn import_project(
     State(s): State<HostedState>,
     Path(t): Path<String>,
     Query(q): Query<ImportQuery>,
-    Json(b): Json<ImportBody>,
+    Json(ShareBody(b)): Json<ShareBody<ImportBody>>,
 ) -> OpResult<(StatusCode, Json<Value>)> {
     op.need("tenants:write")?;
+    need_values(&op, &b.choice)?;
     let dry_run = q.dry_run.unwrap_or(true);
     let t = tenant(&s, &t).await?;
     let bundle_text = match (&b.bundle, &b.template) {
         (Some(text), None) => text.clone(),
         (None, Some(_)) => {
-            return super::templates::api::instantiate(&op, &s, &t, &b, dry_run).await;
+            return super::templates::api::instantiate(&op, &s, &t, b, dry_run).await;
         }
         _ => {
             return Err(OpError::BadRequest(
@@ -1504,7 +1556,7 @@ async fn import_project(
             ))
         }
     };
-    let (status, v) = import_bundle(
+    let (status, v, choice) = import_bundle(
         &s,
         &t,
         &b.slug,
@@ -1512,10 +1564,14 @@ async fn import_project(
         &bundle_text,
         b.conflict,
         dry_run,
-        &op.name,
+        &op.creator(),
         false,
+        b.choice,
     )
     .await?;
+    if !dry_run {
+        audit_choice(&s, &op, &t, &b.slug, &choice).await;
+    }
     Ok((status, Json(v)))
 }
 

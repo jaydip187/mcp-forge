@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use forge_core::{Capabilities, Project};
+use forge_hosted::ownership::SecretChoice;
 use forge_store::{StoreError, TenantStore};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -115,7 +116,7 @@ async fn import(
     allowed(&p)?;
     p.write()?;
     let project = own_project(&p.store(&s), &project_param(&params)).await?;
-    let (_, v) = import_bundle(
+    let (_, v, _) = import_bundle(
         &s,
         &p.site.tenant,
         &project.slug,
@@ -125,6 +126,7 @@ async fn import(
         q.dry_run.unwrap_or(true),
         &p.actor(),
         true,
+        SecretChoice::default(),
     )
     .await
     .map_err(PortalError::from)?;
