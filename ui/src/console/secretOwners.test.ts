@@ -6,7 +6,9 @@ import { asksOwners, dryRunBody, ownersAfter, projectBody, projectErrors, type P
 import {
   addedMessage,
   clearPicks,
+  doneMessage,
   focusOrder,
+  lastOnly,
   loadNames,
   noOwners,
   ownerFields,
@@ -77,12 +79,20 @@ describe("the owner form", () => {
     expect(toSet({ mode: "operator", picks: {} }, ["A", "B"])).toEqual({ operator: ["A", "B"], tenant: [] });
   });
   it("says what you still have to set", () => {
-    expect(addedMessage({ mode: "operator", picks: {} }, ["A", "B"])).toBe("Added. You still have to set A, B on the tenant's page.");
-    expect(addedMessage({ mode: "each", picks: { A: { owner: "operator", value: "" } } }, ["A", "B"])).toBe(
+    expect(addedMessage({ mode: "operator", picks: {} }, ["A", "B"], true)).toBe("Added. You still have to set A, B on the tenant's page.");
+    expect(addedMessage({ mode: "each", picks: { A: { owner: "operator", value: "" } } }, ["A", "B"], true)).toBe(
       "Added. You still have to set A on the tenant's page. The tenant manages B.",
     );
-    expect(addedMessage(each, ["A", "B"])).toBe("Added. The tenant manages B.");
-    expect(addedMessage(each, ["A"])).toBeNull();
+    expect(addedMessage(each, ["A", "B"], true)).toBe("Added. The tenant manages B.");
+    for (const linked of [true, false]) {
+      expect(addedMessage(each, ["A"], linked)).toBeNull();
+      expect(addedMessage(noOwners, ["A"], linked)).toBeNull();
+    }
+  });
+  it("says that only a linked project turns its tools on by itself", () => {
+    expect(addedMessage({ mode: "operator", picks: {} }, ["A"], false)).toBe(
+      "Added. You still have to set A on the tenant's page. Tools whose secret isn't set yet came in turned off. Once it is set, allow them on the tenant's page.",
+    );
   });
 });
 
@@ -113,16 +123,61 @@ describe("ownerWarning", () => {
   });
 });
 
+describe("doneMessage", () => {
+  const off = { linked: false, toolsOff: true, value: "v" };
+  it("says to allow the tools once a value is saved", () => {
+    const allow = "Allow the tools that need it: ones that are off stay off.";
+    for (const action of ["set", "replace"] as const) expect(doneMessage(action, "DB_URL", off)).toBe(`DB_URL saved. ${allow}`);
+    expect(doneMessage("restore", "DB_URL", { ...off, value: "" })).toBe(`DB_URL restored. ${allow}`);
+    expect(doneMessage("to-operator", "DB_URL", off)).toBe(`You manage DB_URL. ${allow}`);
+  });
+  it("leaves that out where there is nothing to allow", () => {
+    expect(doneMessage("set", "DB_URL", { ...off, linked: true })).toBe("DB_URL saved");
+    expect(doneMessage("set", "DB_URL", { ...off, toolsOff: false })).toBe("DB_URL saved");
+    expect(doneMessage("to-operator", "DB_URL", { ...off, value: "" })).toBe("You manage DB_URL");
+    expect(doneMessage("remove", "DB_URL", off)).toBe("DB_URL removed");
+    expect(doneMessage("to-tenant", "DB_URL", off)).toBe("The tenant manages DB_URL");
+  });
+});
+
+describe("lastOnly", () => {
+  it("saves one at a time, and of those chosen meanwhile only the last", async () => {
+    const answers: (() => void)[] = [];
+    const saved: string[] = [];
+    const idle = vi.fn();
+    const choose = lastOnly((v: string) => (saved.push(v), new Promise<void>((r) => answers.push(r))), idle);
+    void choose("a");
+    void choose("b");
+    void choose("c");
+    expect(saved).toEqual(["a"]);
+    answers[0]?.();
+    await vi.waitFor(() => expect(saved).toEqual(["a", "c"]));
+    expect(idle).not.toHaveBeenCalled();
+    answers[1]?.();
+    await vi.waitFor(() => expect(idle).toHaveBeenCalledTimes(1));
+    void choose("d");
+    expect(saved).toEqual(["a", "c", "d"]);
+  });
+});
+
 describe("focusOrder", () => {
+  const row = { name: "DB_URL", used: true };
+  it("leaves a row that goes away: to the next one, or the heading", () => {
+    const unused = { ...row, used: false };
+    expect(focusOrder("to-tenant", unused, true, "NEXT")).toEqual(["secret-more-NEXT", "project-secrets"]);
+    expect(focusOrder("to-tenant", unused, true)).toEqual(["project-secrets"]);
+    expect(focusOrder("to-tenant", unused, false, "NEXT")).toEqual(["secret-to-tenant-DB_URL", "secret-more-DB_URL"]);
+    expect(focusOrder("to-tenant", row, true, "NEXT")).toEqual(["secret-to-tenant-DB_URL", "secret-more-DB_URL"]);
+  });
   it("returns to the button that opened the dialog when nothing changed", () => {
-    expect(focusOrder("set", "DB_URL", false)).toEqual(["secret-set-DB_URL", "secret-more-DB_URL"]);
-    expect(focusOrder("remove", "DB_URL", false)).toEqual(["secret-remove-DB_URL", "secret-more-DB_URL"]);
+    expect(focusOrder("set", row, false)).toEqual(["secret-set-DB_URL", "secret-more-DB_URL"]);
+    expect(focusOrder("remove", row, false)).toEqual(["secret-remove-DB_URL", "secret-more-DB_URL"]);
   });
   it("goes to the row's menu after a set or remove, whose button goes away", () => {
-    for (const action of ["set", "remove"] as const) expect(focusOrder(action, "DB_URL", true)).toEqual(["secret-more-DB_URL"]);
+    for (const action of ["set", "remove"] as const) expect(focusOrder(action, row, true)).toEqual(["secret-more-DB_URL"]);
   });
   it("stays on Replace, which remains", () => {
-    expect(focusOrder("replace", "DB_URL", true)).toEqual(["secret-replace-DB_URL", "secret-more-DB_URL"]);
+    expect(focusOrder("replace", row, true)).toEqual(["secret-replace-DB_URL", "secret-more-DB_URL"]);
   });
 });
 

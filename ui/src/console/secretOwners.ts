@@ -63,15 +63,19 @@ export function toSet(f: OwnerForm, names: string[]): { operator: string[]; tena
   };
 }
 
+/** Only a linked project turns its tools on by itself once their secret is set. */
+export const ALLOW_LATER = "Tools whose secret isn't set yet came in turned off. Once it is set, allow them on the tenant's page.";
+
 /** What to say after adding a project with operator choices, or null when there is nothing to add. */
-export function addedMessage(f: OwnerForm, names: string[]): string | null {
+export function addedMessage(f: OwnerForm, names: string[], linked: boolean): string | null {
   if (f.mode === "tenant") return null;
   const left = toSet(f, names);
   const parts = [
     left.operator.length > 0 && `You still have to set ${left.operator.join(", ")} on the tenant's page.`,
     left.tenant.length > 0 && `The tenant manages ${left.tenant.join(", ")}.`,
   ].filter(Boolean);
-  return parts.length > 0 ? ["Added.", ...parts].join(" ") : null;
+  if (parts.length === 0) return null;
+  return ["Added.", ...parts, ...(linked ? [] : [ALLOW_LATER])].join(" ");
 }
 
 export interface LoadedNames {
@@ -136,14 +140,59 @@ export function secretState(row: ProjectSecret, when: (iso: string) => string): 
 
 export type SecretAction = "set" | "replace" | "remove" | "restore" | "to-tenant" | "to-operator";
 
+const DONE: Record<SecretAction, (name: string) => string> = {
+  set: (n) => `${n} saved`,
+  replace: (n) => `${n} saved`,
+  remove: (n) => `${n} removed`,
+  restore: (n) => `${n} restored`,
+  "to-tenant": (n) => `The tenant manages ${n}`,
+  "to-operator": (n) => `You manage ${n}`,
+};
+
+/** What to say once an action is done. `toolsOff`: some tool of the project is off. */
+export function doneMessage(
+  action: SecretAction,
+  name: string,
+  { linked, toolsOff, value }: { linked: boolean; toolsOff: boolean; value: string },
+): string {
+  const done = DONE[action](name);
+  const nowSet = action === "restore" || (action !== "remove" && action !== "to-tenant" && value !== "");
+  return nowSet && toolsOff && !linked ? `${done}. Allow the tools that need it: ones that are off stay off.` : done;
+}
+
+/** Saves one choice at a time, and of those made meanwhile only the last. `idle` runs when none is left. */
+export function lastOnly<T>(save: (choice: T) => Promise<void>, idle: () => void): (choice: T) => Promise<void> {
+  let next: { choice: T } | null = null;
+  let busy = false;
+  return async (choice) => {
+    next = { choice };
+    if (busy) return;
+    busy = true;
+    try {
+      while (next) {
+        const now: { choice: T } = next;
+        next = null;
+        await save(now.choice);
+      }
+    } finally {
+      busy = false;
+      idle();
+    }
+  };
+}
+
+export const HEADING_ID = "project-secrets";
 export const moreId = (name: string) => `secret-more-${name}`;
 export const buttonId = (action: SecretAction, name: string) => `secret-${action}-${name}`;
 
 /**
  * Where focus goes when an action's dialog closes, first one on the page wins.
  * A set or remove that worked replaces its button, so it goes to the row's menu.
+ * An unused secret given to the tenant is no longer listed, so it goes to `next`,
+ * the row after it, or to the heading.
  */
-export function focusOrder(action: SecretAction, name: string, done: boolean): string[] {
+export function focusOrder(action: SecretAction, { name, used }: Pick<ProjectSecret, "name" | "used">, done: boolean, next?: string): string[] {
+  if (done && action === "to-tenant" && !used) return next === undefined ? [HEADING_ID] : [moreId(next), HEADING_ID];
   const replaced = done && (action === "set" || action === "remove");
   return replaced ? [moreId(name)] : [buttonId(action, name), moreId(name)];
 }

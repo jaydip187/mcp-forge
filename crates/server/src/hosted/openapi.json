@@ -970,7 +970,7 @@
       "put": {
         "operationId": "set-project-secret",
         "summary": "Set your value of a secret",
-        "description": "Stores a new version of your value for this project, encrypted. Tools that use it pick it up at once. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
+        "description": "Stores a new version of your value for this project, encrypted. Tools that use it pick it up at once. In a linked project, tools that were off because it wasn’t set turn on. In any other project, a tool that came in turned off stays off until you turn it on. A name the tenant manages is refused with 409: set it under `/tenants/{tenant}/secrets/{name}`.",
         "tags": ["Secrets"],
         "x-level": "tenant",
         "x-scope": "secrets:write",
@@ -1027,7 +1027,7 @@
       "delete": {
         "operationId": "delete-project-secret",
         "summary": "Delete your value of a secret",
-        "description": "Removes every version of your value; the secret stays yours to manage. Tools that need it are off until it is set again. A name the tenant manages is refused with 409: delete it under `/tenants/{tenant}/secrets/{name}`.",
+        "description": "Removes every version of your value; the secret stays yours to manage. Tools that need it don’t work until it is set again; in a linked project they are turned off until then. A name the tenant manages is refused with 409: delete it under `/tenants/{tenant}/secrets/{name}`.",
         "tags": ["Secrets"],
         "x-level": "tenant",
         "x-scope": "secrets:write",

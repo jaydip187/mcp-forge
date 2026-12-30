@@ -19,8 +19,11 @@ import type { ConsoleClient } from "./client";
 import {
   ACTION_LABEL,
   buttonId,
+  doneMessage,
   errorLines,
   focusOrder,
+  HEADING_ID,
+  lastOnly,
   moreId,
   ownerWarning,
   removeWarning,
@@ -32,16 +35,8 @@ import {
 } from "./secretOwners";
 import { errText, useOp } from "./useOp";
 
-type Ask = { action: SecretAction; row: ProjectSecret };
-
-const DONE: Record<SecretAction, (name: string) => string> = {
-  set: (n) => `${n} saved`,
-  replace: (n) => `${n} saved`,
-  remove: (n) => `${n} removed`,
-  restore: (n) => `${n} restored`,
-  "to-tenant": (n) => `The tenant manages ${n}`,
-  "to-operator": (n) => `You manage ${n}`,
-};
+/** `next` is the secret listed after `row`. */
+type Ask = { action: SecretAction; row: ProjectSecret; next?: string };
 
 /**
  * The secrets of one tenant project: who manages each, and the operator's own
@@ -56,7 +51,7 @@ export function ProjectSecrets({
   client: ConsoleClient;
   /** The tenant's path, `/tenants/{slug}`. */
   base: string;
-  project: { slug: string; linked?: { version: number; status: LinkStatus }; tools: { name: string }[] };
+  project: { slug: string; linked?: { version: number; status: LinkStatus }; tools: { name: string; enabled: boolean }[] };
   onChanged: () => void;
 }) {
   const path = `${base}/projects/${encodeURIComponent(project.slug)}/secrets`;
@@ -65,7 +60,7 @@ export function ProjectSecrets({
   const canWrite = !!who?.scopes.includes("secrets:write");
   const linked = !!project.linked;
   const [ask, setAsk] = useState<Ask | null>(null);
-  // The owner for new secrets being saved, shown until the server has answered.
+  // The last owner chosen for new secrets, shown until the server has answered.
   const [saving, setSaving] = useState<SecretOwner | null>(null);
 
   // A release or an import can change which secrets the project uses.
@@ -87,34 +82,41 @@ export function ProjectSecrets({
     }
   }
 
-  async function chooseNew(owner: SecretOwner) {
-    // The picker stays enabled, so that it keeps keyboard focus.
-    if (saving) return;
-    setSaving(owner);
+  async function saveNew(owner: SecretOwner) {
     try {
       // The PATCH answers with the whole listing.
       put((await send({ method: "PATCH", path: "", body: { new_secret_owner: owner } })) as ProjectSecretList);
-      toast.success(`New secrets go to the ${owner}`);
+      toast.success(`New secrets go to ${owner === "operator" ? "you" : "the tenant"}`);
     } catch (e) {
       toast.error(errText(e));
-    } finally {
-      setSaving(null);
     }
   }
+  const save = useRef(saveNew);
+  save.current = saveNew;
+  // The picker stays enabled, so that it keeps keyboard focus.
+  const [saveLast] = useState(() => lastOnly((owner: SecretOwner) => save.current(owner), () => setSaving(null)));
+  function chooseNew(owner: SecretOwner) {
+    setSaving(owner);
+    void saveLast(owner);
+  }
+
+  // Once shown it stays, so that focus isn't lost with the last secret.
+  const shown = useRef(false);
+  if (data && data.secrets.length > 0) shown.current = true;
 
   if (!data) return error ? <ErrorBanner error={error} /> : null;
-  if (data.secrets.length === 0) return null;
+  if (!shown.current) return null;
 
   return (
-    <section className="space-y-2" aria-labelledby="project-secrets">
+    <section className="space-y-2" aria-labelledby={HEADING_ID}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="project-secrets" className="font-bold">
+        <h3 id={HEADING_ID} tabIndex={-1} className="font-bold outline-none">
           Secrets
         </h3>
         {canWrite ? (
           <div className="flex items-center gap-2 text-sm">
             <span aria-hidden="true">New secrets go to</span>
-            <Select value={saving ?? data.new_secret_owner} onValueChange={(v) => void chooseNew(v as SecretOwner)}>
+            <Select value={saving ?? data.new_secret_owner} onValueChange={(v) => chooseNew(v as SecretOwner)}>
               <SelectTrigger className="w-32" aria-label="New secrets go to" aria-busy={!!saving}>
                 <SelectValue />
               </SelectTrigger>
@@ -142,8 +144,9 @@ export function ProjectSecrets({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.secrets.map((row) => {
+          {data.secrets.map((row, i) => {
             const { buttons, menu } = rowActions(row, { canWrite, tenantChanged: data.tenant_changed });
+            const open = (action: SecretAction) => setAsk({ action, row, next: data.secrets[i + 1]?.name });
             return (
               <TableRow key={row.name}>
                 <TableCell>
@@ -165,7 +168,7 @@ export function ProjectSecrets({
                         size="sm"
                         variant={action === "remove" ? "ghost" : "outline"}
                         aria-label={`${ACTION_LABEL[action]} ${row.name}`}
-                        onClick={() => setAsk({ action, row })}
+                        onClick={() => open(action)}
                       >
                         {ACTION_LABEL[action]}
                       </Button>
@@ -182,7 +185,7 @@ export function ProjectSecrets({
                             <DropdownMenuItem
                               disabled={disabled}
                               aria-describedby={disabled ? `secret-why-${row.name}` : undefined}
-                              onSelect={() => setAsk({ action, row })}
+                              onSelect={() => open(action)}
                             >
                               {ACTION_LABEL[action]}
                             </DropdownMenuItem>
@@ -200,22 +203,33 @@ export function ProjectSecrets({
               </TableRow>
             );
           })}
+          {data.secrets.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={canWrite ? 4 : 3} className="text-muted-foreground">
+                This project uses no secrets now.
+              </TableCell>
+            </TableRow>
+          )}
         </TableBody>
       </Table>
-      {ask && canWrite && <SecretDialog ask={ask} linked={linked} send={send} onClose={() => setAsk(null)} />}
+      {ask && canWrite && (
+        <SecretDialog ask={ask} linked={linked} toolsOff={project.tools.some((t) => !t.enabled)} send={send} onClose={() => setAsk(null)} />
+      )}
     </section>
   );
 }
 
 /** One change to one secret. Mounted only while open, so a typed value goes with it. */
 function SecretDialog({
-  ask: { action, row },
+  ask: { action, row, next },
   linked,
+  toolsOff,
   send,
   onClose,
 }: {
   ask: Ask;
   linked: boolean;
+  toolsOff: boolean;
   send: (request: ReturnType<typeof secretRequest>) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -244,7 +258,7 @@ function SecretDialog({
     try {
       await send(secretRequest(action, name, value));
       done.current = true;
-      toast.success(DONE[action](name));
+      toast.success(doneMessage(action, name, { linked, toolsOff, value }));
       setValue("");
       onClose();
     } catch (err) {
@@ -258,8 +272,8 @@ function SecretDialog({
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent
         onCloseAutoFocus={(e) => {
-          // Back to what opened it, or to the row's menu if the change takes that away.
-          const back = focusOrder(action, name, done.current)
+          // Back to what opened it, or near it if the change takes that away.
+          const back = focusOrder(action, row, done.current, next)
             .map((id) => document.getElementById(id))
             .find((el) => el !== null);
           if (!back) return;

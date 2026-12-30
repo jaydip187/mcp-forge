@@ -4,8 +4,8 @@
 
 ### New in hosted mode
 
-- **Choose who manages each secret.** When you share a project (linked, template, bundle or copy), each secret can be the tenant's or yours. Yours are set per tenant and project, on the tenant's page or by API, and tenants never see them, their names or their values. If you choose, secrets the project gains later are yours too, unless you say otherwise. Existing shares don't change.
-- A tenant can't import into or delete a project that uses your secrets, or whose new secrets are yours.
+- **Choose who manages each secret.** When you share a project (linked, template, bundle or copy), each secret can be the tenant's or yours. Yours are set per tenant and project, on the tenant's page or by API, and tenants never see them, their names or their values. With Operator or Choose for each (or `secrets` in the API), secrets the project gains later are yours too, unless you say otherwise. Existing shares don't change.
+- A tenant can't import into or delete a project while any of its secrets is marked as yours, even one no tool uses now, or while its new secrets are yours.
 - You can't take over secrets in a project the tenant has imported tools into; share a new one. On upgrade, such projects are recognised from the audit log, trial imports included. A project you renamed since, or an import missing from the log, isn't recognised, so check an older project's tools before you take over a secret in it.
 - When your value is missing, tenants see that the tool is waiting on their provider. Connection errors for a database address you manage don't name the address. Errors from a query itself can still name the database or a table.
 
@@ -16,6 +16,7 @@
 ### Before you update hosted mode
 
 - Back up the database, then run `mcp-forge migrate`.
+- When several servers share a database, update every one before you choose who manages secrets or rotate a tenant's key. An older server doesn't know about owners.
 
 ## 0.6.2 (2026-12-25)
 

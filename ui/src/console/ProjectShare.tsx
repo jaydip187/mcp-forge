@@ -13,7 +13,7 @@ import { consoleHref } from "@/lib/nav";
 import { usePermissions } from "@/lib/permissions";
 
 import { SecretOwnerPicker, useSecretNames } from "./SecretOwnerPicker";
-import { clearPicks, noOwners, ownerFields, ownersProblem, toSet } from "./secretOwners";
+import { ALLOW_LATER, clearPicks, noOwners, ownerFields, ownersProblem, toSet } from "./secretOwners";
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -125,6 +125,7 @@ function CopyDialog({ home, project, onClose }: { home: string; project: { slug:
                 </AlertDescription>
               </Alert>
             )}
+            {done.chose && done.left.operator.length + done.left.tenant.length > 0 && <p>{ALLOW_LATER}</p>}
             <DialogFooter>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>

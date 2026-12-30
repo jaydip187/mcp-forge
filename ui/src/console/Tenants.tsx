@@ -241,7 +241,7 @@ function AddProject({
       });
       if (made.status === "setup_required")
         toast.success(
-          addedMessage(chosen, made.secret_names) ??
+          addedMessage(chosen, made.secret_names, true) ??
             `Added. Set ${made.secret_names.join(", ")} for this tenant to turn on every tool.`,
         );
       else toast.success(`Added at version ${made.version}`);
@@ -284,7 +284,11 @@ function AddProject({
         ...projectBody(f),
         ...ownerFields(chosen, names ?? []),
       });
-      const say = addedMessage(chosen, made.policy.secrets_to_provide);
+      const say = addedMessage(
+        chosen,
+        made.policy.secrets_to_provide,
+        false,
+      );
       if (say) toast.success(say);
       onAdded(f.slug);
       close();
