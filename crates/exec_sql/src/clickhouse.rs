@@ -76,8 +76,12 @@ impl ClickhousePool {
         })
     }
 
-    /// Sends one statement; returns the response text.
-    async fn send(&self, sql: &str, params: &[(String, String)]) -> Result<String, SqlError> {
+    /// Sends one statement; returns the response text and its content type.
+    async fn send(
+        &self,
+        sql: &str,
+        params: &[(String, String)],
+    ) -> Result<(String, Option<String>), SqlError> {
         let mut url = self.base.clone();
         url.query_pairs_mut().extend_pairs(params);
         let mut req = self.client.post(url).body(sql.to_owned());
@@ -99,12 +103,16 @@ impl ClickhousePool {
             .headers()
             .get("X-ClickHouse-Exception-Code")
             .and_then(|c| c.to_str().ok()?.parse().ok());
+        let content_type = resp
+            .headers()
+            .get("Content-Type")
+            .map(|t| String::from_utf8_lossy(t.as_bytes()).into_owned());
         let text = resp
             .text()
             .await
             .map_err(|e| SqlError::Connect(e.without_url().to_string()))?;
         if status.is_success() {
-            return Ok(text);
+            return Ok((text, content_type));
         }
         Err(self.error(status.as_u16(), code, &text))
     }
@@ -139,6 +147,23 @@ impl ClickhousePool {
             }
             _ if matches!(status, 401 | 403) => SqlError::Connect(msg),
             _ => SqlError::Database(msg),
+        }
+    }
+}
+
+/// Whether an answer is a web page, such as a gateway's login form. None of
+/// ClickHouse's formats is sent as `text/html`; the text decides only without
+/// a type, since a query may well return HTML kept in a column.
+fn is_page(text: &str, content_type: Option<&str>) -> bool {
+    let starts = |s: &str, with: &str| {
+        s.get(..with.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(with))
+    };
+    match content_type {
+        Some(t) => starts(t.trim_start(), "text/html"),
+        None => {
+            let text = text.trim_start();
+            starts(text, "<!doctype html") || starts(text, "<html")
         }
     }
 }
@@ -232,8 +257,11 @@ pub(crate) async fn run_read_only(
         ]
         .map(|(k, v)| (k.to_owned(), v)),
     );
-    let text = pool.send(&sql, &params).await?;
+    let (text, content_type) = pool.send(&sql, &params).await?;
     let parsed: Compact = serde_json::from_str(&text).map_err(|_| {
+        if is_page(&text, content_type.as_deref()) {
+            return SqlError::Connect("the server answered with a web page".into());
+        }
         SqlError::Database("ClickHouse didn't return JSON; remove any FORMAT clause".into())
     })?;
     let limit = limits.row_limit as usize;

@@ -161,8 +161,17 @@ async fn a_gateways_answer_is_a_connect_error() {
         let e = answer(ResponseTemplate::new(status).set_body_string(page)).await;
         assert!(matches!(e, SqlError::Connect(_)), "{status}: {e:?}");
     }
-    let login = answer(ResponseTemplate::new(200).set_body_string(page)).await;
-    assert!(!login.to_string().contains("db.internal"), "{login}");
+    // A login page, with and without its type.
+    let login = format!("\n<!DOCTYPE html><html>{page}</html>");
+    for r in [
+        ResponseTemplate::new(200).set_body_raw(page, "text/html; charset=utf-8"),
+        ResponseTemplate::new(200).set_body_bytes(login.as_bytes()),
+        ResponseTemplate::new(200).set_body_bytes(format!("<HTML>{page}")),
+    ] {
+        let e = answer(r).await;
+        assert!(matches!(e, SqlError::Connect(_)), "{e:?}");
+        assert!(!e.to_string().contains("db.internal"), "{e}");
+    }
     // ClickHouse's own, known by its header even without the usual text.
     let own = ResponseTemplate::new(500)
         .insert_header("X-ClickHouse-Exception-Code", "60")
@@ -171,4 +180,34 @@ async fn a_gateways_answer_is_a_connect_error() {
         answer(own).await,
         SqlError::Database("Table t does not exist".into())
     );
+}
+
+#[tokio::test]
+async fn a_format_clause_stays_a_query_error() {
+    let wanted = "ClickHouse didn't return JSON; remove any FORMAT clause";
+    for r in [
+        ResponseTemplate::new(200).set_body_raw("1\tada\n", "text/tab-separated-values"),
+        ResponseTemplate::new(200).set_body_bytes("1\tada\n"),
+        // A page kept in a column is still what the query asked for.
+        ResponseTemplate::new(200).set_body_raw("<html>saved</html>\n", "text/plain"),
+    ] {
+        assert_eq!(answer(r).await, SqlError::Database(wanted.into()));
+    }
+}
+
+#[tokio::test]
+async fn json_labelled_as_a_page_still_works() {
+    let server = MockServer::start().await;
+    let body = r#"{"meta":[{"name":"n"}],"data":[[1]]}"#;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/html"))
+        .mount(&server)
+        .await;
+    let pool = ClickhousePool::new(&server.uri(), 1000).unwrap();
+    let limits = Limits {
+        row_limit: 10,
+        timeout_ms: 1000,
+    };
+    let r = run_read_only(&pool, "SELECT 1 AS n", &[], limits).await;
+    assert_eq!(r.unwrap().rows, [[json!(1)]]);
 }
