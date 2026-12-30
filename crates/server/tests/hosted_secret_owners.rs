@@ -1905,6 +1905,15 @@ impl std::io::Write for Logs {
 
 impl Logs {
     fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        // Without a subscriber on every thread, a line first reached by
+        // another test is turned off for all of them.
+        static EVERYWHERE: std::sync::Once = std::sync::Once::new();
+        EVERYWHERE.call_once(|| {
+            tracing_subscriber::fmt()
+                .with_env_filter("warn")
+                .with_writer(std::io::sink)
+                .init();
+        });
         let logs = Self::default();
         let sink = logs.clone();
         let subscriber = tracing_subscriber::fmt()
@@ -1981,18 +1990,21 @@ impl App {
             let kind = match *driver {
                 "postgres" => sql("SELECT 1 AS n"),
                 "redis" => json!({"type":"nosql","operation":"get","target":"k"}),
+                "elasticsearch" => json!({"type":"nosql","operation":"search","target":"k"}),
                 _ => json!({"type":"nosql","operation":"find","target":"products"}),
             };
             let steps = json!({"type":"chain","steps":[{"tool":format!("q_{name}")}]});
             tools.push(json!({"name":format!("q_{name}"),"description":"Ask",
                               "connection":name,"kind":kind}));
             tools.push(json!({"name":format!("c_{name}"),"description":"Ask","kind":steps}));
+            let mut describe = json!({"type":"nosql","operation":"describe_target"});
             if *driver == "postgres" {
+                describe = json!({"type":"sql","mode":{"type":"describe_table"}});
                 tools.push(json!({"name":format!("w_{name}"),"description":"Change",
                                   "connection":name,"kind":sql("UPDATE t SET n = 1 WHERE n = 2")}));
-                tools.push(json!({"name":format!("d_{name}"),"description":"Describe",
-                                  "connection":name,"kind":{"type":"sql","mode":{"type":"describe_table"}}}));
             }
+            tools.push(json!({"name":format!("d_{name}"),"description":"Describe",
+                              "connection":name,"kind":describe}));
         }
         let bundle = json!({"version":1,"db_connections":conns,"tools":tools});
         Self::new(h, owner, bundle, &values).await
@@ -2113,10 +2125,10 @@ async fn connection_errors_are_vague() {
                 NO_DATABASE,
                 "{name}"
             );
-            let schema = app.schema(&h, name).await;
-            assert!(schema.contains(NO_DATABASE), "{name}: {schema}");
-            tells_nothing(name, &schema);
         }
+        let schema = app.schema(&h, name).await;
+        assert!(schema.contains(NO_DATABASE), "{name}: {schema}");
+        tells_nothing(name, &schema);
     }
     let logged = app.logged(&h).await;
     assert_eq!(logged.len(), 8, "{logged:?}");
@@ -2211,9 +2223,9 @@ async fn tenant_owned_errors_stay() {
         assert!(text.contains(".0.0.1"), "{name}: {text}");
         let (_, logged) = app.logged(&h).await.remove(0);
         assert_eq!(logged, text, "{name}");
-        let schema = app.schema(&h, "near").await;
-        assert!(schema.contains("127.0.0.1"), "{schema}");
     }
+    let schema = app.schema(&h, "near").await;
+    assert!(schema.contains("127.0.0.1"), "{schema}");
 }
 
 #[tokio::test]
@@ -2237,6 +2249,13 @@ async fn chain_and_test_run_are_vague_too() {
         let step = &v["response"]["steps"][0]["result"];
         assert!(step.to_string().contains(reason), "{v}");
         assert_eq!(v["agent_view"]["text"], failed, "{v}");
+        // And in the builder's preview of a resource.
+        let at = format!(
+            "/tenants/{}/api/projects/{}/mcp-resources/read?uri=schema://{name}",
+            app.slug, app.project
+        );
+        let v = h.ok(Method::GET, &at, Value::Null).await;
+        assert!(v["text"].to_string().contains(reason), "{v}");
     }
     let logged = app.logged(&h).await;
     // Two chain runs of two entries and one plain run, for each.
@@ -2329,4 +2348,35 @@ async fn unopenable_operator_secret_message() {
         let text = theirs.fails(&h, tool).await;
         assert!(text.contains("no answer"), "{tool}: {text}");
     }
+}
+
+/// The secret is handed to the tenant while a call waits on the operator's
+/// address: what the call says is still about that address.
+#[tokio::test]
+async fn handing_over_during_a_call_stays_vague() {
+    let Some(h) = Hosted::start(env!("CARGO_CRATE_NAME"), true).await else {
+        return;
+    };
+    let up = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(
+            wiremock::ResponseTemplate::new(302)
+                .set_body_string("see db.internal")
+                .set_delay(Duration::from_secs(3)),
+        )
+        .mount(&up)
+        .await;
+    let app = App::databases(&h, "operator", &[("slow", "elasticsearch", &up.uri())]).await;
+    let hand_over = async {
+        while up.received_requests().await.unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let at = format!("/tenants/{}/projects/app/secrets", app.slug);
+        let body = json!({"secrets":{"SLOW_URL":{"owner":"tenant"}}});
+        h.ok(Method::PATCH, &at, body).await
+    };
+    let (text, owners) = tokio::join!(app.fails(&h, "q_slow"), hand_over);
+    assert_eq!(owners["secrets"][0]["owner"], "tenant", "{owners}");
+    assert_eq!(text, NO_DATABASE);
+    assert_eq!(app.logged(&h).await[0].1, NO_DATABASE);
 }

@@ -280,19 +280,28 @@ impl Client {
             .map_err(|e| SqlError::Connect(e.without_url().to_string()))?;
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         if status < 300 {
-            return Ok(v);
+            return match v {
+                Value::String(_) => Err(SqlError::Connect(
+                    "the server's answer isn't DynamoDB's".into(),
+                )),
+                v => Ok(v),
+            };
         }
+        // DynamoDB names the kind of error; a gateway on the way doesn't.
         let kind = v
             .get("__type")
             .and_then(Value::as_str)
             .and_then(|t| t.rsplit('#').next())
-            .unwrap_or("Error")
-            .to_owned();
+            .filter(|_| status >= 400)
+            .map(str::to_owned);
         let msg = v
             .get("message")
             .or_else(|| v.get("Message"))
             .and_then(Value::as_str)
             .unwrap_or("request failed");
+        let Some(kind) = kind else {
+            return Err(SqlError::Connect(format!("HTTP {status}: {msg}")));
+        };
         let text = format!("{kind}: {msg}");
         Err(match kind.as_str() {
             "UnrecognizedClientException"

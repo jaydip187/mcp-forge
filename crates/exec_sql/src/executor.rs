@@ -2,6 +2,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -75,7 +76,12 @@ impl SqlExecutor {
         self.pools.lock().expect("pool map poisoned").len()
     }
 
-    async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
+    /// The connection string; sets `hidden` when it isn't the caller's to know.
+    async fn resolve_dsn(
+        &self,
+        conn: &DbConnection,
+        hidden: &AtomicBool,
+    ) -> Result<String, SqlError> {
         if self.forbidden.contains(&conn.driver) {
             return Err(SqlError::Config(
                 "this database driver isn't available in hosted mode".into(),
@@ -84,11 +90,10 @@ impl SqlExecutor {
         let ctx = forge_core::SecretCtx {
             project_id: conn.project_id,
         };
-        let dsn = self
-            .secrets
-            .resolve(&ctx, &conn.dsn_ref)
-            .await
-            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
+        let (dsn, hides) = self.secrets.resolve_hiding(&ctx, &conn.dsn_ref).await;
+        hidden.store(hides, Ordering::Relaxed);
+        let dsn =
+            dsn.map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
         if let Some(check) = &self.host_check {
             async {
                 check(dsn_hosts(conn.driver, &dsn)?)
@@ -146,7 +151,7 @@ impl SqlExecutor {
     /// connection settings. Queries on it should still go through
     /// [`run_read_only`]; tests use it to exercise that layer alone.
     pub async fn pool_for(&self, conn: &DbConnection) -> Result<DbPool, SqlError> {
-        let dsn = self.resolve_dsn(conn).await?;
+        let dsn = self.resolve_dsn(conn, &AtomicBool::new(false)).await?;
         self.pool(conn, &dsn, false)
             .await
             .map_err(|e| e.redact(&Redactor::new(&dsn)))
@@ -175,8 +180,9 @@ impl SqlExecutor {
         sql: &str,
         binds: &[Bind],
         row_limit: u32,
+        hidden: &AtomicBool,
     ) -> Result<RawResult, SqlError> {
-        let dsn = self.resolve_dsn(conn).await?;
+        let dsn = self.resolve_dsn(conn, hidden).await?;
         let redactor = Redactor::new(&dsn);
         let limits = Limits {
             row_limit,
@@ -201,6 +207,7 @@ impl SqlExecutor {
         binds: Vec<Bind>,
         checked: &guard::CheckedQuery,
         dry_run: bool,
+        hidden: &AtomicBool,
     ) -> SqlRun {
         if dry_run && conn.driver == Driver::Mysql && checked.class == StatementClass::Ddl {
             return SqlRun {
@@ -209,6 +216,7 @@ impl SqlExecutor {
                         .into(),
                 )),
                 audit: None,
+                hidden: false,
             };
         }
         let params: Vec<Value> = binds.iter().map(Bind::to_json).collect();
@@ -222,7 +230,7 @@ impl SqlExecutor {
             returning: checked.returning,
         };
         let result = async {
-            let dsn = self.resolve_dsn(conn).await?;
+            let dsn = self.resolve_dsn(conn, hidden).await?;
             let redactor = Redactor::new(&dsn);
             async {
                 let pool = self.pool(conn, &dsn, true).await?;
@@ -282,6 +290,7 @@ impl SqlExecutor {
         SqlRun {
             result,
             audit: Some(audit),
+            hidden: false,
         }
     }
 
@@ -319,16 +328,19 @@ impl SqlExecutor {
         server: &Map<String, Value>,
     ) -> SqlRun {
         let started = Instant::now();
-        let mut run = match self.dispatch(conn, spec, args, server).await {
+        let hidden = AtomicBool::new(false);
+        let mut run = match self.dispatch(conn, spec, args, server, &hidden).await {
             Ok(r) => r,
             Err(e) => SqlRun {
                 result: Err(e),
                 audit: None,
+                hidden: false,
             },
         };
         if let Ok(o) = &mut run.result {
             o.elapsed_ms = started.elapsed().as_millis() as u64;
         }
+        run.hidden = hidden.into_inner();
         run
     }
 
@@ -338,6 +350,7 @@ impl SqlExecutor {
         spec: &SqlSpec,
         args: &Map<String, Value>,
         server: &Map<String, Value>,
+        hidden: &AtomicBool,
     ) -> Result<SqlRun, SqlError> {
         let derived = tool_input(spec, conn);
         check_args(&derived.bindings, &derived.schema, args).map_err(SqlError::InvalidArgs)?;
@@ -363,6 +376,7 @@ impl SqlExecutor {
         let read = |o: SqlOutcome| SqlRun {
             result: Ok(o),
             audit: None,
+            hidden: false,
         };
         Ok(match &spec.mode {
             SqlMode::Query { sql, .. } => {
@@ -377,10 +391,12 @@ impl SqlExecutor {
                     .map_err(SqlError::Rejected)?;
                 let binds = binds_for(spec, &bound.binds, args)?;
                 if checked.class != StatementClass::Read {
-                    return Ok(self.write(conn, bound.sql, binds, &checked, dry_run).await);
+                    return Ok(self
+                        .write(conn, bound.sql, binds, &checked, dry_run, hidden)
+                        .await);
                 }
                 let raw = self
-                    .execute(conn, &bound.sql, &binds, conn.row_limit)
+                    .execute(conn, &bound.sql, &binds, conn.row_limit, hidden)
                     .await?;
                 read(finish(conn, bound.sql, &binds, &checked.tables, raw))
             }
@@ -391,15 +407,17 @@ impl SqlExecutor {
                 let checked = check_agent_sql(conn, sql)?;
                 if checked.class != StatementClass::Read {
                     return Ok(self
-                        .write(conn, sql.to_owned(), Vec::new(), &checked, dry_run)
+                        .write(conn, sql.to_owned(), Vec::new(), &checked, dry_run, hidden)
                         .await);
                 }
-                let raw = self.execute(conn, sql, &[], conn.row_limit).await?;
+                let raw = self.execute(conn, sql, &[], conn.row_limit, hidden).await?;
                 read(finish(conn, sql.to_owned(), &[], &checked.tables, raw))
             }
             SqlMode::ListTables => {
                 let sql = explore::list_tables_sql(conn.driver);
-                let raw = self.execute(conn, sql, &[], explore::MAX_ROWS).await?;
+                let raw = self
+                    .execute(conn, sql, &[], explore::MAX_ROWS, hidden)
+                    .await?;
                 read(explore::list_tables(conn, sql, raw, text(PATTERN_ARG)))
             }
             SqlMode::DescribeTable => {
@@ -408,7 +426,9 @@ impl SqlExecutor {
                 })?;
                 check_table_access(conn, table)?;
                 let (sql, binds) = explore::describe_table_sql(conn.driver, table);
-                let raw = self.execute(conn, &sql, &binds, explore::MAX_ROWS).await?;
+                let raw = self
+                    .execute(conn, &sql, &binds, explore::MAX_ROWS, hidden)
+                    .await?;
                 read(explore::describe_table(conn, table, sql, &binds, raw)?)
             }
         })
@@ -418,7 +438,7 @@ impl SqlExecutor {
     /// write. Never fails: problems are reported in the result.
     pub async fn test_connection(&self, conn: &DbConnection) -> ConnectionReport {
         let started = Instant::now();
-        let mut report = match self.resolve_dsn(conn).await {
+        let mut report = match self.resolve_dsn(conn, &AtomicBool::new(false)).await {
             Err(e) => ConnectionReport {
                 error: Some(e.to_string()),
                 ..Default::default()

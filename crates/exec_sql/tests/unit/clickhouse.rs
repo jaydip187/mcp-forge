@@ -103,18 +103,20 @@ async fn errors_and_timeouts() {
         row_limit: 10,
         timeout_ms: 1000,
     };
-    let e = run_read_only(
-        &pool,
-        "SELECT {p1:String}",
-        &[Bind::Text("lost".into())],
-        limits,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(
-        e,
-        SqlError::Connect("Database nope does not exist. (UNKNOWN_DATABASE)".into())
-    );
+    // The connection's own database, or another one the query names.
+    let message = "Database nope does not exist. (UNKNOWN_DATABASE)".to_owned();
+    for (database, wanted) in [
+        ("nope", SqlError::Connect(message.clone())),
+        ("shop", SqlError::Database(message.clone())),
+        ("", SqlError::Database(message.clone())),
+    ] {
+        let pool = ClickhousePool::new(&format!("{}/{database}", server.uri()), 1000).unwrap();
+        let binds = [Bind::Text("lost".into())];
+        let e = run_read_only(&pool, "SELECT {p1:String}", &binds, limits)
+            .await
+            .unwrap_err();
+        assert_eq!(e, wanted, "{database}");
+    }
     let e = run_read_only(
         &pool,
         "SELECT {p1:String}",
@@ -132,5 +134,41 @@ async fn errors_and_timeouts() {
         SqlError::Database(
             "Cannot execute query in readonly mode. (READONLY) (version 24.8)".into()
         )
+    );
+}
+
+/// What a server without redirects or errors of its own answers.
+async fn answer(r: ResponseTemplate) -> SqlError {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(r)
+        .mount(&server)
+        .await;
+    let pool = ClickhousePool::new(&server.uri(), 1000).unwrap();
+    let limits = Limits {
+        row_limit: 10,
+        timeout_ms: 1000,
+    };
+    run_read_only(&pool, "SELECT 1", &[], limits)
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn a_gateways_answer_is_a_connect_error() {
+    let page = "<address>Apache Server at db.internal Port 8123</address>";
+    for status in [302, 404, 502] {
+        let e = answer(ResponseTemplate::new(status).set_body_string(page)).await;
+        assert!(matches!(e, SqlError::Connect(_)), "{status}: {e:?}");
+    }
+    let login = answer(ResponseTemplate::new(200).set_body_string(page)).await;
+    assert!(!login.to_string().contains("db.internal"), "{login}");
+    // ClickHouse's own, known by its header even without the usual text.
+    let own = ResponseTemplate::new(500)
+        .insert_header("X-ClickHouse-Exception-Code", "60")
+        .set_body_string("Table t does not exist");
+    assert_eq!(
+        answer(own).await,
+        SqlError::Database("Table t does not exist".into())
     );
 }

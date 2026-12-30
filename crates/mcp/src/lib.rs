@@ -1329,7 +1329,7 @@ async fn execute(
             };
             let run = exec.sql.run_with(&conn, spec, args, &server).await;
             let told = match &run.result {
-                Err(e) => vague_error(exec, &conn, &tool.name, e).await,
+                Err(e) => vague_error(exec, &conn, run.hidden, &tool.name, e).await,
                 Ok(_) => None,
             };
             if let Some(a) = run.audit {
@@ -1367,7 +1367,7 @@ async fn execute(
             };
             let run = exec.nosql.run_with(&conn, spec, args, &server).await;
             let told = match &run.result {
-                Err(e) => vague_error(exec, &conn, &tool.name, e).await,
+                Err(e) => vague_error(exec, &conn, run.hidden, &tool.name, e).await,
                 Ok(_) => None,
             };
             if let Some(a) = run.audit {
@@ -1410,9 +1410,12 @@ async fn execute(
 /// What the caller is told instead of `e`, an error of `what` on `conn`, when
 /// the connection's address isn't the caller's to know. The error, which the
 /// executor has redacted, is logged then. Errors of a query itself are told.
+/// `hidden` is whether it wasn't when the run read the address: the secret may
+/// have been handed over since.
 pub(crate) async fn vague_error(
     exec: &Executors,
     conn: &DbConnection,
+    hidden: bool,
     what: &str,
     e: &SqlError,
 ) -> Option<&'static str> {
@@ -1422,7 +1425,7 @@ pub(crate) async fn vague_error(
     let ctx = forge_core::SecretCtx {
         project_id: conn.project_id,
     };
-    if !exec.http.secrets().hides_details(&ctx, &conn.dsn_ref).await {
+    if !hidden && !exec.http.secrets().hides_details(&ctx, &conn.dsn_ref).await {
         return None;
     }
     tracing::warn!(project = %conn.project_id, tool = what, error = %e, "can't use a database");
@@ -2471,6 +2474,7 @@ impl ServerHandler for ForgeMcp {
                 self.project_id,
                 &settings,
                 &request.uri,
+                false,
             )
             .await
             .map_err(internal)?

@@ -118,22 +118,7 @@ impl Client {
         body: Option<&Value>,
     ) -> Result<Value, SqlError> {
         let (status, v) = self.send(method, url, body).await?;
-        if status < 300 {
-            return Ok(v);
-        }
-        let reason = v
-            .pointer("/error/root_cause/0/reason")
-            .or_else(|| v.pointer("/error/reason"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| match &v {
-                Value::String(s) => s.chars().take(300).collect(),
-                other => other.to_string().chars().take(300).collect(),
-            });
-        Err(match status {
-            401 | 403 => SqlError::Connect(reason),
-            _ => SqlError::Database(reason),
-        })
+        checked(status, v)
     }
 
     fn id(body: &Value) -> Result<String, SqlError> {
@@ -210,14 +195,10 @@ impl Client {
                 let (status, v) = self
                     .send(Method::GET, self.url(&[index, "_doc", &id], &[]), None)
                     .await?;
-                if status == 404 {
+                if status == 404 && is_own(&v) {
                     return Ok(Docs::default());
                 }
-                if status >= 300 {
-                    return Err(SqlError::Database(
-                        v.to_string().chars().take(300).collect(),
-                    ));
-                }
+                let v = checked(status, v)?;
                 Ok(Docs {
                     documents: vec![hit(v, index)],
                     ..Default::default()
@@ -392,6 +373,42 @@ impl Client {
         }
         Ok(r)
     }
+}
+
+/// Whether Elasticsearch wrote an error answer, and not a gateway on the way:
+/// it names the kind of error, or the index of a missing document.
+fn is_own(v: &Value) -> bool {
+    v.pointer("/error/type").is_some_and(Value::is_string)
+        || v.get("_index").is_some_and(Value::is_string)
+}
+
+/// The body of an answer, or its error with Elasticsearch's own reason.
+/// Anything another server says is about the connection.
+fn checked(status: u16, v: Value) -> Result<Value, SqlError> {
+    if status < 300 {
+        return match v {
+            Value::String(_) => Err(SqlError::Connect(
+                "the server's answer isn't Elasticsearch's".into(),
+            )),
+            v => Ok(v),
+        };
+    }
+    let reason = v
+        .pointer("/error/root_cause/0/reason")
+        .or_else(|| v.pointer("/error/reason"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .unwrap_or_else(|| match &v {
+            Value::String(s) => s.chars().take(300).collect(),
+            other => other.to_string().chars().take(300).collect(),
+        });
+    Err(if status < 400 || !is_own(&v) {
+        SqlError::Connect(format!("HTTP {status}: {reason}"))
+    } else if matches!(status, 401 | 403) {
+        SqlError::Connect(reason)
+    } else {
+        SqlError::Database(reason)
+    })
 }
 
 /// A search hit or fetched document as `{_id, …_source}`.

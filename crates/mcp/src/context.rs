@@ -10,7 +10,8 @@ use forge_core::{
     DbConnection, NosqlSpec, ProjectSettings, SqlMode, SqlSpec, ToolDef, ToolKind, DESCRIBE_TARGET,
     LIST_TARGETS, RESOURCE_URI_PREFIX,
 };
-use forge_exec_sql::SqlError;
+use forge_exec_nosql::NosqlRun;
+use forge_exec_sql::{SqlError, SqlRun};
 use forge_store::{StoreError, TenantStore};
 use rmcp::model::{Prompt, PromptArgument, Resource};
 use serde_json::{json, Map, Value};
@@ -107,12 +108,14 @@ pub enum Read {
     NotFound,
 }
 
+/// `full_errors` is for the operator, who may know where a database is.
 pub async fn read_resource(
     store: &TenantStore,
     exec: &Executors,
     project_id: Uuid,
     settings: &ProjectSettings,
     uri: &str,
+    full_errors: bool,
 ) -> Result<Read, StoreError> {
     if let Some(name) = uri.strip_prefix(RESOURCE_URI_PREFIX) {
         let found = store
@@ -138,7 +141,7 @@ pub async fn read_resource(
         else {
             return Ok(Read::NotFound);
         };
-        let text = schema_markdown(exec, &conn).await;
+        let text = schema_markdown(exec, &conn, full_errors).await;
         return Ok(Read::Found {
             text,
             mime: "text/markdown".into(),
@@ -187,9 +190,9 @@ fn table(columns: &[String], rows: &[Vec<Value>]) -> String {
 }
 
 /// What the reader of a schema is told of an error.
-async fn told(exec: &Executors, conn: &DbConnection, e: SqlError) -> String {
+async fn told(exec: &Executors, conn: &DbConnection, hidden: bool, e: SqlError) -> String {
     let what = format!("{SCHEMA_PREFIX}{}", conn.name);
-    match crate::vague_error(exec, conn, &what, &e).await {
+    match crate::vague_error(exec, conn, hidden, &what, &e).await {
         Some(told) => told.to_owned(),
         None => e.to_string(),
     }
@@ -197,12 +200,18 @@ async fn told(exec: &Executors, conn: &DbConnection, e: SqlError) -> String {
 
 /// The schema of a connection, through its exploration queries (so the
 /// allowlist, system-catalog rules and masks apply).
-async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
+async fn schema_markdown(exec: &Executors, conn: &DbConnection, full_errors: bool) -> String {
     let mut md = format!(
         "# `{}` ({})\n\n",
         conn.name,
         crate::driver_name(conn.driver)
     );
+    let told = |hidden, e: SqlError| async move {
+        if full_errors {
+            return e.to_string();
+        }
+        told(exec, conn, hidden, e).await
+    };
     let args = |v: Value| v.as_object().cloned().unwrap_or_default();
     if conn.driver.is_sql() {
         let spec = |mode| SqlSpec {
@@ -213,11 +222,14 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
             .sql
             .run(conn, &spec(SqlMode::ListTables), &Map::new())
             .await
-            .result
         {
-            Ok(o) => o.rows,
-            Err(e) => {
-                let e = told(exec, conn, e).await;
+            SqlRun { result: Ok(o), .. } => o.rows,
+            SqlRun {
+                result: Err(e),
+                hidden,
+                ..
+            } => {
+                let e = told(hidden, e).await;
                 return format!("{md}Couldn't list tables: {e}\n");
             }
         };
@@ -232,11 +244,14 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
                     &args(json!({ "table": name })),
                 )
                 .await
-                .result
             {
-                Ok(o) => md.push_str(&table(&o.columns, &o.rows)),
-                Err(e) => {
-                    let e = told(exec, conn, e).await;
+                SqlRun { result: Ok(o), .. } => md.push_str(&table(&o.columns, &o.rows)),
+                SqlRun {
+                    result: Err(e),
+                    hidden,
+                    ..
+                } => {
+                    let e = told(hidden, e).await;
                     let _ = writeln!(md, "Couldn't describe it: {e}");
                 }
             }
@@ -257,19 +272,19 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
             body: Value::Null,
             params: vec![],
         };
-        let names: Vec<String> = match exec
-            .nosql
-            .run(conn, &spec(LIST_TARGETS), &Map::new())
-            .await
-            .result
+        let names: Vec<String> = match exec.nosql.run(conn, &spec(LIST_TARGETS), &Map::new()).await
         {
-            Ok(o) => o
+            NosqlRun { result: Ok(o), .. } => o
                 .documents
                 .iter()
                 .filter_map(|d| d["name"].as_str().map(str::to_owned))
                 .collect(),
-            Err(e) => {
-                let e = told(exec, conn, e).await;
+            NosqlRun {
+                result: Err(e),
+                hidden,
+                ..
+            } => {
+                let e = told(hidden, e).await;
                 return format!("{md}Couldn't list what's there: {e}\n");
             }
         };
@@ -279,9 +294,8 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
                 .nosql
                 .run(conn, &spec(DESCRIBE_TARGET), &args(json!({ "target": n })))
                 .await
-                .result
             {
-                Ok(o) => {
+                NosqlRun { result: Ok(o), .. } => {
                     let body = serde_json::to_string_pretty(
                         &o.documents.first().cloned().unwrap_or(Value::Null),
                     )
@@ -291,8 +305,12 @@ async fn schema_markdown(exec: &Executors, conn: &DbConnection) -> String {
                         let _ = writeln!(md, "Masked fields: {}", o.masked_fields.join(", "));
                     }
                 }
-                Err(e) => {
-                    let e = told(exec, conn, e).await;
+                NosqlRun {
+                    result: Err(e),
+                    hidden,
+                    ..
+                } => {
+                    let e = told(hidden, e).await;
                     let _ = writeln!(md, "Couldn't describe it: {e}");
                 }
             }

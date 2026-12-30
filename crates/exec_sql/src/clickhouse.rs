@@ -95,6 +95,10 @@ impl ClickhousePool {
             .await
             .map_err(|e| SqlError::Connect(e.without_url().to_string()))?;
         let status = resp.status();
+        let code = resp
+            .headers()
+            .get("X-ClickHouse-Exception-Code")
+            .and_then(|c| c.to_str().ok()?.parse().ok());
         let text = resp
             .text()
             .await
@@ -102,24 +106,50 @@ impl ClickhousePool {
         if status.is_success() {
             return Ok(text);
         }
-        // `Code: 159. DB::Exception: Timeout exceeded: …` (TIMEOUT_EXCEEDED).
-        if text.contains("Code: 159.") {
-            return Err(SqlError::Timeout(0));
-        }
-        let first = text.lines().next().unwrap_or("").trim();
-        let msg = first
-            .split_once("DB::Exception: ")
-            .map_or(first, |(_, m)| m)
-            .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-        // AUTHENTICATION_FAILED, UNKNOWN_DATABASE.
-        if matches!(status.as_u16(), 401 | 403)
-            || text.contains("Code: 516.")
-            || text.contains("Code: 81.")
-        {
-            return Err(SqlError::Connect(msg.to_owned()));
-        }
-        Err(SqlError::Database(msg.to_owned()))
+        Err(self.error(status.as_u16(), code, &text))
     }
+
+    /// The error of an answer. ClickHouse's own carry their code in a header,
+    /// which a proxy may drop, and read `Code: 60. DB::Exception: Table …`;
+    /// anything else comes from another server and is about the connection.
+    fn error(&self, status: u16, code: Option<u32>, text: &str) -> SqlError {
+        let line = |s: &str| {
+            let first = s.trim_start().lines().next().unwrap_or("");
+            first
+                .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+                .to_owned()
+        };
+        let own = text.split_once("DB::Exception: ");
+        if status < 400 || (own.is_none() && code.is_none()) {
+            return SqlError::Connect(format!("HTTP {status}: {}", line(text)));
+        }
+        let code = code.or_else(|| {
+            let (_, c) = own?.0.rsplit_once("Code: ")?;
+            c.trim_end_matches(['.', ' ']).parse().ok()
+        });
+        let msg = line(own.map_or(text, |(_, m)| m));
+        match code {
+            // TIMEOUT_EXCEEDED
+            Some(159) => SqlError::Timeout(0),
+            // AUTHENTICATION_FAILED
+            Some(516) => SqlError::Connect(msg),
+            // UNKNOWN_DATABASE: the connection's, or one the query names.
+            Some(81) if self.database.as_deref().is_some_and(|d| names(&msg, d)) => {
+                SqlError::Connect(msg)
+            }
+            _ if matches!(status, 401 | 403) => SqlError::Connect(msg),
+            _ => SqlError::Database(msg),
+        }
+    }
+}
+
+/// Whether `msg` has `name` as a whole word.
+fn names(msg: &str, name: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    !name.is_empty()
+        && msg
+            .match_indices(name)
+            .any(|(i, _)| !msg[..i].ends_with(part) && !msg[i + name.len()..].starts_with(part))
 }
 
 /// The ClickHouse type a bind is sent as.

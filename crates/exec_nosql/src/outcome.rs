@@ -44,4 +44,7 @@ impl NosqlOutcome {
 pub struct NosqlRun {
     pub result: Result<NosqlOutcome, SqlError>,
     pub audit: Option<AuditDraft>,
+    /// Whether the connection string was hidden from the caller when it was
+    /// read (see `SecretResolver::resolve_hiding`).
+    pub hidden: bool,
 }

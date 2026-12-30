@@ -102,21 +102,28 @@ impl SealedSecretResolver {
     }
 
     /// Errors reach the tenant: about a secret that isn't the tenant's, they
-    /// say no more than who to wait for, and the reason is logged.
-    async fn lookup(&self, ctx: &SecretCtx, r: &SecretRef) -> Result<String, String> {
-        SecretPolicy::check_ref(r)?;
+    /// say no more than who to wait for, and the reason is logged. Also says
+    /// whether the secret isn't the tenant's.
+    async fn lookup(&self, ctx: &SecretCtx, r: &SecretRef) -> (Result<String, String>, bool) {
+        if let Err(e) = SecretPolicy::check_ref(r) {
+            return (Err(e), false);
+        }
         let name = r.name();
         let withheld = |why: String| {
             tracing::warn!(project = %ctx.project_id, error = why, "can't read secret {name}");
             WAITING_ON_PROVIDER.to_owned()
         };
-        let (tenant, owner) = self.owner(ctx.project_id, name).await.map_err(withheld)?;
+        let (tenant, owner) = match self.owner(ctx.project_id, name).await {
+            Ok(o) => o,
+            Err(e) => return (Err(withheld(e)), true),
+        };
         // Only the owner's place is read: neither value stands in for the other.
         match owner {
-            SecretOwner::Tenant => self.value(tenant, SecretPlace::Tenant, name).await,
+            SecretOwner::Tenant => (self.value(tenant, SecretPlace::Tenant, name).await, false),
             SecretOwner::Operator => {
                 let place = SecretPlace::Project(ctx.project_id);
-                self.value(tenant, place, name).await.map_err(withheld)
+                let value = self.value(tenant, place, name).await;
+                (value.map_err(withheld), true)
             }
         }
     }
@@ -187,6 +194,14 @@ impl SealedSecretResolver {
 
 impl SecretResolver for SealedSecretResolver {
     fn resolve<'a>(&'a self, ctx: &'a SecretCtx, r: &'a SecretRef) -> SecretFuture<'a> {
+        Box::pin(async move { self.lookup(ctx, r).await.0 })
+    }
+
+    fn resolve_hiding<'a>(
+        &'a self,
+        ctx: &'a SecretCtx,
+        r: &'a SecretRef,
+    ) -> Pin<Box<dyn Future<Output = (Result<String, String>, bool)> + Send + 'a>> {
         Box::pin(self.lookup(ctx, r))
     }
 

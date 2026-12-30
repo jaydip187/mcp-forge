@@ -38,3 +38,11 @@ fn cells_to_json() {
     let capped = cell(&ColumnData::String(Some(Cow::Owned(long))));
     assert!(capped.as_str().unwrap().contains("more chars"));
 }
+
+#[test]
+fn refused_logins_by_code() {
+    // Login failed; the database can't be opened.
+    assert!(refused(18456) && refused(4060));
+    // Invalid object name; permission denied on an object.
+    assert!(!refused(208) && !refused(229));
+}

@@ -61,6 +61,17 @@ pub trait SecretResolver: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async { false })
     }
+
+    /// [`resolve`](Self::resolve), with what
+    /// [`hides_details`](Self::hides_details) said at that moment: the secret
+    /// may be handed to someone else while the call uses it.
+    fn resolve_hiding<'a>(
+        &'a self,
+        ctx: &'a SecretCtx,
+        r: &'a SecretRef,
+    ) -> Pin<Box<dyn Future<Output = (Result<String, String>, bool)> + Send + 'a>> {
+        Box::pin(async move { (self.resolve(ctx, r).await, false) })
+    }
 }
 
 /// What a call says when a secret the operator manages isn't set.

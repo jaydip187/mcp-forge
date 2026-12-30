@@ -226,15 +226,18 @@ struct ReadQuery {
     uri: String,
 }
 
-/// One resource's content, as an agent would read it.
+/// One resource's content, as an agent would read it, but with the whole
+/// reason when a database can't be reached.
 async fn read_mcp_resource(
     ws: Workspace,
     ApiPath(project_id): ApiPath<Uuid>,
     Query(q): Query<ReadQuery>,
 ) -> ApiResult<Json<Value>> {
     let settings = ws.store.get_project(project_id).await?.settings;
-    match forge_mcp::context::read_resource(&ws.store, &ws.exec, project_id, &settings, &q.uri)
-        .await?
+    match forge_mcp::context::read_resource(
+        &ws.store, &ws.exec, project_id, &settings, &q.uri, true,
+    )
+    .await?
     {
         forge_mcp::context::Read::Found { text, mime } => Ok(Json(
             json!({ "uri": q.uri, "mime_type": mime, "text": text }),

@@ -21,6 +21,7 @@ mod redis_db;
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -265,15 +266,19 @@ impl NosqlExecutor {
         self
     }
 
-    async fn resolve_dsn(&self, conn: &DbConnection) -> Result<String, SqlError> {
+    /// The connection string; sets `hidden` when it isn't the caller's to know.
+    async fn resolve_dsn(
+        &self,
+        conn: &DbConnection,
+        hidden: &AtomicBool,
+    ) -> Result<String, SqlError> {
         let ctx = forge_core::SecretCtx {
             project_id: conn.project_id,
         };
-        let dsn = self
-            .secrets
-            .resolve(&ctx, &conn.dsn_ref)
-            .await
-            .map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
+        let (dsn, hides) = self.secrets.resolve_hiding(&ctx, &conn.dsn_ref).await;
+        hidden.store(hides, Ordering::Relaxed);
+        let dsn =
+            dsn.map_err(|e| SqlError::Config(format!("connection string unavailable: {e}")))?;
         if let Some(check) = &self.host_check {
             async {
                 check(dsn_hosts(conn.driver, &dsn)?)
@@ -324,7 +329,7 @@ impl NosqlExecutor {
     /// Server version, user and whether that user may write.
     pub async fn test_connection(&self, conn: &DbConnection) -> ConnectionReport {
         let started = Instant::now();
-        let dsn = match self.resolve_dsn(conn).await {
+        let dsn = match self.resolve_dsn(conn, &AtomicBool::new(false)).await {
             Ok(d) => d,
             Err(e) => {
                 return ConnectionReport {
@@ -379,16 +384,19 @@ impl NosqlExecutor {
         server: &Map<String, Value>,
     ) -> NosqlRun {
         let started = Instant::now();
-        let mut run = match self.dispatch(conn, spec, args, server).await {
+        let hidden = AtomicBool::new(false);
+        let mut run = match self.dispatch(conn, spec, args, server, &hidden).await {
             Ok(r) => r,
             Err(e) => NosqlRun {
                 result: Err(e),
                 audit: None,
+                hidden: false,
             },
         };
         if let Ok(o) = &mut run.result {
             o.elapsed_ms = started.elapsed().as_millis() as u64;
         }
+        run.hidden = hidden.into_inner();
         run
     }
 
@@ -398,6 +406,7 @@ impl NosqlExecutor {
         spec: &NosqlSpec,
         args: &Map<String, Value>,
         server: &Map<String, Value>,
+        hidden: &AtomicBool,
     ) -> Result<NosqlRun, SqlError> {
         let driver = conn.driver;
         if driver.is_sql() {
@@ -429,12 +438,17 @@ impl NosqlExecutor {
         let read_run = |o: NosqlOutcome| NosqlRun {
             result: Ok(o),
             audit: None,
+            hidden: false,
         };
         let (op, target, body, agent) = match spec.operation.as_str() {
             LIST_TARGETS => {
                 let pattern = text(NOSQL_PATTERN_ARG);
                 let names = self
-                    .with_client(conn, |c| async move { c.list_targets(pattern).await })
+                    .with_client(
+                        conn,
+                        hidden,
+                        |c| async move { c.list_targets(pattern).await },
+                    )
                     .await?;
                 let want = pattern.map(str::to_lowercase);
                 let mut documents: Vec<Value> = names
@@ -465,7 +479,7 @@ impl NosqlExecutor {
                     .map_err(SqlError::Rejected)?;
                 let t = target.clone();
                 let desc = self
-                    .with_client(conn, |c| async move { c.describe(&t).await })
+                    .with_client(conn, hidden, |c| async move { c.describe(&t).await })
                     .await?;
                 let masked: Vec<String> = conn
                     .column_masks
@@ -530,7 +544,11 @@ impl NosqlExecutor {
         if class == OpClass::Read {
             let (o, t, b) = (op.clone(), target.clone(), body.clone());
             let docs = self
-                .with_client(conn, |c| async move { c.read(&o, &t, &b, limits).await })
+                .with_client(
+                    conn,
+                    hidden,
+                    |c| async move { c.read(&o, &t, &b, limits).await },
+                )
                 .await?;
             let mut documents: Vec<Value> = docs.documents.into_iter().map(cap).collect();
             let masked_fields = policy::apply_masks(&conn.column_masks, &target, &mut documents);
@@ -552,7 +570,7 @@ impl NosqlExecutor {
             .collect();
         let (o, t, b) = (op.clone(), target.clone(), body.clone());
         let result = self
-            .with_client(conn, |c| async move {
+            .with_client(conn, hidden, |c| async move {
                 c.write(&o, &t, &b, limits, dry_run).await
             })
             .await;
@@ -602,17 +620,23 @@ impl NosqlExecutor {
         Ok(NosqlRun {
             result,
             audit: Some(audit),
+            hidden: false,
         })
     }
 
     /// Resolves the DSN, gets the client and runs `f` within the time limit;
     /// errors are redacted.
-    async fn with_client<T, F, Fut>(&self, conn: &DbConnection, f: F) -> Result<T, SqlError>
+    async fn with_client<T, F, Fut>(
+        &self,
+        conn: &DbConnection,
+        hidden: &AtomicBool,
+        f: F,
+    ) -> Result<T, SqlError>
     where
         F: FnOnce(Client) -> Fut,
         Fut: std::future::Future<Output = Result<T, SqlError>>,
     {
-        let dsn = self.resolve_dsn(conn).await?;
+        let dsn = self.resolve_dsn(conn, hidden).await?;
         let redactor = Redactor::new(&dsn);
         let budget = Duration::from_millis(u64::from(conn.timeout_ms)) + Duration::from_secs(2);
         let r = tokio::time::timeout(budget, async {

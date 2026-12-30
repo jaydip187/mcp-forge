@@ -86,7 +86,8 @@ impl Db {
         let t = Duration::from_millis(u64::from(timeout_ms)).max(Duration::from_secs(5));
         opts.server_selection_timeout = Some(t);
         opts.connect_timeout = Some(t);
-        let client = mongodb::Client::with_options(opts).map_err(db_err)?;
+        let client = mongodb::Client::with_options(opts)
+            .map_err(|e| SqlError::Config(format!("invalid connection string: {e}")))?;
         let db = client.default_database().ok_or_else(|| {
             SqlError::Config(
                 "put the database name in the connection string: mongodb://…/database".into(),
@@ -422,3 +423,7 @@ impl Db {
         Ok(r)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/mongo.rs"]
+mod tests;

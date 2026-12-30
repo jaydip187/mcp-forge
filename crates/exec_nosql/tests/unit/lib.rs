@@ -438,3 +438,115 @@ fn errors_naming_a_server_are_connect_errors() {
     let e = crate::redis_db::db_err((wrong, "wrong kind of value").into());
     assert!(matches!(e, SqlError::Database(_)), "{e:?}");
 }
+
+/// The error of `op` when the server at the address answers `r`.
+async fn answer(driver: &str, op: &str, r: ResponseTemplate) -> SqlError {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(r)
+        .mount(&server)
+        .await;
+    let dsn = match driver {
+        "dynamodb" => format!(
+            "dynamodb://AK:s3cretKEY@eu-west-1?endpoint={}",
+            server.uri()
+        ),
+        _ => server.uri(),
+    };
+    let (exec, conn) = setup(driver, &dsn, json!({}));
+    let body = match op {
+        "GetItem" => json!({ "Key": { "id": 1 } }),
+        "get" => json!({ "id": "1" }),
+        _ => json!({}),
+    };
+    let spec = spec(op, "orders", body, json!([]));
+    exec.run(&conn, &spec, &Map::new())
+        .await
+        .result
+        .unwrap_err()
+}
+
+const OPERATIONS: [(&str, &str); 3] = [
+    ("elasticsearch", "search"),
+    ("elasticsearch", "get"),
+    ("dynamodb", "GetItem"),
+];
+
+#[tokio::test]
+async fn a_gateways_answer_is_a_connect_error() {
+    let page = "<address>Apache Server at db.internal Port 9200</address>";
+    for (driver, op) in OPERATIONS {
+        // A login page is no answer either.
+        for status in [200, 302, 404, 502] {
+            let e = answer(
+                driver,
+                op,
+                ResponseTemplate::new(status).set_body_string(page),
+            )
+            .await;
+            assert!(matches!(e, SqlError::Connect(_)), "{op} {status}: {e:?}");
+        }
+        // Gateways speak JSON too.
+        for body in [
+            json!({ "message": "no route to db.internal" }),
+            json!({ "status": 502, "error": "no route to db.internal" }),
+        ] {
+            let e = answer(driver, op, ResponseTemplate::new(502).set_body_json(body)).await;
+            assert!(matches!(e, SqlError::Connect(_)), "{op}: {e:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn elasticsearch_errors_stay() {
+    let r = ResponseTemplate::new(400).set_body_json(json!({
+        "error": { "root_cause": [{ "type": "parsing_exception", "reason": "unknown query [mach]" }],
+                   "type": "parsing_exception", "reason": "unknown query [mach]" },
+        "status": 400
+    }));
+    for op in ["search", "get"] {
+        assert_eq!(
+            answer("elasticsearch", op, r.clone()).await,
+            SqlError::Database("unknown query [mach]".into())
+        );
+    }
+}
+
+#[tokio::test]
+async fn elasticsearch_missing_documents_stay() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(json!({ "_index": "orders", "_id": "1", "found": false })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(json!({ "_index": "orders", "_id": "1", "result": "not_found" })),
+        )
+        .mount(&server)
+        .await;
+    let (exec, conn) = setup(
+        "elasticsearch",
+        &server.uri(),
+        json!({ "access_mode": "curated_write" }),
+    );
+    let get = spec("get", "orders", json!({ "id": "1" }), json!([]));
+    let o = exec.run(&conn, &get, &Map::new()).await.result.unwrap();
+    assert!(o.documents.is_empty());
+    let delete = spec("delete", "orders", json!({ "id": "1" }), json!([]));
+    let e = exec.run(&conn, &delete, &Map::new()).await.result;
+    assert!(matches!(e, Err(SqlError::Database(_))), "{e:?}");
+}
+
+#[tokio::test]
+async fn unusable_mongodb_options_are_a_config_error() {
+    let dsn = "mongodb://db.internal/ledger?tls=true&tlsCAFile=/no/such/ca.pem";
+    let (exec, conn) = setup("mongodb", dsn, json!({}));
+    let find = spec("find", "orders", Value::Null, json!([]));
+    let e = exec.run(&conn, &find, &Map::new()).await.result;
+    assert!(matches!(e, Err(SqlError::Config(_))), "{e:?}");
+}
