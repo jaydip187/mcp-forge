@@ -4,6 +4,7 @@
 [![CI](https://github.com/jaydip187/mcp-forge/actions/workflows/ci.yml/badge.svg)](https://github.com/jaydip187/mcp-forge/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Website](https://img.shields.io/badge/site-guide-4338ca)](https://jaydip187.github.io/mcp-forge/)
+[![mcp-forge on Glama](https://glama.ai/mcp/servers/jaydip187/mcp-forge/badges/score.svg)](https://glama.ai/mcp/servers/jaydip187/mcp-forge)
 
 **mcp-forge is an open-source, self-hosted MCP server for APIs and databases.** Build and test tools in the web UI, then connect Claude and other AI agents. One Rust binary, read-only by default, with no telemetry.
 
