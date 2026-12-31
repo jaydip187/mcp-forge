@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { DOCS, ID_TO_PATH, ORDER, kebab } from "./docs-map.mjs";
 import { articleOf } from "./build-docs-index.mjs";
+import { seoFor } from "./docs-seo.mjs";
 
 const SITE = "https://jaydip187.github.io/mcp-forge";
 const docs = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
@@ -103,32 +104,51 @@ function pager(root, i) {
   return `<nav class="pager" aria-label="Previous and next">${card(prev, "prev")}${card(next, "next")}</nav>`;
 }
 
-function describe(body) {
-  const text = body.replace(/<pre[\s\S]*?<\/pre>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  return text.length > 155 ? `${text.slice(0, 152).replace(/\s+\S*$/, "")}…` : text;
+/** Structured data: what the page is, and where it sits (Home › Docs › page). */
+function jsonLd({ url, title, seo, article }) {
+  const crumbs = [["mcp-forge", `${SITE}/`], ["Docs", `${SITE}/docs/`], ...(article ? [[title, url]] : [])];
+  const graph = [
+    {
+      "@type": article ? "TechArticle" : "CollectionPage",
+      ...(article ? { headline: seo.title } : { name: seo.title }),
+      description: seo.description,
+      url,
+      image: `${SITE}/og.png`,
+      inLanguage: "en",
+      isPartOf: { "@type": "WebSite", name: "mcp-forge", url: `${SITE}/` },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: crumbs.map(([name, item], n) => ({ "@type": "ListItem", position: n + 1, name, item })),
+    },
+  ];
+  // A "<" in the data must not be able to close the script element.
+  return JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
 }
 
 /** One whole page. `root` is the way back to docs/ ("../" for topic pages). */
 export function frame({ root, path, title, group, body, extraHead = "" }) {
   const url = `${SITE}/docs/${path === "index.html" ? "" : path}`;
   const i = ORDER.findIndex((p) => p.path === path);
-  const full = title === "Guide" ? "mcp-forge guide: build MCP tools from APIs and databases" : `${title} · mcp-forge docs`;
+  const seo = seoFor(path);
+  const structured = path === "404.html" ? "" : `\n<script type="application/ld+json">${jsonLd({ url, title, seo, article: i >= 0 })}</script>`;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(full)}</title>
-<meta name="description" content="${esc(describe(body))}">
+<title>${esc(seo.title)}</title>
+<meta name="description" content="${esc(seo.description)}">
 <link rel="canonical" href="${url}">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="${root}../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="${esc(full)}">
+<meta property="og:title" content="${esc(seo.title)}">
+<meta property="og:description" content="${esc(seo.description)}">
 <meta property="og:url" content="${url}">
 <meta property="og:image" content="${SITE}/og.png">
-<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:card" content="summary_large_image">${structured}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">

@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GraphQL · mcp-forge docs</title>
-<meta name="description" content="A GraphQL tool is one fixed query or mutation. Click New tool → GraphQL query or mutation , set the endpoint to https://api.github.com/graphql with the…">
+<title>Turn a GraphQL API into MCP tools | mcp-forge</title>
+<meta name="description" content="Create an MCP tool from a GraphQL query or mutation, or import a whole schema. Variables become typed arguments that the agent fills in.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="GraphQL · mcp-forge docs">
+<meta property="og:title" content="Turn a GraphQL API into MCP tools | mcp-forge">
+<meta property="og:description" content="Create an MCP tool from a GraphQL query or mutation, or import a whole schema. Variables become typed arguments that the agent fills in.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Turn a GraphQL API into MCP tools | mcp-forge","description":"Create an MCP tool from a GraphQL query or mutation, or import a whole schema. Variables become typed arguments that the agent fills in.","url":"https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"GraphQL","item":"https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -113,7 +117,10 @@
     <p class="crumb">Sources</p>
     <h1>GraphQL</h1>
 <!-- body -->
-<section id="graphql">  <p>A GraphQL tool is one fixed query or mutation. Click <strong>New tool → GraphQL query or mutation</strong>, set the endpoint to <code>https://api.github.com/graphql</code> with the <code>github</code> auth config, and write the document:</p>
+<section id="graphql">
+  <p>Turn a GraphQL query into an MCP tool by saving the operation in mcp-forge. Claude supplies the variable values, while you choose exactly which fields the API returns.</p>
+  <h3 id="authenticate">Connect the GitHub GraphQL API</h3>
+  <p>In a <a href="../introduction/installation.html">local project</a>, <a href="auth-and-secrets.html#example-a-github-token">create the GitHub bearer configuration</a>. Click <strong>New tool → GraphQL query or mutation</strong>, set the endpoint to <code>https://api.github.com/graphql</code> with the <code>github</code> auth config, and try this example document.</p>
 <pre class="code"><code><span class="k">query</span> User(<span class="p">$login</span>: String!) {
   user(login: <span class="p">$login</span>) {
     name
@@ -138,6 +145,11 @@
 <p>In the console set owner to <code>rust-lang</code> and repo to <code>rust</code>. The requested field is <code>data.repository.nameWithOwner</code>. If you import a schema instead, select the operations you want during preview.</p>
 <figure class="shot"><a href="../img/examples/graphql.webp"><img src="../img/examples/graphql.webp" width="742" height="492" alt="GraphQL Operation section containing the GitHub endpoint and Repository query." loading="lazy" decoding="async"></a><figcaption>The document declares the variables the agent supplies for each call.</figcaption></figure>
 
+<h3 id="verify">Check the result in Claude</h3>
+<p>GitHub wraps the result in <code>data</code>. mcp-forge passes the contents of that field to the agent. With no response shape, the Repository query returns the following object to Claude.</p>
+<pre class="code"><code>{"repository":{"nameWithOwner":"rust-lang/rust"}}</code></pre>
+<p><a href="../introduction/connect-clients.html">Connect Claude</a> and ask “Use repository_name with owner rust-lang and repo rust. What is the full repository name?” The answer should be <code>rust-lang/rust</code>.</p>
+<p>If the API returns 401, check that the running server can read the token and the tool uses the right auth config. If GraphQL reports a missing variable, match the spelling and case of <code>owner</code> and <code>repo</code> to the query. The dollar sign belongs in the GraphQL document only.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/example-github-tool.html"><span>← Previous</span>Example: GitHub tool</a><a class="pager-next" href="../sources/sql.html"><span>Next →</span>SQL</a></nav>
@@ -150,7 +162,9 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#authenticate">Connect the GitHub GraphQL API</a></li>
       <li><a href="#worked-example">Enter a named operation</a></li>
+      <li><a href="#verify">Check the result in Claude</a></li>
     </ol>
   </nav>
 </div>

@@ -13,6 +13,12 @@ node --test site/scripts/docs.test.mjs site/js/closest.test.mjs site/js/anim.tes
 
 For a new page, add a title and any legacy section IDs to `docs-map.mjs`. The third entry on a group or page preserves its old directory if the sidebar label changes. Create the article at the resulting path with `<!-- body -->` and `<!-- /body -->` markers. Use unique `h3` IDs for the page outline and search links. Keep `--template-only` when refreshing the frame. The original single-page split is historical.
 
+## Search and link previews
+
+Add an entry to `docs-seo.mjs` for each new page before rebuilding. Keep existing URLs when expanding a guide. The template writes the canonical URL, social preview, structured data and sitemap. The separate index build updates in-page search. Commit the generated files alongside the source changes.
+
+For homepage edits, keep the page title and description in sync with Open Graph and Twitter, and update the JSON-LD when a visible FAQ changes. See the [publication checklist](../../.github/SEO.md) for Search Console and repository settings.
+
 ## Refreshing screenshots
 
 1. Build the current UI and server. Use a disposable data directory for the Library tutorial and an isolated PostgreSQL database for Acme Studio. Use only fictional accounts and local demo values.

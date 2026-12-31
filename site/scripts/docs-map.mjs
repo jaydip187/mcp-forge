@@ -17,6 +17,8 @@ const RAW = [
     ["Publish documentation", []],
     ["Connect a Node app", []],
     ["Start a hosted workspace", []],
+    ["Postman to MCP", []],
+    ["PostgreSQL with Claude", []],
   ]],
   ["Authentication", [
     ["How authentication works", []],

@@ -5,7 +5,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Website](https://img.shields.io/badge/site-guide-4338ca)](https://jaydip187.github.io/mcp-forge/)
 
-**Read-only by default. One binary. No telemetry.** Give Claude and other agents exactly the tools you choose, tried in a test console before any agent sees them.
+**mcp-forge is an open-source, self-hosted MCP server for APIs and databases.** Build and test tools in the web UI, then connect Claude and other AI agents. One Rust binary, read-only by default, with no telemetry.
 
 <p align="center"><img src=".github/assets/demo.gif" width="560" alt="Asked how many stars rust-lang/rust has, Claude calls the get_repo tool; mcp-forge sends GET to the GitHub API, trims about a hundred fields to three with a jq shape, and Claude answers."></p>
 
@@ -34,6 +34,17 @@ to spec URLs you import on purpose and, when an app such as Claude signs in, to 
 document (`--client-id-documents off` stops this). No telemetry.
 
 ---
+
+## Step-by-step guides
+
+| Start with | What you’ll build |
+| --- | --- |
+| [OpenAPI or Swagger](https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html) | Import one operation and test its arguments. |
+| [REST API](https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html) | Give Claude a GitHub repository lookup without writing a server. |
+| [PostgreSQL](https://jaydip187.github.io/mcp-forge/docs/tutorials/postgresql-with-claude.html) | Connect Claude to a read-only order lookup. |
+| [Postman collection](https://jaydip187.github.io/mcp-forge/docs/tutorials/postman-to-mcp.html) | Turn a saved request into an MCP tool. |
+| [GraphQL](https://jaydip187.github.io/mcp-forge/docs/sources/graphql.html) | Expose a named query with typed variables. |
+| [Docker](https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html#docker) | Run a local MCP server with persistent storage. |
 
 ## Contents
 

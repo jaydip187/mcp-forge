@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Start a hosted workspace · mcp-forge docs</title>
-<meta name="description" content="Run one installation for multiple teams. In this walkthrough an operator creates Acme Studio, an administrator activates the portal and a client reads…">
+<title>Tutorial: run a multi-tenant MCP server | mcp-forge</title>
+<meta name="description" content="Set up hosted mode on Postgres, create and invite your first tenant, publish an MCP server for it and connect a client.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/tutorials/start-a-hosted-workspace.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="Start a hosted workspace · mcp-forge docs">
+<meta property="og:title" content="Tutorial: run a multi-tenant MCP server | mcp-forge">
+<meta property="og:description" content="Set up hosted mode on Postgres, create and invite your first tenant, publish an MCP server for it and connect a client.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/tutorials/start-a-hosted-workspace.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Tutorial: run a multi-tenant MCP server | mcp-forge","description":"Set up hosted mode on Postgres, create and invite your first tenant, publish an MCP server for it and connect a client.","url":"https://jaydip187.github.io/mcp-forge/docs/tutorials/start-a-hosted-workspace.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"Start a hosted workspace","item":"https://jaydip187.github.io/mcp-forge/docs/tutorials/start-a-hosted-workspace.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html" aria-current="page">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -167,7 +171,7 @@ The Wind in the Willows by Kenneth Grahame.</code></pre>
 console.log(result.contents[0].text);</code></pre>
 <p>Run <code>node read.mjs</code>. Expect the Library heading and the book credit. If the request is refused, check both Access switches, the key’s server, its owner and expiry. Revoke the practice key on Access keys. To offer operations next, use <a href="../hosted/tenants.html">a permitted public API</a>. The local Library API is deliberately unreachable in hosted mode.</p>
 <!-- /body -->
-    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../tutorials/connect-a-node-app.html"><span>← Previous</span>Connect a Node app</a><a class="pager-next" href="../authentication/how-authentication-works.html"><span>Next →</span>How authentication works</a></nav>
+    <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../tutorials/connect-a-node-app.html"><span>← Previous</span>Connect a Node app</a><a class="pager-next" href="../tutorials/postman-to-mcp.html"><span>Next →</span>Postman to MCP</a></nav>
     <footer class="dfoot">
       <p>mcp-forge 0.7.0. Licensed MIT or Apache-2.0.</p>
       <p><a href="https://github.com/jaydip187/mcp-forge/issues">Report an issue with this page</a></p>

@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Example: GitHub tool · mcp-forge docs</title>
-<meta name="description" content="Goal: let an agent answer &quot;How many stars does rust-lang/rust have?&quot; without handing it the whole GitHub API. In the github project, click New tool →…">
+<title>Turn a REST API into an MCP tool without coding | mcp-forge</title>
+<meta name="description" content="Build an MCP tool that gets a repository from the GitHub API, then use jq to trim the response to the few fields an AI agent needs.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="Example: GitHub tool · mcp-forge docs">
+<meta property="og:title" content="Turn a REST API into an MCP tool without coding | mcp-forge">
+<meta property="og:description" content="Build an MCP tool that gets a repository from the GitHub API, then use jq to trim the response to the few fields an AI agent needs.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Turn a REST API into an MCP tool without coding | mcp-forge","description":"Build an MCP tool that gets a repository from the GitHub API, then use jq to trim the response to the few fields an AI agent needs.","url":"https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"Example: GitHub tool","item":"https://jaydip187.github.io/mcp-forge/docs/sources/example-github-tool.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -113,7 +117,10 @@
     <p class="crumb">Sources</p>
     <h1>Example: GitHub tool</h1>
 <!-- body -->
-<section id="http-tool">  <p>Goal: let an agent answer "How many stars does rust-lang/rust have?" without handing it the whole GitHub API.</p>
+<section id="http-tool">
+  <p>Build an MCP server for a REST API without writing server code. You’ll give Claude a single GitHub lookup so it can answer “How many stars does rust-lang/rust have?” Try it with a public repository first.</p>
+  <h3 id="create">Create a REST API tool in the web UI</h3>
+  <p>After <a href="../introduction/installation.html">installing mcp-forge</a>, run <code>mcp-forge serve</code>, open <code>http://127.0.0.1:7410</code> and create a project named <code>github</code>. If you have an <a href="openapi-and-imports.html">OpenAPI spec</a>, you can import the request instead.</p>
   <p>In the <code>github</code> project, click <strong>New tool → HTTP request</strong>. A dialog walks you through the tool one step at a time:</p>
   <figure class="shot"><a href="../img/examples/create-tool.webp"><img src="../img/examples/create-tool.webp" width="912" height="806" alt="First step of the New HTTP tool dialog with get_repo entered." loading="lazy" decoding="async"></a><figcaption>Choose a name an agent can recognize, then set the request, parameters, body and response.</figcaption></figure>
   <div class="table-wrap">
@@ -161,6 +168,9 @@
 <p>Read Agent sees before wiring the tool into a client. A shape such as <code>{name: .full_name, stars: .stargazers_count, language}</code> reduces the upstream repository object to three fields. The star count changes over time.</p>
 <figure class="shot"><a href="../img/examples/repo-editor.webp"><img src="../img/examples/repo-editor.webp" width="1440" height="920" alt="Saved HTTP repository lookup with its method and parameterized GitHub path." loading="lazy" decoding="async"></a><figcaption>The request line is a quick check that the method and URL match your intended API.</figcaption></figure>
 
+<h3 id="ask-claude">Ask Claude to use the tool</h3>
+<p>Open <strong>Connect</strong> and follow the <a href="../introduction/connect-clients.html#claude-code">Claude Code instructions</a> for your project. Ask “Use get_repo to look up rust-lang/rust. What’s its main language and how many stars does it have?” Compare the answer with the <a href="../operating/call-log-and-audit.html">call log</a>. The language should be Rust.</p>
+<p>If the call returns 404, check that <code>owner</code> contains only <code>rust-lang</code> and <code>repo</code> contains only <code>rust</code>. For a rate limit response, wait for the limit to reset or <a href="auth-and-secrets.html#example-a-github-token">configure a GitHub token</a>.</p>
 </section>
 <!-- /body -->
     <nav class="pager" aria-label="Previous and next"><a class="pager-prev" href="../sources/openapi-and-imports.html"><span>← Previous</span>OpenAPI and imports</a><a class="pager-next" href="../sources/graphql.html"><span>Next →</span>GraphQL</a></nav>
@@ -173,8 +183,10 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#create">Create a REST API tool in the web UI</a></li>
       <li><a href="#shape-the-response">Shape the response</a></li>
       <li><a href="#worked-example">Check the saved request</a></li>
+      <li><a href="#ask-claude">Ask Claude to use the tool</a></li>
     </ol>
   </nav>
 </div>

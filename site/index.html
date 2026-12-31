@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mcp-forge: turn your APIs and databases into MCP tools</title>
-<meta name="description" content="mcp-forge is a self-hosted, open-source server that turns HTTP and GraphQL APIs (OpenAPI, Swagger, Postman) and SQL and NoSQL databases (PostgreSQL, MySQL, SQLite, MongoDB, Redis and more) into curated MCP tools for Claude and other AI agents. One binary, web UI, read-only by default.">
+<title>mcp-forge – Self-Hosted MCP Server for APIs and Databases</title>
+<meta name="description" content="Build a self-hosted MCP server from OpenAPI, REST, GraphQL and SQL databases without writing code. Connect Claude and other AI agents. Free and open source.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#171815">
@@ -12,16 +12,16 @@
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="mcp-forge: turn your APIs and databases into MCP tools">
-<meta property="og:description" content="Self-hosted server that gives Claude and other AI agents curated tools for your APIs and databases. Open source, one binary, read-only by default.">
+<meta property="og:title" content="mcp-forge – Self-Hosted MCP Server for APIs and Databases">
+<meta property="og:description" content="Build a self-hosted MCP server from OpenAPI, REST, GraphQL and SQL databases without writing code. Connect Claude and other AI agents. Free and open source.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="mcp-forge turns an HTTP request or SQL query into a tool an AI agent can call.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="mcp-forge: turn your APIs and databases into MCP tools">
-<meta name="twitter:description" content="Self-hosted server that gives Claude and other AI agents curated tools for your APIs and databases.">
+<meta name="twitter:title" content="mcp-forge – Self-Hosted MCP Server for APIs and Databases">
+<meta name="twitter:description" content="Build a self-hosted MCP server from OpenAPI, REST, GraphQL and SQL databases without writing code. Connect Claude and other AI agents. Free and open source.">
 <meta name="twitter:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 
 <script type="application/ld+json">
@@ -47,32 +47,42 @@
         {
           "@type": "Question",
           "name": "What is mcp-forge?",
-          "acceptedAnswer": { "@type": "Answer", "text": "A self-hosted server with a web UI that turns HTTP APIs and SQL databases into MCP tools. Each project is served as an MCP server over streamable HTTP and stdio, so Claude and other MCP clients can call your APIs and query your databases." }
+          "acceptedAnswer": { "@type": "Answer", "text": "mcp-forge is an open-source MCP server written in Rust. Use its web UI to turn APIs and databases into tools, test them and connect an AI app over streamable HTTP or stdio." }
         },
         {
           "@type": "Question",
           "name": "Can I import an OpenAPI or Swagger spec?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Paste a URL or upload an OpenAPI 3.x or Swagger 2.0 file, filter the operations, and import the ones you want. You can then rename tools, trim parameters and reshape responses with jq." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Import an OpenAPI 3.x or Swagger 2.0 spec from a URL or file. Choose the operations to publish, then edit the parameters and shape the response each agent receives." }
         },
         {
           "@type": "Question",
-          "name": "Can an AI agent change data in my database?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not unless you allow it. Connections are read only by default. Writes are an explicit opt-in per connection, run in a transaction, are undone if they change more rows than allowed, need a WHERE clause on UPDATE and DELETE, and are recorded in an audit log." }
+          "name": "What is MCP?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The Model Context Protocol is an open standard that lets AI applications such as Claude call external tools. mcp-forge serves every project as an MCP server over streamable HTTP at /mcp/\u003cproject> and over stdio." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which MCP clients work with it?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Any client that speaks streamable HTTP or stdio: Claude Code, Claude Desktop, and clients that read .mcp.json. Tool changes are pushed to connected clients, so you can keep editing while an agent is connected." }
         },
         {
           "@type": "Question",
           "name": "Where are my API keys and database passwords stored?",
-          "acceptedAnswer": { "@type": "Answer", "text": "They are not stored. mcp-forge keeps references such as env:GITHUB_TOKEN or keyring:shop-db and resolves them each time a tool runs. Pasted secret values are refused." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Nowhere. mcp-forge keeps references such as env:GITHUB_TOKEN or keyring:shop-db and resolves them each time a tool runs. Pasted secret values are refused, and tools.yaml exports contain only the references." }
         },
         {
           "@type": "Question",
-          "name": "Does mcp-forge send telemetry?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. It runs on your machine and only connects to the APIs and databases you configure, to spec URLs you import on purpose, and, when an app such as Claude signs in, to that app's client ID document. You can turn the last one off." }
+          "name": "Can an agent change data in my database?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Only if you allow it on that connection. Schema changes need a separate switch, admin statements never run, and full access must be confirmed explicitly." }
         },
         {
           "@type": "Question",
-          "name": "Which MCP clients work with mcp-forge?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Any client that speaks MCP over streamable HTTP or stdio, including Claude Code, Claude Desktop and clients that read .mcp.json files." }
+          "name": "Does it send telemetry?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It only connects to the APIs and databases you configure, to spec URLs you import on purpose, and, when an app such as Claude signs in, to that app’s client ID document. You can turn the last one off." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I run it on a server for my team?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Bind to another address with an admin token, put TLS in front with a reverse proxy, and add accounts with mcp-forge user add. A Docker image is included." }
         }
       ]
     }
@@ -121,8 +131,8 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div>
-      <h1 id="hero-title">Give your agent<br><span>the right tools.</span></h1>
-      <p class="lede">Turn your APIs and databases into MCP tools. You choose the request, the fields your agent sees, and where the server runs.</p>
+      <h1 id="hero-title">Turn APIs and databases <span>into MCP tools</span></h1>
+      <p class="lede">Build a self-hosted MCP server in the web UI. Choose what Claude and other AI agents can call, test each request and control which fields they see.</p>
       <div class="actions">
         <a class="btn primary" href="#install">Install mcp-forge &darr;</a>
         <a class="hero-link" href="#tool-call">Explore a tool call &rarr;</a>
@@ -760,6 +770,17 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
     </div>
     <p class="note callout">The installers put <code>mcp-forge</code> in <code>~/.cargo/bin</code>. Prefer a manual install?
     Download an archive from the <a href="https://github.com/jaydip187/mcp-forge/releases">releases page</a>.</p>
+    <nav id="guides" aria-labelledby="guides-title" data-occlude>
+      <h3 id="guides-title">Step-by-step guides</h3>
+      <ul>
+        <li><a href="docs/sources/openapi-and-imports.html">Turn OpenAPI or Swagger into MCP tools</a></li>
+        <li><a href="docs/sources/example-github-tool.html">Build an MCP server from a REST API</a></li>
+        <li><a href="docs/tutorials/postgresql-with-claude.html">Connect Claude to PostgreSQL</a></li>
+        <li><a href="docs/tutorials/postman-to-mcp.html">Import a Postman collection</a></li>
+        <li><a href="docs/sources/graphql.html">Turn a GraphQL query into an MCP tool</a></li>
+        <li><a href="docs/operating/run-it-for-a-team.html#docker">Run an MCP server in Docker</a></li>
+      </ul>
+    </nav>
   </div>
 </section>
 
@@ -1049,6 +1070,14 @@ docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 -v mcp-forge-data:/data \
     <p class="kicker">FAQ</p>
     <h2>Questions</h2>
     <div class="faq">
+      <details>
+        <summary>What is mcp-forge?</summary>
+        <p>mcp-forge is an open-source MCP server written in Rust. Use its web UI to turn APIs and databases into tools, test them and connect an AI app over streamable HTTP or stdio.</p>
+      </details>
+      <details>
+        <summary>Can I import an OpenAPI or Swagger spec?</summary>
+        <p>Yes. <a href="docs/sources/openapi-and-imports.html">Import an OpenAPI 3.x or Swagger 2.0 spec</a> from a URL or file. Choose the operations to publish, then edit the parameters and shape the response each agent receives.</p>
+      </details>
       <details>
         <summary>What is MCP?</summary>
         <p>The Model Context Protocol is an open standard that lets AI applications such as Claude call external tools. mcp-forge serves every project as an MCP server over streamable HTTP at <code>/mcp/&lt;project&gt;</code> and over stdio.</p>

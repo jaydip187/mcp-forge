@@ -345,6 +345,78 @@
   "text": "Run one installation for multiple teams. In this walkthrough an operator creates Acme Studio, an administrator activates the portal and a client reads a document from Acme’s Library server. Hosted mode is a preview. For existing SQLite data, use the upgrade workflow instead. The steps below start with a new database. They use Bash, Postgres 16 or later with psql, OpenSSL, mcp-forge and a checkout of the repository. 1. Prepare Postgres Start in the repository root. Use a dedicated Postgres cluster where the two role names and mcp_forge database are unused. Set ADMIN_URL privately to a setup administrator’s connection URL for the existing postgres database. It must be able to create roles with BYPASSRLS and create a database. Set MCP_FORGE_MIGRATE_DATABASE_URL to the same owner’s URL for mcp_forge . Run once. APP_PASSWORD=\"$(openssl rand -hex 24)\" OP_PASSWORD=\"$(openssl rand -hex 24)\" psql \"$ADMIN_URL\" -v ON_ERROR_STOP=1 \\ -v app_password=\"$APP_PASSWORD\" -v operator_password=\"$OP_PASSWORD\" \\ -f deploy/postgres-roles.sql mcp-forge migrate Check for two created roles and a created database, then a successful migration. forge_app serves tenant requests with row-level security. forge_operator performs cross-tenant work. Use the two generated passwords in the service configuration. Preserve them in your secret store and remove the owner credentials from the service environment. 2. Start the operator dashboard This example runs one node with Postgres on 127.0.0.1:5432 . Set up a reverse proxy for your own domain with HTTPS forwarding to 127.0.0.1:7410 , preserving the public Host header. Substitute your domain for mcp.example.com . For a local HTTP trial, use localhost , MCP_FORGE_PUBLIC_SCHEME=http and a loopback proxy on port 80. Generated links can omit a nonstandard port. unset ADMIN_URL MCP_FORGE_MIGRATE_DATABASE_URL export MCP_FORGE_DATABASE_URL=\"postgres://forge_app:$APP_PASSWORD@127.0.0.1:5432/mcp_forge\" export MCP_FORGE_OPERATOR_DATABASE_URL=\"postgres://forge_operator:$OP_PASSWORD@127.0.0.1:5432/mcp_forge\" export MCP_FORGE_BASE_DOMAIN=mcp.example.com export MCP_FORGE_UI=console+portal export MCP_FORGE_DATA_DIR=\"$HOME/.forge-hosted-demo\" mkdir -p \"$MCP_FORGE_DATA_DIR\" umask 077 KEY=\"$MCP_FORGE_DATA_DIR/kek.hex\" if [ ! -e \"$KEY\" ]; then openssl rand -hex 32 > \"$KEY\"; fi export MCP_FORGE_KMS=\"local:$KEY\" mcp-forge operator add alex --admin mcp-forge serve --mode hosted --bind 127.0.0.1:7410 Choose the operator password when prompted. On subsequent starts reuse the configuration and run only serve. Protect and back up the key file. Losing it prevents decryption of tenant secrets. For production, see managed keys and deployment settings . Visit the base domain and sign in as alex. If the console is missing, check that UI is console+portal . The default portal serves tenant pages only. ① All projects belongs to the operator. ② Tenants is where you create a customer workspace. 3. Create and invite a tenant Open Tenants → New tenant . Enter Acme Studio, slug acme , username alice and the administrator’s contact email. Tenant ID is an optional identifier from your own product. Choose Create . Copy the invitation now. Pass it privately to the administrator. No email goes out automatically. The slug becomes part of the address and the saved username. The invitation works once for 24 hours. Open Acme Studio. Under Access allow Access keys , enter 30 for Key lifetime cap and choose Save access . Leave OAuth enabled. See Policy before enabling network tools. This example reads a resource and needs no upstream requests. Use Add project here to create a server inside Acme Studio. 4. Add a server and publish content Choose Add project , enter Library and address name library . Keep An empty project and submit. Select Open builder , open Library and follow Add resource . Name it catalog , use Markdown and enter the text below. Preview it. # Library The Wind in the Willows by Kenneth Grahame. A new project starts with no tools. This example provides a document first. For a tool that will need an upstream credential, you can also add a Bearer token config named catalog with sealed:CATALOG_KEY . The portal will list the missing value until the tenant admin sets the secret . Skip this optional step for a document-only server. 5. Activate the tenant and issue a key In a separate browser profile open the invitation, set and confirm the password and sign in as alice-acme . The tenant portal is at /t/acme/ . Open Access and turn on Access keys. The operator permitted the method. This second switch activates it for the tenant. Open Access keys , select Library and choose New key . Use catalog-reader , choose Me under Acts for and set 7 days. Choose Create. Save the displayed key privately. Turn on Access keys here. If the switch is unavailable, check the operator’s Access policy. The key acts as the owner. For regular automation, choose a dedicated user with access to Library. 6. Read the document from a client In Connect choose Library and copy its MCP URL. Use the Node client setup with this new key as LIBRARY_KEY . Replace the URL with the copied address, normally https://mcp.example.com/t/acme/mcp/library . Replace the lines from const { tools } through console.log(result.content) with the following code. const result = await client.readResource({ uri: \"forge://resources/catalog\" }); console.log(result.contents[0].text); Run node read.mjs . Expect the Library heading and the book credit. If the request is refused, check both Access switches, the key’s server, its owner and expiry. Revoke the practice key on Access keys. To offer operations next, use a permitted public API . The local Library API is deliberately unreachable in hosted mode."
  },
  {
+  "path": "tutorials/postman-to-mcp.html",
+  "title": "Postman to MCP",
+  "headings": [
+   "Prepare a Postman collection",
+   "Check the generated request",
+   "Test the profile lookup",
+   "Fix a missing host or argument"
+  ],
+  "sections": [
+   {
+    "id": "collection",
+    "start": 218,
+    "heading": 0
+   },
+   {
+    "id": "import",
+    "start": 762,
+    "heading": 1
+   },
+   {
+    "id": "test",
+    "start": 1193,
+    "heading": 2
+   },
+   {
+    "id": "troubleshoot",
+    "start": 1624,
+    "heading": 3
+   }
+  ],
+  "text": "Give Claude a way to look up a public GitHub profile using a saved Postman request. You’ll import a collection, check how mcp-forge turns a path variable into a tool argument and choose the two fields Claude receives. Prepare a Postman collection Save this as profiles.postman_collection.json . It uses Postman Collection v2.1. You can also export your own v2.0 or v2.1 collection. Review any export for credentials, cookies and private data before importing it. { \"info\": { \"name\": \"Public profiles\", \"schema\": \"https://schema.getpostman.com/json/collection/v2.1.0/collection.json\" }, \"variable\": [{ \"key\": \"baseUrl\", \"value\": \"https://api.github.com\" }], \"item\": [{ \"name\": \"get_profile\", \"request\": { \"method\": \"GET\", \"url\": \"{{baseUrl}}/users/:login\" } }] } Check the generated request Start mcp-forge and create a project named profiles . Choose Tools → Import → Upload a file and open the collection. The importer fills in {{baseUrl}} from the collection and converts :login into a path parameter. Confirm the base URL is https://api.github.com . Select only GET /users/{login} and choose Import . The import screen also accepts pasted requests. Use the file option for this collection. Test the profile lookup Open get_profile . Describe it as “Find a public GitHub account by username and return its profile URL.” Set Response shape to {login, url: .html_url} , save and run the test console with login set to octocat . {\"login\":\"octocat\",\"url\":\"https://github.com/octocat\"} Connect Claude to the project and ask “Use get_profile to find the GitHub profile URL for octocat.” Compare the answer with the test result. Fix a missing host or argument If the host is missing, check whether the URL depended on a separate Postman environment. Set the public base URL in the import preview. If the tool has no login argument, check that the request ends in /:login instead of a fixed username. For a private API, configure authentication in the project. When the collection changes, review the re-import preview before updating your tools."
+ },
+ {
+  "path": "tutorials/postgresql-with-claude.html",
+  "title": "PostgreSQL with Claude",
+  "headings": [
+   "Prepare a small PostgreSQL database",
+   "Connect mcp-forge as the reader",
+   "Publish a saved query",
+   "Connect Claude to the MCP server",
+   "Troubleshoot the connection"
+  ],
+  "sections": [
+   {
+    "id": "database",
+    "start": 196,
+    "heading": 0
+   },
+   {
+    "id": "connection",
+    "start": 916,
+    "heading": 1
+   },
+   {
+    "id": "query",
+    "start": 1502,
+    "heading": 2
+   },
+   {
+    "id": "claude",
+    "start": 2095,
+    "heading": 3
+   },
+   {
+    "id": "troubleshoot",
+    "start": 2515,
+    "heading": 4
+   }
+  ],
+  "text": "Let Claude answer “Which orders belong to customer 42?” with one read-only PostgreSQL query. Claude supplies a customer ID. The query, credentials and database connection stay on your MCP server. Prepare a small PostgreSQL database Use a disposable local PostgreSQL instance and an empty database named shop_demo . Connect to it with psql as a user who can create tables and roles. Run these commands once. The last command prompts for a password for the new login. CREATE TABLE public.orders ( id integer PRIMARY KEY, customer_id integer NOT NULL, status text NOT NULL, total integer NOT NULL ); INSERT INTO public.orders VALUES (1042, 42, 'packed', 85), (1039, 42, 'shipped', 32), (1040, 17, 'pending', 10); CREATE ROLE orders_reader LOGIN; GRANT CONNECT ON DATABASE shop_demo TO orders_reader; GRANT USAGE ON SCHEMA public TO orders_reader; GRANT SELECT ON public.orders TO orders_reader; \\password orders_reader Connect mcp-forge as the reader Set SHOP_DB_URL in the environment of the mcp-forge server . Use this format with the password you just set, URL-encoding any special characters. Keep the value out of project files. postgres://orders_reader:PASSWORD@127.0.0.1:5432/shop_demo Run mcp-forge serve and create an orders project. Open Databases → Add database . Name the connection shop , select PostgreSQL and enter env:SHOP_DB_URL as the reference. Keep Read only selected and leave schema exploration and agent-written SQL off. Test the connection and confirm the login is orders_reader . Publish a saved query Under Tools → New tool → SQL query , choose shop . Name the tool recent_orders , describe it as “List a customer’s orders, newest first” and enter this statement. SELECT id, status, total FROM public.orders WHERE customer_id = :customer_id ORDER BY id DESC Mark customer_id as a required integer. The server binds its value for each call. Save and test with 42 . Expect orders 1042 (packed) and 1039 (shipped), in that order. Test again with 17 and expect only 1040 . Any caller can choose a different ID, so use separate database access controls for customer isolation. Connect Claude to the MCP server On Connect , turn on Require a key on this machine too . Create a project key limited to recent_orders . Use the Claude Code HTTP snippet for http://127.0.0.1:7410/mcp/orders with the project key in the bearer header. Keep the database URL private. Ask Claude “Use recent_orders for customer 42. Which order is packed?” Expect 1042 . Open the call log and check the argument and result. Troubleshoot the connection If the variable is missing, restart mcp-forge from the environment where you set it. For a permission error, confirm the grants were issued in shop_demo . If Claude cannot see the tool, check the key’s scope and project URL. Revoke the demo key when you finish. See SQL connection settings for row limits, timeouts and masks."
+ },
+ {
   "path": "authentication/how-authentication-works.html",
   "title": "How authentication works",
   "headings": [
@@ -561,64 +633,94 @@
   "path": "sources/openapi-and-imports.html",
   "title": "OpenAPI and imports",
   "headings": [
+   "Import one OpenAPI operation",
    "Postman collections, HAR files and curl commands",
    "Preview and maintain an import",
    "Refresh a specification safely"
   ],
   "sections": [
    {
-    "id": "postman-collections-har-files-and-curl-commands",
-    "start": 891,
+    "id": "example-spec",
+    "start": 244,
     "heading": 0
    },
    {
-    "id": "worked-example",
-    "start": 1716,
+    "id": "postman-collections-har-files-and-curl-commands",
+    "start": 1801,
     "heading": 1
    },
    {
-    "id": "maintain",
-    "start": 2501,
+    "id": "worked-example",
+    "start": 2630,
     "heading": 2
+   },
+   {
+    "id": "maintain",
+    "start": 3415,
+    "heading": 3
    }
   ],
-  "text": "When an API publishes an OpenAPI 3.x or Swagger 2.0 description, import it instead of typing each tool. The public Swagger Petstore makes a good first try. Create a project called petstore and open its Tools tab. Click Import and paste https://petstore3.swagger.io/api/v3/openapi.json , or upload a JSON or YAML file. Filter the operations by tag, path or method, and tick the ones you want. Fewer, well-described tools work better than hundreds. Click Import . Each operation becomes a tool with typed parameters taken from the spec. Rename tools, rewrite descriptions for the model, hide parameters or give them fixed values, and add response shapes, just like a hand-made tool. When the API changes, import the spec again from the Specs tab. mcp-forge matches operations to the tools they created and shows what will change before it changes anything. Fields you edited by hand are kept. Postman collections, HAR files and curl commands These are converted to an OpenAPI document first, then imported like a spec, with the same preview, filters and re-import: Postman collections (v2.0 and v2.1): folders become tags, request names become tool names, collection variables with values are filled in, and :id path segments become parameters. HAR files (browser dev tools → Network → Save all as HAR ): only API calls are kept, repeats of the same endpoint merge, and id-like path segments such as /users/42 become parameters. curl commands : paste one or several. -X , -H , -d , --json , -G , -u and -F are understood. Cookies, Authorization and other secret-looking headers never carry over; they become suggested auth configs instead. Example values from request bodies are dropped, and only their shape is kept. Preview and maintain an import Open Tools → Import. Choose Upload a file, Paste or From a URL. For a small example, paste curl https://orders.example.com/orders/1042 and preview the request. This is an illustrative URL. Inspect the base URL, method, generated name and auth requirement before selecting the operation to import. For a maintained API, import an OpenAPI file such as orders.json . Specs records the source. Re-import previews changed operations, new operations and ones that disappeared. Review the selection and apply it. Fields edited by hand keep their overrides until you reset them in the tool editor. A single pasted request is useful for previewing the generated operation before committing to a full import. Return to Specs to update tools from the saved source. Refresh a specification safely In the import preview, confirm Base URL or Endpoint and Auth for operations that need it . For GraphQL introspection you can separately set Auth for the schema request. Use the tag, path and method filters. A disabled operation cannot be selected. Review the reason before continuing. Open Specs after import. Choose Re-import beside the original source. Fetch spec for a URL or select an updated file. If you change Base URL or Auth, choose Update preview. Read Changed and check which edited fields will be kept. Select the additions you want under New in the spec. In Gone from the spec, select removals only after checking existing clients and chains. Resolve any Can’t update entries. Choose Apply re-import . Inspect affected tools and run a known test. To let a later import control a previously customized field again, review the kept fields in the saved tool’s import notice before using its reset action. A spec supplies operation definitions. To let a client read the document as well, use Context → Share imported specs . Review documents and captured requests for sensitive material before uploading or sharing them."
+  "text": "Turn an OpenAPI 3.x or Swagger 2.0 spec into an MCP server by importing only the operations you want an agent to call. This example uses one public GitHub endpoint. You can also try the Swagger Petstore spec to practice filtering a larger API. Import one OpenAPI operation Start mcp-forge and save this example as repos.json . The path fixes the organization to rust-lang and leaves the repository name to the agent. { \"openapi\": \"3.0.3\", \"info\": { \"title\": \"Rust repositories\", \"version\": \"1.0\" }, \"servers\": [{ \"url\": \"https://api.github.com\" }], \"paths\": { \"/repos/rust-lang/{repo}\": { \"get\": { \"operationId\": \"lookup_rust_repo\", \"summary\": \"Look up a repository in the rust-lang organization\", \"parameters\": [{ \"name\": \"repo\", \"in\": \"path\", \"required\": true, \"schema\": { \"type\": \"string\" } }], \"responses\": { \"200\": { \"description\": \"Repository details\" } } } } } } Create a project called rust-repos and open Tools → Import → Upload a file . Choose repos.json . Confirm the base URL is https://api.github.com and select GET /repos/rust-lang/{repo} . Click Import . Open lookup_rust_repo and check that repo is a required string. Set Response shape to {name: .full_name, language} and save. In the test console set repo to rust and run the tool. Under Agent sees expect {\"name\":\"rust-lang/rust\",\"language\":\"Rust\"} . If GitHub returns 404, enter only the repository name. The organization is already in the path. Open Connect and connect your MCP client to the project. Ask it to use lookup_rust_repo to find the primary language of rust . Check the call log to confirm it used the tool. When the API changes, import the spec again from the Specs tab. mcp-forge matches operations to the tools they created and shows what will change before it changes anything. Fields you edited by hand are kept. Postman collections, HAR files and curl commands These are converted to an OpenAPI document first, then imported like a spec, with the same preview, filters and re-import: For Postman collections (v2.0 and v2.1), folders become tags, request names become tool names, collection variables with values are filled in, and :id path segments become parameters. HAR files (browser dev tools → Network → Save all as HAR ): only API calls are kept, repeats of the same endpoint merge, and id-like path segments such as /users/42 become parameters. curl commands : paste one or several. -X , -H , -d , --json , -G , -u and -F are understood. Cookies, Authorization and other secret-looking headers never carry over; they become suggested auth configs instead. Example values from request bodies are dropped, and only their shape is kept. Preview and maintain an import Open Tools → Import. Choose Upload a file, Paste or From a URL. For a small example, paste curl https://orders.example.com/orders/1042 and preview the request. This is an illustrative URL. Inspect the base URL, method, generated name and auth requirement before selecting the operation to import. For a maintained API, import an OpenAPI file such as orders.json . Specs records the source. Re-import previews changed operations, new operations and ones that disappeared. Review the selection and apply it. Fields edited by hand keep their overrides until you reset them in the tool editor. A single pasted request is useful for previewing the generated operation before committing to a full import. Return to Specs to update tools from the saved source. Refresh a specification safely In the import preview, confirm Base URL or Endpoint and Auth for operations that need it . For GraphQL introspection you can separately set Auth for the schema request. Use the tag, path and method filters. A disabled operation cannot be selected. Review the reason before continuing. Open Specs after import. Choose Re-import beside the original source. Fetch spec for a URL or select an updated file. If you change Base URL or Auth, choose Update preview. Read Changed and check which edited fields will be kept. Select the additions you want under New in the spec. In Gone from the spec, select removals only after checking existing clients and chains. Resolve any Can’t update entries. Choose Apply re-import . Inspect affected tools and run a known test. To let a later import control a previously customized field again, review the kept fields in the saved tool’s import notice before using its reset action. A spec supplies operation definitions. To let a client read the document as well, use Context → Share imported specs . Review documents and captured requests for sensitive material before uploading or sharing them."
  },
  {
   "path": "sources/example-github-tool.html",
   "title": "Example: GitHub tool",
   "headings": [
+   "Create a REST API tool in the web UI",
    "Shape the response",
-   "Check the saved request"
+   "Check the saved request",
+   "Ask Claude to use the tool"
   ],
   "sections": [
    {
-    "id": "shape-the-response",
-    "start": 1109,
+    "id": "create",
+    "start": 205,
     "heading": 0
    },
    {
-    "id": "worked-example",
-    "start": 2378,
+    "id": "shape-the-response",
+    "start": 1421,
     "heading": 1
+   },
+   {
+    "id": "worked-example",
+    "start": 2690,
+    "heading": 2
+   },
+   {
+    "id": "ask-claude",
+    "start": 3287,
+    "heading": 3
    }
   ],
-  "text": "Goal: let an agent answer \"How many stars does rust-lang/rust have?\" without handing it the whole GitHub API. In the github project, click New tool → HTTP request . A dialog walks you through the tool one step at a time: Choose a name an agent can recognize, then set the request, parameters, body and response. Step Fill in What the agent sees Name get_repo , description “Look up a GitHub repository: stars, language, open issues.” Request Method GET , base URL https://api.github.com , path /repos/{owner}/{repo} Parameters Nothing to do: owner and repo were added from the path Body Nothing for a GET Response Optionally, a response shape (below) Next checks each step against the server before moving on. A bad name or URL is caught on the step where you typed it, with the field marked, instead of when you save. Databases, auth configs, resources, prompts and access keys open in the same kind of dialog from an Add button on their tab. Each {placeholder} in the path becomes a required parameter, so the agent sees owner and repo . Values are percent-encoded, so an agent can't sneak in / , ? or .. . Shape the response GitHub returns about a hundred fields. Add a Response shape , a jq expression applied before the agent sees anything: {name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count} Click Create tool . You land on the tool's page; try it in the Test console with owner = rust-lang and repo = rust . Agent sees shows exactly what an agent will get back, for example: The real console ran against a local sample GitHub response. The example star and issue counts are illustrative. { \"name\": \"rust-lang/rust\", \"stars\": 122307, \"language\": \"Rust\", \"open_issues\": 12657 } The agent calls get_repo (owner: \"rust-lang\", repo: \"rust\") GitHub answers · about 100 fields id node_id full_name private owner html_url description stargazers_count watchers_count language forks_count open_issues_count + 88 more jq The agent gets 4 fields {\"name\": \"rust-lang/rust\", \"stars\": 122307, \"language\": \"Rust\", \"open_issues\": 12657} The response shape runs before the agent sees anything, so the other fields never cost it a token. Replay Numbers here are illustrative. A few more jq shapes that work well: .items[] | {id, title} to keep two fields of every list item, .items[:10] to keep the first ten, and del(.metadata) to drop one noisy field. Check the saved request In the saved get_repo editor, confirm the method is GET, the base URL is https://api.github.com , and the path is /repos/{owner}/{repo} . Define both placeholders as required string parameters in the path. In the test console enter rust-lang and rust , then choose Run test. Read Agent sees before wiring the tool into a client. A shape such as {name: .full_name, stars: .stargazers_count, language} reduces the upstream repository object to three fields. The star count changes over time. The request line is a quick check that the method and URL match your intended API."
+  "text": "Build an MCP server for a REST API without writing server code. You’ll give Claude a single GitHub lookup so it can answer “How many stars does rust-lang/rust have?” Try it with a public repository first. Create a REST API tool in the web UI After installing mcp-forge , run mcp-forge serve , open http://127.0.0.1:7410 and create a project named github . If you have an OpenAPI spec , you can import the request instead. In the github project, click New tool → HTTP request . A dialog walks you through the tool one step at a time: Choose a name an agent can recognize, then set the request, parameters, body and response. Step Fill in What the agent sees Name get_repo , description “Look up a GitHub repository: stars, language, open issues.” Request Method GET , base URL https://api.github.com , path /repos/{owner}/{repo} Parameters Nothing to do: owner and repo were added from the path Body Nothing for a GET Response Optionally, a response shape (below) Next checks each step against the server before moving on. A bad name or URL is caught on the step where you typed it, with the field marked, instead of when you save. Databases, auth configs, resources, prompts and access keys open in the same kind of dialog from an Add button on their tab. Each {placeholder} in the path becomes a required parameter, so the agent sees owner and repo . Values are percent-encoded, so an agent can't sneak in / , ? or .. . Shape the response GitHub returns about a hundred fields. Add a Response shape , a jq expression applied before the agent sees anything: {name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count} Click Create tool . You land on the tool's page; try it in the Test console with owner = rust-lang and repo = rust . Agent sees shows exactly what an agent will get back, for example: The real console ran against a local sample GitHub response. The example star and issue counts are illustrative. { \"name\": \"rust-lang/rust\", \"stars\": 122307, \"language\": \"Rust\", \"open_issues\": 12657 } The agent calls get_repo (owner: \"rust-lang\", repo: \"rust\") GitHub answers · about 100 fields id node_id full_name private owner html_url description stargazers_count watchers_count language forks_count open_issues_count + 88 more jq The agent gets 4 fields {\"name\": \"rust-lang/rust\", \"stars\": 122307, \"language\": \"Rust\", \"open_issues\": 12657} The response shape runs before the agent sees anything, so the other fields never cost it a token. Replay Numbers here are illustrative. A few more jq shapes that work well: .items[] | {id, title} to keep two fields of every list item, .items[:10] to keep the first ten, and del(.metadata) to drop one noisy field. Check the saved request In the saved get_repo editor, confirm the method is GET, the base URL is https://api.github.com , and the path is /repos/{owner}/{repo} . Define both placeholders as required string parameters in the path. In the test console enter rust-lang and rust , then choose Run test. Read Agent sees before wiring the tool into a client. A shape such as {name: .full_name, stars: .stargazers_count, language} reduces the upstream repository object to three fields. The star count changes over time. The request line is a quick check that the method and URL match your intended API. Ask Claude to use the tool Open Connect and follow the Claude Code instructions for your project. Ask “Use get_repo to look up rust-lang/rust. What’s its main language and how many stars does it have?” Compare the answer with the call log . The language should be Rust. If the call returns 404, check that owner contains only rust-lang and repo contains only rust . For a rate limit response, wait for the limit to reset or configure a GitHub token ."
  },
  {
   "path": "sources/graphql.html",
   "title": "GraphQL",
   "headings": [
-   "Enter a named operation"
+   "Connect the GitHub GraphQL API",
+   "Enter a named operation",
+   "Check the result in Claude"
   ],
   "sections": [
    {
-    "id": "worked-example",
-    "start": 1013,
+    "id": "authenticate",
+    "start": 168,
     "heading": 0
+   },
+   {
+    "id": "worked-example",
+    "start": 1234,
+    "heading": 1
+   },
+   {
+    "id": "verify",
+    "start": 2110,
+    "heading": 2
    }
   ],
-  "text": "A GraphQL tool is one fixed query or mutation. Click New tool → GraphQL query or mutation , set the endpoint to https://api.github.com/graphql with the github auth config, and write the document: query User( $login : String!) { user(login: $login ) { name bio } } Each $variable becomes an argument, and String! makes login required. Add a description for each so the agent knows what to pass. Values are sent as GraphQL variables , never pasted into the document. Queries are marked read-only. Mutations are marked as changing data, and a read-only project hides them. A response with errors fails the call with each message and its path, plus any partial data. Auth configs, OAuth2, timeouts, response shapes and approvals work as for HTTP tools. To offer a whole API, use Import : give the endpoint and mcp-forge sends the standard introspection query, or upload the schema as SDL or a saved introspection result. Each query and mutation field becomes a tool with a generated selection set, three levels deep. Enter a named operation Choose New tool → GraphQL query or mutation. For the GitHub example, name the tool repository_name and use https://api.github.com/graphql as the endpoint. Enter the named Repository query shown below. Define owner and repo as String! variables and attach a GitHub auth configuration with access to the repository. query Repository($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { nameWithOwner } } Leave the document field, inspect the generated variables, add a description to each and keep the default timeout. Leave Response shape blank and choose Create tool. In the console set owner to rust-lang and repo to rust . The requested field is data.repository.nameWithOwner . If you import a schema instead, select the operations you want during preview. The document declares the variables the agent supplies for each call."
+  "text": "Turn a GraphQL query into an MCP tool by saving the operation in mcp-forge. Claude supplies the variable values, while you choose exactly which fields the API returns. Connect the GitHub GraphQL API In a local project , create the GitHub bearer configuration . Click New tool → GraphQL query or mutation , set the endpoint to https://api.github.com/graphql with the github auth config, and try this example document. query User( $login : String!) { user(login: $login ) { name bio } } Each $variable becomes an argument, and String! makes login required. Add a description for each so the agent knows what to pass. Values are sent as GraphQL variables , never pasted into the document. Queries are marked read-only. Mutations are marked as changing data, and a read-only project hides them. A response with errors fails the call with each message and its path, plus any partial data. Auth configs, OAuth2, timeouts, response shapes and approvals work as for HTTP tools. To offer a whole API, use Import : give the endpoint and mcp-forge sends the standard introspection query, or upload the schema as SDL or a saved introspection result. Each query and mutation field becomes a tool with a generated selection set, three levels deep. Enter a named operation Choose New tool → GraphQL query or mutation. For the GitHub example, name the tool repository_name and use https://api.github.com/graphql as the endpoint. Enter the named Repository query shown below. Define owner and repo as String! variables and attach a GitHub auth configuration with access to the repository. query Repository($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { nameWithOwner } } Leave the document field, inspect the generated variables, add a description to each and keep the default timeout. Leave Response shape blank and choose Create tool. In the console set owner to rust-lang and repo to rust . The requested field is data.repository.nameWithOwner . If you import a schema instead, select the operations you want during preview. The document declares the variables the agent supplies for each call. Check the result in Claude GitHub wraps the result in data . mcp-forge passes the contents of that field to the agent. With no response shape, the Repository query returns the following object to Claude. {\"repository\":{\"nameWithOwner\":\"rust-lang/rust\"}} Connect Claude and ask “Use repository_name with owner rust-lang and repo rust. What is the full repository name?” The answer should be rust-lang/rust . If the API returns 401, check that the running server can read the token and the tool uses the right auth config. If GraphQL reports a missing variable, match the spelling and case of owner and repo to the query. The dollar sign belongs in the GraphQL document only."
  },
  {
   "path": "sources/sql.html",
@@ -633,31 +735,31 @@
   "sections": [
    {
     "id": "1-point-mcp-forge-at-the-database",
-    "start": 110,
+    "start": 162,
     "heading": 0
    },
    {
     "id": "2-publish-a-saved-query",
-    "start": 1154,
+    "start": 1206,
     "heading": 1
    },
    {
     "id": "3-what-the-agent-gets",
-    "start": 1681,
+    "start": 1733,
     "heading": 2
    },
    {
     "id": "worked-example",
-    "start": 2279,
+    "start": 2331,
     "heading": 3
    },
    {
     "id": "connection",
-    "start": 3333,
+    "start": 3385,
     "heading": 4
    }
   ],
-  "text": "Goal: let a support agent look up a customer's recent orders in a PostgreSQL shop database, and nothing else. 1. Point mcp-forge at the database Ideally use a login that may only SELECT. Put its connection string in an environment variable: export SHOP_DB_URL='postgres://readonly:PASSWORD@db.example.com:5432/shop' mcp-forge serve Database Value of the variable PostgreSQL postgres://user:PASSWORD@host:5432/db MySQL mysql://user:PASSWORD@host:3306/db SQLite /path/to/shop.db SQL Server mssql://user:PASSWORD@host:1433/db (ADO.NET and JDBC strings work too; add ?trust_server_certificate=true for self-signed certificates) ClickHouse https://user:PASSWORD@host:8443/db (the HTTP interface; every query is sent with readonly=2 ) On the Databases tab, click Add database . The dialog has three steps: the connection, its limits and privacy settings, and what agents may do. Create a connection named shop with driver PostgreSQL and reference env:SHOP_DB_URL . Click Test : it shows the server version, the login, and whether that login can change data. A project can use more than one database. Select the correct connection when creating the saved tool. 2. Publish a saved query On the Tools tab, click New tool → SQL query , name it recent_orders , choose the shop connection and enter one statement: SELECT id, status, total FROM orders WHERE customer_id = :customer_id ORDER BY id DESC :customer_id becomes an argument. Set its type to integer and mark it required. Types can be string, integer, number or boolean, optionally with a list of allowed values. Values are always sent separately from the SQL, never pasted into it, so SQL injection through arguments isn't possible. 3. What the agent gets { \"columns\": [\"id\", \"status\", \"total\"], \"rows\": [[1042, \"packed\", 85], [1039, \"shipped\", 32.5]], \"truncated\": false } Agent Type check · integer Database SQL text · fixed, never edited SELECT id, status, total FROM orders WHERE customer_id = $1 customer_id · sent separately 42 2 rows ✓ The next call \"42; DROP TABLE orders\" Refused: customer_id must be an integer. The database never sees it. Values ride next to the SQL, never inside it, so there is nothing to inject into. Replay truncated turns true when the connection's row limit (100 by default) cut the result short. Run the saved query with a known row For a small local exercise, use a SQLite connection named shop . Put the SQLite DSN in DOCS_SHOP_DB and enter env:DOCS_SHOP_DB as its reference. In a new scratch database, create and seed the table with the statements below, using an account that may create tables. The tool’s own login only needs to read orders ; use a separate writable one for the write exercise . In Tools → New tool → SQL query, select the connection and save the query shown in the screenshot. Define customer_id as a required integer. Run the test with 42 . The result includes order 1042 with status packed and total 85 , then order 1039 . Parameter binding lets the agent supply the customer ID while the tool author controls the query. The query sorts matching orders by ID, newest first. CREATE TABLE orders ( id INTEGER PRIMARY KEY, customer_id INTEGER, status TEXT, total NUMERIC(10,2) ); INSERT INTO orders VALUES (1042, 42, 'packed', 85), (1039, 42, 'shipped', 32.5); Actual response from the local sample database for recent_orders . Connection fields and maintenance Step Configuration Connection On Databases choose Add database. Give the connection a project-local name, select its database driver and enter a connection string reference. Use env: or keyring: locally, sealed: on hosted servers. Limits and privacy Row limit defaults to 100 (1–10,000). Time limit defaults to 10,000 ms (100–300,000). List allowed names one per line. Add masks such as *.email . Use database privileges to restrict the actual account. What agents may do Choose Read only, Saved writes or Full access where supported. Configure the write cap and schema changes if appropriate. Full access requires confirmation. ClickHouse is read-only. Hosted mode excludes full access and local file databases. After saving Test the connection before adding tools. Edit to correct the reference or limits. Review affected tools before deleting a connection. In SQL or NoSQL Parameters, set a name, scalar type, description and any allowed values. On hosted servers use Filled by → The tenant’s ID to bind the operator’s external tenant ID instead of accepting that argument from the agent. Make sure the query actually filters on it. See Tenant ID ."
+  "text": "Give a support agent a saved query for a customer’s recent orders. For a complete exercise with a dedicated database login, follow Connect Claude to PostgreSQL . 1. Point mcp-forge at the database Ideally use a login that may only SELECT. Put its connection string in an environment variable: export SHOP_DB_URL='postgres://readonly:PASSWORD@db.example.com:5432/shop' mcp-forge serve Database Value of the variable PostgreSQL postgres://user:PASSWORD@host:5432/db MySQL mysql://user:PASSWORD@host:3306/db SQLite /path/to/shop.db SQL Server mssql://user:PASSWORD@host:1433/db (ADO.NET and JDBC strings work too; add ?trust_server_certificate=true for self-signed certificates) ClickHouse https://user:PASSWORD@host:8443/db (the HTTP interface; every query is sent with readonly=2 ) On the Databases tab, click Add database . The dialog has three steps: the connection, its limits and privacy settings, and what agents may do. Create a connection named shop with driver PostgreSQL and reference env:SHOP_DB_URL . Click Test : it shows the server version, the login, and whether that login can change data. A project can use more than one database. Select the correct connection when creating the saved tool. 2. Publish a saved query On the Tools tab, click New tool → SQL query , name it recent_orders , choose the shop connection and enter one statement: SELECT id, status, total FROM orders WHERE customer_id = :customer_id ORDER BY id DESC :customer_id becomes an argument. Set its type to integer and mark it required. Types can be string, integer, number or boolean, optionally with a list of allowed values. Values are always sent separately from the SQL, never pasted into it, so SQL injection through arguments isn't possible. 3. What the agent gets { \"columns\": [\"id\", \"status\", \"total\"], \"rows\": [[1042, \"packed\", 85], [1039, \"shipped\", 32.5]], \"truncated\": false } Agent Type check · integer Database SQL text · fixed, never edited SELECT id, status, total FROM orders WHERE customer_id = $1 customer_id · sent separately 42 2 rows ✓ The next call \"42; DROP TABLE orders\" Refused: customer_id must be an integer. The database never sees it. Values ride next to the SQL, never inside it, so there is nothing to inject into. Replay truncated turns true when the connection's row limit (100 by default) cut the result short. Run the saved query with a known row For a small local exercise, use a SQLite connection named shop . Put the SQLite DSN in DOCS_SHOP_DB and enter env:DOCS_SHOP_DB as its reference. In a new scratch database, create and seed the table with the statements below, using an account that may create tables. The tool’s own login only needs to read orders ; use a separate writable one for the write exercise . In Tools → New tool → SQL query, select the connection and save the query shown in the screenshot. Define customer_id as a required integer. Run the test with 42 . The result includes order 1042 with status packed and total 85 , then order 1039 . Parameter binding lets the agent supply the customer ID while the tool author controls the query. The query sorts matching orders by ID, newest first. CREATE TABLE orders ( id INTEGER PRIMARY KEY, customer_id INTEGER, status TEXT, total NUMERIC(10,2) ); INSERT INTO orders VALUES (1042, 42, 'packed', 85), (1039, 42, 'shipped', 32.5); Actual response from the local sample database for recent_orders . Connection fields and maintenance Step Configuration Connection On Databases choose Add database. Give the connection a project-local name, select its database driver and enter a connection string reference. Use env: or keyring: locally, sealed: on hosted servers. Limits and privacy Row limit defaults to 100 (1–10,000). Time limit defaults to 10,000 ms (100–300,000). List allowed names one per line. Add masks such as *.email . Use database privileges to restrict the actual account. What agents may do Choose Read only, Saved writes or Full access where supported. Configure the write cap and schema changes if appropriate. Full access requires confirmation. ClickHouse is read-only. Hosted mode excludes full access and local file databases. After saving Test the connection before adding tools. Edit to correct the reference or limits. Review affected tools before deleting a connection. In SQL or NoSQL Parameters, set a name, scalar type, description and any allowed values. On hosted servers use Filled by → The tenant’s ID to bind the operator’s external tenant ID instead of accepting that argument from the agent. Make sure the query actually filters on it. See Tenant ID ."
  },
  {
   "path": "sources/let-agents-explore-a-database.html",
@@ -1044,7 +1146,7 @@
   "path": "operating/run-it-for-a-team.html",
   "title": "Run it for a team",
   "headings": [
-   "Docker",
+   "Run a self-hosted MCP server in Docker",
    "Give a teammate access to one project"
   ],
   "sections": [
@@ -1055,11 +1157,11 @@
    },
    {
     "id": "worked-example",
-    "start": 1017,
+    "start": 2072,
     "heading": 1
    }
   ],
-  "text": "By default mcp-forge listens on 127.0.0.1:7410 only. To listen on another address you must set an admin token of 16 or more characters: export MCP_FORGE_ADMIN_TOKEN=\"$(openssl rand -hex 24)\" mcp-forge serve --bind 0.0.0.0:7410 MCP clients then send Authorization: Bearer <token> , and scripts may use it on /api . Put TLS in front with a reverse proxy, and manage people's accounts on the server: mcp-forge user add alice # prompts for a password mcp-forge user passwd alice # new password; ends their sessions mcp-forge user list mcp-forge user remove alice Docker docker build -t mcp-forge . docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 \\ -v mcp-forge-data:/data \\ -e MCP_FORGE_ADMIN_TOKEN=\"$(openssl rand -hex 24)\" \\ -e GITHUB_TOKEN=ghp_... \\ mcp-forge docker logs mcp-forge # shows the first-run setup code The container runs as an unprivileged user and keeps data in the /data volume. There is no OS keychain inside a container, so pass secrets as environment variables and reference them as env:NAME . Give a teammate access to one project Sign in locally as an admin, open Users, and add a member named sam . Grant view access to github for someone who only inspects definitions, or write access for someone who maintains them. The member’s sidebar and project list reflect the projects they can access. A view-only member cannot change tool visibility. Settings → People lists project members and links admins to Users. On the user’s card choose No access, Can view or Can change for each project. View allows inspection and prompt previews. Change also permits real tool tests, key creation and OAuth consent. Admins see all projects and can create or delete projects. Use the role selector to promote or demote an account, reset its password if necessary, or remove the account when access ends. Keep another administrator available. Use the account menu to change your own password or sign out. For an automated MCP client create a project key from Connect and scope it to the required tools. The server admin token grants much broader access. Grant access per project after adding a member."
+  "text": "By default mcp-forge listens on 127.0.0.1:7410 only. To listen on another address you must set an admin token of 16 or more characters: export MCP_FORGE_ADMIN_TOKEN=\"$(openssl rand -hex 24)\" mcp-forge serve --bind 0.0.0.0:7410 MCP clients then send Authorization: Bearer <token> , and scripts may use it on /api . Put TLS in front with a reverse proxy, and manage people's accounts on the server: mcp-forge user add alice # prompts for a password mcp-forge user passwd alice # new password; ends their sessions mcp-forge user list mcp-forge user remove alice Run a self-hosted MCP server in Docker Start locally with Docker, Git and OpenSSL in a POSIX shell. This publishes port 7410 only on your computer. If you already have a checkout, start at the build step in the repository root. git clone https://github.com/jaydip187/mcp-forge cd mcp-forge docker build -t mcp-forge . docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 \\ -v mcp-forge-data:/data \\ -e MCP_FORGE_ADMIN_TOKEN=\"$(openssl rand -hex 24)\" \\ mcp-forge docker logs mcp-forge # shows the first-run setup code With an empty volume the log includes a one-time setup code. Open http://127.0.0.1:7410 , enter the code and create your administrator account. Keep the log private. The setup code and the server admin token serve different purposes. Create the first account once per data volume. Create a project and test a public GitHub lookup . Run docker restart mcp-forge , then reload the UI. You should see the same project after signing in. Give each client a project access key . The container runs as an unprivileged user and keeps data in the /data volume. There is no OS keychain inside a container. To use an existing host environment variable, add -e GITHUB_TOKEN before the image name in the run command and reference it as env:GITHUB_TOKEN . If the host port is busy, change the mapping to 127.0.0.1:7411:7410 and use port 7411 in the browser and client URL. If the setup form reappears unexpectedly, check that the container mounts the original volume at /data before creating another account. Give a teammate access to one project Sign in locally as an admin, open Users, and add a member named sam . Grant view access to github for someone who only inspects definitions, or write access for someone who maintains them. The member’s sidebar and project list reflect the projects they can access. A view-only member cannot change tool visibility. Settings → People lists project members and links admins to Users. On the user’s card choose No access, Can view or Can change for each project. View allows inspection and prompt previews. Change also permits real tool tests, key creation and OAuth consent. Admins see all projects and can create or delete projects. Use the role selector to promote or demote an account, reset its password if necessary, or remove the account when access ends. Keep another administrator available. Use the account menu to change your own password or sign out. For an automated MCP client create a project key from Connect and scope it to the required tools. The server admin token grants much broader access. Grant access per project after adding a member."
  },
  {
   "path": "hosted/overview.html",

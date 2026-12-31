@@ -20,6 +20,8 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm --prefix ui ci
+      - name: Check public site and documentation
+        run: node --test site/scripts/docs.test.mjs site/js/closest.test.mjs site/js/anim.test.mjs
       - run: npm --prefix ui run typecheck
       - run: npm --prefix ui test
       - run: npm --prefix ui run build

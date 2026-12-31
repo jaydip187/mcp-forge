@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenAPI and imports · mcp-forge docs</title>
-<meta name="description" content="When an API publishes an OpenAPI 3.x or Swagger 2.0 description, import it instead of typing each tool. The public Swagger Petstore makes a good first…">
+<title>Turn an OpenAPI or Swagger spec into MCP tools | mcp-forge</title>
+<meta name="description" content="Import an OpenAPI 3.x or Swagger 2.0 spec, Postman collection, HAR file or curl command as MCP tools, and update them when the API changes.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="OpenAPI and imports · mcp-forge docs">
+<meta property="og:title" content="Turn an OpenAPI or Swagger spec into MCP tools | mcp-forge">
+<meta property="og:description" content="Import an OpenAPI 3.x or Swagger 2.0 spec, Postman collection, HAR file or curl command as MCP tools, and update them when the API changes.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Turn an OpenAPI or Swagger spec into MCP tools | mcp-forge","description":"Import an OpenAPI 3.x or Swagger 2.0 spec, Postman collection, HAR file or curl command as MCP tools, and update them when the API changes.","url":"https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"OpenAPI and imports","item":"https://jaydip187.github.io/mcp-forge/docs/sources/openapi-and-imports.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -113,20 +117,42 @@
     <p class="crumb">Sources</p>
     <h1>OpenAPI and imports</h1>
 <!-- body -->
-<section id="openapi">  <p>When an API publishes an OpenAPI 3.x or Swagger 2.0 description, import it instead of typing each tool. The public Swagger Petstore makes a good first try.</p>
+<section id="openapi">
+  <p>Turn an OpenAPI 3.x or Swagger 2.0 spec into an MCP server by importing only the operations you want an agent to call. This example uses one public GitHub endpoint. You can also try the <a href="https://petstore3.swagger.io/api/v3/openapi.json">Swagger Petstore spec</a> to practice filtering a larger API.</p>
+  <h3 id="example-spec">Import one OpenAPI operation</h3>
+  <p><a href="../introduction/installation.html">Start mcp-forge</a> and save this example as <code>repos.json</code>. The path fixes the organization to <code>rust-lang</code> and leaves the repository name to the agent.</p>
+<pre class="code"><code>{
+  "openapi": "3.0.3",
+  "info": { "title": "Rust repositories", "version": "1.0" },
+  "servers": [{ "url": "https://api.github.com" }],
+  "paths": {
+    "/repos/rust-lang/{repo}": {
+      "get": {
+        "operationId": "lookup_rust_repo",
+        "summary": "Look up a repository in the rust-lang organization",
+        "parameters": [{
+          "name": "repo", "in": "path", "required": true,
+          "schema": { "type": "string" }
+        }],
+        "responses": { "200": { "description": "Repository details" } }
+      }
+    }
+  }
+}</code></pre>
   <ol class="howto">
-    <li>Create a project called <code>petstore</code> and open its <strong>Tools</strong> tab.</li>
-    <li>Click <strong>Import</strong> and paste <code>https://petstore3.swagger.io/api/v3/openapi.json</code>, or upload a JSON or YAML file.</li>
-    <li>Filter the operations by tag, path or method, and tick the ones you want. Fewer, well-described tools work better than hundreds.</li>
-    <li>Click <strong>Import</strong>. Each operation becomes a tool with typed parameters taken from the spec.</li>
-    <li>Rename tools, rewrite descriptions for the model, hide parameters or give them fixed values, and add response shapes, just like a hand-made tool.</li>
+    <li>Create a project called <code>rust-repos</code> and open <strong>Tools → Import → Upload a file</strong>.</li>
+    <li>Choose <code>repos.json</code>. Confirm the base URL is <code>https://api.github.com</code> and select <code>GET /repos/rust-lang/{repo}</code>.</li>
+    <li>Click <strong>Import</strong>. Open <code>lookup_rust_repo</code> and check that <code>repo</code> is a required string.</li>
+    <li>Set <strong>Response shape</strong> to <code>{name: .full_name, language}</code> and save. In the test console set <code>repo</code> to <code>rust</code> and run the tool.</li>
   </ol>
+  <p>Under <strong>Agent sees</strong> expect <code>{"name":"rust-lang/rust","language":"Rust"}</code>. If GitHub returns 404, enter only the repository name. The organization is already in the path.</p>
+  <p>Open <strong>Connect</strong> and <a href="../introduction/connect-clients.html">connect your MCP client</a> to the project. Ask it to use <code>lookup_rust_repo</code> to find the primary language of <code>rust</code>. Check the <a href="../operating/call-log-and-audit.html">call log</a> to confirm it used the tool.</p>
   <p>When the API changes, import the spec again from the <strong>Specs</strong> tab. mcp-forge matches operations to the tools they created and shows what will change before it changes anything. Fields you edited by hand are kept.</p>
 
   <h3 id="postman-collections-har-files-and-curl-commands">Postman collections, HAR files and curl commands</h3>
   <p>These are converted to an OpenAPI document first, then imported like a spec, with the same preview, filters and re-import:</p>
   <ul class="plain">
-    <li><strong>Postman collections</strong> (v2.0 and v2.1): folders become tags, request names become tool names, collection variables with values are filled in, and <code>:id</code> path segments become parameters.</li>
+    <li>For <a href="../tutorials/postman-to-mcp.html">Postman collections</a> (v2.0 and v2.1), folders become tags, request names become tool names, collection variables with values are filled in, and <code>:id</code> path segments become parameters.</li>
     <li><strong>HAR files</strong> (browser dev tools → Network → <em>Save all as HAR</em>): only API calls are kept, repeats of the same endpoint merge, and id-like path segments such as <code>/users/42</code> become parameters.</li>
     <li><strong>curl commands</strong>: paste one or several. <code>-X</code>, <code>-H</code>, <code>-d</code>, <code>--json</code>, <code>-G</code>, <code>-u</code> and <code>-F</code> are understood.</li>
   </ul>
@@ -158,6 +184,7 @@
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
+      <li><a href="#example-spec">Import one OpenAPI operation</a></li>
       <li><a href="#postman-collections-har-files-and-curl-commands">Postman collections, HAR files and curl commands</a></li>
       <li><a href="#worked-example">Preview and maintain an import</a></li>
       <li><a href="#maintain">Refresh a specification safely</a></li>

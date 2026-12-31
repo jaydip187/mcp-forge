@@ -1,0 +1,128 @@
+// What search results and link previews show for each docs page: a title and a
+// description in the words people search for. The heading and the sidebar keep
+// the short titles from docs-map.mjs. After a change here, run:
+//   node site/scripts/split-docs.mjs --template-only
+
+/** path → [search title, without the " | mcp-forge" ending; description]. */
+export const SEO = {
+  "index.html": ["MCP server guide: build tools from APIs and databases",
+    "Learn to build MCP tools from your APIs and databases, connect Claude and other AI apps, and run mcp-forge for yourself, a team or many customers."],
+
+  "introduction/platform-overview.html": ["What is mcp-forge? How MCP tools reach your API",
+    "See how mcp-forge sits between an AI app and your API or database, what projects and tools are, and which guide to start with."],
+  "introduction/installation.html": ["Install a self-hosted MCP server",
+    "Install mcp-forge on Windows, macOS or Linux, start the server, create your administrator account and open your first MCP project."],
+  "introduction/working-in-the-web-ui.html": ["Manage MCP tools in the web UI",
+    "Find your way around the mcp-forge web UI: what each project tab is for, and where to add tools, credentials, databases and access keys."],
+  "introduction/project-settings.html": ["MCP project settings and tool visibility",
+    "Change an MCP project's name and URL, choose which tools agents see, and set its call log, approval and access options."],
+  "introduction/connect-clients.html": ["Connect Claude Code and Claude Desktop to MCP",
+    "Connect Claude Code, Claude Desktop and other MCP clients to mcp-forge over streamable HTTP or stdio, and protect a project with access keys."],
+  "introduction/troubleshooting.html": ["MCP server troubleshooting: missing tools and errors",
+    "Fix common mcp-forge problems: environment variables that are not set, tools an agent cannot find, and calls that fail on the way to your API."],
+  "introduction/cli-reference.html": ["mcp-forge CLI reference",
+    "Look up mcp-forge commands, options and environment variables for running the server, managing accounts and moving projects between machines."],
+
+  "tutorials/build-a-library-server.html": ["Tutorial: build an MCP server from a REST API",
+    "Build a working MCP server step by step: run a small sample API, add a bearer token, and create and test two authenticated HTTP tools."],
+  "tutorials/chain-two-lookups.html": ["Tutorial: chain two API calls in one MCP tool",
+    "Combine two API lookups into one MCP tool, so an agent sends a book ID and gets the title and author back. Includes how to debug a stopped chain."],
+  "tutorials/publish-documentation.html": ["Tutorial: publish MCP resources and prompts",
+    "Give MCP clients a reference document to read and a reusable prompt with arguments, then update or retire them when they change."],
+  "tutorials/connect-a-node-app.html": ["Tutorial: call MCP tools from Node.js",
+    "Write a small Node.js MCP client that calls a tool with a project access key, while the server keeps the API credential. Then test revoking the key."],
+  "tutorials/start-a-hosted-workspace.html": ["Tutorial: run a multi-tenant MCP server",
+    "Set up hosted mode on Postgres, create and invite your first tenant, publish an MCP server for it and connect a client."],
+  "tutorials/postman-to-mcp.html": ["Convert a Postman collection into MCP tools",
+    "Import a Postman collection, turn a saved GitHub request into an MCP tool, test its path parameter and limit the fields Claude sees."],
+  "tutorials/postgresql-with-claude.html": ["Connect Claude to PostgreSQL via read-only MCP",
+    "Set up a PostgreSQL role, save a parameterized order lookup in mcp-forge and let Claude run that one query with a scoped project key."],
+
+  "authentication/how-authentication-works.html": ["MCP authentication explained: OAuth, keys and JWT",
+    "Step through animated diagrams of MCP authentication: access keys, OAuth sign-in and consent, external JWTs, and the credentials sent to your API."],
+  "authentication/client-id-documents.html": ["MCP Client ID Metadata Documents (CIMD)",
+    "How Claude, Claude Code and ChatGPT connect to an MCP server without registering first, using an OAuth Client ID Metadata Document (CIMD)."],
+  "sources/auth-and-secrets.html": ["API keys, OAuth2 and secrets for MCP tools",
+    "Add bearer tokens, API keys, basic auth or OAuth2 to your MCP tools. Secrets are stored as references and redacted from errors and the audit log."],
+
+  "sources/openapi-and-imports.html": ["Turn an OpenAPI or Swagger spec into MCP tools",
+    "Import an OpenAPI 3.x or Swagger 2.0 spec, Postman collection, HAR file or curl command as MCP tools, and update them when the API changes."],
+  "sources/example-github-tool.html": ["Turn a REST API into an MCP tool without coding",
+    "Build an MCP tool that gets a repository from the GitHub API, then use jq to trim the response to the few fields an AI agent needs."],
+  "sources/graphql.html": ["Turn a GraphQL API into MCP tools",
+    "Create an MCP tool from a GraphQL query or mutation, or import a whole schema. Variables become typed arguments that the agent fills in."],
+  "sources/sql.html": ["Create MCP tools from saved SQL queries",
+    "Give Claude and other AI agents safe access to PostgreSQL, MySQL, SQL Server, SQLite or ClickHouse with saved, read-only SQL queries."],
+  "sources/let-agents-explore-a-database.html": ["Let AI agents query a database safely",
+    "Let an AI agent explore your database and write its own SQL, with parsed statements, read-only transactions and limits on what it can reach."],
+  "sources/allowing-writes.html": ["Allow AI agents to write to a database safely",
+    "Allow MCP tools to change data in your database, with dry runs, required WHERE clauses, limits on changed rows and an audit log."],
+  "sources/nosql.html": ["MongoDB, Redis, DynamoDB and Elasticsearch MCP tools",
+    "Turn MongoDB, Redis, DynamoDB and Elasticsearch operations into MCP tools with typed arguments. Connections are read-only by default."],
+
+  "building-tools/tool-editor-and-testing.html": ["Create and test MCP tools",
+    "Create an MCP tool in the web editor: write its description, set the request and parameters, then check the response in the test console."],
+  "building-tools/resources-and-prompts.html": ["MCP resources and prompts",
+    "Add MCP resources and prompts beside your tools: documents an agent can read, and reusable instructions Claude shows as slash commands."],
+  "building-tools/chained-tools.html": ["Chain MCP tools into one call",
+    "Combine several MCP tools into one that agents call once. Pass results from step to step with jq, and test the whole sequence."],
+  "building-tools/description-quality.html": ["Write better MCP tool descriptions",
+    "Agents choose tools by name and description. Score every MCP tool, find vague or missing descriptions, and improve the wording."],
+  "building-tools/curating-large-apis.html": ["Reduce MCP tool overload from large APIs",
+    "Stop a large API from filling an agent's context with hundreds of MCP tools. Filter them by tag, path or read-only access, or use tool search."],
+  "building-tools/share-tools-as-yaml.html": ["Export and import MCP tools as YAML",
+    "Export an MCP project as a YAML bundle to keep in git, review in a pull request or import on another machine. Credentials stay as references."],
+
+  "operating/self-hosted-rest-api.html": ["REST API for managing MCP tools",
+    "Automate a self-hosted mcp-forge server with its REST API: validate, create, edit and run MCP tools from a script, and handle errors."],
+  "operating/approvals.html": ["Human approval for AI agent tool calls",
+    "Make an AI agent's tool calls wait for a person. Turn on approval for a tool, then approve or deny each waiting call on the web or in the app."],
+  "operating/call-log-and-audit.html": ["MCP call log and audit trail",
+    "See every MCP tool call: who made it, the arguments, how long it took and why it failed, with error rates and response times for each tool."],
+  "operating/logging.html": ["MCP server logs: find, read and search them",
+    "Find mcp-forge's log files, read and search their lines, choose how much is logged, and see which details are kept out of them."],
+  "operating/errors-logs-and-restarts.html": ["Trace errors and recover from crashes",
+    "Use the reference in an mcp-forge error to find its cause in the server log, and see how to restart the server after a crash."],
+  "operating/run-it-for-a-team.html": ["Run a shared MCP server for your team with Docker",
+    "Share one MCP server with your team: run mcp-forge in Docker or behind a reverse proxy, add accounts, and give people access to single projects."],
+
+  "hosted/overview.html": ["Multi-tenant MCP hosting on Postgres",
+    "Run mcp-forge as a multi-tenant MCP service on Postgres. Each customer or team gets its own MCP servers, people, secrets and branding."],
+  "hosted/tenants.html": ["Tenant isolation and policies for MCP servers",
+    "Create and configure tenants in hosted mode. Row-level security and separate encryption keys keep each customer's MCP servers and secrets apart."],
+  "hosted/admins-users-and-keys.html": ["Manage MCP users, admins and access keys",
+    "Choose how people reach a tenant's MCP servers: administrators, users with access keys, or members who sign in with your identity provider."],
+  "hosted/my-projects.html": ["Build an MCP server once, share it with tenants",
+    "Build and test your own MCP servers in the hosted dashboard, then share one project with many tenants without copying it."],
+  "hosted/user-check.html": ["Check a user exists before giving MCP access",
+    "Have mcp-forge ask your product whether a person exists before they get access to a project. Includes the request, the answer and an example."],
+  "hosted/templates.html": ["MCP server templates for many customers",
+    "Define an MCP server once and give it to many tenants, with variables and secrets for each one. Draft, publish and roll out new versions."],
+  "hosted/sign-in.html": ["Single sign-on for hosted MCP servers",
+    "Set up sign-in for hosted MCP servers: one login page for every tenant, your own identity provider, and how MCP apps identify themselves."],
+  "hosted/passing-the-person-upstream.html": ["Pass user identity from MCP to your API",
+    "Send the signed-in person's identity to your API from an MCP tool with an identity assertion, OAuth2 token exchange or their own connection."],
+  "hosted/portal.html": ["Customer portal for MCP servers",
+    "Use the tenant portal to connect apps, answer approvals and view calls. Administrators manage members, secrets, access keys and MCP servers."],
+  "hosted/your-own-brand.html": ["White-label MCP hosting with your own brand",
+    "Put your own name, logo and colours on hosted mode's dashboard, portal and sign-in pages, and see where the mcp-forge name remains."],
+  "hosted/domains-and-branding.html": ["Custom domains for tenant MCP servers",
+    "Serve a tenant's MCP servers on its own domain: add the CNAME and TXT records, check that they are verified, and preview the tenant's brand."],
+  "hosted/running-hosted-mode.html": ["Operate a multi-tenant MCP service",
+    "Run hosted mode day to day: dashboard accounts, usage and webhooks, encryption keys, several nodes, metrics, traces and logs."],
+  "hosted/api-access.html": ["Operator API: automate MCP tenants and keys",
+    "Create tenants, add projects, issue access keys and read usage from your own programs with the operator API. Covers tokens, errors and webhooks."],
+  "hosted/operator-endpoints.html": ["Operator API endpoint reference",
+    "Look up every operator API endpoint for hosted mode, with its inputs, required permissions, a curl request and the expected response."],
+
+  "404.html": ["Page not found",
+    "There is no mcp-forge docs page at this address. Search the docs or pick a page with a similar name."],
+};
+
+/** The <title> and description of a page. */
+export function seoFor(path) {
+  const entry = SEO[path];
+  if (!entry) throw new Error(`no search title and description for ${path} in docs-seo.mjs`);
+  const [title, description] = entry;
+  return { title: title.includes("mcp-forge") ? title : `${title} | mcp-forge`, description };
+}

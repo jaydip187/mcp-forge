@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SQL · mcp-forge docs</title>
-<meta name="description" content="Goal: let a support agent look up a customer's recent orders in a PostgreSQL shop database, and nothing else. 1. Point mcp-forge at the database…">
+<title>Create MCP tools from saved SQL queries | mcp-forge</title>
+<meta name="description" content="Give Claude and other AI agents safe access to PostgreSQL, MySQL, SQL Server, SQLite or ClickHouse with saved, read-only SQL queries.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/sources/sql.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="SQL · mcp-forge docs">
+<meta property="og:title" content="Create MCP tools from saved SQL queries | mcp-forge">
+<meta property="og:description" content="Give Claude and other AI agents safe access to PostgreSQL, MySQL, SQL Server, SQLite or ClickHouse with saved, read-only SQL queries.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/sources/sql.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Create MCP tools from saved SQL queries | mcp-forge","description":"Give Claude and other AI agents safe access to PostgreSQL, MySQL, SQL Server, SQLite or ClickHouse with saved, read-only SQL queries.","url":"https://jaydip187.github.io/mcp-forge/docs/sources/sql.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"SQL","item":"https://jaydip187.github.io/mcp-forge/docs/sources/sql.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -113,7 +117,7 @@
     <p class="crumb">Sources</p>
     <h1>SQL</h1>
 <!-- body -->
-<section id="sql">  <p>Goal: let a support agent look up a customer's recent orders in a PostgreSQL shop database, and nothing else.</p>
+<section id="sql">  <p>Give a support agent a saved query for a customer’s recent orders. For a complete exercise with a dedicated database login, follow <a href="../tutorials/postgresql-with-claude.html">Connect Claude to PostgreSQL</a>.</p>
   <h3 id="1-point-mcp-forge-at-the-database">1. Point mcp-forge at the database</h3>
   <p>Ideally use a login that may only SELECT. Put its connection string in an environment variable:</p>
 <pre class="code"><code>export SHOP_DB_URL='postgres://readonly:PASSWORD@db.example.com:5432/shop'

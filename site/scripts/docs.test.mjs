@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { DOCS, redirectFor } from "./docs-map.mjs";
 import { articleOf, buildIndex } from "./build-docs-index.mjs";
+import { SEO, seoFor } from "./docs-seo.mjs";
 import { searchDocs } from "../js/closest.js";
 
 const docsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "docs");
@@ -70,6 +71,84 @@ test("local article links, anchors, assets and sidebar destinations resolve", ()
         assert.ok(files.get(target).ids.includes(hash), file + " → " + url);
       }
     }
+  }
+});
+
+test("docs have unique titles and descriptions within the editorial length limits", () => {
+  const paths = ["index.html", "404.html", ...pages.map((p) => p.path)];
+  assert.deepEqual(Object.keys(SEO).sort(), [...paths].sort());
+  const all = paths.map((path) => ({ path, ...seoFor(path) }));
+  assert.equal(new Set(all.map((s) => s.title)).size, all.length);
+  assert.equal(new Set(all.map((s) => s.description)).size, all.length);
+  for (const { path, title, description } of all) {
+    assert.ok(title.length <= 65, `${path}: title is ${title.length} characters`);
+    assert.ok(description.length >= 80 && description.length <= 160, `${path}: description is ${description.length} characters`);
+    assert.match(description, /[.?]$/, path);
+  }
+});
+
+test("the pages carry their search title, description and structured data", () => {
+  const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  for (const path of ["index.html", ...pages.map((p) => p.path)]) {
+    const html = readFileSync(join(docsDir, path), "utf8");
+    const { title, description } = seoFor(path);
+    assert.equal(unesc(html.match(/<title>([^<]*)</)[1]), title, path);
+    assert.equal(unesc(html.match(/name="description" content="([^"]*)"/)[1]), description, path);
+    assert.equal(unesc(html.match(/property="og:description" content="([^"]*)"/)[1]), description, path);
+    const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    const canonical = html.match(/rel="canonical" href="([^"]*)"/)[1];
+    assert.equal(data["@graph"][0].url, canonical, path);
+    assert.equal(data["@graph"][1].itemListElement.at(-1).item, canonical, path);
+  }
+});
+
+const siteRoot = "https://jaydip187.github.io/mcp-forge/";
+const home = readFileSync(join(docsDir, "../index.html"), "utf8");
+
+test("the sitemap lists every canonical public page once and excludes error pages", () => {
+  const xml = readFileSync(join(docsDir, "../sitemap.xml"), "utf8");
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  const paths = ["", "docs/", ...pages.map((p) => "docs/" + p.path)];
+  assert.deepEqual(urls.sort(), paths.map((path) => siteRoot + path).sort());
+  for (const path of paths) {
+    const file = path.endsWith(".html") ? path : path + "index.html";
+    const html = readFileSync(join(docsDir, "..", file), "utf8");
+    assert.ok(html.includes(`rel="canonical" href="${siteRoot + path}"`), file);
+    assert.ok(html.includes(`property="og:url" content="${siteRoot + path}"`), file);
+    assert.doesNotMatch(html, /<meta[^>]*noindex/i, file);
+  }
+  for (const path of ["404.html", "docs/404.html"]) {
+    assert.match(readFileSync(join(docsDir, "..", path), "utf8"), /name="robots" content="noindex"/);
+  }
+});
+
+test("homepage previews match the page and FAQ structured data matches visible answers", () => {
+  const title = home.match(/<title>([^<]+)<\/title>/)[1];
+  const description = home.match(/name="description" content="([^"]+)"/)[1];
+  for (const prefix of ["og", "twitter"]) {
+    assert.ok(home.includes(`"${prefix}:title" content="${title}"`));
+    assert.ok(home.includes(`"${prefix}:description" content="${description}"`));
+  }
+  const graph = JSON.parse(home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])["@graph"];
+  assert.equal(graph.find((item) => item["@type"] === "SoftwareApplication").url, siteRoot);
+  const faq = graph.find((item) => item["@type"] === "FAQPage");
+  const plain = (s) => s.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const section = home.match(/<section id="faq"[\s\S]*?<\/section>/)[0];
+  const visible = [...section.matchAll(/<summary>(.*?)<\/summary>\s*<p>(.*?)<\/p>/gs)];
+  assert.deepEqual(faq.mainEntity.map((q) => [q.name, q.acceptedAnswer.text]),
+    visible.map(([, q, a]) => [plain(q), plain(a)]));
+});
+
+test("homepage guides resolve to documentation and are linked from the README", () => {
+  const readme = readFileSync(join(docsDir, "../../README.md"), "utf8");
+  const guides = home.match(/<nav id="guides"[\s\S]*?<\/nav>/)[0];
+  const links = [...guides.matchAll(/href="docs\/([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(new Set(links).size >= 6);
+  for (const link of links) {
+    const [path, id] = link.split("#");
+    assert.ok(pages.some((p) => p.path === path), path);
+    if (id) assert.ok(readFileSync(join(docsDir, path), "utf8").includes(`id="${id}"`), link);
+    assert.ok(readme.includes(`(${siteRoot}docs/${link})`), link);
   }
 });
 

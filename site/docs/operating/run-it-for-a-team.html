@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Run it for a team · mcp-forge docs</title>
-<meta name="description" content="By default mcp-forge listens on 127.0.0.1:7410 only. To listen on another address you must set an admin token of 16 or more characters: MCP clients…">
+<title>Run a shared MCP server for your team with Docker | mcp-forge</title>
+<meta name="description" content="Share one MCP server with your team: run mcp-forge in Docker or behind a reverse proxy, add accounts, and give people access to single projects.">
 <link rel="canonical" href="https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html">
 <meta name="theme-color" content="#171815">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="mcp-forge">
-<meta property="og:title" content="Run it for a team · mcp-forge docs">
+<meta property="og:title" content="Run a shared MCP server for your team with Docker | mcp-forge">
+<meta property="og:description" content="Share one MCP server with your team: run mcp-forge in Docker or behind a reverse proxy, add accounts, and give people access to single projects.">
 <meta property="og:url" content="https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html">
 <meta property="og:image" content="https://jaydip187.github.io/mcp-forge/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Run a shared MCP server for your team with Docker | mcp-forge","description":"Share one MCP server with your team: run mcp-forge in Docker or behind a reverse proxy, add accounts, and give people access to single projects.","url":"https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html","image":"https://jaydip187.github.io/mcp-forge/og.png","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"mcp-forge","url":"https://jaydip187.github.io/mcp-forge/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"mcp-forge","item":"https://jaydip187.github.io/mcp-forge/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://jaydip187.github.io/mcp-forge/docs/"},{"@type":"ListItem","position":3,"name":"Run it for a team","item":"https://jaydip187.github.io/mcp-forge/docs/operating/run-it-for-a-team.html"}]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -54,6 +56,8 @@
       <li><a href="../tutorials/publish-documentation.html">Publish documentation</a></li>
       <li><a href="../tutorials/connect-a-node-app.html">Connect a Node app</a></li>
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
+      <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
+      <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -121,15 +125,21 @@ mcp-forge serve --bind 0.0.0.0:7410</code></pre>
 mcp-forge user passwd alice       <span class="c"># new password; ends their sessions</span>
 mcp-forge user list
 mcp-forge user remove alice</code></pre>
-  <h3 id="docker">Docker</h3>
-<pre class="code"><code>docker build -t mcp-forge .
+  <h3 id="docker">Run a self-hosted MCP server in Docker</h3>
+  <p>Start locally with Docker, Git and OpenSSL in a POSIX shell. This publishes port 7410 only on your computer. If you already have a checkout, start at the build step in the repository root.</p>
+<pre class="code"><code>git clone https://github.com/jaydip187/mcp-forge
+cd mcp-forge
+docker build -t mcp-forge .
 docker run -d --name mcp-forge -p 127.0.0.1:7410:7410 \
   -v mcp-forge-data:/data \
   -e MCP_FORGE_ADMIN_TOKEN="$(openssl rand -hex 24)" \
-  -e GITHUB_TOKEN=ghp_... \
   mcp-forge
 docker logs mcp-forge             <span class="c"># shows the first-run setup code</span></code></pre>
-  <p>The container runs as an unprivileged user and keeps data in the <code>/data</code> volume. There is no OS keychain inside a container, so pass secrets as environment variables and reference them as <code>env:NAME</code>.</p>
+  <p>With an empty volume the log includes a one-time setup code. Open <code>http://127.0.0.1:7410</code>, enter the code and create your administrator account. Keep the log private. The setup code and the server admin token serve different purposes.</p>
+  <figure class="shot"><a href="../img/examples/first-account.webp"><img src="../img/examples/first-account.webp" width="1250" height="810" alt="First account form with fields for the setup code, username and password." loading="lazy" decoding="async"></a><figcaption>Create the first account once per data volume.</figcaption></figure>
+  <p>Create a project and <a href="../sources/example-github-tool.html">test a public GitHub lookup</a>. Run <code>docker restart mcp-forge</code>, then reload the UI. You should see the same project after signing in. Give each client a <a href="../introduction/connect-clients.html#access-keys">project access key</a>.</p>
+  <p>The container runs as an unprivileged user and keeps data in the <code>/data</code> volume. There is no OS keychain inside a container. To use an existing host environment variable, add <code>-e GITHUB_TOKEN</code> before the image name in the run command and reference it as <code>env:GITHUB_TOKEN</code>.</p>
+  <p>If the host port is busy, change the mapping to <code>127.0.0.1:7411:7410</code> and use port 7411 in the browser and client URL. If the setup form reappears unexpectedly, check that the container mounts the original volume at <code>/data</code> before creating another account.</p>
 
 
 <h3 id="worked-example">Give a teammate access to one project</h3>
@@ -149,7 +159,7 @@ docker logs mcp-forge             <span class="c"># shows the first-run setup co
   <nav class="otp" aria-label="On this page">
     <p>On this page</p>
     <ol>
-      <li><a href="#docker">Docker</a></li>
+      <li><a href="#docker">Run a self-hosted MCP server in Docker</a></li>
       <li><a href="#worked-example">Give a teammate access to one project</a></li>
     </ol>
   </nav>
