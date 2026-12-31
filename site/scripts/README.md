@@ -19,6 +19,10 @@ Add an entry to `docs-seo.mjs` for each new page before rebuilding. Keep existin
 
 For homepage edits, keep the page title and description in sync with Open Graph and Twitter, and update the JSON-LD when a visible FAQ changes. See the [publication checklist](../../.github/SEO.md) for Search Console and repository settings.
 
+## Downloadable examples
+
+Keep the bundle and its test console screenshot in `site/examples/<slug>/`. Link the file as `<slug>.yaml` with the HTML download attribute in `site/docs/tutorials/example-library.html`. Include the data setup, a test prompt and expected output. Use a new demo database and environment references for credentials. Run `cargo test -p mcp-forge --test bundle_v2` to check that every project imports with read-only connections.
+
 ## Refreshing screenshots
 
 1. Build the current UI and server. Use a disposable data directory for the Library tutorial and an isolated PostgreSQL database for Acme Studio. Use only fictional accounts and local demo values.

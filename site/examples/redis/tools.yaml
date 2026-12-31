@@ -1,0 +1,23 @@
+# Point REDIS_URL at a disposable Redis database. Try order_id=1042.
+version: 1
+project: { name: Redis order status, slug: redis }
+db_connections:
+  - name: cache
+    driver: redis
+    dsn_ref: env:REDIS_URL
+    access_mode: read_only
+    table_allowlist: ["demo:order:*"]
+tools:
+  - name: order_status
+    description: Read the cached shipping status for one demo order by numeric ID.
+    connection: cache
+    kind:
+      type: nosql
+      operation: GET
+      target: "demo:order:{{order_id}}"
+      body: []
+      params:
+        - name: order_id
+          description: Numeric order ID, for example 1042.
+          required: true
+          schema: { type: integer }

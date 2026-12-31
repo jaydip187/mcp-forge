@@ -23,6 +23,15 @@ export const SEO = {
   "introduction/cli-reference.html": ["mcp-forge CLI reference",
     "Look up mcp-forge commands, options and environment variables for running the server, managing accounts and moving projects between machines."],
 
+  "tutorials/example-library.html": ["Download MCP tool examples for APIs and databases",
+    "Import seven ready-to-use YAML projects for GitHub, PostgreSQL, MongoDB, Redis, GraphQL, OpenAPI and SQLite. Includes setup steps and sample prompts."],
+  "clients/cursor.html": ["Connect Cursor to PostgreSQL with MCP",
+    "Use Cursor to look up sample orders through a saved PostgreSQL query. Configure .cursor/mcp.json and limit the project key to a single read-only tool."],
+  "clients/codex.html": ["Call a REST API from OpenAI Codex with MCP",
+    "Connect Codex CLI to a local mcp-forge server, register a GitHub REST tool over HTTP and verify a public repository lookup in the call log."],
+  "clients/vs-code.html": ["Connect VS Code and GitHub Copilot to SQLite via MCP",
+    "Give GitHub Copilot a read-only stock lookup in VS Code with a sample SQLite catalog, an MCP config and a project key entered at startup."],
+
   "tutorials/build-a-library-server.html": ["Tutorial: build an MCP server from a REST API",
     "Build a working MCP server step by step: run a small sample API, add a bearer token, and create and test two authenticated HTTP tools."],
   "tutorials/chain-two-lookups.html": ["Tutorial: chain two API calls in one MCP tool",

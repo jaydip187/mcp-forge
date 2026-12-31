@@ -1,0 +1,28 @@
+# Use a demo database with an orders collection. Try customer_id=42.
+version: 1
+project: { name: MongoDB orders, slug: mongodb }
+db_connections:
+  - name: orders_mongo
+    driver: mongodb
+    dsn_ref: env:MONGO_URL
+    access_mode: read_only
+    table_allowlist: [orders]
+    row_limit: 10
+tools:
+  - name: orders_for
+    description: Find up to ten order numbers and statuses for one customer in the demo store.
+    connection: orders_mongo
+    kind:
+      type: nosql
+      operation: find
+      target: orders
+      body:
+        filter: { customer_id: "{{customer_id}}" }
+        projection: { _id: 0, order_id: 1, status: 1 }
+        sort: { order_id: -1 }
+        limit: 10
+      params:
+        - name: customer_id
+          description: Numeric customer ID, for example 42.
+          required: true
+          schema: { type: integer }

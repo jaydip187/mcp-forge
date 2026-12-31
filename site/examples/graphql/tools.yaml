@@ -1,0 +1,23 @@
+# Set FORGE_GITHUB_TOKEN on the server. Try owner=rust-lang, repo=rust.
+version: 1
+project: { name: GitHub GraphQL, slug: graphql }
+auth_configs:
+  - name: github
+    kind: { type: bearer }
+    secret_ref: env:FORGE_GITHUB_TOKEN
+tools:
+  - name: repository_name
+    description: Return the canonical owner and repository name from GitHub using GraphQL.
+    auth: github
+    kind:
+      type: graphql
+      endpoint: https://api.github.com/graphql
+      operation: query
+      operation_name: Repository
+      document: |
+        query Repository($owner: String!, $repo: String!) {
+          repository(owner: $owner, name: $repo) { nameWithOwner }
+        }
+      variables:
+        - { name: owner, graphql_type: "String!", description: GitHub user or organization. }
+        - { name: repo, graphql_type: "String!", description: Repository name without the owner. }

@@ -119,26 +119,26 @@
   "sections": [
    {
     "id": "claude-code",
-    "start": 256,
+    "start": 430,
     "heading": 0
    },
    {
     "id": "claude-desktop-mcp-json-and-other-clients",
-    "start": 512,
+    "start": 686,
     "heading": 1
    },
    {
     "id": "access-keys",
-    "start": 1263,
+    "start": 1437,
     "heading": 2
    },
    {
     "id": "worked-example",
-    "start": 2015,
+    "start": 2189,
     "heading": 3
    }
   ],
-  "text": "For a working script, follow Connect a Node app . For a browser-based client, review consent and confirm both the server and the return destination. Hosted clients use the portal . Each project's Connect tab has ready-to-copy versions of everything below. Claude Code # over HTTP, while mcp-forge serve is running claude mcp add --transport http github http://127.0.0.1:7410/mcp/github # over stdio: Claude Code starts mcp-forge itself, no server needed claude mcp add github -- mcp-forge stdio --project github Claude Desktop, .mcp.json and other clients { \"mcpServers\": { \"github\": { \"type\": \"http\", \"url\": \"http://127.0.0.1:7410/mcp/github\" } } } Or over stdio: { \"mcpServers\": { \"github\": { \"command\": \"mcp-forge\", \"args\": [\"stdio\", \"--project\", \"github\"] } } } Tool edits reach connected clients right away, so you can keep refining descriptions while an agent is connected. Over stdio, edits made in a running UI are picked up within a couple of seconds. For an admin-token connection, HTTP clients send Authorization: Bearer <token> ; the Connect tab adds a placeholder header to its snippets. Replace the placeholder with your credential. Now ask Claude \"How many stars does rust-lang/rust have?\" . It calls get_repo and answers from the shaped response. Access keys Rather than sharing the admin token, give each client or teammate its own key: on Connect , choose Create the first key or New key . The dialog asks for a name and an expiry, then which tools the key may use. The key is shown once ( mcpf_… ) and stored only as a hash. Clients send it as Authorization: Bearer mcpf_… ; deleting the key cuts them off. On localhost without a configured admin token, /mcp stays open unless you switch on Require a key on this machine too . A key limited to some tools only lists and calls those. Apps that support MCP sign-in, such as claude.ai custom connectors, need only the project URL: you sign in on mcp-forge and allow the app for that one project. Connect → Connected apps lists and disconnects them. Connect a read-only example client Open GitHub → Connect and copy the HTTP command or the configuration for your client. For a script that only looks up repositories, create a key named docs-reader , restrict its tools to get_repo , choose its expiry and copy the issued value once. Put it in the client’s bearer header. Check the connection by asking for rust-lang/rust . If a tool is missing, compare the key’s tool selection with the project’s Visible filter. Connected apps lists OAuth grants separately from manually issued keys. Use the endpoint from your own Connect tab. The local screenshot uses a temporary demo port. Use separate keys for integrations that need different tool scopes or revocation schedules."
+  "text": "For a complete walkthrough with a working tool, choose Cursor and PostgreSQL , Codex and a REST API or VS Code and SQLite . All three use projects from the example library . For a working script, follow Connect a Node app . For a browser-based client, review consent and confirm both the server and the return destination. Hosted clients use the portal . Each project's Connect tab has ready-to-copy versions of everything below. Claude Code # over HTTP, while mcp-forge serve is running claude mcp add --transport http github http://127.0.0.1:7410/mcp/github # over stdio: Claude Code starts mcp-forge itself, no server needed claude mcp add github -- mcp-forge stdio --project github Claude Desktop, .mcp.json and other clients { \"mcpServers\": { \"github\": { \"type\": \"http\", \"url\": \"http://127.0.0.1:7410/mcp/github\" } } } Or over stdio: { \"mcpServers\": { \"github\": { \"command\": \"mcp-forge\", \"args\": [\"stdio\", \"--project\", \"github\"] } } } Tool edits reach connected clients right away, so you can keep refining descriptions while an agent is connected. Over stdio, edits made in a running UI are picked up within a couple of seconds. For an admin-token connection, HTTP clients send Authorization: Bearer <token> ; the Connect tab adds a placeholder header to its snippets. Replace the placeholder with your credential. Now ask Claude \"How many stars does rust-lang/rust have?\" . It calls get_repo and answers from the shaped response. Access keys Rather than sharing the admin token, give each client or teammate its own key: on Connect , choose Create the first key or New key . The dialog asks for a name and an expiry, then which tools the key may use. The key is shown once ( mcpf_… ) and stored only as a hash. Clients send it as Authorization: Bearer mcpf_… ; deleting the key cuts them off. On localhost without a configured admin token, /mcp stays open unless you switch on Require a key on this machine too . A key limited to some tools only lists and calls those. Apps that support MCP sign-in, such as claude.ai custom connectors, need only the project URL: you sign in on mcp-forge and allow the app for that one project. Connect → Connected apps lists and disconnects them. Connect a read-only example client Open GitHub → Connect and copy the HTTP command or the configuration for your client. For a script that only looks up repositories, create a key named docs-reader , restrict its tools to get_repo , choose its expiry and copy the issued value once. Put it in the client’s bearer header. Check the connection by asking for rust-lang/rust . If a tool is missing, compare the key’s tool selection with the project’s Visible filter. Connected apps lists OAuth grants separately from manually issued keys. Use the endpoint from your own Connect tab. The local screenshot uses a temporary demo port. Use separate keys for integrations that need different tool scopes or revocation schedules."
  },
  {
   "path": "introduction/troubleshooting.html",
@@ -415,6 +415,156 @@
    }
   ],
   "text": "Let Claude answer “Which orders belong to customer 42?” with one read-only PostgreSQL query. Claude supplies a customer ID. The query, credentials and database connection stay on your MCP server. Prepare a small PostgreSQL database Use a disposable local PostgreSQL instance and an empty database named shop_demo . Connect to it with psql as a user who can create tables and roles. Run these commands once. The last command prompts for a password for the new login. CREATE TABLE public.orders ( id integer PRIMARY KEY, customer_id integer NOT NULL, status text NOT NULL, total integer NOT NULL ); INSERT INTO public.orders VALUES (1042, 42, 'packed', 85), (1039, 42, 'shipped', 32), (1040, 17, 'pending', 10); CREATE ROLE orders_reader LOGIN; GRANT CONNECT ON DATABASE shop_demo TO orders_reader; GRANT USAGE ON SCHEMA public TO orders_reader; GRANT SELECT ON public.orders TO orders_reader; \\password orders_reader Connect mcp-forge as the reader Set SHOP_DB_URL in the environment of the mcp-forge server . Use this format with the password you just set, URL-encoding any special characters. Keep the value out of project files. postgres://orders_reader:PASSWORD@127.0.0.1:5432/shop_demo Run mcp-forge serve and create an orders project. Open Databases → Add database . Name the connection shop , select PostgreSQL and enter env:SHOP_DB_URL as the reference. Keep Read only selected and leave schema exploration and agent-written SQL off. Test the connection and confirm the login is orders_reader . Publish a saved query Under Tools → New tool → SQL query , choose shop . Name the tool recent_orders , describe it as “List a customer’s orders, newest first” and enter this statement. SELECT id, status, total FROM public.orders WHERE customer_id = :customer_id ORDER BY id DESC Mark customer_id as a required integer. The server binds its value for each call. Save and test with 42 . Expect orders 1042 (packed) and 1039 (shipped), in that order. Test again with 17 and expect only 1040 . Any caller can choose a different ID, so use separate database access controls for customer isolation. Connect Claude to the MCP server On Connect , turn on Require a key on this machine too . Create a project key limited to recent_orders . Use the Claude Code HTTP snippet for http://127.0.0.1:7410/mcp/orders with the project key in the bearer header. Keep the database URL private. Ask Claude “Use recent_orders for customer 42. Which order is packed?” Expect 1042 . Open the call log and check the argument and result. Troubleshoot the connection If the variable is missing, restart mcp-forge from the environment where you set it. For a permission error, confirm the grants were issued in shop_demo . If Claude cannot see the tool, check the key’s scope and project URL. Revoke the demo key when you finish. See SQL connection settings for row limits, timeouts and masks."
+ },
+ {
+  "path": "tutorials/example-library.html",
+  "title": "Example library",
+  "headings": [
+   "Import an example",
+   "GitHub REST API",
+   "PostgreSQL orders",
+   "MongoDB order documents",
+   "Redis shipping status",
+   "GitHub GraphQL",
+   "OpenAPI repository lookup",
+   "E-commerce inventory with SQLite"
+  ],
+  "sections": [
+   {
+    "id": "import",
+    "start": 140,
+    "heading": 0
+   },
+   {
+    "id": "github-api",
+    "start": 1146,
+    "heading": 1
+   },
+   {
+    "id": "postgresql",
+    "start": 1601,
+    "heading": 2
+   },
+   {
+    "id": "mongodb",
+    "start": 2046,
+    "heading": 3
+   },
+   {
+    "id": "redis",
+    "start": 2665,
+    "heading": 4
+   },
+   {
+    "id": "graphql",
+    "start": 3174,
+    "heading": 5
+   },
+   {
+    "id": "openapi",
+    "start": 3630,
+    "heading": 6
+   },
+   {
+    "id": "ecommerce",
+    "start": 4069,
+    "heading": 7
+   }
+  ],
+  "text": "Download one tool at a time. Start with GitHub REST for a public API or shop inventory for a local example. Both work without an API token. Import an example Install mcp-forge . Choose a project below, review the YAML and prepare its data source. Use sample data and a reader account for database examples. Set any environment variables in the shell that starts the server. Each YAML file contains only references. Restart the server after changing those variables. Run the import command in the download folder. Each download has a distinct filename. If your browser saves it as tools.yaml , use that filename in the command. An import creates a missing project. Use a fresh slug to keep it separate from your own tools. Run mcp-forge serve and open http://127.0.0.1:7410 . Select the project and try the arguments in the test console. Then use Connect to give your client a key for the selected tool. Already using the web UI? Create an empty project and choose Settings → Export and import . Select the downloaded file and keep the default stop-on-conflict option. See how project bundles work . The same YAML works in the web UI and the CLI. GitHub REST API Download github-api.yaml to read public repository metadata from api.github.com . No setup is required beyond an internet connection. GitHub limits anonymous requests. mcp-forge import --project github-api github-api.yaml Test console for get_repo Ask “Use get_repo for owner rust-lang and repo rust. What language does it use?” Expect rust-lang/rust , Rust and a live star count. Follow the Codex CLI walkthrough to try it in a terminal. PostgreSQL orders Download postgresql.yaml . Create the sample orders and reader login and set SHOP_DB_URL to that reader’s connection string. The bundle defines the connection and saved query. mcp-forge import --project postgresql postgresql.yaml Test console for recent_orders Ask “Use recent_orders for customer_id 42. Which order is packed?” Expect order 1042 . The tool returns up to ten orders. See Cursor setup for an end-to-end example. MongoDB order documents Download mongodb.yaml . In a disposable database, use mongosh with a setup account to create one sample document. use forge_demo db.orders.insertOne({order_id: 1042, customer_id: 42, status: \"packed\"}) Set MONGO_URL to the connection URI for a reader of forge_demo . Include /forge_demo in the URI. Back in your terminal, import the tool. mcp-forge import --project mongodb mongodb.yaml Test console for orders_for Ask “Use orders_for with customer_id 42. What is the status of order 1042?” Expect packed . The projection returns only the order ID and status. See the MongoDB operation editor . Redis shipping status Download redis.yaml . In redis-cli connected to an empty demo database, create a temporary example key. It expires after one hour. SET demo:order:1042 packed EX 3600 NX Set REDIS_URL to the same database using a reader allowed to get demo:order:* keys. Import from your terminal. mcp-forge import --project redis redis.yaml Test console for order_status Ask “Use order_status for order_id 1042.” Expect packed . If the result is empty, check the selected database number and key expiry. GitHub GraphQL Download graphql.yaml . Set FORGE_GITHUB_TOKEN to a GitHub token with read access to the example repository. The bundle includes a bearer configuration referencing that variable. mcp-forge import --project graphql graphql.yaml Test console for repository_name Ask “Use repository_name with owner rust-lang and repo rust. What is its full name?” Expect rust-lang/rust . The GraphQL guide explains how the two variables become tool arguments. OpenAPI repository lookup Download openapi.yaml for the saved tool from the OpenAPI tutorial . The organization is fixed to rust-lang . The YAML is a project bundle. To manage future spec updates, import the original OpenAPI document from the tutorial instead. mcp-forge import --project openapi openapi.yaml Test console for lookup_rust_repo Ask “Use lookup_rust_repo with repo rust.” Expect {\"name\":\"rust-lang/rust\",\"language\":\"Rust\"} . E-commerce inventory with SQLite Download ecommerce.yaml and catalog.sql . In an empty folder run sqlite3 catalog.db \".read catalog.sql\" . Set FORGE_CATALOG_URL to the absolute path of catalog.db . The VS Code walkthrough includes commands for PowerShell and Unix shells. mcp-forge import --project ecommerce ecommerce.yaml Test console for stock_for_sku Ask “Use stock_for_sku with sku MUG-01. How many are available?” Expect 12 . Compare with TEA-02 , which has zero stock. An unknown code returns no rows."
+ },
+ {
+  "path": "clients/cursor.html",
+  "title": "Cursor",
+  "headings": [
+   "Load the sample orders",
+   "Give Cursor access to one tool",
+   "Configure .cursor/mcp.json",
+   "Ask Cursor about a customer"
+  ],
+  "sections": [
+   {
+    "id": "prepare",
+    "start": 156,
+    "heading": 0
+   },
+   {
+    "id": "key",
+    "start": 772,
+    "heading": 1
+   },
+   {
+    "id": "config",
+    "start": 1053,
+    "heading": 2
+   },
+   {
+    "id": "verify",
+    "start": 1561,
+    "heading": 3
+   }
+  ],
+  "text": "Give Cursor a recent_orders tool backed by PostgreSQL. The tool accepts one customer ID and runs a saved query. The database password stays with mcp-forge. Load the sample orders Install mcp-forge on the computer running Cursor. Follow the PostgreSQL setup through the reader password step. Use an empty demo database. Set SHOP_DB_URL in the server environment to the orders_reader connection string described in that tutorial. The bundle creates the project and tool for you. Download postgresql.yaml and run these commands from the download folder. mcp-forge import --project postgresql postgresql.yaml mcp-forge serve Open http://127.0.0.1:7410 . In the Customer orders project, test recent_orders with customer_id set to 42 . Confirm that orders 1042 and 1039 appear. Give Cursor access to one tool Open Connect , enable Require a key on this machine too and create a project key for Cursor restricted to recent_orders . Set FORGE_CURSOR_KEY to the key in the environment where you launch Cursor. Fully quit and reopen Cursor from that environment. Configure .cursor/mcp.json In a trusted local workspace, add this file at .cursor/mcp.json . If the file already exists, merge the orders entry into mcpServers . Keep the environment reference in the file. { \"mcpServers\": { \"orders\": { \"url\": \"http://127.0.0.1:7410/mcp/postgresql\", \"headers\": { \"Authorization\": \"Bearer ${env:FORGE_CURSOR_KEY}\" } } } } Check that Cursor lists the orders server and enable the tool if necessary. See the Cursor MCP configuration reference for other configuration locations. Ask Cursor about a customer In Agent, ask “Use recent_orders for customer 42. Which order is packed?” Review the proposed call and allow it. Expect 1042 . Check the call log for that customer ID. Try customer 17 and expect only 1040. A 401 usually means Cursor did not inherit the variable or the key expired. For a database error, test the connection in mcp-forge and check SHOP_DB_URL . Anyone with access to this tool can choose any customer ID. Enforce customer isolation in your database before using real data. To disconnect, remove the orders entry and revoke the Cursor key. Try another example project with its own URL and scoped key."
+ },
+ {
+  "path": "clients/codex.html",
+  "title": "Codex",
+  "headings": [
+   "Import the GitHub REST tool",
+   "Register the server in Codex CLI",
+   "Verify a live tool call",
+   "Remove the example"
+  ],
+  "sections": [
+   {
+    "id": "project",
+    "start": 200,
+    "heading": 0
+   },
+   {
+    "id": "register",
+    "start": 649,
+    "heading": 1
+   },
+   {
+    "id": "verify",
+    "start": 1318,
+    "heading": 2
+   },
+   {
+    "id": "remove",
+    "start": 1841,
+    "heading": 3
+   }
+  ],
+  "text": "Use OpenAI Codex CLI to look up the main language and star count of a public GitHub repository. mcp-forge calls the REST API and returns three fields. You can try this example without a GitHub token. Import the GitHub REST tool Use mcp-forge and Codex CLI on the same computer. Download github-api.yaml , open a terminal in the download folder and run the following commands. mcp-forge import --project github-api github-api.yaml mcp-forge serve Open http://127.0.0.1:7410 and select Public GitHub repositories. In Tools → get_repo , test with owner set to rust-lang and repo set to rust . Check that the result contains name , language and stars . Register the server in Codex CLI In Connect , turn on Require a key on this machine too . Create a project key for Codex limited to get_repo . Keep the server running. In a second terminal, set FORGE_CODEX_KEY to that key using your shell or secret manager. Pass the variable name to Codex. Check codex mcp list first if you already use an entry named forge-github . codex mcp add forge-github --url http://127.0.0.1:7410/mcp/github-api --bearer-token-env-var FORGE_CODEX_KEY codex mcp get forge-github Check the URL and token variable name in the output. Launch codex from that same terminal to start a fresh session. See OpenAI’s MCP guide for configuration options. Verify a live tool call Ask “Use get_repo with owner rust-lang and repo rust. Report the main language and the current star count.” Review the call and approve it if prompted. Expect Rust and a number that changes over time. Compare the answer with Calls in mcp-forge. If Codex cannot connect, check that serve is still running. For a 401, check the key and restart Codex with the variable set. If the tool runs but GitHub reports a rate limit, wait for the limit to reset or configure GitHub authentication on the server. Remove the example Run codex mcp remove forge-github and revoke the key in Connect. The project remains available for the REST tool walkthrough or another client."
+ },
+ {
+  "path": "clients/vs-code.html",
+  "title": "VS Code",
+  "headings": [
+   "Create a local inventory",
+   "Configure .vscode/mcp.json",
+   "Check stock in Copilot Chat"
+  ],
+  "sections": [
+   {
+    "id": "catalog",
+    "start": 157,
+    "heading": 0
+   },
+   {
+    "id": "config",
+    "start": 931,
+    "heading": 1
+   },
+   {
+    "id": "verify",
+    "start": 1696,
+    "heading": 2
+   }
+  ],
+  "text": "Let GitHub Copilot in VS Code check stock in a sample SQLite catalog. The MCP tool takes a product code and returns the product name and available quantity. Create a local inventory Start with mcp-forge , the SQLite CLI and a local VS Code workspace with Copilot Chat and MCP enabled. Download catalog.sql and ecommerce.yaml to an empty folder. In that folder run sqlite3 catalog.db \".read catalog.sql\" once. This creates two fictional products. Set the database path in the terminal that will run mcp-forge. PowerShell $env:FORGE_CATALOG_URL = (Resolve-Path ./catalog.db).Path macOS or Linux export FORGE_CATALOG_URL=\"$PWD/catalog.db\" Import the bundle and run the server. mcp-forge import --project ecommerce ecommerce.yaml mcp-forge serve Open http://127.0.0.1:7410 and select Shop inventory. Test stock_for_sku with MUG-01 . In Connect , turn on Require a key on this machine too and create a project key limited to that tool. Configure .vscode/mcp.json Use the editor-managed .vscode/mcp.json in your local workspace. Merge the server and input into any existing configuration. The input prompts for the project key so you can keep credentials out of Git. { \"inputs\": [ { \"id\": \"forge-stock-key\", \"type\": \"promptString\", \"description\": \"mcp-forge inventory project key\", \"password\": true } ], \"servers\": { \"inventory\": { \"type\": \"http\", \"url\": \"http://127.0.0.1:7410/mcp/ecommerce\", \"headers\": { \"Authorization\": \"Bearer ${input:forge-stock-key}\" } } } } Save the file and start inventory from the MCP configuration editor. Review the server URL before trusting it. Paste the project key when prompted. This example uses VS Code’s editor-managed MCP configuration and a local agent session. Check stock in Copilot Chat Enable stock_for_sku in the tool picker. Ask “Use stock_for_sku to compare MUG-01 and TEA-02. Which product is sold out?” Expect 12 blue mugs and 0 units of green tea . Verify both calls in the call log . If no tool appears, check that the top-level key is servers and the workspace permits MCP. If SQLite cannot open the file, check the absolute path and restart mcp-forge from the terminal where you set it. Revoke the key and remove the example server and input when finished."
  },
  {
   "path": "authentication/how-authentication-works.html",
@@ -962,11 +1112,11 @@
   "sections": [
    {
     "id": "worked-example",
-    "start": 1809,
+    "start": 1896,
     "heading": 0
    }
   ],
-  "text": "Export a project to move it to another machine, keep it in git, or review it in a pull request. Credential references travel with the bundle. Review literal values, example data and destination URLs before sharing it. mcp-forge export --project github -o tools.yaml mcp-forge import --project github tools.yaml --on-conflict replace This is what the GitHub tool and the shop query from this guide export as: version: 1 project: name: GitHub slug: github auth_configs: - name: github kind: type: bearer secret_ref: env:GITHUB_TOKEN db_connections: - name: shop driver: postgres dsn_ref: env:SHOP_DB_URL access_mode: read_only row_limit: 100 timeout_ms: 10000 max_affected_rows: 100 allow_ddl: false table_allowlist: [orders, customers] column_masks: ['*.email'] tools: - name: get_repo description: 'Look up a GitHub repository: stars, language, open issues.' auth: github response_shape: '{name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count}' kind: type: http method: GET base_url: https://api.github.com path_template: /repos/{owner}/{repo} params: - {name: owner, location: path, required: true, schema: {type: string}} - {name: repo, location: path, required: true, schema: {type: string}} - name: recent_orders description: The latest orders for one customer. connection: shop kind: type: sql mode: type: query sql: >- SELECT id, status, total FROM orders WHERE customer_id = :customer_id ORDER BY id DESC params: - {name: customer_id, required: true, schema: {type: integer}} Tools refer to auth configs and connections by name. --on-conflict decides what happens to existing items with the same name: fail (the default), skip or replace . Importing a connection with full access needs --confirm-full-access . The same import and download are under Settings in the UI. Move a project bundle in the UI In GitHub → Settings → Export and import, download the bundle and inspect github-tools.yaml . To try a copy, create a new project with slug github-review , open its Settings and select the exported file. Choose how to handle existing names before importing. In the UI, Stop, change nothing aborts on a conflict. Keep what’s here skips existing definitions. Use the file’s version replaces them. Review the resulting counts. Configure referenced secrets on the destination and run get_repo there before giving a client its new URL. A project bundle can also contain SQL, descriptions, and literal values you entered yourself. Review the file before sharing it. The CLI and the Settings page use the same bundle format."
+  "text": "Try the downloadable example projects for a working bundle you can inspect and import. Export a project to move it to another machine, keep it in git, or review it in a pull request. Credential references travel with the bundle. Review literal values, example data and destination URLs before sharing it. mcp-forge export --project github -o tools.yaml mcp-forge import --project github tools.yaml --on-conflict replace This is what the GitHub tool and the shop query from this guide export as: version: 1 project: name: GitHub slug: github auth_configs: - name: github kind: type: bearer secret_ref: env:GITHUB_TOKEN db_connections: - name: shop driver: postgres dsn_ref: env:SHOP_DB_URL access_mode: read_only row_limit: 100 timeout_ms: 10000 max_affected_rows: 100 allow_ddl: false table_allowlist: [orders, customers] column_masks: ['*.email'] tools: - name: get_repo description: 'Look up a GitHub repository: stars, language, open issues.' auth: github response_shape: '{name: .full_name, stars: .stargazers_count, language, open_issues: .open_issues_count}' kind: type: http method: GET base_url: https://api.github.com path_template: /repos/{owner}/{repo} params: - {name: owner, location: path, required: true, schema: {type: string}} - {name: repo, location: path, required: true, schema: {type: string}} - name: recent_orders description: The latest orders for one customer. connection: shop kind: type: sql mode: type: query sql: >- SELECT id, status, total FROM orders WHERE customer_id = :customer_id ORDER BY id DESC params: - {name: customer_id, required: true, schema: {type: integer}} Tools refer to auth configs and connections by name. --on-conflict decides what happens to existing items with the same name: fail (the default), skip or replace . Importing a connection with full access needs --confirm-full-access . The same import and download are under Settings in the UI. Move a project bundle in the UI In GitHub → Settings → Export and import, download the bundle and inspect github-tools.yaml . To try a copy, create a new project with slug github-review , open its Settings and select the exported file. Choose how to handle existing names before importing. In the UI, Stop, change nothing aborts on a conflict. Keep what’s here skips existing definitions. Use the file’s version replaces them. Review the resulting counts. Configure referenced secrets on the destination and run get_repo there before giving a client its new URL. A project bundle can also contain SQL, descriptions, and literal values you entered yourself. Review the file before sharing it. The CLI and the Settings page use the same bundle format."
  },
  {
   "path": "introduction/cli-reference.html",

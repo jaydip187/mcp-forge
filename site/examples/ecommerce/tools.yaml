@@ -1,0 +1,24 @@
+# Set FORGE_CATALOG_URL to the SQLite database created with catalog.sql.
+version: 1
+project: { name: Shop inventory, slug: ecommerce }
+db_connections:
+  - name: catalog
+    driver: sqlite
+    dsn_ref: env:FORGE_CATALOG_URL
+    access_mode: read_only
+    table_allowlist: [products]
+    row_limit: 1
+tools:
+  - name: stock_for_sku
+    description: Find a product name and the number of units in stock by its exact SKU.
+    connection: catalog
+    kind:
+      type: sql
+      mode:
+        type: query
+        sql: SELECT sku, name, stock FROM products WHERE sku = :sku
+        params:
+          - name: sku
+            description: Case-sensitive product code, for example MUG-01.
+            required: true
+            schema: { type: string }

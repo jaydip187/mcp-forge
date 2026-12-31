@@ -19,7 +19,13 @@ const RAW = [
     ["Start a hosted workspace", []],
     ["Postman to MCP", []],
     ["PostgreSQL with Claude", []],
+    ["Example library", []],
   ]],
+  ["MCP clients", [
+    ["Cursor", []],
+    ["Codex", []],
+    ["VS Code", []],
+  ], "clients"],
   ["Authentication", [
     ["How authentication works", []],
     ["Client ID documents", []],

@@ -1,0 +1,23 @@
+# No token needed for a public repository. Try owner=rust-lang, repo=rust.
+version: 1
+project: { name: Public GitHub repositories, slug: github-api }
+tools:
+  - name: get_repo
+    description: Look up the name, language and current star count of a public GitHub repository.
+    response_shape: '{name: .full_name, language, stars: .stargazers_count}'
+    kind:
+      type: http
+      method: GET
+      base_url: https://api.github.com
+      path_template: /repos/{owner}/{repo}
+      params:
+        - name: owner
+          location: path
+          required: true
+          description: GitHub user or organization, for example rust-lang.
+          schema: { type: string }
+        - name: repo
+          location: path
+          required: true
+          description: Repository name without the owner, for example rust.
+          schema: { type: string }

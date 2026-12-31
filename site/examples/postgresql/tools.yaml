@@ -1,0 +1,25 @@
+# Set SHOP_DB_URL to the reader connection in the PostgreSQL tutorial.
+version: 1
+project: { name: Customer orders, slug: postgresql }
+db_connections:
+  - name: shop
+    driver: postgres
+    dsn_ref: env:SHOP_DB_URL
+    access_mode: read_only
+    row_limit: 10
+tools:
+  - name: recent_orders
+    description: List up to ten orders for a customer by descending order ID, with status and total.
+    connection: shop
+    kind:
+      type: sql
+      mode:
+        type: query
+        sql: >-
+          SELECT id, status, total FROM public.orders
+          WHERE customer_id = :customer_id ORDER BY id DESC LIMIT 10
+        params:
+          - name: customer_id
+            description: Numeric customer ID, for example 42.
+            required: true
+            schema: { type: integer }

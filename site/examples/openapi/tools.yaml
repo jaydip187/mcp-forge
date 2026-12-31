@@ -1,0 +1,18 @@
+# The OpenAPI tutorial's saved tool. Only the repository name varies.
+version: 1
+project: { name: Rust repositories, slug: openapi }
+tools:
+  - name: lookup_rust_repo
+    description: Look up the full name and primary language of a repository in the rust-lang organization.
+    response_shape: '{name: .full_name, language}'
+    kind:
+      type: http
+      method: GET
+      base_url: https://api.github.com
+      path_template: /repos/rust-lang/{repo}
+      params:
+        - name: repo
+          location: path
+          description: Repository name within rust-lang, for example rust.
+          required: true
+          schema: { type: string }

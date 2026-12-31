@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -149,6 +149,43 @@ test("homepage guides resolve to documentation and are linked from the README", 
     assert.ok(pages.some((p) => p.path === path), path);
     if (id) assert.ok(readFileSync(join(docsDir, path), "utf8").includes(`id="${id}"`), link);
     assert.ok(readme.includes(`(${siteRoot}docs/${link})`), link);
+  }
+});
+
+test("each example has a named download, import command and test console screenshot", () => {
+  const library = articleOf(readFileSync(join(docsDir, "tutorials/example-library.html"), "utf8"));
+  const slugs = readdirSync(join(docsDir, "../examples"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const links = [...library.matchAll(/href="\.\.\/\.\.\/examples\/([^/]+)\/tools.yaml" download="([^"]+)"/g)];
+  assert.deepEqual(links.map((m) => m[1]).sort(), slugs.sort());
+  for (const [, slug, filename] of links) {
+    assert.equal(filename, slug + ".yaml");
+    assert.ok(library.includes(`mcp-forge import --project ${slug} ${filename}`));
+    assert.ok(library.includes(`src="../../examples/${slug}/console.png"`));
+  }
+});
+
+test("client snippets use the imported project's URL and a client-side key reference", () => {
+  const read = (name) => articleOf(readFileSync(join(docsDir, "clients", name + ".html"), "utf8"));
+  const config = (html) => JSON.parse(html.match(/<pre class="code"><code>(\{[\s\S]*?\})<\/code>/)[1]);
+  for (const name of ["cursor", "codex", "vs-code"]) {
+    const html = read(name);
+    const [, slug, file] = html.match(/mcp-forge import --project ([\w-]+) ([\w-]+\.yaml)/);
+    const url = "http://127.0.0.1:7410/mcp/" + slug;
+    assert.ok(html.includes(`href="../../examples/${slug}/tools.yaml" download="${file}"`), name);
+    if (name === "codex") {
+      assert.ok(html.includes(`--url ${url} --bearer-token-env-var FORGE_CODEX_KEY`));
+    } else if (name === "cursor") {
+      const server = config(html).mcpServers.orders;
+      assert.equal(server.url, url);
+      assert.equal(server.headers.Authorization, "Bearer ${env:FORGE_CURSOR_KEY}");
+    } else {
+      const { inputs, servers } = config(html);
+      assert.equal(servers.inventory.type, "http");
+      assert.equal(servers.inventory.url, url);
+      assert.equal(inputs[0].password, true);
+      assert.equal(servers.inventory.headers.Authorization, "Bearer ${input:" + inputs[0].id + "}");
+    }
   }
 });
 

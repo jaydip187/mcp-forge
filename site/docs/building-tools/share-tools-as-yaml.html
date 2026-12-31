@@ -58,6 +58,13 @@
       <li><a href="../tutorials/start-a-hosted-workspace.html">Start a hosted workspace</a></li>
       <li><a href="../tutorials/postman-to-mcp.html">Postman to MCP</a></li>
       <li><a href="../tutorials/postgresql-with-claude.html">PostgreSQL with Claude</a></li>
+      <li><a href="../tutorials/example-library.html">Example library</a></li>
+    </ul>
+    <p class="side-group">MCP clients</p>
+    <ul>
+      <li><a href="../clients/cursor.html">Cursor</a></li>
+      <li><a href="../clients/codex.html">Codex</a></li>
+      <li><a href="../clients/vs-code.html">VS Code</a></li>
     </ul>
     <p class="side-group">Authentication</p>
     <ul>
@@ -117,6 +124,7 @@
     <p class="crumb">Building tools</p>
     <h1>Share tools as YAML</h1>
 <!-- body -->
+<p>Try the <a href="../tutorials/example-library.html">downloadable example projects</a> for a working bundle you can inspect and import.</p>
 <section id="yaml">  <p>Export a project to move it to another machine, keep it in git, or review it in a pull request. Credential references travel with the bundle. Review literal values, example data and destination URLs before sharing it.</p>
 <pre class="code"><code>mcp-forge export --project github -o tools.yaml
 mcp-forge import --project github tools.yaml --on-conflict replace</code></pre>
